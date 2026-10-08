@@ -164,6 +164,17 @@ impl Driver {
         .map(|v| v.to_i64())
     }
 
+    /// Run a classic script (top-level statements, no `main`) with a custom host,
+    /// as a browser runs a `<script>` element. Scripts do not share globals yet.
+    pub fn run_script_with_host<H: HostHooks + 'static>(
+        host: &H,
+        source: &str,
+        enable_jit: bool,
+    ) -> Result<(), DriverError> {
+        let wrapped = wrap_classic_script(source);
+        Self::run_with_host(host, &wrapped, false, enable_jit, false).map(|_| ())
+    }
+
     pub fn run_to_string(source: &str) -> Result<String, DriverError> {
         let host = CliHost;
         with_host(&host, || {
@@ -296,6 +307,22 @@ impl Driver {
     }
 }
 
+/// Wraps top-level script code in the `main` entry the runner expects,
+/// with `this` bound to the global object.
+fn wrap_classic_script(source: &str) -> String {
+    format!(
+        "function main() {{
+function __liora_script__() {{
+{}
+}}
+__liora_script__.call(globalThis);
+return 0;
+}}
+",
+        source
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +337,21 @@ mod tests {
                 self.0.borrow_mut().push((*s).to_string());
             }
         }
+    }
+
+    #[test]
+    fn run_script_with_host_runs_top_level_code() {
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let host = CaptureHost(captured.clone());
+        let r = Driver::run_script_with_host(
+            &host,
+            "var xs = [1, 2, 3].map(function (v) { return v * 2; });
+function main() { return 1; }
+console.log(xs.join(','), main());",
+            false,
+        );
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.to_string()));
+        assert_eq!(captured.borrow().as_slice(), &["2,4,6", "1"]);
     }
 
     #[test]
