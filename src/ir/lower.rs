@@ -5173,6 +5173,48 @@ fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
         && !get_func_index(ctx).contains_key(&e.name)
 }
 
+/// `++t` as `t = t - -1`, so captures, globals and properties are read and
+/// written the way assignment does it, and `t` is made a number on the way
+/// (`"1" - -1` is 2). Postfix gives back the number before the update.
+fn compile_update_as_assignment(
+    p: &crate::frontend::ast::PostfixExpr,
+    inc: bool,
+    prefix: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
+    use crate::frontend::ast::{BinaryExpr, LiteralExpr, LiteralValue};
+    let int = |value: i64| {
+        Expression::Literal(LiteralExpr {
+            id: p.id,
+            span: p.span,
+            value: LiteralValue::Int(value),
+        })
+    };
+    let binary = |op: BinaryOp, left: Expression, right: Expression| {
+        Expression::Binary(BinaryExpr {
+            id: p.id,
+            span: p.span,
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        })
+    };
+    let step = if inc { -1 } else { 1 };
+    let updated = binary(BinaryOp::Sub, (*p.argument).clone(), int(step));
+    let assign = Expression::Assign(AssignExpr {
+        id: p.id,
+        span: p.span,
+        left: p.argument.clone(),
+        right: Box::new(updated),
+    });
+    let expression = if prefix {
+        assign
+    } else {
+        binary(BinaryOp::Add, assign, int(step))
+    };
+    compile_expression(&expression, ctx)
+}
+
 fn compile_identifier_default(
     e: &IdentifierExpr,
     ctx: &mut LowerCtx<'_>,
@@ -6892,19 +6934,8 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
             let inc = matches!(expr, Expression::PrefixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let slot = if let Some(&slot) = ctx.locals.get(&id.name) {
-                        slot
-                    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
-                        slot
-                    } else {
-                        return Err(LowerError::Unsupported(
-                            format!(
-                                "prefix {} on undefined variable '{}'",
-                                if inc { "++" } else { "--" },
-                                id.name
-                            ),
-                            Some(p.span),
-                        ));
+                    let Some(&slot) = ctx.locals.get(&id.name) else {
+                        return compile_update_as_assignment(p, inc, true, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                         id: slot,
@@ -6931,31 +6962,15 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                         span: p.span,
                     });
                 }
-                _ => {
-                    return Err(LowerError::Unsupported(
-                        "prefix ++/-- only supported on identifiers".to_string(),
-                        Some(p.span),
-                    ));
-                }
+                _ => return compile_update_as_assignment(p, inc, true, ctx),
             }
         }
         Expression::PostfixIncrement(p) | Expression::PostfixDecrement(p) => {
             let inc = matches!(expr, Expression::PostfixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let slot = if let Some(&slot) = ctx.locals.get(&id.name) {
-                        slot
-                    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
-                        slot
-                    } else {
-                        return Err(LowerError::Unsupported(
-                            format!(
-                                "postfix {} on undefined variable '{}'",
-                                if inc { "++" } else { "--" },
-                                id.name
-                            ),
-                            Some(p.span),
-                        ));
+                    let Some(&slot) = ctx.locals.get(&id.name) else {
+                        return compile_update_as_assignment(p, inc, false, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                         id: slot,
@@ -6982,12 +6997,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                         span: p.span,
                     });
                 }
-                _ => {
-                    return Err(LowerError::Unsupported(
-                        "postfix ++/-- only supported on identifiers".to_string(),
-                        Some(p.span),
-                    ));
-                }
+                _ => return compile_update_as_assignment(p, inc, false, ctx),
             }
         }
         Expression::Assign(e) => match e.left.as_ref() {

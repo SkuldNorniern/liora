@@ -560,6 +560,25 @@ fn trace_op(pc: usize, op: u8) {
     eprintln!("  {:04}  {}", pc, opname);
 }
 
+/// A function's `prototype` object exists from the start in JS; here it is
+/// made the first time anything reads it, so `F.prototype.m = ...` before
+/// any `new F()` lands on the object instances will use.
+#[inline(always)]
+fn ensure_prototype_for_read(obj: &Value, key: &str, heap: &mut Heap) {
+    if key != "prototype" {
+        return;
+    }
+    match obj {
+        Value::Function(index) => {
+            heap.ensure_function_prototype(*index);
+        }
+        Value::DynamicFunction(index) => {
+            heap.ensure_dynamic_function_prototype(*index);
+        }
+        _ => {}
+    }
+}
+
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
     let object_id = heap.alloc_object();
     heap.record_error_object(object_id);
@@ -2386,6 +2405,7 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
+                ensure_prototype_for_read(&obj, &key_str, heap);
                 let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
                 state.stack.push(result);
             }
@@ -2446,6 +2466,7 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
+                ensure_prototype_for_read(&obj, &key_str, heap);
                 let result = resolve_get_prop(&obj, &key_str, None, heap);
                 state.stack.push(result);
             }
@@ -2500,6 +2521,7 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
+                ensure_prototype_for_read(&obj, &key_str, heap);
                 let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
                 state.stack.push(result);
             }

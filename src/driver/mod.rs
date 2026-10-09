@@ -423,6 +423,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_prototype_methods_added_before_new() {
+        let r = Driver::run(
+            "function main() { function C() { this.n = 1; } C.prototype.get = function () { return this.n++; }; var c = new C(); c.get(); return c.get() * 10 + c.n; }",
+        );
+        assert_eq!(r.ok(), Some(23));
+    }
+
+    #[test]
+    fn run_update_expressions_on_properties_and_globals() {
+        let r = Driver::run(
+            "function main() { globalThis.g = '4'; (function () { g++; })(); var o = { p: 1 }, a = [5]; var old = o.p++; ++a[0]; return g * 100 + old * 10 + o.p + a[0]; }",
+        );
+        assert_eq!(r.ok(), Some(518));
+    }
+
+    #[test]
     fn run_function_constructor_callable() {
         let r = Driver::run("function main() { var f = Function(\"return 42\"); return f(); }");
         assert!(r.is_ok(), "Function() should succeed: {:?}", r);
