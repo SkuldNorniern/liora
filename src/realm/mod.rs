@@ -1,0 +1,219 @@
+//! A realm: one global object and heap that many classic scripts run in,
+//! the way a page's `<script>` elements share one window.
+//!
+//! Each script is compiled on its own and its functions are appended to
+//! the realm's function table, so a function made by one script can be
+//! called from the next. Top-level declarations become global properties
+//! (see [`global_code`]).
+
+mod global_code;
+
+use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
+use crate::frontend::ast::Statement;
+use crate::host::{HostHooks, with_host};
+use crate::ir::hir::HirOp;
+use crate::ir::{ConstEntry, LowerError, compile_functions, lower_script};
+use crate::runtime::{Heap, Value};
+use crate::vm::{Completion, Program, interpret_program_with_heap};
+
+pub use global_code::GlobalCode;
+
+pub struct Realm {
+    heap: Heap,
+    /// Every script's functions; indices stay valid for the realm's life.
+    program: Program,
+}
+
+impl Default for Realm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Realm {
+    pub fn new() -> Self {
+        Self {
+            heap: Heap::new(),
+            program: Program {
+                chunks: Vec::new(),
+                entry: 0,
+                init_entry: None,
+                global_funcs: Vec::new(),
+            },
+        }
+    }
+
+    /// The global object, for hosts that add their own names to it.
+    pub fn global(&self) -> Value {
+        Value::Object(self.heap.global_object())
+    }
+
+    pub fn set_global(&mut self, name: &str, value: Value) {
+        let global = self.heap.global_object();
+        self.heap.set_prop(global, name, value);
+    }
+
+    pub fn get_global(&self, name: &str) -> Value {
+        self.heap.get_global(name)
+    }
+
+    /// Runs one classic script with `host` handling output. Interpreter
+    /// only: page code is untrusted.
+    pub fn run_script<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        source: &str,
+    ) -> Result<(), DriverError> {
+        let wrapped = wrap_classic_script(source);
+        let mut script = Driver::ast(&wrapped)?;
+        let names = script_body(&mut script.body)
+            .map(|body| GlobalCode::rewrite(body).names)
+            .unwrap_or_default();
+        let functions = lower_script(&script)?;
+        let calls_by_index = functions.iter().any(|function| {
+            function.blocks.iter().any(|block| {
+                block
+                    .ops
+                    .iter()
+                    .any(|op| matches!(op, HirOp::Call { .. } | HirOp::New { .. }))
+            })
+        });
+        if calls_by_index {
+            return Err(DriverError::Lower(LowerError::Unsupported(
+                "direct function calls in a realm script".to_string(),
+                None,
+            )));
+        }
+        let position = |name: &str| {
+            functions
+                .iter()
+                .position(|f| f.name.as_deref() == Some(name))
+        };
+        let Some(main) = position("main") else {
+            return Ok(());
+        };
+        let init = position("__init__");
+
+        let base = self.program.chunks.len();
+        for compiled in compile_functions(&functions) {
+            let mut chunk = compiled.chunk;
+            for constant in &mut chunk.constants {
+                if let ConstEntry::Function(index) = constant {
+                    *index += base;
+                }
+            }
+            self.program.chunks.push(chunk);
+        }
+        self.program.entry = base + main;
+        self.program.init_entry = init.map(|i| base + i);
+
+        let global = self.heap.global_object();
+        for name in &names {
+            if !self.heap.object_has_property(global, name) {
+                self.heap.set_prop(global, name, Value::Undefined);
+            }
+        }
+
+        let (program, heap) = (&self.program, &mut self.heap);
+        let result = with_host(host, || {
+            interpret_program_with_heap(program, heap, false, None, false, false, None)
+        });
+        match result? {
+            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped)),
+            Completion::Return(_) | Completion::Normal(_) => Ok(()),
+        }
+    }
+}
+
+/// The statements of the wrapped script itself: the body of
+/// `__liora_script__` inside `main`.
+fn script_body(body: &mut [Statement]) -> Option<&mut Vec<Statement>> {
+    let main = body.iter_mut().find_map(|statement| match statement {
+        Statement::FunctionDecl(f) if f.name == "main" => Some(f),
+        _ => None,
+    })?;
+    let Statement::Block(main_body) = main.body.as_mut() else {
+        return None;
+    };
+    let inner = main_body
+        .body
+        .iter_mut()
+        .find_map(|statement| match statement {
+            Statement::FunctionDecl(f) if f.name == "__liora_script__" => Some(f),
+            _ => None,
+        })?;
+    match inner.body.as_mut() {
+        Statement::Block(block) => Some(&mut block.body),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Capture(Rc<RefCell<Vec<String>>>);
+
+    impl HostHooks for Capture {
+        fn print(&self, args: &[&str]) {
+            self.0.borrow_mut().push(args.join(" "));
+        }
+    }
+
+    fn run(scripts: &[&str]) -> Vec<String> {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        for script in scripts {
+            realm.run_script(&host, script).expect("script runs");
+        }
+        lines.take()
+    }
+
+    #[test]
+    fn scripts_share_declarations() {
+        let out = run(&[
+            "var count = 1; function bump() { count = count + 1; return count; }",
+            "bump(); console.log(count, bump(), typeof bump);",
+        ]);
+        assert_eq!(out, ["2 3 function"]);
+    }
+
+    #[test]
+    fn closures_and_functions_see_one_binding() {
+        let out = run(&[
+            "var n = 0; var inc = function () { n++; }; function get() { return n; } inc(); inc();",
+            "console.log(n, get(), globalThis.n);",
+        ]);
+        assert_eq!(out, ["2 2 2"]);
+    }
+
+    #[test]
+    fn functions_from_earlier_scripts_stay_callable() {
+        let out = run(&[
+            "window = globalThis; window.later = function (x) { return x * 2; };",
+            "function helper() { return 1; } console.log(later(21) + helper());",
+            "console.log(later(1), helper());",
+        ]);
+        assert_eq!(out, ["43", "2 1"]);
+    }
+
+    #[test]
+    fn a_declared_name_starts_undefined() {
+        let out = run(&["console.log(typeof x); var x = 1;", "console.log(x);"]);
+        assert_eq!(out, ["undefined", "1"]);
+    }
+
+    #[test]
+    fn an_error_leaves_the_realm_usable() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm.run_script(&host, "var kept = 5;").expect("runs");
+        assert!(realm.run_script(&host, "missing();").is_err());
+        realm.run_script(&host, "console.log(kept);").expect("runs");
+        assert_eq!(lines.take(), ["5"]);
+    }
+}

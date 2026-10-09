@@ -284,32 +284,39 @@ impl Driver {
         let value = match completion {
             Completion::Return(v) => v,
             Completion::Normal(v) => v,
-            Completion::Throw(v) => {
-                let msg = heap.format_thrown_value(&v);
-                let diag = if msg.contains("callee is not a function") {
-                    crate::diagnostics::callee_not_function_diagnostic(msg)
-                } else {
-                    Diagnostic::error(
-                        ErrorCode::RunUncaughtException,
-                        format!("uncaught exception: {}", msg),
-                        None,
-                    )
-                    .with_cause("an exception was thrown and not caught by try/catch")
-                    .with_help("wrap the throwing code in try/catch or ensure errors are handled")
-                };
-                return Err(DriverError::Diagnostic {
-                    diagnostics: vec![diag],
-                    source: Some(source.to_string()),
-                });
-            }
+            Completion::Throw(v) => return Err(uncaught(&heap, &v, source)),
         };
         Ok(value)
     }
 }
 
+/// The error for an exception nothing caught.
+pub(crate) fn uncaught(
+    heap: &crate::runtime::heap::Heap,
+    value: &Value,
+    source: &str,
+) -> DriverError {
+    let msg = heap.format_thrown_value(value);
+    let diag = if msg.contains("callee is not a function") {
+        crate::diagnostics::callee_not_function_diagnostic(msg)
+    } else {
+        Diagnostic::error(
+            ErrorCode::RunUncaughtException,
+            format!("uncaught exception: {}", msg),
+            None,
+        )
+        .with_cause("an exception was thrown and not caught by try/catch")
+        .with_help("wrap the throwing code in try/catch or ensure errors are handled")
+    };
+    DriverError::Diagnostic {
+        diagnostics: vec![diag],
+        source: Some(source.to_string()),
+    }
+}
+
 /// Wraps top-level script code in the `main` entry the runner expects,
 /// with `this` bound to the global object.
-fn wrap_classic_script(source: &str) -> String {
+pub(crate) fn wrap_classic_script(source: &str) -> String {
     format!(
         "function main() {{
 function __liora_script__() {{

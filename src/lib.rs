@@ -5,6 +5,7 @@ pub mod driver;
 pub mod frontend;
 pub mod host;
 pub mod ir;
+pub mod realm;
 pub mod runtime;
 pub mod serve;
 pub mod test262;
