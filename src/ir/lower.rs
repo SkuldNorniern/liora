@@ -8292,7 +8292,8 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                         span: e.span,
                     });
                 } else if let Some(&idx) = func_index.get(&id.name) {
-                    if ctx.allow_function_captures {
+                    // A direct call carries the function index in one byte.
+                    if ctx.allow_function_captures || idx > u32::from(u8::MAX) {
                         ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
                             value: HirConst::Undefined,
                             span: e.span,
@@ -8684,7 +8685,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             .get(&id.name)
                             .or_else(|| ctx.func_index.get(&id.name))
                         {
-                            if ctx.allow_function_captures {
+                            if ctx.allow_function_captures || idx > u32::from(u8::MAX) {
                                 compile_expression(&Expression::Identifier(id.clone()), ctx)?;
                                 for arg in &n.args {
                                     compile_call_arg(arg, ctx, n.span)?;

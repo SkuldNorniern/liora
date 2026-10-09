@@ -403,6 +403,26 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_direct_calls_reach_functions_past_index_255() {
+        let mut source = String::new();
+        for i in 0..300 {
+            source.push_str(&format!(
+                "function f{i}() {{ return {i}; }}
+"
+            ));
+        }
+        source.push_str(
+            "function C() { this.v = 7; }
+",
+        );
+        source.push_str(
+            "function main() { return f299() * 10 + new C().v; }
+",
+        );
+        assert_eq!(Driver::run(&source).ok(), Some(2997));
+    }
+
+    #[test]
     fn run_function_constructor_callable() {
         let r = Driver::run("function main() { var f = Function(\"return 42\"); return f(); }");
         assert!(r.is_ok(), "Function() should succeed: {:?}", r);
