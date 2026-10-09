@@ -5158,6 +5158,21 @@ fn compile_array_reduce(
     Ok(())
 }
 
+/// Whether `compile_identifier_default` would have to look `e` up on the
+/// global object at run time (or give up): no local, capture, builtin or
+/// function of that name.
+fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
+    e.name != "undefined"
+        && !ctx.locals.contains_key(&e.name)
+        && !GLOBAL_NAMES.contains(&e.name.as_str())
+        && !(ctx.allow_function_captures
+            && ctx
+                .outer_binding_names
+                .iter()
+                .any(|binding_name| binding_name == &e.name))
+        && !get_func_index(ctx).contains_key(&e.name)
+}
+
 fn compile_identifier_default(
     e: &IdentifierExpr,
     ctx: &mut LowerCtx<'_>,
@@ -6818,7 +6833,16 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     .push(HirOp::BitwiseNot { span: e.span });
             }
             UnaryOp::Typeof => {
-                compile_expression(&e.argument, ctx)?;
+                // `typeof name` on a name bound nowhere is "undefined", not a
+                // ReferenceError: read it off the global object without throwing.
+                match e.argument.as_ref() {
+                    Expression::Identifier(id)
+                        if ctx.with_object_slots.is_empty() && identifier_is_unbound(id, ctx) =>
+                    {
+                        compile_load_global_identifier(&id.name, id.span, false, ctx);
+                    }
+                    _ => compile_expression(&e.argument, ctx)?,
+                }
                 ctx.blocks[ctx.current_block]
                     .ops
                     .push(HirOp::Typeof { span: e.span });
@@ -9748,6 +9772,20 @@ mod tests {
             "throw 42 should produce error: {}",
             msg
         );
+    }
+
+    #[test]
+    fn typeof_an_undeclared_name_is_undefined() {
+        let top = crate::driver::Driver::run(
+            "function main() { return typeof notDeclaredAnywhere === 'undefined' ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(top, 1);
+        let nested = crate::driver::Driver::run(
+            "function main() { function inner() { return typeof document; } return inner() === 'undefined' ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(nested, 1);
     }
 
     #[test]
