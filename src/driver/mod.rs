@@ -371,6 +371,38 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_declarators_take_one_initializer_each() {
+        let r = Driver::run(
+            "function main() { var a = 1, b = 2; for (var i = 0, j = 10; i < 3; i++, j--) {} return a * 1000 + b * 100 + i * 10 + (j - 7); }",
+        );
+        assert_eq!(r.ok(), Some(1230));
+    }
+
+    #[test]
+    fn run_comma_after_assignment() {
+        let r = Driver::run(
+            "function main() { var f, g; true ? (f = 1, g = 2) : (f = 3); f = f + 1, g = g + 1; return f * 10 + g; }",
+        );
+        assert_eq!(r.ok(), Some(23));
+    }
+
+    #[test]
+    fn run_conditional_ends_before_comma() {
+        let r = Driver::run(
+            "function main() { var o = { a: false ? 1 : 2, b: true ? 3 : 4 }; var x = (0, true ? 5 : 6, 7); return o.a * 100 + o.b * 10 + x; }",
+        );
+        assert_eq!(r.ok(), Some(237));
+    }
+
+    #[test]
+    fn run_for_in_over_a_declared_name() {
+        let r = Driver::run(
+            "function main() { var o, a = { x: 1, y: 2 }, n = 0; for (o in a) n += a[o]; for (var i = ('x' in a) ? 0 : 1; i < 1; i++) n += 10; return n; }",
+        );
+        assert_eq!(r.ok(), Some(13));
+    }
+
+    #[test]
     fn run_function_constructor_callable() {
         let r = Driver::run("function main() { var f = Function(\"return 42\"); return f(); }");
         assert!(r.is_ok(), "Function() should succeed: {:?}", r);

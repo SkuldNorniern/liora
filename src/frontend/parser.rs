@@ -195,6 +195,9 @@ pub struct Parser {
     /// Nesting depth of generator function bodies. Yield is only a keyword when > 0.
     generator_depth: u32,
     async_depth: u32,
+    /// Set while reading a `for (...)` head's first expression, where `in`
+    /// starts a for-in loop instead of being an operator.
+    no_in: bool,
 }
 
 impl Parser {
@@ -208,6 +211,7 @@ impl Parser {
             recursion_depth: 0,
             generator_depth: 0,
             async_depth: 0,
+            no_in: false,
         }
     }
 
@@ -1866,7 +1870,10 @@ impl Parser {
             self.optional(TokenType::Semicolon);
             Some(Box::new(decl_stmt))
         } else {
-            let expr = self.parse_expression()?;
+            self.no_in = true;
+            let expr = self.parse_expression();
+            self.no_in = false;
+            let expr = expr?;
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
@@ -2328,7 +2335,7 @@ impl Parser {
             let (binding, start_span) = self.parse_binding()?;
 
             let init = if self.optional(TokenType::Assign) {
-                Some(Box::new(self.parse_expression()?))
+                Some(Box::new(self.parse_assignment_expression_allow_in()?))
             } else {
                 None
             };
@@ -2540,7 +2547,21 @@ impl Parser {
     }
 
     fn parse_expression(&mut self) -> Result<Expression, ParseError> {
-        self.parse_expression_prec(0)
+        let mut expr = self.parse_expression_prec(0)?;
+        // Assignments end the precedence loop early, so a comma after one
+        // (`a = 1, b = 2`) is left for here.
+        while self.optional(TokenType::Comma) {
+            let right = self.parse_expression_prec(1)?;
+            let span = expr.span().merge(right.span());
+            expr = Expression::Binary(BinaryExpr {
+                id: self.next_id(),
+                span,
+                op: BinaryOp::Comma,
+                left: Box::new(expr),
+                right: Box::new(right),
+            });
+        }
+        Ok(expr)
     }
 
     fn assign_default_initializer_name(initializer: &mut Expression, binding_name: &str) {
@@ -2610,7 +2631,7 @@ impl Parser {
             self.advance();
             let then_expr = self.parse_expression_prec(1)?;
             self.expect(TokenType::Colon)?;
-            let else_expr = self.parse_expression_prec(0)?;
+            let else_expr = self.parse_expression_prec(1)?;
             let span = left.span().merge(else_expr.span());
             left = Expression::Conditional(ConditionalExpr {
                 id: self.next_id(),
@@ -2648,7 +2669,7 @@ impl Parser {
                 Some(TokenType::BitwiseOr) => BinaryOp::BitwiseOr,
                 Some(TokenType::BitwiseXor) => BinaryOp::BitwiseXor,
                 Some(TokenType::Instanceof) => BinaryOp::Instanceof,
-                Some(TokenType::In) => BinaryOp::In,
+                Some(TokenType::In) if !self.no_in => BinaryOp::In,
                 Some(TokenType::Assign) => {
                     self.end_recursion();
                     let left_span = left.span();
@@ -2982,7 +3003,7 @@ impl Parser {
             self.advance();
             let then_expr = self.parse_expression_prec(1)?;
             self.expect(TokenType::Colon)?;
-            let else_expr = self.parse_expression_prec(0)?;
+            let else_expr = self.parse_expression_prec(1)?;
             let span = left.span().merge(else_expr.span());
             left = Expression::Conditional(ConditionalExpr {
                 id: self.next_id(),
@@ -3617,7 +3638,10 @@ impl Parser {
                     return Ok(arrow_expr);
                 }
                 self.advance();
-                let expr = self.parse_expression()?;
+                let no_in = std::mem::replace(&mut self.no_in, false);
+                let expr = self.parse_expression();
+                self.no_in = no_in;
+                let expr = expr?;
                 let end_tok = self.expect(TokenType::RightParen)?;
                 let span = start_span.merge(end_tok.span);
                 (expr, span)
@@ -3941,6 +3965,12 @@ mod tests {
             assert!(matches!(&f.params[0], crate::frontend::ast::Param::Ident(n) if n == "x"));
             assert!(matches!(&f.params[1], crate::frontend::ast::Param::Default(n, _) if n == "y"));
         }
+    }
+
+    #[test]
+    fn parse_comma_after_assignment() {
+        let script = parse_ok("function f() { var a, b; (a = 1, b = 2); a = 3, b = 4; }");
+        assert_eq!(script.body.len(), 1);
     }
 
     #[test]
