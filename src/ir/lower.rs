@@ -2384,8 +2384,8 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 terminator: HirTerminator::Jump { target: 0 },
             });
 
-            const FOR_UPDATE_PLACEHOLDER: HirBlockId = u32::MAX - 1;
-            const FOR_EXIT_PLACEHOLDER: HirBlockId = u32::MAX - 2;
+            let update_placeholder: HirBlockId = u32::MAX - (ctx.blocks.len() as u32 * 2);
+            let exit_placeholder: HirBlockId = update_placeholder - 1;
 
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
 
@@ -2405,15 +2405,15 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Branch {
                 cond: cond_slot,
                 then_block: body_id,
-                else_block: FOR_EXIT_PLACEHOLDER,
+                else_block: exit_placeholder,
             };
 
-            loop_stack_push(ctx, FOR_UPDATE_PLACEHOLDER, FOR_EXIT_PLACEHOLDER);
+            loop_stack_push(ctx, update_placeholder, exit_placeholder);
             let loop_label = ctx.current_loop_label.take();
             if let Some(label) = loop_label.as_ref() {
                 ctx.label_map.insert(
                     label.clone(),
-                    (FOR_UPDATE_PLACEHOLDER, FOR_EXIT_PLACEHOLDER),
+                    (update_placeholder, exit_placeholder),
                 );
             }
             ctx.current_block = body_id as usize;
@@ -2421,7 +2421,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             loop_stack_pop(ctx);
             if !body_exits {
                 ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
-                    target: FOR_UPDATE_PLACEHOLDER,
+                    target: update_placeholder,
                 };
             } else {
                 ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
@@ -2452,14 +2452,14 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             for block in ctx.blocks.iter_mut().skip(patch_start) {
                 match &mut block.terminator {
                     HirTerminator::Jump { target } => {
-                        if *target == FOR_UPDATE_PLACEHOLDER {
+                        if *target == update_placeholder {
                             *target = update_id;
-                        } else if *target == FOR_EXIT_PLACEHOLDER {
+                        } else if *target == exit_placeholder {
                             *target = exit_id;
                         }
                     }
                     HirTerminator::Branch { else_block, .. } => {
-                        if *else_block == FOR_EXIT_PLACEHOLDER {
+                        if *else_block == exit_placeholder {
                             *else_block = exit_id;
                         }
                     }
@@ -2470,10 +2470,10 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             if let Some(label) = loop_label
                 && let Some((cont, exit)) = ctx.label_map.get_mut(&label)
             {
-                if *cont == FOR_UPDATE_PLACEHOLDER {
+                if *cont == update_placeholder {
                     *cont = update_id;
                 }
-                if *exit == FOR_EXIT_PLACEHOLDER {
+                if *exit == exit_placeholder {
                     *exit = exit_id;
                 }
             }
