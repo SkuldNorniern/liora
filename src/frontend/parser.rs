@@ -2314,7 +2314,17 @@ impl Parser {
         let start_span = self.expect(TokenType::Const)?.span;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
-        self.optional(TokenType::Semicolon);
+        if !self.optional(TokenType::Semicolon)
+            && let Some(next) = self.current()
+            && next.token_type != TokenType::RightBrace
+            && declarations.last().is_some_and(|d| d.span.end.line == next.span.start.line)
+        {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: "expected semicolon or line terminator after const declaration".to_string(),
+                span: Some(next.span),
+            });
+        }
         let span = declarations
             .last()
             .map(|d| start_span.merge(d.span))
