@@ -485,7 +485,7 @@ impl Parser {
             });
         }
 
-        if matches!(&token.token_type, TokenType::Identifier)
+        if matches!(&token.token_type, TokenType::Identifier | TokenType::Await | TokenType::Yield | TokenType::Async)
             && matches!(self.peek(), Some(TokenType::Colon))
         {
             return self.parse_labeled_statement();
@@ -529,16 +529,21 @@ impl Parser {
     }
 
     fn parse_labeled_statement(&mut self) -> Result<Statement, ParseError> {
-        let label_tok = self.expect(TokenType::Identifier)?;
-        let label = label_tok.lexeme.clone();
+        let (label, start_span) = self.expect_binding_identifier()?;
         if self.async_depth > 0 && label == "await" {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
                 message: "await is reserved in async functions".to_string(),
-                span: Some(label_tok.span),
+                span: Some(start_span),
             });
         }
-        let start_span = label_tok.span;
+        if self.generator_depth > 0 && label == "yield" {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: "yield is reserved in generator functions".to_string(),
+                span: Some(start_span),
+            });
+        }
         self.expect(TokenType::Colon)?;
         let body = Box::new(self.parse_statement()?);
         let span = start_span.merge(body.span());

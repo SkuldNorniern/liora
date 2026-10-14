@@ -144,7 +144,7 @@ fn is_forbidden_single_statement_declaration(
 ) -> bool {
     match stmt {
         Statement::LetDecl(_) | Statement::ConstDecl(_) | Statement::ClassDecl(_) => true,
-        Statement::FunctionDecl(_) => !allow_function_declaration,
+        Statement::FunctionDecl(f) => !allow_function_declaration || f.is_async || f.is_generator,
         Statement::Labeled(l) => {
             is_forbidden_single_statement_declaration(&l.body, allow_function_declaration)
         }
@@ -404,6 +404,13 @@ fn check_statement(
         }
         Statement::Labeled(l) => {
             check_single_statement_context(&l.body, !ctx.strict, errors);
+            if ctx.strict && matches!(l.label.as_str(), "yield" | "let" | "implements" | "interface" | "package" | "private" | "protected" | "public" | "static") {
+                errors.push(EarlyError {
+                    code: ErrorCode::EarlyStrictReserved,
+                    message: format!("'{}' may not be used as a label in strict mode", l.label),
+                    span: l.span,
+                });
+            }
             let mut new_ctx = ctx.clone();
             new_ctx.break_labels.push(l.label.clone());
             if is_iteration(&l.body) {
@@ -1017,6 +1024,16 @@ mod tests {
         assert!(parse_and_check("a: { for (;;) { break a; } }").is_ok());
         assert!(parse_and_check("a: { continue a; }").is_err());
         assert!(parse_and_check("a: {} break a;").is_err());
+    }
+
+    #[test]
+    fn check_label_identifier_and_function_restrictions() {
+        assert!(parse_and_check("await: 1; yield: 1;").is_ok());
+        assert!(parse_and_check("'use strict'; yield: 1;").is_err());
+        assert!(parse_and_check("'use strict'; y\\u0069eld: 1;").is_err());
+        assert!(parse_and_check("a: function* f() {}").is_err());
+        assert!(parse_and_check("a: async function f() {}").is_err());
+        assert!(parse_and_check("a: function f() {}").is_ok());
     }
 
     #[test]
