@@ -158,8 +158,8 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
         Value::Bool(b) => *b,
         Value::Int(n) => *n != 0,
         Value::Number(n) => *n != 0.0 && !n.is_nan(),
-        Value::String(_)
-        | Value::Symbol(_)
+        Value::String(s) => !s.is_empty(),
+        Value::Symbol(_)
         | Value::BigInt(_)
         | Value::Object(_)
         | Value::Array(_)

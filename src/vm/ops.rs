@@ -4,13 +4,7 @@ use std::cmp::Ordering;
 
 #[inline(always)]
 pub(crate) fn is_truthy(v: &Value) -> bool {
-    match v {
-        Value::Undefined | Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Int(n) => *n != 0,
-        Value::Number(n) => *n != 0.0 && !n.is_nan(),
-        _ => true,
-    }
+    builtins::is_truthy(v)
 }
 
 #[inline(always)]

@@ -173,6 +173,12 @@ mod tests {
     }
 
     #[test]
+    fn empty_strings_are_false_in_branches_and_loops() {
+        let out = run(&["var n = 0; for (; ''; ) { n++; break; } if ('') n++; console.log(n, Boolean(''), !'', Boolean('0'));"]);
+        assert_eq!(out, ["0 false true true"]);
+    }
+
+    #[test]
     fn unary_minus_preserves_signed_zero() {
         let out = run(&["var z = 0; console.log(Object.is(-0, 0), Object.is(-z, -0), 1 / -z === -Infinity, Object.is(-(-0), 0));"]);
         assert_eq!(out, ["false true true true"]);
