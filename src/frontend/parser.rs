@@ -4506,8 +4506,9 @@ mod tests {
     }
 
     #[test]
-    fn parse_error_const_requires_semicolon() {
-        let err = parse_err("function f() { const x = 1 }");
+    fn parse_const_automatic_semicolon_insertion() {
+        assert!(Parser::new("function f() { const x = 1 }").parse().is_ok());
+        let err = parse_err("function f() { const x = 1 const y = 2; }");
         assert!(err.code.as_str().contains("PARSE"));
     }
 
