@@ -173,6 +173,17 @@ mod tests {
     }
 
     #[test]
+    fn labeled_blocks_exit_without_running_the_tail() {
+        let out = run(&[
+            "function count() { var n = 0; a: { for (var i = 0; i < 3; i++) { n++; if (i === 1) break a; } n = 99; } return n; } console.log(count());",
+            "function f() { outer: { inner: { break outer; } return 99; } return 7; } console.log(f());",
+            "function g() { a: { return 42; } return 99; } console.log(g());",
+            "a: { break a; } a: { console.log(3); break a; console.log(99); }",
+        ]);
+        assert_eq!(out, ["2", "7", "42", "3"]);
+    }
+
+    #[test]
     fn scripts_share_declarations() {
         let out = run(&[
             "var count = 1; function bump() { count = count + 1; return count; }",

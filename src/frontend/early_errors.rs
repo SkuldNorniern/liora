@@ -405,11 +405,9 @@ fn check_statement(
         Statement::Labeled(l) => {
             check_single_statement_context(&l.body, !ctx.strict, errors);
             let mut new_ctx = ctx.clone();
+            new_ctx.break_labels.push(l.label.clone());
             if is_iteration(&l.body) {
                 new_ctx.iter_labels.push(l.label.clone());
-                new_ctx.break_labels.push(l.label.clone());
-            } else if matches!(l.body.as_ref(), Statement::Switch(_)) {
-                new_ctx.break_labels.push(l.label.clone());
             }
             check_statement(&l.body, scope, &new_ctx, errors);
         }
@@ -1012,6 +1010,13 @@ mod tests {
         assert!(r.is_err());
         let errs = r.unwrap_err();
         assert!(errs.iter().any(|e| e.message.contains("unknown label")));
+    }
+
+    #[test]
+    fn check_break_with_block_label() {
+        assert!(parse_and_check("a: { for (;;) { break a; } }").is_ok());
+        assert!(parse_and_check("a: { continue a; }").is_err());
+        assert!(parse_and_check("a: {} break a;").is_err());
     }
 
     #[test]

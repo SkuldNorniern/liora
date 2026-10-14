@@ -1725,6 +1725,28 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             let is_switch = matches!(l.body.as_ref(), Statement::Switch(_));
             if is_loop || is_switch {
                 ctx.current_loop_label = Some(l.label.clone());
+            } else {
+                let exit_id = ctx.blocks.len() as HirBlockId;
+                ctx.blocks.push(HirBlock {
+                    id: exit_id,
+                    ops: Vec::new(),
+                    terminator: HirTerminator::Return { span: l.span },
+                });
+                let previous = ctx.label_map.insert(l.label.clone(), (exit_id, exit_id));
+                let hit = compile_statement(&l.body, ctx)?;
+                if !hit {
+                    ctx.blocks[ctx.current_block].terminator =
+                        HirTerminator::Jump { target: exit_id };
+                } else {
+                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                }
+                if let Some(previous) = previous {
+                    ctx.label_map.insert(l.label.clone(), previous);
+                } else {
+                    ctx.label_map.remove(&l.label);
+                }
+                ctx.current_block = exit_id as usize;
+                return Ok(false);
             }
             let hit = compile_statement(&l.body, ctx)?;
             if is_loop || is_switch {
