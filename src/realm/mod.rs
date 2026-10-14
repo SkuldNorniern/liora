@@ -173,6 +173,12 @@ mod tests {
     }
 
     #[test]
+    fn number_constants_include_infinities_and_smallest_subnormal() {
+        let out = run(&["console.log(Number.POSITIVE_INFINITY === Infinity, Number.NEGATIVE_INFINITY === -Infinity, Number.isNaN(Number.NaN), Number.MIN_VALUE > 0, Number.MIN_VALUE / 2 === 0, Number.MAX_VALUE > 1);"]);
+        assert_eq!(out, ["true true true true true true"]);
+    }
+
+    #[test]
     fn empty_strings_are_false_in_branches_and_loops() {
         let out = run(&["var n = 0; for (; ''; ) { n++; break; } if ('') n++; console.log(n, Boolean(''), !'', Boolean('0'));"]);
         assert_eq!(out, ["0 false true true"]);

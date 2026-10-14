@@ -438,6 +438,11 @@ impl Heap {
         let num_id = self.alloc_object();
         self.set_prop(num_id, "__call__", Value::Builtin(b("Type", "Number")));
         self.set_prop(num_id, "EPSILON", Value::Number(2.0_f64.powi(-52)));
+        self.set_prop(num_id, "NaN", Value::Number(f64::NAN));
+        self.set_prop(num_id, "POSITIVE_INFINITY", Value::Number(f64::INFINITY));
+        self.set_prop(num_id, "NEGATIVE_INFINITY", Value::Number(f64::NEG_INFINITY));
+        self.set_prop(num_id, "MAX_VALUE", Value::Number(f64::MAX));
+        self.set_prop(num_id, "MIN_VALUE", Value::Number(f64::from_bits(1)));
         self.set_prop(
             num_id,
             "MIN_SAFE_INTEGER",
