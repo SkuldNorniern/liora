@@ -173,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn global_for_update_preserves_expression_control_flow() {
+        let out = run(&[
+            "var i = 0; var n = 0; for (; i < 3; i++) { n++; } console.log(i, n);",
+            "i = 0; n = 0; for (; i < 3; i++) { if (i === 1) continue; n++; } console.log(i, n);",
+            "i = 0; a: { for (; i < 3; i++) { if (i === 1) break a; } i = 99; } console.log(i);",
+        ]);
+        assert_eq!(out, ["3 3", "3 2", "1"]);
+    }
+
+    #[test]
     fn labeled_blocks_exit_without_running_the_tail() {
         let out = run(&[
             "function count() { var n = 0; a: { for (var i = 0; i < 3; i++) { n++; if (i === 1) break a; } n = 99; } return n; } console.log(count());",

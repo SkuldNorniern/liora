@@ -2440,7 +2440,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                     .ops
                     .push(HirOp::Pop { span: f.span });
             }
-            ctx.blocks[update_id as usize].terminator = HirTerminator::Jump { target: loop_id };
+            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
 
             ctx.blocks.push(HirBlock {
                 id: ctx.blocks.len() as HirBlockId,
