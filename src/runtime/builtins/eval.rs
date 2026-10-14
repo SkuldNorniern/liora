@@ -1,7 +1,7 @@
 //! eval(x) - Execute code string in global scope. Minimal implementation for test262.
 use super::BuiltinContext;
 use crate::frontend::{Parser, check_early_errors};
-use crate::ir::{hir_to_bytecode, script_to_hir};
+use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, Program, interpret_program_with_heap};
 use std::collections::HashMap;
@@ -57,6 +57,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     }
 
     let mut eval_function_map: HashMap<usize, usize> = HashMap::new();
+    let dynamic_start = ctx.heap.dynamic_chunks.len();
 
     let run_result = (|| {
         for (index, function) in funcs.iter().enumerate() {
@@ -103,6 +104,18 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             Err(e) => Err(super::BuiltinError::Throw(Value::String(e.to_string()))),
         }
     })();
+
+    // Escaped functions execute after this eval program has gone away.
+    // Their constants must refer to the heap's persistent function table.
+    for chunk in &mut ctx.heap.dynamic_chunks[dynamic_start..] {
+        for constant in &mut chunk.constants {
+            if let ConstEntry::Function(index) = constant
+                && let Some(dynamic_index) = eval_function_map.get(index)
+            {
+                *constant = ConstEntry::DynamicFunction(*dynamic_index);
+            }
+        }
+    }
 
     let mut updated_scope_bindings: Vec<(String, Value)> =
         Vec::with_capacity(eval_scope_bindings.len());
@@ -155,5 +168,21 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 1);
+    }
+
+    #[test]
+    fn escaped_eval_function_keeps_nested_function_references() {
+        let result = crate::driver::Driver::run(
+            "function main() { var ref; eval('function f() { function helper() { return 7; } return helper(); } ref = f;'); return ref(); }",
+        ).expect("run");
+        assert_eq!(result, 7);
+    }
+
+    #[test]
+    fn escaped_eval_closure_keeps_its_captures() {
+        let result = crate::driver::Driver::run(
+            "function main() { var ref; eval('function make() { var x = 9; return function() { return x; }; } ref = make();'); return ref(); }",
+        ).expect("run");
+        assert_eq!(result, 9);
     }
 }

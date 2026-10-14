@@ -1028,11 +1028,16 @@ pub fn interpret_program_with_heap_and_entry(
                 pc += 1;
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.get_global(name),
-                    ConstEntry::Function(func_idx) => {
-                        let callee_chunk = resolve_static_function_chunk(program, heap, *func_idx)
+                    ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
+                        let dynamic = matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
+                        let callee_chunk = if dynamic {
+                            heap.dynamic_chunks.get(*func_idx)
+                        } else {
+                            resolve_static_function_chunk(program, heap, *func_idx)
+                        }
                             .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            Value::Function(*func_idx)
+                            if dynamic { Value::DynamicFunction(*func_idx) } else { Value::Function(*func_idx) }
                         } else {
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -1089,11 +1094,16 @@ pub fn interpret_program_with_heap_and_entry(
                 pc += 2;
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.get_global(name),
-                    ConstEntry::Function(func_idx) => {
-                        let callee_chunk = resolve_static_function_chunk(program, heap, *func_idx)
+                    ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
+                        let dynamic = matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
+                        let callee_chunk = if dynamic {
+                            heap.dynamic_chunks.get(*func_idx)
+                        } else {
+                            resolve_static_function_chunk(program, heap, *func_idx)
+                        }
                             .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            Value::Function(*func_idx)
+                            if dynamic { Value::DynamicFunction(*func_idx) } else { Value::Function(*func_idx) }
                         } else {
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -3318,6 +3328,7 @@ impl ConstEntry {
             ConstEntry::Null => Value::Null,
             ConstEntry::Undefined => Value::Undefined,
             ConstEntry::Function(i) => Value::Function(*i),
+            ConstEntry::DynamicFunction(i) => Value::DynamicFunction(*i),
             ConstEntry::Global(_) => Value::Undefined,
         }
     }

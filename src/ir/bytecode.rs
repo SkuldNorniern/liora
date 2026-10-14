@@ -32,6 +32,7 @@ pub enum ConstEntry {
     Null,
     Undefined,
     Function(usize),
+    DynamicFunction(usize),
     Global(String),
 }
 
