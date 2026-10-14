@@ -504,7 +504,7 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
         let (base_prelude, strict_includes_ok) = if use_harness {
             build_prelude(test262_root, meta.as_ref())
         } else {
-            (String::new(), true)
+            (load_harness(None), true)
         };
         if use_harness && !strict_includes_ok {
             return TestResult {

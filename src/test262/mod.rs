@@ -89,6 +89,12 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    fn external_root() -> std::path::PathBuf {
+        std::env::var_os("TEST262_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("asset/test262"))
+    }
+
     #[test]
     fn allowlist_parse() {
         let p = Path::new("test262/allowlist.txt");
@@ -194,7 +200,7 @@ mod tests {
     fn run_property_helper_verify_defined() {
         let result = run_test(
             Path::new("test/corpus/verify-property-defined.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert_eq!(
             result.status,
@@ -210,7 +216,7 @@ mod tests {
     fn run_property_helper_length() {
         let result = run_test(
             Path::new("test/annexB/built-ins/Date/prototype/getYear/length.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert_eq!(
             result.status,
@@ -233,10 +239,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_temporal_plain_time_from_year_zero_no_undefined_arg() {
         let result = run_test(
             Path::new("test/built-ins/Temporal/PlainTime/from/year-zero.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -250,10 +257,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_init_fn_name_cover() {
         let result = run_test(
             Path::new("test/language/statements/for-of/dstr/obj-prop-elem-init-fn-name-cover.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -267,10 +275,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_init_fn_name_fn() {
         let result = run_test(
             Path::new("test/language/statements/for-of/dstr/obj-prop-elem-init-fn-name-fn.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -284,10 +293,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_init_fn_name_gen() {
         let result = run_test(
             Path::new("test/language/statements/for-of/dstr/obj-prop-elem-init-fn-name-gen.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -301,10 +311,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_init_in_parses() {
         let result = run_test(
             Path::new("test/language/statements/for-of/dstr/obj-prop-elem-init-in.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -318,10 +329,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_init_let_parses() {
         let result = run_test(
             Path::new("test/language/statements/for-of/dstr/obj-prop-elem-init-let.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -335,12 +347,13 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_for_of_dstr_obj_prop_elem_target_yield_ident_valid() {
         let result = run_test(
             Path::new(
                 "test/language/statements/for-of/dstr/obj-prop-elem-target-yield-ident-valid.js",
             ),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert_eq!(
             result.status,
@@ -351,10 +364,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_spidermonkey_strict_shell_include_exposes_helpers() {
         let result = run_test(
             Path::new("test/staging/sm/strict/eval-variable-environment.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result.message.as_deref().map_or(true, |msg| !msg
@@ -366,10 +380,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_property_helper_is_same_value_is_resolved() {
         let result = run_test(
             Path::new("test/annexB/built-ins/String/prototype/anchor/prop-desc.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result.message.as_deref().map_or(true, |msg| !msg
@@ -381,10 +396,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_escape_global_is_resolved() {
         let result = run_test(
             Path::new("test/annexB/built-ins/escape/empty-string.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -398,10 +414,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_property_helper_internal_functions_are_visible() {
         let result = run_test(
             Path::new("test/annexB/built-ins/String/prototype/anchor/length.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result.message.as_deref().map_or(true, |msg| !msg
@@ -413,12 +430,13 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_typed_array_constructors_are_bound() {
         let result = run_test(
             Path::new(
                 "test/annexB/built-ins/TypedArrayConstructors/from/iterator-method-emulates-undefined.js",
             ),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result.message.as_deref().map_or(true, |msg| {
@@ -434,10 +452,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_eval_error_global_is_resolved() {
         let result = run_test(
             Path::new("test/built-ins/Error/isError/errors.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result
@@ -451,10 +470,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_aggregate_error_global_is_resolved() {
         let result = run_test(
             Path::new("test/built-ins/AggregateError/length.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert!(
             result.message.as_deref().map_or(true, |msg| !msg
@@ -466,10 +486,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_bigint_typedarray_feature_is_not_skipped_when_globals_exist() {
         let result = run_test(
             Path::new("test/built-ins/TypedArray/prototype/copyWithin/BigInt/return-this.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert_ne!(
             result.status,
@@ -483,7 +504,7 @@ mod tests {
     fn run_async_done_passes() {
         let result = run_test(
             Path::new("tests/test262/corpus/async-done-pass.js"),
-            Some(Path::new("asset/test262")),
+            Some(Path::new("tests/test262")),
         );
         assert_eq!(
             result.status,
@@ -498,7 +519,7 @@ mod tests {
     fn run_async_done_with_error_fails() {
         let result = run_test(
             Path::new("tests/test262/corpus/async-done-fail.js"),
-            Some(Path::new("asset/test262")),
+            Some(Path::new("tests/test262")),
         );
         assert_eq!(
             result.status,
@@ -513,7 +534,7 @@ mod tests {
     fn run_async_without_done_fails() {
         let result = run_test(
             Path::new("tests/test262/corpus/async-no-done.js"),
-            Some(Path::new("asset/test262")),
+            Some(Path::new("tests/test262")),
         );
         assert_eq!(
             result.status,
@@ -525,10 +546,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_escape_argument_bigint() {
         let result = run_test(
             Path::new("test/annexB/built-ins/escape/argument_bigint.js"),
-            Some(Path::new("asset/test262")),
+            Some(&external_root()),
         );
         assert_eq!(
             result.status,
