@@ -1,6 +1,7 @@
 //! eval(x) - Execute code string in global scope. Minimal implementation for test262.
 use super::BuiltinContext;
 use crate::frontend::{Parser, check_early_errors};
+use crate::frontend::ast::{Statement, ReturnStmt};
 use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, Program, interpret_program_with_heap};
@@ -8,12 +9,12 @@ use std::collections::HashMap;
 
 pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let code = match args.first() {
-        None | Some(Value::Undefined) | Some(Value::Null) => return Ok(Value::Undefined),
+        None => return Ok(Value::Undefined),
         Some(Value::String(s)) => s.clone(),
-        Some(v) => super::to_prop_key(v),
+        Some(v) => return Ok(v.clone()),
     };
     let wrapped = format!("function main() {{\n{}\n}}\n", code);
-    let script = match Parser::new(&wrapped).parse() {
+    let mut script = match Parser::new(&wrapped).parse() {
         Ok(s) => s,
         Err(_) => {
             return Err(super::BuiltinError::Throw(Value::String(
@@ -25,6 +26,17 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         return Err(super::BuiltinError::Throw(Value::String(
             "SyntaxError: Invalid eval code".to_string(),
         )));
+    }
+    if let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
+        && let Statement::Block(body) = main.body.as_mut()
+        && let Some(last) = body.body.last_mut()
+        && let Statement::Expression(expr) = last
+    {
+        *last = Statement::Return(ReturnStmt {
+            id: expr.id,
+            span: expr.span,
+            argument: Some(expr.expression.clone()),
+        });
     }
     let funcs = match script_to_hir(&script) {
         Ok(f) => f,
@@ -117,6 +129,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         }
     }
 
+
     let mut updated_scope_bindings: Vec<(String, Value)> =
         Vec::with_capacity(eval_scope_bindings.len());
     for (name, _) in &eval_scope_bindings {
@@ -144,6 +157,14 @@ fn convert_eval_function_value(value: Value, eval_function_map: &HashMap<usize, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn eval_returns_final_expression_and_preserves_non_strings() {
+        let result = crate::driver::Driver::run(
+            "function main() { var object = {}; if (eval(object) !== object || eval(null) !== null || eval(7) !== 7) return 99; return eval('var x = 2; x + 3;'); }",
+        ).expect("run");
+        assert_eq!(result, 5);
+    }
+
     #[test]
     fn direct_eval_assignment_writes_back_local_binding() {
         let result =
