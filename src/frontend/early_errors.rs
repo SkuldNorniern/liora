@@ -1034,6 +1034,9 @@ mod tests {
         assert!(parse_and_check("a: function* f() {}").is_err());
         assert!(parse_and_check("a: async function f() {}").is_err());
         assert!(parse_and_check("a: function f() {}").is_ok());
+        assert!(parse_and_check("if (false) { a: let\n{} }").is_ok());
+        assert!(parse_and_check("if (false) { a: let\nx = 1; }").is_ok());
+        assert!(parse_and_check("a: let x = 1;").is_err());
     }
 
     #[test]

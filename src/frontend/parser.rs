@@ -545,7 +545,26 @@ impl Parser {
             });
         }
         self.expect(TokenType::Colon)?;
-        let body = Box::new(self.parse_statement()?);
+        let body = if self.current().is_some_and(|token| token.token_type == TokenType::Let)
+            && self.tokens.get(self.pos + 1).is_some_and(|next| {
+                next.token_type != TokenType::LeftBracket
+                    && self.current().is_some_and(|token| token.span.end.line < next.span.start.line)
+            })
+        {
+            let token = self.current().cloned().expect("current let token");
+            self.advance();
+            Box::new(Statement::Expression(ExpressionStmt {
+                id: self.next_id(),
+                span: token.span,
+                expression: Box::new(Expression::Identifier(IdentifierExpr {
+                    id: self.next_id(),
+                    span: token.span,
+                    name: "let".to_string(),
+                })),
+            }))
+        } else {
+            Box::new(self.parse_statement()?)
+        };
         let span = start_span.merge(body.span());
         Ok(Statement::Labeled(LabeledStmt {
             id: self.next_id(),
