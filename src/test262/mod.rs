@@ -196,10 +196,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // verifyProperty assertions fail; needs getOwnPropertyDescriptor/defineProperty fixes
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_property_helper_verify_defined() {
         let result = run_test(
-            Path::new("test/corpus/verify-property-defined.js"),
+            Path::new("tests/test262/corpus/verify-property-defined.js"),
             Some(&external_root()),
         );
         assert_eq!(
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // verifyProperty assertions fail; needs getOwnPropertyDescriptor/defineProperty fixes
+    #[ignore = "requires TEST262_ROOT or asset/test262"]
     fn run_property_helper_length() {
         let result = run_test(
             Path::new("test/annexB/built-ins/Date/prototype/getYear/length.js"),
