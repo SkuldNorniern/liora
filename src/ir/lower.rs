@@ -6876,13 +6876,13 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     return Ok(());
                 }
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                    value: HirConst::Int(0),
+                    value: HirConst::Float(-1.0),
                     span: e.span,
                 });
                 compile_expression(&e.argument, ctx)?;
                 ctx.blocks[ctx.current_block]
                     .ops
-                    .push(HirOp::Sub { span: e.span });
+                    .push(HirOp::Mul { span: e.span });
             }
             UnaryOp::LogicalNot => {
                 compile_expression(&e.argument, ctx)?;

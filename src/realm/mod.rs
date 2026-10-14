@@ -173,6 +173,12 @@ mod tests {
     }
 
     #[test]
+    fn unary_minus_preserves_signed_zero() {
+        let out = run(&["var z = 0; console.log(Object.is(-0, 0), Object.is(-z, -0), 1 / -z === -Infinity, Object.is(-(-0), 0));"]);
+        assert_eq!(out, ["false true true true"]);
+    }
+
+    #[test]
     fn global_for_update_preserves_expression_control_flow() {
         let out = run(&[
             "var i = 0; var n = 0; for (; i < 3; i++) { n++; } console.log(i, n);",

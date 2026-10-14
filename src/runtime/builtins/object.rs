@@ -390,8 +390,12 @@ fn same_value(a: &Value, b: &Value) -> bool {
             x == y
         }
         (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Int(x), Value::Number(y)) => (*x as f64) == *y && !y.is_nan(),
-        (Value::Number(x), Value::Int(y)) => *x == (*y as f64) && !x.is_nan(),
+        (Value::Int(x), Value::Number(y)) => {
+            (*x as f64) == *y && !y.is_nan() && (*x != 0 || y.is_sign_positive())
+        }
+        (Value::Number(x), Value::Int(y)) => {
+            *x == (*y as f64) && !x.is_nan() && (*y != 0 || x.is_sign_positive())
+        }
         _ => a == b,
     }
 }
