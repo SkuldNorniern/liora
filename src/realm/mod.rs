@@ -173,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn labeled_switch_breaks_and_global_case_expressions() {
+        let out = run(&[
+            "var key = 'object'; var other = 'function'; var n = 0; a: switch(key) { case 'object': n = 1; break a; case other: n = 2; break a; default: n = 3; } console.log(n);",
+            "key = 'function'; a: switch(key) { case other: n = 4; break a; default: n = 5; } console.log(n);",
+            "key = 'missing'; a: switch(key) { case other: n = 6; break a; default: n = 7; } console.log(n);",
+        ]);
+        assert_eq!(out, ["1", "4", "7"]);
+    }
+
+    #[test]
     fn number_constants_include_infinities_and_smallest_subnormal() {
         let out = run(&["console.log(Number.POSITIVE_INFINITY === Infinity, Number.NEGATIVE_INFINITY === -Infinity, Number.isNaN(Number.NaN), Number.MIN_VALUE > 0, Number.MIN_VALUE / 2 === 0, Number.MAX_VALUE > 1);"]);
         assert_eq!(out, ["true true true true true true"]);

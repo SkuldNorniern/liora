@@ -2750,6 +2750,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 span: s.span,
             });
 
+            let dispatch_block = ctx.current_block;
             let exit_id = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock {
                 id: exit_id,
@@ -2795,20 +2796,21 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
 
                 let cond_slot = ctx.next_slot;
                 ctx.next_slot += 1;
-                let check_block_idx = ctx.blocks.len() - 1;
+                ctx.current_block = check_id as usize;
+                let check_block_idx = ctx.current_block;
                 ctx.blocks[check_block_idx].ops.push(HirOp::LoadLocal {
                     id: disc_slot,
                     span: case.span,
                 });
                 compile_expression(case.test.as_ref().unwrap(), ctx)?;
-                ctx.blocks[check_block_idx]
+                ctx.blocks[ctx.current_block]
                     .ops
                     .push(HirOp::StrictEq { span: case.span });
-                ctx.blocks[check_block_idx].ops.push(HirOp::StoreLocal {
+                ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
                     id: cond_slot,
                     span: case.span,
                 });
-                ctx.blocks[check_block_idx].terminator = HirTerminator::Branch {
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Branch {
                     cond: cond_slot,
                     then_block: body_block_ids[*i],
                     else_block: next_else,
@@ -2820,10 +2822,13 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 }
             }
 
-            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
+            ctx.blocks[dispatch_block].terminator = HirTerminator::Jump {
                 target: entry_block,
             };
 
+            if let Some(label) = ctx.current_loop_label.take() {
+                ctx.label_map.insert(label, (exit_id, exit_id));
+            }
             ctx.switch_break_stack.push(exit_id);
             for (i, case) in s.cases.iter().enumerate() {
                 let next_id = if i + 1 < s.cases.len() {
@@ -2846,9 +2851,6 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             }
             ctx.switch_break_stack.pop();
 
-            if let Some(label) = ctx.current_loop_label.take() {
-                ctx.label_map.insert(label, (exit_id, exit_id));
-            }
             ctx.current_block = exit_id as usize;
         }
         Statement::Break(b) => {
