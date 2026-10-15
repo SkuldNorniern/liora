@@ -52,6 +52,12 @@ impl Realm {
         self.instruction_limit = limit;
     }
 
+    /// Interrupts bytecode execution, including nested eval, when set true.
+    /// Parsing, compilation and native builtin work are not preempted.
+    pub fn set_interrupt_flag(&mut self, flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {
+        self.heap.interrupt = flag;
+    }
+
     /// The global object, for hosts that add their own names to it.
     pub fn global(&self) -> Value {
         Value::Object(self.heap.global_object())
@@ -73,6 +79,9 @@ impl Realm {
         host: &H,
         source: &str,
     ) -> Result<(), DriverError> {
+        if self.heap.interrupt.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(crate::vm::VmError::Cancelled.into());
+        }
         let wrapped = wrap_classic_script(source);
         let mut script = Driver::ast(&wrapped)?;
         let names = script_body(&mut script.body)
@@ -180,6 +189,29 @@ mod tests {
             realm.run_script(&host, script).expect("script runs");
         }
         lines.take()
+    }
+
+    #[test]
+    fn host_can_interrupt_nested_eval_and_resume_the_realm() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        let flag = Arc::new(AtomicBool::new(true));
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.set_interrupt_flag(Some(flag.clone()));
+        assert!(realm.run_script(&host, "var interrupted = 1;").unwrap_err().to_string().contains("execution cancelled"));
+        assert_eq!(realm.get_global("interrupted"), Value::Undefined);
+        flag.store(false, Ordering::Relaxed);
+        realm.set_instruction_limit(Some(20_000_000));
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            flag.store(true, Ordering::Relaxed);
+        });
+        let result = realm.run_script(&host, "try { eval('while (true) {}'); } catch (e) {} while (true) {}");
+        worker.join().unwrap();
+        assert!(result.unwrap_err().to_string().contains("execution cancelled"));
+        realm.set_interrupt_flag(None);
+        realm.run_script(&host, "var answer = 42;").unwrap();
+        assert_eq!(realm.get_global("answer").to_i64(), 42);
     }
 
     #[test]

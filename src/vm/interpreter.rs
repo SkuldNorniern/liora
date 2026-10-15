@@ -938,7 +938,7 @@ pub fn interpret_program_with_heap_and_entry(
         getprop_cache: GetPropCache::new(),
         tiering: JitTiering::new(
             program.chunks.len(),
-            enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none(),
+            enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none() && heap.interrupt.is_none(),
         ),
         next_frame_id: 1,
         promise_chain_targets: HashMap::new(),
@@ -978,8 +978,8 @@ pub fn interpret_program_with_heap_and_entry(
 
         loop_counter = loop_counter.wrapping_add(1);
         if (loop_counter & CHECK_INTERVAL_MASK) == 0 {
-            if let Some(c) = cancel
-                && c.load(Ordering::Relaxed)
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                || heap.interrupt.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed))
             {
                 return Err(VmError::Cancelled);
             }

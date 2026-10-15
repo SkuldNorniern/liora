@@ -30,6 +30,7 @@ struct HeapObject {
 pub struct Heap {
     /// Shared by nested interpreter entries (eval and Function constructors).
     pub(crate) remaining_steps: Option<u64>,
+    pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
@@ -62,6 +63,7 @@ impl Default for Heap {
     fn default() -> Self {
         let mut heap = Self {
             remaining_steps: None,
+            interrupt: None,
             objects: Vec::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
