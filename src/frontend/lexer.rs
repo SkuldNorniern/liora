@@ -559,6 +559,19 @@ impl Lexer<'_> {
         )
     }
 
+    /// Re-scan with the regexp lexical goal selected by the parser. A closing
+    /// brace/paren alone cannot distinguish a statement from an expression.
+    pub(crate) fn regex_tail(source: &str, start: Position) -> Vec<Token> {
+        let mut lexer = Self::new(source.to_string());
+        lexer.position = start;
+        lexer.current_char = source[start.byte_offset..].chars().next();
+        let first = lexer.scan_regex_literal();
+        lexer.prev_token_type = Some(first.token_type.clone());
+        let mut tokens = vec![first];
+        tokens.extend(lexer.tokenize());
+        tokens
+    }
+
     fn scan_regex_literal(&mut self) -> Token {
         let start_pos = self.position;
         self.advance();

@@ -188,6 +188,7 @@ fn binary_op_precedence(op: BinaryOp) -> u8 {
 }
 
 pub struct Parser {
+    source: String,
     tokens: Vec<Token>,
     pos: usize,
     next_id: u32,
@@ -209,6 +210,7 @@ impl Parser {
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
         }
         Self {
+            source: source.to_string(),
             tokens,
             pos: 0,
             next_id: 0,
@@ -3366,6 +3368,18 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expression, ParseError> {
+        if let Some(token) = self.current()
+            && matches!(token.token_type, TokenType::Divide | TokenType::DivideAssign)
+        {
+            let mut tail = Lexer::regex_tail(&self.source, token.span.start);
+            for token in &mut tail {
+                if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
+            }
+            // Re-scan the suffix too: the earlier division goal may have
+            // consumed quotes, comments or slash characters inside the regexp.
+            self.tokens.truncate(self.pos);
+            self.tokens.extend(tail);
+        }
         let token = self
             .current()
             .ok_or_else(|| ParseError {
@@ -3931,6 +3945,24 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn regexp_goal_after_statements_keeps_expression_division() {
+        for source in [
+            "if (ok) {} /a/.test(text);",
+            "if (ok) /a/.test(text);",
+            "while (ok) /a/.test(text);",
+            "function f() {} /a/.test(text);",
+            "if (ok) {} /[\"'/*]/.test(text); var of = 1;",
+            "if (ok) {} /=/.test(text);",
+            "var value = ({n: 12}).n / 3;",
+            "var value = function() {} / 2;",
+            "for (var value of /a/.source) {}",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { if (true) {} /a/.test('a'); return 42 / 2; }"
+        ).unwrap(), 21);
+    }
+
     #[test]
     fn of_is_an_identifier_outside_for_of_separator() {
         for source in [
