@@ -300,29 +300,62 @@ fn check_expression(
         Expression::FunctionExpr(function_expression) => {
             check_function_expression(function_expression, scope, ctx, false, errors)
         }
-        Expression::ArrowFunction(arrow_function) => match &arrow_function.body {
-            ArrowBody::Expression(expr) => check_expression(expr, scope, ctx, errors),
-            ArrowBody::Block(block) => {
-                scope.enter_function();
-                let fn_strict = ctx.strict
-                    || (if let Statement::Block(b) = block.as_ref() {
-                        block_is_strict(&b.body)
-                    } else {
-                        false
-                    });
-                let fn_ctx = CheckContext {
-                    in_function: true,
-                    in_iteration: ctx.in_iteration,
-                    in_switch: ctx.in_switch,
-                    strict: fn_strict,
-                    allow_super: false,
-                    iter_labels: ctx.iter_labels.clone(),
-                    break_labels: ctx.break_labels.clone(),
-                };
-                check_statement(block, scope, &fn_ctx, errors);
-                scope.leave_function();
+        Expression::ArrowFunction(arrow) => {
+            scope.enter_function();
+            let body_strict = match &arrow.body {
+                ArrowBody::Block(block) => match block.as_ref() {
+                    Statement::Block(body) => block_is_strict(&body.body), _ => false,
+                },
+                ArrowBody::Expression(_) => false,
+            };
+            let strict = ctx.strict || body_strict;
+            if body_strict && !is_simple_parameter_list(&arrow.params) {
+                errors.push(EarlyError {
+                    code: ErrorCode::EarlyStrictReserved,
+                    message: "strict function body cannot be used with non-simple parameter list".into(),
+                    span: arrow.span,
+                });
             }
-        },
+            let lexicals = match &arrow.body {
+                ArrowBody::Block(block) => top_level_lexical_names(block),
+                _ => Vec::new(),
+            };
+            for param in &arrow.params {
+                for name in param_binding_names(param) {
+                    if strict && is_strict_reserved(&name) {
+                        errors.push(EarlyError {
+                            code: ErrorCode::EarlyStrictReserved,
+                            message: format!("'{name}' may not be used as parameter name in strict mode"),
+                            span: arrow.span,
+                        });
+                    }
+                    if lexicals.contains(&name) {
+                        errors.push(EarlyError {
+                            code: ErrorCode::EarlyDuplicateLexical,
+                            message: format!("parameter '{name}' conflicts with lexical declaration in function body"),
+                            span: arrow.span,
+                        });
+                    }
+                    if let Some(previous) = scope.add_lexical(&name, arrow.span) {
+                        errors.push(EarlyError {
+                            code: ErrorCode::EarlyDuplicateParam,
+                            message: format!("duplicate parameter name '{name}'"),
+                            span: previous,
+                        });
+                    }
+                }
+            }
+            let fn_ctx = CheckContext {
+                in_function: true, in_iteration: false, in_switch: false,
+                strict, allow_super: ctx.allow_super,
+                iter_labels: Vec::new(), break_labels: Vec::new(),
+            };
+            match &arrow.body {
+                ArrowBody::Expression(expr) => check_expression(expr, scope, &fn_ctx, errors),
+                ArrowBody::Block(block) => check_statement(block, scope, &fn_ctx, errors),
+            }
+            scope.leave_function();
+        }
         Expression::PrefixIncrement(postfix)
         | Expression::PrefixDecrement(postfix)
         | Expression::PostfixIncrement(postfix)
@@ -927,6 +960,22 @@ mod tests {
         let mut parser = Parser::new(source);
         let script = parser.parse().map_err(|_| vec![])?;
         check(&script)
+    }
+
+    #[test]
+    fn arrow_parameters_reject_duplicates_and_non_simple_strict_directives() {
+        for source in [
+            "var f = (a, a) => a;",
+            "var f = ({a}, a) => a;",
+            "var f = (a = 1, a) => a;",
+            "var f = ([a]) => { 'use strict'; };",
+            "var f = ({a}) => { 'use strict'; };",
+            "var f = (a) => { let a; };",
+            "'use strict'; var f = (eval) => eval;",
+            "while (true) { var f = () => { break; }; }",
+        ] { assert!(parse_and_check(source).is_err(), "{source}"); }
+        assert!(parse_and_check("'use strict'; var f = ({a}) => a;").is_ok());
+        assert!(parse_and_check("var f = (a) => { 'use strict'; return a; };").is_ok());
     }
 
     #[test]
