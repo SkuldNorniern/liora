@@ -203,7 +203,11 @@ pub struct Parser {
 impl Parser {
     pub fn new(source: &str) -> Self {
         let mut lexer = Lexer::new(source.to_string());
-        let tokens: Vec<Token> = lexer.tokenize();
+        let mut tokens: Vec<Token> = lexer.tokenize();
+        // `of` is an identifier except at the separator in a for-of head.
+        for token in &mut tokens {
+            if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
+        }
         Self {
             tokens,
             pos: 0,
@@ -271,7 +275,8 @@ impl Parser {
             })?
             .clone();
 
-        if std::mem::discriminant(&token.token_type) != std::mem::discriminant(&tt) {
+        let contextual_of = tt == TokenType::Of && token.token_type == TokenType::Identifier && token.lexeme == "of";
+        if !contextual_of && std::mem::discriminant(&token.token_type) != std::mem::discriminant(&tt) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
                 message: format!("unexpected token {:?}, expected {:?}", token.token_type, tt),
@@ -1888,7 +1893,7 @@ impl Parser {
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of(start_span, id, decl_stmt, true, is_await);
             }
-            if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Of)) {
+            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of") {
                 return self.parse_for_in_of(start_span, id, decl_stmt, false, is_await);
             }
             self.optional(TokenType::Semicolon);
@@ -1901,7 +1906,7 @@ impl Parser {
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
-            if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Of)) {
+            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of") {
                 return self.parse_for_in_of_expr(start_span, id, expr, false, is_await);
             }
             let span = expr.span();
@@ -3926,6 +3931,22 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn of_is_an_identifier_outside_for_of_separator() {
+        for source in [
+            "var of = 1; of += 2; of / 3;",
+            "function of(of) { return {of}; } of(3);",
+            "let of = (of) => of;",
+            "of: { break of; }",
+            "for (var of of [1, 2]) {}",
+            "for (of of [1, 2]) {}",
+            "for (let of = 0; of < 2; of++) {}",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { var of = 0; for (of of [2, 3]) {} return of; }"
+        ).unwrap(), 3);
+    }
+
     fn parse_ok(source: &str) -> Script {
         let mut parser = Parser::new(source);
         parser.parse().expect(&format!("parse failed: {}", source))
