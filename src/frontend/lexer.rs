@@ -746,6 +746,12 @@ impl Lexer<'_> {
                     )
                 }
             }
+            '?' if self.source.as_bytes().get(self.position.byte_offset + 1) == Some(&b'.')
+                && self.source.as_bytes().get(self.position.byte_offset + 2).is_some_and(u8::is_ascii_digit) => {
+                // ?. followed by a digit is a conditional and decimal literal.
+                self.advance();
+                Token::new(TokenType::Question, "?".to_string(), Span::from_text(start_pos, "?"))
+            }
             '#' => {
                 self.advance();
                 Token::new(
@@ -858,6 +864,22 @@ impl Lexer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_conditional_is_not_optional_chaining() {
+        let mut lexer = Lexer::new("ok?.01:other?.value".into());
+        let tokens = lexer.tokenize();
+        assert_eq!(tokens[1].token_type, TokenType::Question);
+        assert_eq!(tokens[2].token_type, TokenType::Number);
+        assert_eq!(tokens[2].lexeme, "0.01");
+        assert_eq!(tokens[5].token_type, TokenType::OptionalChaining);
+        assert_eq!(crate::driver::Driver::run_to_string(
+            "function main() { return true?.01:2; }"
+        ).unwrap(), "0.01");
+        assert_eq!(crate::driver::Driver::run_to_string(
+            "function main() { return false?.01:2; }"
+        ).unwrap(), "2");
+    }
 
     #[test]
     fn lexer_keywords() {
