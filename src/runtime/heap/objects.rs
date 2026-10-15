@@ -2,8 +2,29 @@ use super::Heap;
 use crate::runtime::Value;
 
 impl Heap {
+    /// Allocate a synchronous, non-constructible host function. The binding is
+    /// private heap metadata: scripts cannot forge it by copying properties.
+    pub fn alloc_host_function(&mut self, binding: u32, name: &str, length: u16) -> Value {
+        let id = self.alloc_object();
+        self.host_functions.insert(id, binding);
+        self.set_prop(id, "name", Value::String(name.into()));
+        self.set_prop(id, "length", Value::Int(i32::from(length)));
+        for key in ["call", "apply", "bind", "toString"] {
+            self.set_prop(id, key, Value::Builtin(super::b("Function", key)));
+        }
+        Value::Object(id)
+    }
+
+    /// Returns the private binding only for a function allocated in this heap.
+    pub fn host_function_binding(&self, id: usize) -> Option<u32> {
+        self.host_functions.get(&id).copied()
+    }
+
     #[inline(always)]
     pub fn get_prop(&self, object_id: usize, key: &str) -> Value {
+        if key == "__call__" && self.host_function_binding(object_id).is_some() {
+            return Value::Builtin(super::b("Host", "call"));
+        }
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {
             if let Some(object) = self.objects.get(id) {

@@ -18,3 +18,14 @@ pub fn print(args: &[Value], _heap: &mut Heap) -> Value {
     }
     Value::Undefined
 }
+
+/// Internal dispatch receives the callable separately from its JS receiver.
+pub fn call(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let binding = match args.first() {
+        Some(Value::Object(id)) => ctx.heap.host_function_binding(*id),
+        _ => None,
+    }.ok_or_else(|| super::BuiltinError::Throw(Value::String("TypeError: invalid host function".into())))?;
+    let this = args.get(1).unwrap_or(&Value::Undefined);
+    host::call_via_host(binding, this, args.get(2..).unwrap_or_default(), ctx.heap)
+        .map_err(super::BuiltinError::Throw)
+}

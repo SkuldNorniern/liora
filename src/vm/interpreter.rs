@@ -1361,6 +1361,7 @@ pub fn interpret_program_with_heap_and_entry(
                     Value::BigInt(_) => "bigint",
                     Value::String(_) => "string",
                     Value::Symbol(_) => "symbol",
+                    Value::Object(id) if heap.host_function_binding(*id).is_some() => "function",
                     Value::Object(_)
                     | Value::Array(_)
                     | Value::Map(_)
@@ -2043,12 +2044,14 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     Value::Object(obj_id) => {
                         if let Value::Builtin(builtin_id) = heap.get_prop(obj_id, "__call__") {
+                            let native = heap.host_function_binding(obj_id).is_some();
+                            if native { state.stack.push(Value::Object(obj_id)); }
                             state.stack.push(receiver);
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
                             let mut ctx = builtins::BuiltinContext { heap };
-                            match execute_builtin(builtin_id, argc + 1, &mut state.stack, &mut ctx)
+                            match execute_builtin(builtin_id, argc + 1 + usize::from(native), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
                                     state.getprop_cache.invalidate_all();
@@ -2317,6 +2320,13 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                     }
                     Value::Object(obj_id_callee) => {
+                        if heap.host_function_binding(obj_id_callee).is_some() {
+                            let thrown = create_native_error(heap, "TypeError", "host function is not a constructor".into());
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         if let Value::Builtin(builtin_id) = heap.get_prop(obj_id_callee, "__call__")
                         {
                             state.stack.push(receiver.clone());
@@ -2737,7 +2747,9 @@ pub fn interpret_program_with_heap_and_entry(
                 return Err(VmError::InvalidOpcode(op));
             }
         }
-        if frame_idx < state.frames.len() {
+        // Invocation helpers can transfer control into a catch/finally handler.
+        // Preserve that target instead of overwriting it with the next opcode.
+        if frame_idx < state.frames.len() && state.frames[frame_idx].pc == frame_pc {
             state.frames[frame_idx].pc = pc;
         }
     }
@@ -3137,12 +3149,18 @@ fn handle_apply_invoke(
             }
             Value::Object(obj_id) => {
                 if let Value::Builtin(builtin_id) = heap.get_prop(*obj_id, "__call__") {
+                    let native = heap.host_function_binding(*obj_id).is_some();
+                    if native && new_object.is_some() {
+                        let thrown = create_native_error(heap, "TypeError", "host function is not a constructor".into());
+                        return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
+                    }
+                    if native { state.stack.push(Value::Object(*obj_id)); }
                     state.stack.push(this_arg.clone());
                     for a in &args {
                         state.stack.push(a.clone());
                     }
                     let mut ctx = builtins::BuiltinContext { heap };
-                    match execute_builtin(builtin_id, args.len() + 1, &mut state.stack, &mut ctx) {
+                    match execute_builtin(builtin_id, args.len() + 1 + usize::from(native), &mut state.stack, &mut ctx) {
                         Ok(BuiltinResult::Push(v)) => {
                             state.getprop_cache.invalidate_all();
                             state.stack.push(v);

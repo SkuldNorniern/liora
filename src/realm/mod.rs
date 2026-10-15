@@ -68,6 +68,12 @@ impl Realm {
         self.heap.set_prop(global, name, value);
     }
 
+    /// Host setup and callbacks must use values from this realm's heap only.
+    /// Heap values stay alive until the realm is dropped; there is no GC yet.
+    pub fn heap_mut(&mut self) -> &mut Heap {
+        &mut self.heap
+    }
+
     pub fn get_global(&self, name: &str) -> Value {
         self.heap.get_global(name)
     }
@@ -189,6 +195,55 @@ mod tests {
             realm.run_script(&host, script).expect("script runs");
         }
         lines.take()
+    }
+
+    #[test]
+    fn native_functions_preserve_receivers_arguments_and_exceptions() {
+        struct Native;
+        impl HostHooks for Native {
+            fn print(&self, _: &[&str]) {}
+            fn call(&self, binding: u32, this: &Value, args: &[Value], heap: &mut Heap) -> Result<Value, Value> {
+                assert_eq!(binding, 42);
+                let Value::Object(id) = this else { return Err(Value::String("TypeError: receiver required".into())); };
+                if heap.get_prop(*id, "brand") != Value::Int(7) {
+                    return Err(Value::String("TypeError: wrong receiver".into()));
+                }
+                let result = heap.alloc_object();
+                heap.set_prop(result, "sum", Value::Int(args.iter().map(|v| v.to_i32()).sum()));
+                Ok(Value::Object(result))
+            }
+        }
+        let mut realm = Realm::new();
+        let function = realm.heap_mut().alloc_host_function(42, "native", 2);
+        realm.set_global("native", function.clone());
+        let object = realm.heap_mut().alloc_object();
+        realm.heap_mut().set_prop(object, "brand", Value::Int(7));
+        realm.heap_mut().set_prop(object, "method", function);
+        realm.set_global("receiver", Value::Object(object));
+        realm.run_script(&Native, r#"
+            var direct = receiver.method(20, 22).sum;
+            var called = native.call(receiver, 10, 32).sum;
+            var applied = native.apply(receiver, [12, 30]).sum;
+            var bound = native.bind(receiver)(19, 23).sum;
+            var prefixed = native.bind(receiver, 21)(21).sum;
+            var kind = typeof native;
+        "#).unwrap();
+        for name in ["direct", "called", "applied", "bound", "prefixed"] {
+            assert_eq!(realm.get_global(name), Value::Int(42), "{name}");
+        }
+        for source in [
+            "var failure = ''; try { native.call({}, 1); } catch(e) { failure = e.name; }",
+            "var failure = ''; try { new native(); } catch(e) { failure = e.name; }",
+            "var failure = ''; try { new (native.bind(receiver))(); } catch(e) { failure = e.name; }",
+        ] {
+            realm.run_script(&Native, source).unwrap();
+            assert_eq!(realm.get_global("failure"), Value::String("TypeError".into()), "{source}");
+        }
+        assert_eq!(realm.get_global("kind"), Value::String("function".into()));
+        // The same function and its heap allocations survive script boundaries.
+        realm.run_script(&Native, "var later = receiver.method(40, 2).sum;").unwrap();
+        assert_eq!(realm.get_global("later"), Value::Int(42));
+        assert!(realm.run_script(&Capture(Rc::new(RefCell::new(Vec::new()))), "receiver.method();").is_err());
     }
 
     #[test]

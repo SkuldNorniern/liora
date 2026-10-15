@@ -4,6 +4,7 @@
 //! a different host than CLI.
 
 use std::cell::RefCell;
+use crate::runtime::{Heap, Value};
 
 thread_local! {
     static CURRENT_HOST: RefCell<Option<*const dyn HostHooks>> = RefCell::new(None);
@@ -13,6 +14,13 @@ thread_local! {
 pub trait HostHooks {
     /// Print values to host output. CLI writes to stdout; browser to console.
     fn print(&self, args: &[&str]);
+
+    /// Invoke an embedding-defined function. Values belong to `heap` and may
+    /// only be retained for that heap's lifetime. Errors are thrown into JS.
+    /// Native work is synchronous and must enforce its own resource limits.
+    fn call(&self, _binding: u32, _this: &Value, _args: &[Value], _heap: &mut Heap) -> Result<Value, Value> {
+        Err(Value::String("TypeError: host function is unavailable".into()))
+    }
 }
 
 struct HostGuard<'a> {
@@ -56,6 +64,20 @@ pub(crate) fn print_via_host(args: &[&str]) -> bool {
     })
 }
 
+pub(crate) fn call_via_host(binding: u32, this: &Value, args: &[Value], heap: &mut Heap) -> Result<Value, Value> {
+    CURRENT_HOST.with(|cell| {
+        let active = *cell.borrow();
+        match active {
+            Some(ptr) => {
+                // SAFETY: with_host keeps the host alive throughout this call;
+                // no RefCell borrow is held across embedding code.
+                unsafe { (&*ptr).call(binding, this, args, heap) }
+            }
+            None => Err(Value::String("TypeError: host function is unavailable".into())),
+        }
+    })
+}
+
 /// CLI host: print to stdout.
 pub struct CliHost;
 
@@ -88,6 +110,30 @@ mod tests {
                 self.0.borrow_mut().push((*s).to_string());
             }
         }
+    }
+
+    #[test]
+    fn native_callbacks_restore_nested_hosts_and_require_an_active_scope() {
+        struct Native(u32);
+        impl HostHooks for Native {
+            fn print(&self, _: &[&str]) {}
+            fn call(&self, binding: u32, _: &Value, _: &[Value], heap: &mut Heap) -> Result<Value, Value> {
+                assert_eq!(binding, self.0);
+                if binding == 1 {
+                    with_host(&Native(2), || {
+                        assert_eq!(call_via_host(2, &Value::Null, &[], heap), Ok(Value::Int(2)));
+                    });
+                }
+                Ok(Value::Int(binding as i32))
+            }
+        }
+        let mut heap = Heap::new();
+        assert!(call_via_host(1, &Value::Null, &[], &mut heap).is_err());
+        with_host(&Native(1), || {
+            assert_eq!(call_via_host(1, &Value::Null, &[], &mut heap), Ok(Value::Int(1)));
+            assert_eq!(call_via_host(1, &Value::Null, &[], &mut heap), Ok(Value::Int(1)));
+        });
+        assert!(call_via_host(1, &Value::Null, &[], &mut heap).is_err());
     }
 
     #[test]

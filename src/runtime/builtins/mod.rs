@@ -1631,6 +1631,11 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "require",
         entry: BuiltinEntry::Normal(compat::require),
     },
+    BuiltinDef {
+        category: "Host",
+        name: "call",
+        entry: BuiltinEntry::Throwing(host::call),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
