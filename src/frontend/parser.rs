@@ -1133,87 +1133,29 @@ impl Parser {
         }))
     }
 
+    /// Tries formal parameters after `(`, restoring speculative parser state
+    /// when this is a grouped expression instead of an arrow function.
+    fn try_arrow_params(&mut self) -> Option<Vec<Param>> {
+        let saved = (self.pos, self.next_id, self.recursion_depth);
+        if let Ok(params) = self.parse_params()
+            && self.optional(TokenType::RightParen)
+            && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Arrow))
+        {
+            return Some(params);
+        }
+        (self.pos, self.next_id, self.recursion_depth) = saved;
+        None
+    }
+
     fn try_parse_arrow_function(&mut self) -> Result<Option<(Expression, Span)>, ParseError> {
         let saved_pos = self.pos;
-        let start_span = self
-            .current()
-            .map(|t| t.span)
+        let start_span = self.current().map(|t| t.span)
             .unwrap_or_else(|| Span::point(crate::diagnostics::Position::start()));
         self.advance();
-
-        let mut params = Vec::new();
-        let is_arrow = if matches!(
-            self.current().map(|t| &t.token_type),
-            Some(TokenType::RightParen)
-        ) {
-            self.advance();
-            matches!(
-                self.current().map(|t| &t.token_type),
-                Some(TokenType::Arrow)
-            )
-        } else {
-            let mut looks_like_params = true;
-            loop {
-                let is_rest = self.optional(TokenType::Spread);
-                if !matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Identifier)
-                ) {
-                    looks_like_params = false;
-                    break;
-                }
-                let name = self.expect(TokenType::Identifier)?.lexeme;
-                let param = if is_rest {
-                    Param::Rest(name)
-                } else if self.optional(TokenType::Assign) {
-                    Param::Default(name, Box::new(self.parse_assignment_expression_allow_in()?))
-                } else {
-                    Param::Ident(name)
-                };
-                params.push(param);
-
-                if is_rest {
-                    if !matches!(
-                        self.current().map(|t| &t.token_type),
-                        Some(TokenType::RightParen)
-                    ) {
-                        looks_like_params = false;
-                    }
-                    break;
-                }
-
-                if matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::RightParen)
-                ) {
-                    break;
-                }
-                if !self.optional(TokenType::Comma) {
-                    looks_like_params = false;
-                    break;
-                }
-            }
-            if looks_like_params
-                && matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::RightParen)
-                )
-            {
-                self.advance();
-                matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Arrow)
-                )
-            } else {
-                false
-            }
-        };
-
-        if is_arrow {
+        if let Some(params) = self.try_arrow_params() {
             self.advance();
             return Ok(Some(self.parse_arrow_body(start_span, params)?));
         }
-
         self.pos = saved_pos;
         Ok(None)
     }
@@ -1253,76 +1195,13 @@ impl Parser {
     ) -> Result<Option<(Expression, Span)>, ParseError> {
         let saved_pos = self.pos;
         self.advance();
-
-        let mut params = Vec::new();
-        let is_arrow = if matches!(
-            self.current().map(|t| &t.token_type),
-            Some(TokenType::RightParen)
-        ) {
-            self.advance();
-            matches!(
-                self.current().map(|t| &t.token_type),
-                Some(TokenType::Arrow)
-            )
-        } else {
-            let mut looks_like_params = true;
-            loop {
-                let is_rest = self.optional(TokenType::Spread);
-                if !matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Identifier)
-                ) {
-                    looks_like_params = false;
-                    break;
-                }
-                let name = self.expect(TokenType::Identifier)?.lexeme;
-                let param = if is_rest {
-                    Param::Rest(name)
-                } else if self.optional(TokenType::Assign) {
-                    Param::Default(name, Box::new(self.parse_assignment_expression_allow_in()?))
-                } else {
-                    Param::Ident(name)
-                };
-                params.push(param);
-
-                if is_rest {
-                    break;
-                }
-                if matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::RightParen)
-                ) {
-                    break;
-                }
-                if !self.optional(TokenType::Comma) {
-                    looks_like_params = false;
-                    break;
-                }
-            }
-            if looks_like_params
-                && matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::RightParen)
-                )
-            {
-                self.advance();
-                matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Arrow)
-                )
-            } else {
-                false
-            }
-        };
-
-        if is_arrow {
+        if let Some(params) = self.try_arrow_params() {
             self.advance();
             self.async_depth += 1;
-            let (expr, span) = self.parse_arrow_body(async_span, params)?;
+            let result = self.parse_arrow_body(async_span, params);
             self.async_depth -= 1;
-            return Ok(Some((expr, span)));
+            return result.map(Some);
         }
-
         self.pos = saved_pos;
         Ok(None)
     }
@@ -3945,6 +3824,20 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arrow_parameters_use_the_formal_binding_grammar() {
+        for source in [
+            "const filter = ({device:e}) => e.ready ? 'allow' : 'block';",
+            "const f = ({a = 1} = {}, [b] = [], ...rest) => a;",
+            "const f = async ({device:e}) => e.ready;",
+            "const f = async ([a, b]) => a;",
+            "({device: 1}); ([1, 2]); (a + b);",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { var f = ({device:e}) => e.ready ? 7 : 9; return f({device: {ready: true}}); }"
+        ).unwrap(), 7);
+    }
+
     #[test]
     fn regexp_goal_after_statements_keeps_expression_division() {
         for source in [
