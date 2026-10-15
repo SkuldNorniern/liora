@@ -19,7 +19,7 @@ const LEGACY_LAST_PAREN_KEY: &str = "__legacy_regexp_last_paren";
 const LEGACY_LEFT_CONTEXT_KEY: &str = "__legacy_regexp_left_context";
 const LEGACY_RIGHT_CONTEXT_KEY: &str = "__legacy_regexp_right_context";
 
-fn reg_exp_test_id() -> u8 {
+fn reg_exp_test_id() -> u16 {
     builtins::resolve("RegExp", "test").expect("RegExp.test builtin")
 }
 

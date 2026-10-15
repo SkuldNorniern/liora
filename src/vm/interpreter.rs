@@ -1675,10 +1675,18 @@ pub fn interpret_program_with_heap_and_entry(
             }
 
             // ---- CallBuiltin ----
-            0x41 => {
-                let builtin_id = read_u8(code, pc);
-                let argc = read_u8(code, pc + 1) as usize;
-                pc += 2;
+            0x41 | 0x45 => {
+                let builtin_id = if op == 0x45 {
+                    let id = read_u16(code, pc);
+                    pc += 2;
+                    id
+                } else {
+                    let id = u16::from(read_u8(code, pc));
+                    pc += 1;
+                    id
+                };
+                let argc = read_u8(code, pc) as usize;
+                pc += 1;
                 let call_pc = trace_pc;
                 let mut eval_scope_writeback_targets: Option<HashMap<String, usize>> = None;
                 let is_direct_eval_call = builtins::category(builtin_id) == "Global"

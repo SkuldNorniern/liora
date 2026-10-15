@@ -27,7 +27,7 @@ fn array_like_to_values(arr: &Value, heap: &crate::runtime::Heap) -> Option<Vec<
     Some(out)
 }
 
-fn builtin_prop_value(id: u8, key: &str) -> Option<Value> {
+fn builtin_prop_value(id: u16, key: &str) -> Option<Value> {
     match key {
         "length" => Some(Value::Int(crate::runtime::builtins::length(id))),
         "name" => Some(Value::String(
@@ -37,7 +37,7 @@ fn builtin_prop_value(id: u8, key: &str) -> Option<Value> {
     }
 }
 
-fn legacy_regexp_getter_id(key: &str) -> Option<u8> {
+fn legacy_regexp_getter_id(key: &str) -> Option<u16> {
     match key {
         "$1" => super::resolve("RegExp", "legacy_get_paren1"),
         "$2" => super::resolve("RegExp", "legacy_get_paren2"),
@@ -57,7 +57,7 @@ fn legacy_regexp_getter_id(key: &str) -> Option<u8> {
     }
 }
 
-fn legacy_regexp_setter_id(key: &str) -> Option<u8> {
+fn legacy_regexp_setter_id(key: &str) -> Option<u16> {
     match key {
         "input" | "$_" => super::resolve("RegExp", "legacy_set_input"),
         _ => None,

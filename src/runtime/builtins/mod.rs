@@ -1635,7 +1635,7 @@ const BUILTINS: &[BuiltinDef] = &[
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
 
-fn index_for(id: u8) -> Option<usize> {
+fn index_for(id: u16) -> Option<usize> {
     let idx = id as usize;
     if idx < BUILTINS.len() {
         Some(idx)
@@ -1644,7 +1644,7 @@ fn index_for(id: u8) -> Option<usize> {
     }
 }
 
-pub fn name(id: u8) -> &'static str {
+pub fn name(id: u16) -> &'static str {
     index_for(id)
         .and_then(|i| BUILTINS.get(i))
         .map(|b| match (b.category, b.name) {
@@ -1655,7 +1655,7 @@ pub fn name(id: u8) -> &'static str {
         .unwrap_or("?")
 }
 
-pub fn length(id: u8) -> i32 {
+pub fn length(id: u16) -> i32 {
     get(id)
         .map(|b| match (b.category, b.name) {
             ("String", "anchor")
@@ -1688,14 +1688,14 @@ pub fn length(id: u8) -> i32 {
         .unwrap_or(0)
 }
 
-pub fn category(id: u8) -> &'static str {
+pub fn category(id: u16) -> &'static str {
     index_for(id)
         .and_then(|i| BUILTINS.get(i))
         .map(|b| b.category)
         .unwrap_or("?")
 }
 
-pub fn get(id: u8) -> Option<&'static BuiltinDef> {
+pub fn get(id: u16) -> Option<&'static BuiltinDef> {
     index_for(id).and_then(|i| BUILTINS.get(i))
 }
 
@@ -1703,25 +1703,25 @@ pub fn all() -> &'static [BuiltinDef] {
     BUILTINS
 }
 
-pub fn by_category(cat: &str) -> impl Iterator<Item = (u8, &'static BuiltinDef)> {
+pub fn by_category(cat: &str) -> impl Iterator<Item = (u16, &'static BuiltinDef)> {
     BUILTINS
         .iter()
         .enumerate()
         .filter(move |(_, b)| b.category == cat)
-        .filter_map(|(i, b)| (i <= u8::MAX as usize).then_some((i as u8, b)))
+        .filter_map(|(i, b)| (i <= u16::MAX as usize).then_some((i as u16, b)))
 }
 
-pub const ARRAY_PUSH_BUILTIN_ID: u8 = 1;
+pub const ARRAY_PUSH_BUILTIN_ID: u16 = 1;
 
-pub fn resolve(category: &str, name: &str) -> Option<u8> {
+pub fn resolve(category: &str, name: &str) -> Option<u16> {
     BUILTINS
         .iter()
         .enumerate()
         .find(|(_, b)| b.category == category && b.name == name)
-        .map(|(i, _)| i as u8)
+        .and_then(|(i, _)| u16::try_from(i).ok())
 }
 
-pub fn dispatch(id: u8, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let idx = match index_for(id) {
         Some(i) => i,
         None => {
@@ -1737,6 +1737,18 @@ pub fn dispatch(id: u8, args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 mod tests {
     use super::*;
     use crate::runtime::Heap;
+
+    #[test]
+    fn builtin_ids_cover_the_entire_registry_without_wrapping() {
+        for (index, definition) in all().iter().enumerate() {
+            let id = resolve(definition.category, definition.name).unwrap();
+            assert_eq!(usize::from(id), index);
+            assert_eq!(category(id), definition.category);
+            assert_eq!(get(id).unwrap().name, definition.name);
+        }
+        assert!(resolve("Promise", "all").unwrap() > 255);
+        assert!(by_category("Promise").any(|(id, def)| id > 255 && def.name == "finally"));
+    }
 
     #[test]
     fn dispatch_regexp_escape() {

@@ -167,7 +167,7 @@ pub enum HirOp {
         span: Span,
     },
     CallBuiltin {
-        builtin: u8,
+        builtin: u16,
         argc: u32,
         span: Span,
     },

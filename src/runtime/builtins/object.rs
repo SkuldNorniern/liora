@@ -363,7 +363,7 @@ pub fn has_own(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(result)
 }
 
-pub(super) fn is_typed_array_constructor(id: u8) -> bool {
+pub(super) fn is_typed_array_constructor(id: u16) -> bool {
     if crate::runtime::builtins::category(id) != "TypedArray" {
         return false;
     }

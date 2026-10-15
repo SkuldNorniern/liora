@@ -50,7 +50,7 @@ fn is_iterator_prototype_object(object_id: usize, heap: &Heap) -> bool {
     }
 }
 
-fn regexp_legacy_accessor_ids(key: &str) -> Option<(u8, Option<u8>)> {
+fn regexp_legacy_accessor_ids(key: &str) -> Option<(u16, Option<u16>)> {
     match key {
         "$1" => builtins::resolve("RegExp", "legacy_get_paren1").map(|id| (id, None)),
         "$2" => builtins::resolve("RegExp", "legacy_get_paren2").map(|id| (id, None)),

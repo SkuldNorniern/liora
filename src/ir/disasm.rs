@@ -41,6 +41,7 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::SetPropDyn as u8 => "SetPropDyn",
         x if x == Opcode::Call as u8 => "Call",
         x if x == Opcode::CallBuiltin as u8 => "CallBuiltin",
+        x if x == Opcode::CallBuiltin16 as u8 => "CallBuiltin16",
         x if x == Opcode::CallMethod as u8 => "CallMethod",
         x if x == Opcode::New as u8 => "New",
         x if x == Opcode::NewMethod as u8 => "NewMethod",
@@ -209,10 +210,18 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 pc += 2;
                 format!("  {:04}  Call  {}  {}", line_start, func_idx, argc)
             }
-            x if x == Opcode::CallBuiltin as u8 => {
-                let builtin_id = code.get(pc).copied().unwrap_or(0);
-                let argc = code.get(pc + 1).copied().unwrap_or(0);
-                pc += 2;
+            x if x == Opcode::CallBuiltin as u8 || x == Opcode::CallBuiltin16 as u8 => {
+                let builtin_id = if x == Opcode::CallBuiltin16 as u8 {
+                    let id = code.get(pc..pc + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+                    pc += 2;
+                    id
+                } else {
+                    let id = u16::from(code.get(pc).copied().unwrap_or(0));
+                    pc += 1;
+                    id
+                };
+                let argc = code.get(pc).copied().unwrap_or(0);
+                pc += 1;
                 let name = crate::runtime::builtins::name(builtin_id);
                 let cat = crate::runtime::builtins::category(builtin_id);
                 format!(

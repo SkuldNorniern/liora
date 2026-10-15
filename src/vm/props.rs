@@ -1,7 +1,7 @@
 use crate::runtime::builtins;
 use crate::runtime::{Heap, Value};
 
-fn b(category: &str, name: &str) -> u8 {
+fn b(category: &str, name: &str) -> u16 {
     builtins::resolve(category, name).expect("primitive method builtins are registered in BUILTINS")
 }
 
@@ -204,7 +204,7 @@ fn function_prototype_prop(key: &str) -> Value {
     }
 }
 
-fn builtin_prop(id: u8, key: &str, heap: &Heap) -> Value {
+fn builtin_prop(id: u16, key: &str, heap: &Heap) -> Value {
     if (key == "length" || key == "name") && heap.builtin_prop_deleted(id, key) {
         return Value::Undefined;
     }
@@ -222,7 +222,7 @@ fn builtin_prop(id: u8, key: &str, heap: &Heap) -> Value {
     }
 }
 
-fn is_typed_array_constructor(id: u8) -> bool {
+fn is_typed_array_constructor(id: u16) -> bool {
     if builtins::category(id) != "TypedArray" {
         return false;
     }

@@ -82,7 +82,8 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize) -> usize {
                 n
             }
             HirOp::GetPropDyn { .. } | HirOp::SetPropDyn { .. } => 1,
-            HirOp::Call { .. } | HirOp::CallBuiltin { .. } | HirOp::New { .. } => 3,
+            HirOp::Call { .. } | HirOp::New { .. } => 3,
+            HirOp::CallBuiltin { builtin, .. } => if *builtin < 256 { 3 } else { 4 },
             HirOp::CallMethod { .. } | HirOp::NewMethod { .. } => 2,
             HirOp::Rethrow { .. } => 2,
             HirOp::Yield { .. }
@@ -243,8 +244,13 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     code.push((*argc).min(255) as u8);
                 }
                 HirOp::CallBuiltin { builtin, argc, .. } => {
-                    code.push(Opcode::CallBuiltin as u8);
-                    code.push(*builtin);
+                    if let Ok(id) = u8::try_from(*builtin) {
+                        code.push(Opcode::CallBuiltin as u8);
+                        code.push(id);
+                    } else {
+                        code.push(Opcode::CallBuiltin16 as u8);
+                        code.extend_from_slice(&builtin.to_le_bytes());
+                    }
                     code.push((*argc).min(255) as u8);
                 }
                 HirOp::CallMethod { argc, .. } => {
@@ -406,6 +412,22 @@ mod tests {
     use super::*;
     use crate::diagnostics::Position;
     use crate::ir::hir::HirBlock;
+
+    #[test]
+    fn wide_builtin_calls_compile_disassemble_and_execute() {
+        let script = crate::driver::Driver::ast("function main() { return 1; }").unwrap();
+        let mut functions = crate::ir::lower_script(&script).unwrap();
+        let function = functions.iter_mut().find(|f| f.name.as_deref() == Some("main")).unwrap();
+        let id = crate::runtime::builtins::resolve("Promise", "all").unwrap();
+        function.blocks[0].ops = vec![HirOp::CallBuiltin {
+            builtin: id, argc: 0, span: crate::diagnostics::Span::point(crate::diagnostics::Position::start()),
+        }];
+        let compiled = hir_to_bytecode(function);
+        assert_eq!(compiled.chunk.code[0], Opcode::CallBuiltin16 as u8);
+        let text = crate::ir::disassemble_compiled(std::slice::from_ref(&compiled));
+        assert!(text.contains("Promise.all"), "{text}");
+        assert!(matches!(crate::vm::interpret(&compiled.chunk), Ok(crate::vm::Completion::Return(crate::runtime::Value::Promise(_)))));
+    }
 
     #[test]
     fn compile_push_return() {

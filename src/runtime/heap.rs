@@ -4,7 +4,7 @@ use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::builtins;
 use std::collections::{HashMap, HashSet};
 
-fn b(category: &str, name: &str) -> u8 {
+fn b(category: &str, name: &str) -> u16 {
     builtins::resolve(category, name).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
 }
 
@@ -47,7 +47,7 @@ pub struct Heap {
     typed_array_prototype_id: Option<usize>,
     regexp_prototype_id: Option<usize>,
     function_props: HashMap<usize, HashMap<String, Value>>,
-    deleted_builtin_props: HashMap<u8, HashSet<String>>,
+    deleted_builtin_props: HashMap<u16, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<BytecodeChunk>,
     pub dynamic_captures: Vec<Vec<DynamicCapture>>,

@@ -183,6 +183,15 @@ mod tests {
     }
 
     #[test]
+    fn high_builtin_ids_dispatch_promise_methods() {
+        let out = run(&[
+            "Promise.all([1, 2]).then(function(a) { console.log(a.length, a[0], a[1]); });",
+            "Promise.resolve(7).finally().then(function(v) { console.log(v); });",
+        ]);
+        assert_eq!(out, ["2 1 2", "7"]);
+    }
+
+    #[test]
     fn script_budget_stops_loops_and_recovers_for_the_next_script() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

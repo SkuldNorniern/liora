@@ -86,6 +86,7 @@ pub enum Opcode {
     SetProp16 = 0x58,
     Call = 0x40,
     CallBuiltin = 0x41,
+    CallBuiltin16 = 0x45,
     CallMethod = 0x42,
     New = 0x43,
     NewMethod = 0x44,

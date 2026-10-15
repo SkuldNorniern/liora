@@ -26,13 +26,13 @@ pub(crate) fn read_u16(code: &[u8], pc: usize) -> u16 {
 
 #[inline(always)]
 pub(crate) fn execute_builtin(
-    builtin_id: u8,
+    builtin_id: u16,
     argc: usize,
     stack: &mut Vec<Value>,
     ctx: &mut builtins::BuiltinContext,
 ) -> Result<BuiltinResult, VmError> {
     if usize::from(builtin_id) > builtins::MAX_BUILTIN_ID {
-        return Err(VmError::InvalidOpcode(builtin_id));
+        return Err(VmError::InvalidConstIndex(usize::from(builtin_id)));
     }
     let result = if argc <= 16 {
         let mut buf: [Value; 16] = [

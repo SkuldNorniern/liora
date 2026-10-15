@@ -4,7 +4,7 @@ use crate::ir::hir::*;
 use crate::runtime::builtins;
 use std::collections::HashMap;
 
-fn b(category: &str, name: &str) -> u8 {
+fn b(category: &str, name: &str) -> u16 {
     builtins::resolve(category, name).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
 }
 
@@ -10359,11 +10359,11 @@ if (result !== true) { throw new Test262Error("fail"); }
             "__test__ chunk should have handlers"
         );
         let code = &cf.chunk.code;
-        let mut call_builtin_pcs: Vec<(usize, u8)> = Vec::new();
+        let mut call_builtin_pcs: Vec<(usize, u16)> = Vec::new();
         let mut pc = 0;
         while pc + 2 < code.len() {
             if code[pc] == 0x41 {
-                call_builtin_pcs.push((pc, code[pc + 1]));
+                call_builtin_pcs.push((pc, u16::from(code[pc + 1])));
             }
             pc += 1;
         }
