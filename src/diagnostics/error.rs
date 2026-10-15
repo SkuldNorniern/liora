@@ -330,6 +330,14 @@ pub fn vm_error_to_diagnostic(e: &VmError) -> Diagnostic {
         .with_cause("cycle detection found the same execution state repeated")
         .with_help("add a terminating condition or break to the loop"),
 
+        VmError::StepLimitExceeded => Diagnostic::error(
+            ErrorCode::RunStepLimitExceeded,
+            "instruction limit exceeded",
+            None,
+        )
+        .with_cause("execution exhausted the host's instruction budget")
+        .with_help("increase the instruction budget or reduce script work"),
+
         VmError::Cancelled => Diagnostic::error(
             ErrorCode::RunCancelled,
             "execution cancelled (timeout)",

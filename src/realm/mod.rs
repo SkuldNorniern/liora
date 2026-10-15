@@ -20,6 +20,7 @@ pub use global_code::GlobalCode;
 
 pub struct Realm {
     heap: Heap,
+    instruction_limit: Option<u64>,
     /// Every script's functions; indices stay valid for the realm's life.
     program: Program,
 }
@@ -34,6 +35,7 @@ impl Realm {
     pub fn new() -> Self {
         Self {
             heap: Heap::new(),
+            instruction_limit: None,
             program: Program {
                 chunks: Vec::new(),
                 entry: 0,
@@ -41,6 +43,13 @@ impl Realm {
                 global_funcs: Vec::new(),
             },
         }
+    }
+
+    /// Budget for each script's bytecode execution, including nested eval.
+    /// Parsing and native builtin work are outside this instruction count.
+    /// `None` preserves unrestricted execution for standalone embedders.
+    pub fn set_instruction_limit(&mut self, limit: Option<u64>) {
+        self.instruction_limit = limit;
     }
 
     /// The global object, for hosts that add their own names to it.
@@ -114,6 +123,7 @@ impl Realm {
             }
         }
 
+        self.heap.remaining_steps = self.instruction_limit;
         let (program, heap) = (&self.program, &mut self.heap);
         let result = with_host(host, || {
             interpret_program_with_heap(program, heap, false, None, false, false, None)
@@ -173,6 +183,36 @@ mod tests {
     }
 
     #[test]
+    fn script_budget_stops_loops_and_recovers_for_the_next_script() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.set_instruction_limit(Some(2_000));
+        for source in [
+            "while (true) {}",
+            "function spin() { while (true) {} } spin();",
+            "try { eval('while (true) {}'); } catch (e) {} while (true) {}",
+        ] {
+            let error = realm
+                .run_script(&host, source)
+                .expect_err("budget must stop script");
+            assert!(
+                error.to_string().contains("instruction limit exceeded"),
+                "{error}"
+            );
+            realm
+                .run_script(&host, "var answer = 42;")
+                .expect("new script has a fresh budget");
+            assert_eq!(realm.get_global("answer").to_i64(), 42);
+        }
+        realm.set_instruction_limit(Some(0));
+        assert!(realm.run_script(&host, "var answer = 99;").is_err());
+        assert_eq!(realm.get_global("answer").to_i64(), 42);
+        realm.set_instruction_limit(None);
+        realm.run_script(&host, "answer = 7;").unwrap();
+        assert_eq!(realm.get_global("answer").to_i64(), 7);
+    }
+
+    #[test]
     fn labeled_switch_breaks_and_global_case_expressions() {
         let out = run(&[
             "var key = 'object'; var other = 'function'; var n = 0; a: switch(key) { case 'object': n = 1; break a; case other: n = 2; break a; default: n = 3; } console.log(n);",
@@ -184,19 +224,25 @@ mod tests {
 
     #[test]
     fn number_constants_include_infinities_and_smallest_subnormal() {
-        let out = run(&["console.log(Number.POSITIVE_INFINITY === Infinity, Number.NEGATIVE_INFINITY === -Infinity, Number.isNaN(Number.NaN), Number.MIN_VALUE > 0, Number.MIN_VALUE / 2 === 0, Number.MAX_VALUE > 1);"]);
+        let out = run(&[
+            "console.log(Number.POSITIVE_INFINITY === Infinity, Number.NEGATIVE_INFINITY === -Infinity, Number.isNaN(Number.NaN), Number.MIN_VALUE > 0, Number.MIN_VALUE / 2 === 0, Number.MAX_VALUE > 1);",
+        ]);
         assert_eq!(out, ["true true true true true true"]);
     }
 
     #[test]
     fn empty_strings_are_false_in_branches_and_loops() {
-        let out = run(&["var n = 0; for (; ''; ) { n++; break; } if ('') n++; console.log(n, Boolean(''), !'', Boolean('0'));"]);
+        let out = run(&[
+            "var n = 0; for (; ''; ) { n++; break; } if ('') n++; console.log(n, Boolean(''), !'', Boolean('0'));",
+        ]);
         assert_eq!(out, ["0 false true true"]);
     }
 
     #[test]
     fn unary_minus_preserves_signed_zero() {
-        let out = run(&["var z = 0; console.log(Object.is(-0, 0), Object.is(-z, -0), 1 / -z === -Infinity, Object.is(-(-0), 0));"]);
+        let out = run(&[
+            "var z = 0; console.log(Object.is(-0, 0), Object.is(-z, -0), 1 / -z === -Infinity, Object.is(-(-0), 0));",
+        ]);
         assert_eq!(out, ["false true true true"]);
     }
 

@@ -91,6 +91,7 @@ impl Driver {
                 false,
                 false,
                 compat_mode,
+                None,
             )
             .map(|v| v.to_i64())
         })
@@ -114,10 +115,24 @@ impl Driver {
     /// Use for test262 with wall-clock timeout and infinite loop detection.
     pub fn run_with_step_limit_and_cancel(
         source: &str,
-        _step_limit: u64,
+        step_limit: u64,
         cancel: Option<&AtomicBool>,
     ) -> Result<i64, DriverError> {
-        Self::run_with_timeout_and_cancel(source, cancel, true, true)
+        let host = CliHost;
+        with_host(&host, || {
+            Self::run_with_host_and_limit_inner(
+                source,
+                false,
+                cancel,
+                false,
+                false,
+                true,
+                true,
+                false,
+                Some(step_limit),
+            )
+            .map(|v| v.to_i64())
+        })
     }
 
     /// Run with wall-clock timeout via cancel.
@@ -140,6 +155,7 @@ impl Driver {
                 enable_infinite_loop_detection,
                 test262_mode,
                 false,
+                None,
             )
             .map(|v| v.to_i64())
         })
@@ -160,6 +176,7 @@ impl Driver {
             false,
             false,
             compat_mode,
+            None,
         )
         .map(|v| v.to_i64())
     }
@@ -179,7 +196,7 @@ impl Driver {
         let host = CliHost;
         with_host(&host, || {
             Self::run_with_host_and_limit_inner(
-                source, false, None, false, false, false, false, false,
+                source, false, None, false, false, false, false, false, None,
             )
             .map(|v| format!("{}", v))
         })
@@ -194,6 +211,7 @@ impl Driver {
         enable_infinite_loop_detection: bool,
         test262_mode: bool,
         compat_mode: bool,
+        step_limit: Option<u64>,
     ) -> Result<Value, DriverError> {
         let script = Self::ast(source)?;
         let funcs = lower_script(&script)?;
@@ -216,7 +234,7 @@ impl Driver {
             .iter()
             .position(|f| f.name.as_deref() == Some("__init__"));
 
-        if enable_jit && cancel.is_none() && init_entry.is_none() {
+        if enable_jit && cancel.is_none() && init_entry.is_none() && step_limit.is_none() {
             let mut jit = crate::backend::JitSession::new();
             let chunk = &chunks[entry];
             if let Ok(Some(result)) = jit.try_compile(entry, chunk) {
@@ -256,7 +274,7 @@ impl Driver {
             crate::vm::interpret_program_with_limit_and_cancel_and_stats(
                 &program,
                 trace,
-                None,
+                step_limit,
                 cancel,
                 test262_mode,
                 compat_mode,

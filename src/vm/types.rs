@@ -37,6 +37,7 @@ pub enum VmError {
         pc: usize,
         offset: i16,
     },
+    StepLimitExceeded,
     InfiniteLoopDetected,
     Cancelled,
 }
@@ -65,6 +66,7 @@ impl std::fmt::Display for VmError {
                     pc, offset
                 )
             }
+            Self::StepLimitExceeded => write!(f, "instruction limit exceeded"),
             Self::InfiniteLoopDetected => write!(f, "infinite loop detected"),
             Self::Cancelled => write!(f, "execution cancelled (timeout)"),
         }

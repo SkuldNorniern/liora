@@ -70,6 +70,8 @@ pub enum ErrorCode {
     RunInfiniteLoopDetected,
     /// Execution cancelled (timeout)
     RunCancelled,
+    /// Host instruction budget exhausted
+    RunStepLimitExceeded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -122,6 +124,7 @@ impl ErrorCode {
             | Self::RunInvalidConstIndex
             | Self::RunInvalidJumpTarget
             | Self::RunInfiniteLoopDetected
+            | Self::RunStepLimitExceeded
             | Self::RunCancelled => ErrorCategory::Runtime,
         }
     }
@@ -159,6 +162,7 @@ impl ErrorCode {
             Self::RunInvalidConstIndex => "JSINA-RUN-006",
             Self::RunInfiniteLoopDetected => "JSINA-RUN-007",
             Self::RunCancelled => "JSINA-RUN-008",
+            Self::RunStepLimitExceeded => "JSINA-RUN-010",
             Self::RunInvalidJumpTarget => "JSINA-RUN-009",
         }
     }

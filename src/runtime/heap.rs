@@ -28,6 +28,8 @@ struct HeapObject {
 
 #[derive(Debug)]
 pub struct Heap {
+    /// Shared by nested interpreter entries (eval and Function constructors).
+    pub(crate) remaining_steps: Option<u64>,
     objects: Vec<HeapObject>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
@@ -59,6 +61,7 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         let mut heap = Self {
+            remaining_steps: None,
             objects: Vec::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),

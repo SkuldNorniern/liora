@@ -496,10 +496,10 @@ pub fn interpret_program(program: &Program) -> Result<Completion, VmError> {
 pub fn interpret_program_with_limit(
     program: &Program,
     trace: bool,
-    _step_limit: Option<u64>,
+    step_limit: Option<u64>,
 ) -> Result<Completion, VmError> {
     let (result, _, _) = interpret_program_with_trace_and_limit(
-        program, trace, None, None, false, false, true, false,
+        program, trace, step_limit, None, false, false, true, false,
     );
     result
 }
@@ -507,7 +507,7 @@ pub fn interpret_program_with_limit(
 pub fn interpret_program_with_limit_and_cancel(
     program: &Program,
     trace: bool,
-    _step_limit: Option<u64>,
+    step_limit: Option<u64>,
     cancel: Option<&AtomicBool>,
     test262_mode: bool,
     enable_infinite_loop_detection: bool,
@@ -515,7 +515,7 @@ pub fn interpret_program_with_limit_and_cancel(
     let (result, heap, _) = interpret_program_with_trace_and_limit(
         program,
         trace,
-        None,
+        step_limit,
         cancel,
         test262_mode,
         false,
@@ -528,7 +528,7 @@ pub fn interpret_program_with_limit_and_cancel(
 pub fn interpret_program_with_limit_and_cancel_and_stats(
     program: &Program,
     trace: bool,
-    _step_limit: Option<u64>,
+    step_limit: Option<u64>,
     cancel: Option<&AtomicBool>,
     test262_mode: bool,
     compat_mode: bool,
@@ -538,7 +538,7 @@ pub fn interpret_program_with_limit_and_cancel_and_stats(
     interpret_program_with_trace_and_limit(
         program,
         trace,
-        None,
+        step_limit,
         cancel,
         test262_mode,
         compat_mode,
@@ -667,7 +667,7 @@ fn write_back_dynamic_captures_for_frame(state: &mut RunState<'_>, heap: &mut He
 fn interpret_program_with_trace_and_limit(
     program: &Program,
     trace: bool,
-    _step_limit: Option<u64>,
+    step_limit: Option<u64>,
     cancel: Option<&AtomicBool>,
     test262_mode: bool,
     compat_mode: bool,
@@ -675,6 +675,7 @@ fn interpret_program_with_trace_and_limit(
     enable_infinite_loop_detection: bool,
 ) -> (Result<Completion, VmError>, Heap, Option<JitTieringStats>) {
     let mut heap = Heap::new();
+    heap.remaining_steps = step_limit;
     if test262_mode {
         heap.init_test262_globals();
     }
@@ -937,7 +938,7 @@ pub fn interpret_program_with_heap_and_entry(
         getprop_cache: GetPropCache::new(),
         tiering: JitTiering::new(
             program.chunks.len(),
-            enable_jit && !trace && cancel.is_none(),
+            enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none(),
         ),
         next_frame_id: 1,
         promise_chain_targets: HashMap::new(),
@@ -949,6 +950,12 @@ pub fn interpret_program_with_heap_and_entry(
         VecDeque::with_capacity(MAX_CYCLE_PERIOD * (CYCLE_THRESHOLD + 1));
 
     loop {
+        if let Some(remaining) = &mut heap.remaining_steps {
+            if *remaining == 0 {
+                return Err(VmError::StepLimitExceeded);
+            }
+            *remaining -= 1;
+        }
         let frames_len = state.frames.len();
         let stack_len = state.stack.len();
         let frame_idx = state.frames.len().saturating_sub(1);
@@ -1029,15 +1036,20 @@ pub fn interpret_program_with_heap_and_entry(
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.get_global(name),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
-                        let dynamic = matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
+                        let dynamic =
+                            matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
                         let callee_chunk = if dynamic {
                             heap.dynamic_chunks.get(*func_idx)
                         } else {
                             resolve_static_function_chunk(program, heap, *func_idx)
                         }
-                            .ok_or(VmError::InvalidConstIndex(*func_idx))?;
+                        .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            if dynamic { Value::DynamicFunction(*func_idx) } else { Value::Function(*func_idx) }
+                            if dynamic {
+                                Value::DynamicFunction(*func_idx)
+                            } else {
+                                Value::Function(*func_idx)
+                            }
                         } else {
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -1095,15 +1107,20 @@ pub fn interpret_program_with_heap_and_entry(
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.get_global(name),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
-                        let dynamic = matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
+                        let dynamic =
+                            matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
                         let callee_chunk = if dynamic {
                             heap.dynamic_chunks.get(*func_idx)
                         } else {
                             resolve_static_function_chunk(program, heap, *func_idx)
                         }
-                            .ok_or(VmError::InvalidConstIndex(*func_idx))?;
+                        .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            if dynamic { Value::DynamicFunction(*func_idx) } else { Value::Function(*func_idx) }
+                            if dynamic {
+                                Value::DynamicFunction(*func_idx)
+                            } else {
+                                Value::Function(*func_idx)
+                            }
                         } else {
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -3337,6 +3354,59 @@ impl ConstEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn step_limits_cover_initialization_and_all_public_wrappers() {
+        let chunk = BytecodeChunk {
+            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
+            constants: vec![ConstEntry::Int(42)],
+            num_locals: 0,
+            named_locals: vec![],
+            mapped_arguments_slots: vec![],
+            captured_names: vec![],
+            rest_param_index: None,
+            handlers: vec![],
+            arguments_slot: None,
+            is_generator: false,
+            is_async: false,
+        };
+        let program = Program {
+            chunks: vec![chunk],
+            entry: 0,
+            init_entry: Some(0),
+            global_funcs: vec![],
+        };
+        assert!(matches!(
+            interpret_program_with_limit(&program, false, Some(3)),
+            Err(VmError::StepLimitExceeded)
+        ));
+        assert!(matches!(
+            interpret_program_with_limit(&program, false, Some(4)),
+            Ok(Completion::Return(Value::Int(42)))
+        ));
+        let (result, _) =
+            interpret_program_with_limit_and_cancel(&program, false, Some(0), None, false, false);
+        assert!(matches!(result, Err(VmError::StepLimitExceeded)));
+        // A budget must also prevent tiered JIT from bypassing accounting.
+        let (result, _, _) = interpret_program_with_limit_and_cancel_and_stats(
+            &program,
+            false,
+            Some(3),
+            None,
+            false,
+            false,
+            true,
+            false,
+        );
+        assert!(matches!(result, Err(VmError::StepLimitExceeded)));
+        let error = crate::driver::Driver::run_with_step_limit_and_cancel(
+            "function main() { var n = 0; while (true) n++; }",
+            100,
+            None,
+        )
+        .expect_err("driver forwards budget");
+        assert!(error.to_string().contains("instruction limit exceeded"));
+    }
 
     #[test]
     fn interpret_push_return() {
