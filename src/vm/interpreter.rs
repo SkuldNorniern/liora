@@ -3,7 +3,7 @@ use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::DynamicCapture;
 use crate::runtime::builtins;
-use crate::runtime::builtins::native_call::{NativeStep, NativeThen};
+use crate::runtime::builtins::native_call::{Hint, NativeStep, NativeThen, needs_to_primitive, to_primitive};
 use crate::runtime::{Heap, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -1397,16 +1397,26 @@ pub fn interpret_program_with_heap_and_entry(
             0x10 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(match (&lhs, &rhs) {
-                    (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
-                    _ => add_values(&lhs, &rhs),
-                });
+                if needs_to_primitive(&lhs, heap) || needs_to_primitive(&rhs, heap) {
+                    // `+` converts objects with `ToPrimitive`, which may run script.
+                    let step = to_primitive(lhs, Hint::Default, heap, Box::new(move |left, heap| {
+                        to_primitive(rhs, Hint::Default, heap, Box::new(move |right, _| NativeStep::Done(add_values(&left, &right))))
+                    }));
+                    if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                } else {
+                    state.stack.push(match (&lhs, &rhs) {
+                        (Value::Int(a), Value::Int(b)) => int_add(*a, *b),
+                        _ => add_values(&lhs, &rhs),
+                    });
+                }
             }
             0x11 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 state.stack.push(match (&lhs, &rhs) {
-                    (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_sub(*b)),
+                    (Value::Int(a), Value::Int(b)) => int_sub(*a, *b),
                     _ => sub_values(&lhs, &rhs),
                 });
             }
@@ -3235,6 +3245,35 @@ fn invoke_for_chain(
         return Ok(ChainCall::Finished(None));
     }
     Ok(ChainCall::Value(state.stack.pop().unwrap_or(Value::Undefined)))
+}
+
+/// Runs a native step begun by an opcode: its result lands on the stack,
+/// now or when the script it calls returns.
+fn drive_native(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    current_chunk: &BytecodeChunk,
+    call_pc: usize,
+    step: NativeStep,
+) -> Result<Option<Completion>, VmError> {
+    match step {
+        NativeStep::Done(value) => {
+            state.stack.push(value);
+            Ok(None)
+        }
+        NativeStep::Throw(thrown) => {
+            let thrown = normalize_builtin_throw_value(heap, thrown);
+            propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown)
+        }
+        NativeStep::Call { callee, this_arg, args, then } => {
+            let mut chain = vec![then];
+            match invoke_for_chain(program, heap, state, current_chunk, call_pc, callee, this_arg, args, None, &mut chain)? {
+                ChainCall::Finished(completion) => Ok(completion),
+                ChainCall::Value(value) => run_native_chain(program, heap, state, current_chunk, call_pc, chain, value),
+            }
+        }
+    }
 }
 
 /// Feeds `value` to the innermost continuation of `chain` and keeps going

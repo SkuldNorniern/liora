@@ -97,42 +97,96 @@ impl<S: 'static> Each<S> {
     }
 }
 
-/// `ToPropertyKey`: primitives convert directly; an object goes through its
-/// `toString` (then `valueOf`), which may be script and may throw.
-pub fn to_property_key(value: Value, heap: &mut Heap, then: Box<dyn FnOnce(String, &mut Heap) -> NativeStep>) -> NativeStep {
-    let Value::Object(id) = value else {
-        return then(super::to_prop_key_with_heap(&value, heap), heap);
-    };
-    to_primitive_string(id, ["toString", "valueOf"], heap, then)
+/// The hint `ToPrimitive` passes to `Symbol.toPrimitive`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    Default,
+    Number,
+    String,
 }
 
-fn to_primitive_string(
-    id: usize,
-    order: [&'static str; 2],
-    heap: &mut Heap,
-    then: Box<dyn FnOnce(String, &mut Heap) -> NativeStep>,
-) -> NativeStep {
-    for (position, name) in order.iter().enumerate() {
-        let method = heap.get_prop(id, name);
-        if !super::is_callable_value(&method, heap) {
-            continue;
+type ThenValue = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
+
+/// Whether converting `value` to a primitive can run script: an object
+/// whose `Symbol.toPrimitive`, `toString` or `valueOf` is not the default.
+pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
+    let Value::Object(id) = value else { return false };
+    if heap.host_function_binding(*id).is_some() {
+        return false;
+    }
+    let default_to_string = super::resolve("Object", "toString");
+    let default_value_of = super::resolve("Object", "valueOf");
+    let is_default = |found: Value, default: Option<u16>| match found {
+        Value::Undefined => true,
+        Value::Builtin(id) => Some(id) == default,
+        _ => false,
+    };
+    !matches!(heap.get_prop(*id, "Symbol.toPrimitive"), Value::Undefined)
+        || !is_default(heap.get_prop(*id, "toString"), default_to_string)
+        || !is_default(heap.get_prop(*id, "valueOf"), default_value_of)
+}
+
+/// `ToPrimitive(value, hint)`: `Symbol.toPrimitive`, else `valueOf` and
+/// `toString` in the hint's order. Primitives pass straight through.
+pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) -> NativeStep {
+    let Value::Object(id) = value else {
+        return then(value, heap);
+    };
+    let exotic = heap.get_prop(id, "Symbol.toPrimitive");
+    if !matches!(exotic, Value::Undefined | Value::Null) {
+        if !super::is_callable_value(&exotic, heap) {
+            return NativeStep::Throw(super::error::type_error(&[Value::String("Symbol.toPrimitive is not a function".to_string())], heap));
         }
-        let rest = order[position + 1..].to_vec();
+        let name = match hint {
+            Hint::Default => "default",
+            Hint::Number => "number",
+            Hint::String => "string",
+        };
         return NativeStep::Call {
-            callee: method,
+            callee: exotic,
             this_arg: Value::Object(id),
-            args: Vec::new(),
-            then: Box::new(move |result, heap| match result {
-                Value::Object(_) | Value::Array(_) => match rest.first() {
-                    Some(next) => to_primitive_string(id, [next, next], heap, then),
-                    None => NativeStep::Throw(super::error::type_error(
-                        &[Value::String("Cannot convert object to primitive value".to_string())],
-                        heap,
-                    )),
-                },
-                primitive => then(super::to_prop_key_with_heap(&primitive, heap), heap),
+            args: vec![Value::String(name.to_string())],
+            then: Box::new(move |result, heap| {
+                if is_object(&result) {
+                    return NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap));
+                }
+                then(result, heap)
             }),
         };
     }
-    NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap))
+    let order: &'static [&'static str] = if hint == Hint::String { &["toString", "valueOf"] } else { &["valueOf", "toString"] };
+    ordinary_to_primitive(id, order, heap, then)
+}
+
+fn is_object(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Object(_) | Value::Array(_) | Value::Map(_) | Value::Set(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..)
+    )
+}
+
+fn ordinary_to_primitive(id: usize, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
+    let Some((name, rest)) = order.split_first() else {
+        return NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap));
+    };
+    let method = heap.get_prop(id, name);
+    if !super::is_callable_value(&method, heap) {
+        return ordinary_to_primitive(id, rest, heap, then);
+    }
+    NativeStep::Call {
+        callee: method,
+        this_arg: Value::Object(id),
+        args: Vec::new(),
+        then: Box::new(move |result, heap| {
+            if is_object(&result) { ordinary_to_primitive(id, rest, heap, then) } else { then(result, heap) }
+        }),
+    }
+}
+
+/// `ToPropertyKey`: `ToPrimitive` with the string hint, then the key text.
+pub fn to_property_key(value: Value, heap: &mut Heap, then: Box<dyn FnOnce(String, &mut Heap) -> NativeStep>) -> NativeStep {
+    to_primitive(value, Hint::String, heap, Box::new(move |primitive, heap| {
+        let key = super::to_prop_key_with_heap(&primitive, heap);
+        then(key, heap)
+    }))
 }

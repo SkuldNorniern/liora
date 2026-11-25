@@ -714,7 +714,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Type",
         name: "String",
-        entry: BuiltinEntry::Normal(string::string),
+        entry: BuiltinEntry::Throwing(string::string_convert),
     },
     BuiltinDef {
         category: "Type",

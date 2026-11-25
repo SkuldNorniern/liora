@@ -746,3 +746,21 @@ mod tests {
         );
     }
 }
+
+/// `String(value)` called as a function: objects convert through
+/// `ToPrimitive` with the string hint, which may run script.
+pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.first().cloned();
+    match value {
+        Some(value) if super::native_call::needs_to_primitive(&value, ctx.heap) => {
+            let step = super::native_call::to_primitive(
+                value,
+                super::native_call::Hint::String,
+                ctx.heap,
+                Box::new(|primitive, heap| super::native_call::NativeStep::Done(string(&[primitive], heap))),
+            );
+            super::native_call::run(step, ctx.heap)
+        }
+        _ => Ok(string(args, ctx.heap)),
+    }
+}
