@@ -1,4 +1,4 @@
-use super::{BuiltinContext, BuiltinError, regex_engine, to_number, to_prop_key};
+use super::{BuiltinContext, BuiltinError, to_number, to_prop_key};
 use crate::runtime::{Heap, Value};
 
 fn html_escape(s: &str) -> String {
@@ -167,29 +167,8 @@ pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
     Value::String(s)
 }
 
-fn match_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Value {
-    let s = match receiver {
-        Value::String(x) => x.clone(),
-        _ => receiver.to_string(),
-    };
-    if let Some(Value::Object(id)) = regexp {
-        let pattern = match heap.get_prop(*id, "__regexp_pattern") {
-            Value::String(p) => p.clone(),
-            _ => return Value::Null,
-        };
-        if let Some(start) = s.find(pattern.as_str()) {
-            let matched = s
-                .get(start..start + pattern.len())
-                .unwrap_or("")
-                .to_string();
-            let arr_id = heap.alloc_array();
-            heap.array_push(arr_id, Value::String(matched));
-            heap.set_array_prop(arr_id, "index", Value::Int(start as i32));
-            heap.set_array_prop(arr_id, "input", Value::String(s.clone()));
-            return Value::Array(arr_id);
-        }
-    }
-    Value::Null
+fn match_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    super::regexp_ops::string_match(receiver, regexp, heap)
 }
 
 pub fn match_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -214,7 +193,7 @@ pub fn match_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
             });
         }
     }
-    Ok(match_impl(&receiver, regexp_val, ctx.heap))
+    match_impl(&receiver, regexp_val, ctx.heap)
 }
 
 pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -239,21 +218,11 @@ pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
             });
         }
     }
-    Ok(match_impl(&receiver, regexp_val, ctx.heap))
+    super::regexp_ops::string_match_all(&receiver, regexp_val, ctx.heap)
 }
 
-fn search_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Value {
-    let result = match_impl(receiver, regexp, heap);
-    match result {
-        Value::Array(id) => {
-            let idx = heap.get_array_prop(id, "index");
-            match idx {
-                Value::Int(n) => Value::Int(n),
-                _ => Value::Int(-1),
-            }
-        }
-        _ => Value::Int(-1),
-    }
+fn search_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    super::regexp_ops::string_search(receiver, regexp, heap)
 }
 
 pub fn search_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -278,81 +247,15 @@ pub fn search_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             });
         }
     }
-    Ok(search_impl(&receiver, regexp_val, ctx.heap))
+    search_impl(&receiver, regexp_val, ctx.heap)
 }
 
-fn replace_impl(
-    receiver: &Value,
-    search_val: Option<&Value>,
-    replace_val: Option<&Value>,
-    heap: &mut Heap,
-) -> Value {
-    let s = match receiver {
-        Value::String(x) => x.clone(),
-        _ => receiver.to_string(),
-    };
-    match search_val {
-        Some(Value::Object(id)) => {
-            let pattern = match heap.get_prop(*id, "__regexp_pattern") {
-                Value::String(p) => p.clone(),
-                _ => return Value::String(s),
-            };
-            let flags = match heap.get_prop(*id, "__regexp_flags") {
-                Value::String(f) => f.clone(),
-                _ => String::new(),
-            };
-            let repl = replace_val.map(|v| v.to_string()).unwrap_or_default();
-            let result = if flags.contains('g') {
-                regex_engine::regex_replace_all(pattern.as_str(), &flags, &s, &repl)
-            } else {
-                regex_engine::regex_replace_first(pattern.as_str(), &flags, &s, &repl)
-            };
-            Value::String(result)
-        }
-        Some(v) => {
-            let search = v.to_string();
-            let repl = replace_val.map(|v| v.to_string()).unwrap_or_default();
-            Value::String(s.replacen(&search, &repl, 1))
-        }
-        None => Value::String(s),
-    }
+fn replace_impl(receiver: &Value, search_val: Option<&Value>, replace_val: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    super::regexp_ops::string_replace(receiver, search_val, replace_val, false, heap)
 }
 
-fn replace_all_impl(
-    receiver: &Value,
-    search_val: Option<&Value>,
-    replace_val: Option<&Value>,
-    heap: &mut Heap,
-) -> Value {
-    let s = match receiver {
-        Value::String(x) => x.clone(),
-        _ => receiver.to_string(),
-    };
-    match search_val {
-        Some(Value::Object(id)) => {
-            let pattern = match heap.get_prop(*id, "__regexp_pattern") {
-                Value::String(p) => p.clone(),
-                _ => return Value::String(s),
-            };
-            let flags = match heap.get_prop(*id, "__regexp_flags") {
-                Value::String(f) => f.clone(),
-                _ => String::new(),
-            };
-            let repl = replace_val.map(|v| v.to_string()).unwrap_or_default();
-            Value::String(regex_engine::regex_replace_all(
-                pattern.as_str(),
-                &flags,
-                &s,
-                &repl,
-            ))
-        }
-        Some(v) => {
-            let search = v.to_string();
-            let repl = replace_val.map(|v| v.to_string()).unwrap_or_default();
-            Value::String(s.replace(&search, &repl))
-        }
-        None => Value::String(s),
-    }
+fn replace_all_impl(receiver: &Value, search_val: Option<&Value>, replace_val: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    super::regexp_ops::string_replace(receiver, search_val, replace_val, true, heap)
 }
 
 pub fn replace_all_throwing(
@@ -385,12 +288,7 @@ pub fn replace_all_throwing(
             });
         }
     }
-    Ok(replace_all_impl(
-        &receiver,
-        search_val,
-        replace_val.as_ref(),
-        ctx.heap,
-    ))
+    replace_all_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
 }
 
 pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -420,12 +318,7 @@ pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
             });
         }
     }
-    Ok(replace_impl(
-        &receiver,
-        search_val,
-        replace_val.as_ref(),
-        ctx.heap,
-    ))
+    replace_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
 }
 
 pub fn at(args: &[Value], _heap: &mut Heap) -> Value {

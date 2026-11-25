@@ -598,6 +598,7 @@ impl Heap {
         let regexp_proto_id = self.alloc_object();
         self.regexp_prototype_id = Some(regexp_proto_id);
         self.set_prop(regexp_proto_id, "exec", Value::Builtin(b("RegExp", "exec")));
+        self.set_prop(regexp_proto_id, "toString", Value::Builtin(b("RegExp", "toString")));
         self.set_prop(regexp_proto_id, "test", Value::Builtin(b("RegExp", "test")));
         self.set_prop(
             regexp_proto_id,

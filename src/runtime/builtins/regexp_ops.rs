@@ -1,0 +1,492 @@
+//! Everything that runs a regular expression: `RegExp` construction,
+//! `exec`/`test`, and the `String` methods `match`, `matchAll`, `search`,
+//! `replace`, `replaceAll` and `split`. Positions are character indices.
+//! Function replacers are called through [`native_call`](super::native_call).
+
+use std::rc::Rc;
+
+use super::native_call::{self, Each};
+use super::regex_engine::{self, Captures, Regex};
+use super::{BuiltinContext, BuiltinError, error, is_callable_value, to_number};
+use crate::runtime::{Heap, Value};
+
+fn syntax_error(heap: &mut Heap, message: String) -> BuiltinError {
+    BuiltinError::Throw(error::syntax_error(&[Value::String(message)], heap))
+}
+
+fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
+    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], heap))
+}
+
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn index_value(index: usize) -> Value {
+    i32::try_from(index).map(Value::Int).unwrap_or(Value::Number(index as f64))
+}
+
+/// The pattern and flags of a RegExp object, when `value` is one.
+fn source_of(value: &Value, heap: &Heap) -> Option<(usize, String, String)> {
+    let Value::Object(id) = value else { return None };
+    match (heap.get_prop(*id, "__regexp_pattern"), heap.get_prop(*id, "__regexp_flags")) {
+        (Value::String(pattern), Value::String(flags)) => Some((*id, pattern, flags)),
+        (Value::String(pattern), _) => Some((*id, pattern, String::new())),
+        _ => None,
+    }
+}
+
+fn compiled(pattern: &str, flags: &str, heap: &mut Heap) -> Result<Rc<Regex>, BuiltinError> {
+    regex_engine::compile(pattern, flags).map_err(|message| syntax_error(heap, message))
+}
+
+/// `source` as a literal would spell it: unescaped `/` outside classes and
+/// line terminators escaped.
+fn escape_source(pattern: &str) -> String {
+    if pattern.is_empty() {
+        return "(?:)".to_string();
+    }
+    let mut out = String::with_capacity(pattern.len());
+    let (mut escaped, mut in_class) = (false, false);
+    for c in pattern.chars() {
+        match c {
+            '/' if !escaped && !in_class => out.push_str("\\/"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            _ => out.push(c),
+        }
+        if !escaped {
+            match c {
+                '[' => in_class = true,
+                ']' => in_class = false,
+                _ => {}
+            }
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    out
+}
+
+/// Initializes `id` as a RegExp with this pattern and flags.
+fn install(id: usize, pattern: String, flags: String, regex: &Regex, heap: &mut Heap) {
+    let f = regex.flags;
+    let source = escape_source(&pattern);
+    heap.set_prop(id, "source", Value::String(source));
+    // `flags` lists them in the spec's canonical order.
+    let canonical: String = [('d', f.has_indices), ('g', f.global), ('i', f.ignore_case), ('m', f.multiline), ('s', f.dot_all), ('u', f.unicode && !flags.contains('v')), ('v', flags.contains('v')), ('y', f.sticky)]
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(c, _)| *c)
+        .collect();
+    heap.set_prop(id, "flags", Value::String(canonical));
+    for (name, on) in [
+        ("global", f.global),
+        ("ignoreCase", f.ignore_case),
+        ("multiline", f.multiline),
+        ("dotAll", f.dot_all),
+        ("unicode", f.unicode && !flags.contains('v')),
+        ("unicodeSets", flags.contains('v')),
+        ("sticky", f.sticky),
+        ("hasIndices", f.has_indices),
+    ] {
+        heap.set_prop(id, name, Value::Bool(on));
+    }
+    heap.set_prop(id, "lastIndex", Value::Int(0));
+    heap.set_prop(id, "__regexp_pattern", Value::String(pattern));
+    heap.set_prop(id, "__regexp_flags", Value::String(flags));
+    if let Some(test) = super::resolve("RegExp", "test") {
+        heap.set_prop(id, "test", Value::Builtin(test));
+    }
+}
+
+/// `RegExp(pattern, flags)` and `/pattern/flags`.
+pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let flags_arg = args.get(1).filter(|v| !matches!(v, Value::Undefined));
+    let (pattern, flags) = match source_of(args.first().unwrap_or(&Value::Undefined), ctx.heap) {
+        Some((_, pattern, flags)) => (pattern, flags_arg.map(text_of).unwrap_or(flags)),
+        None => (
+            match args.first() {
+                None | Some(Value::Undefined) => String::new(),
+                Some(value) => text_of(value),
+            },
+            flags_arg.map(text_of).unwrap_or_default(),
+        ),
+    };
+    let regex = compiled(&pattern, &flags, ctx.heap)?;
+    let id = ctx.heap.alloc_regexp();
+    install(id, pattern, flags, &regex, ctx.heap);
+    Ok(Value::Object(id))
+}
+
+/// `RegExp.prototype.compile(pattern, flags)`.
+pub fn recompile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(Value::Object(id)) = args.first() else {
+        return Err(type_error(ctx.heap, "RegExp.prototype.compile called on incompatible receiver"));
+    };
+    let id = *id;
+    let (pattern, flags) = match source_of(args.get(1).unwrap_or(&Value::Undefined), ctx.heap) {
+        Some((_, pattern, flags)) => (pattern, flags),
+        None => (
+            args.get(1).filter(|v| !matches!(v, Value::Undefined)).map(text_of).unwrap_or_default(),
+            args.get(2).filter(|v| !matches!(v, Value::Undefined)).map(text_of).unwrap_or_default(),
+        ),
+    };
+    let regex = compiled(&pattern, &flags, ctx.heap)?;
+    install(id, pattern, flags, &regex, ctx.heap);
+    Ok(Value::Object(id))
+}
+
+fn last_index(id: usize, heap: &Heap) -> usize {
+    let n = to_number(&heap.get_prop(id, "lastIndex"));
+    if n.is_finite() && n > 0.0 { n as usize } else { 0 }
+}
+
+/// One `RegExpBuiltinExec`: honours and updates `lastIndex` for global
+/// and sticky expressions.
+fn exec_once(id: usize, regex: &Regex, text: &[char], heap: &mut Heap) -> Option<Captures> {
+    let tracks = regex.flags.global || regex.flags.sticky;
+    let start = if tracks { last_index(id, heap) } else { 0 };
+    if start > text.len() {
+        heap.set_prop(id, "lastIndex", Value::Int(0));
+        return None;
+    }
+    match regex.exec_at(text, start) {
+        Some(captures) => {
+            if tracks {
+                let end = captures[0].map(|(_, e)| e).unwrap_or(start);
+                heap.set_prop(id, "lastIndex", index_value(end));
+            }
+            Some(captures)
+        }
+        None => {
+            if tracks {
+                heap.set_prop(id, "lastIndex", Value::Int(0));
+            }
+            None
+        }
+    }
+}
+
+fn span_text(text: &[char], span: Option<(usize, usize)>) -> Value {
+    span.map(|(s, e)| Value::String(text[s..e].iter().collect())).unwrap_or(Value::Undefined)
+}
+
+/// The match array: captures, `index`, `input`, `groups` and, with the `d`
+/// flag, `indices`.
+fn match_array(text: &[char], input: &str, captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
+    let id = heap.alloc_array();
+    let values: Vec<Value> = captures.iter().map(|span| span_text(text, *span)).collect();
+    heap.array_splice(id, values);
+    let start = captures[0].map(|(s, _)| s).unwrap_or(0);
+    heap.set_array_prop(id, "index", index_value(start));
+    heap.set_array_prop(id, "input", Value::String(input.to_string()));
+    let groups = groups_object(text, captures, regex, heap);
+    heap.set_array_prop(id, "groups", groups);
+    if regex.flags.has_indices {
+        let indices = heap.alloc_array();
+        let pairs: Vec<Value> = captures
+            .iter()
+            .map(|span| match span {
+                Some((s, e)) => {
+                    let pair = heap.alloc_array();
+                    heap.array_splice(pair, vec![index_value(*s), index_value(*e)]);
+                    Value::Array(pair)
+                }
+                None => Value::Undefined,
+            })
+            .collect();
+        heap.array_splice(indices, pairs);
+        heap.set_array_prop(id, "indices", Value::Array(indices));
+    }
+    Value::Array(id)
+}
+
+fn groups_object(text: &[char], captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
+    if regex.names.is_empty() {
+        return Value::Undefined;
+    }
+    let groups = heap.alloc_object_with_prototype(None);
+    for (name, index) in &regex.names {
+        heap.set_prop(groups, name, span_text(text, captures[*index]));
+    }
+    Value::Object(groups)
+}
+
+/// The RegExp object a method was called on, compiled.
+fn receiver(args: &[Value], heap: &mut Heap, method: &str) -> Result<(usize, Rc<Regex>), BuiltinError> {
+    match source_of(args.first().unwrap_or(&Value::Undefined), heap) {
+        Some((id, pattern, flags)) => Ok((id, compiled(&pattern, &flags, heap)?)),
+        None => Err(type_error(heap, &format!("RegExp.prototype.{method} called on incompatible receiver"))),
+    }
+}
+
+pub fn exec(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let (id, regex) = receiver(args, ctx.heap, "exec")?;
+    let input = args.get(1).map(text_of).unwrap_or_else(|| "undefined".to_string());
+    let text: Vec<char> = input.chars().collect();
+    Ok(match exec_once(id, &regex, &text, ctx.heap) {
+        Some(captures) => match_array(&text, &input, &captures, &regex, ctx.heap),
+        None => Value::Null,
+    })
+}
+
+pub fn test(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let (id, regex) = receiver(args, ctx.heap, "test")?;
+    let input = args.get(1).map(text_of).unwrap_or_else(|| "undefined".to_string());
+    let text: Vec<char> = input.chars().collect();
+    Ok(Value::Bool(exec_once(id, &regex, &text, ctx.heap).is_some()))
+}
+
+/// Every match from the start, as `RegExp.prototype[Symbol.match]` and
+/// `replace` with a global expression collect them. Resets `lastIndex`.
+fn all_matches(id: usize, regex: &Regex, text: &[char], heap: &mut Heap) -> Vec<Captures> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at <= text.len() {
+        let Some(captures) = regex.exec_at(text, at) else { break };
+        let (start, end) = captures[0].unwrap_or((at, at));
+        at = if end == start { end + 1 } else { end };
+        found.push(captures);
+        if regex.flags.sticky && found.last().and_then(|c| c[0]).is_some_and(|(s, _)| s != start) {
+            break;
+        }
+    }
+    heap.set_prop(id, "lastIndex", Value::Int(0));
+    found
+}
+
+/// The RegExp to use for a `String` method's pattern argument: the argument
+/// itself, or a new one compiled from its text.
+fn pattern_regex(pattern: &Value, extra_flags: &str, heap: &mut Heap) -> Result<(usize, Rc<Regex>), BuiltinError> {
+    if let Some((id, source, flags)) = source_of(pattern, heap) {
+        return Ok((id, compiled(&source, &flags, heap)?));
+    }
+    let source = match pattern {
+        Value::Undefined => String::new(),
+        other => text_of(other),
+    };
+    let regex = compiled(&source, extra_flags, heap)?;
+    let id = heap.alloc_regexp();
+    install(id, source, extra_flags.to_string(), &regex, heap);
+    Ok((id, regex))
+}
+
+/// `String.prototype.match`.
+pub fn string_match(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let input = text_of(input);
+    let text: Vec<char> = input.chars().collect();
+    let (id, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
+    if !regex.flags.global {
+        return Ok(match exec_once(id, &regex, &text, heap) {
+            Some(captures) => match_array(&text, &input, &captures, &regex, heap),
+            None => Value::Null,
+        });
+    }
+    let found = all_matches(id, &regex, &text, heap);
+    if found.is_empty() {
+        return Ok(Value::Null);
+    }
+    let values = found.iter().map(|captures| span_text(&text, captures[0])).collect();
+    let array = heap.alloc_array();
+    heap.array_splice(array, values);
+    Ok(Value::Array(array))
+}
+
+/// `String.prototype.matchAll`: an iterator over every match array.
+pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let pattern = pattern.unwrap_or(&Value::Undefined);
+    if let Some((_, _, flags)) = source_of(pattern, heap)
+        && !flags.contains('g')
+    {
+        return Err(type_error(heap, "String.prototype.matchAll called with a non-global RegExp argument"));
+    }
+    let input = text_of(input);
+    let text: Vec<char> = input.chars().collect();
+    let (id, regex) = pattern_regex(pattern, "g", heap)?;
+    let found = all_matches(id, &regex, &text, heap);
+    let values: Vec<Value> = found.iter().map(|captures| match_array(&text, &input, captures, &regex, heap)).collect();
+    let array = heap.alloc_array();
+    heap.array_splice(array, values);
+    Ok(super::array::values(&[Value::Array(array)], heap))
+}
+
+/// `String.prototype.search`.
+pub fn string_search(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let text: Vec<char> = text_of(input).chars().collect();
+    let (_, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
+    Ok(match regex.exec_at(&text, 0) {
+        Some(captures) => index_value(captures[0].map(|(s, _)| s).unwrap_or(0)),
+        None => Value::Int(-1),
+    })
+}
+
+/// The matches a `replace` acts on, with the names for `$<name>`.
+struct Replacement {
+    text: Vec<char>,
+    input: String,
+    matches: Vec<Captures>,
+    regex: Option<Rc<Regex>>,
+}
+
+fn string_matches(text: &[char], needle: &str, all: bool) -> Vec<Captures> {
+    let needle: Vec<char> = needle.chars().collect();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at + needle.len() <= text.len() {
+        if text[at..at + needle.len()] == needle[..] {
+            found.push(vec![Some((at, at + needle.len()))]);
+            if !all {
+                break;
+            }
+            at += needle.len().max(1);
+        } else {
+            at += 1;
+        }
+    }
+    found
+}
+
+fn replacement_matches(input: &Value, pattern: Option<&Value>, all: bool, heap: &mut Heap) -> Result<Replacement, BuiltinError> {
+    let input = text_of(input);
+    let text: Vec<char> = input.chars().collect();
+    let pattern = pattern.unwrap_or(&Value::Undefined);
+    if let Some((id, source, flags)) = source_of(pattern, heap) {
+        if all && !flags.contains('g') {
+            return Err(type_error(heap, "replaceAll must be called with a global RegExp"));
+        }
+        let regex = compiled(&source, &flags, heap)?;
+        let matches = if regex.flags.global { all_matches(id, &regex, &text, heap) } else { exec_once(id, &regex, &text, heap).into_iter().collect() };
+        return Ok(Replacement { text, input, matches, regex: Some(regex) });
+    }
+    let matches = string_matches(&text, &text_of(pattern), all);
+    Ok(Replacement { text, input, matches, regex: None })
+}
+
+fn assemble(replacement: &Replacement, pieces: &[String]) -> String {
+    let mut out = String::with_capacity(replacement.input.len());
+    let mut last = 0;
+    for (captures, piece) in replacement.matches.iter().zip(pieces) {
+        let (start, end) = captures[0].unwrap_or((last, last));
+        out.extend(&replacement.text[last..start]);
+        out.push_str(piece);
+        last = end;
+    }
+    out.extend(&replacement.text[last..]);
+    out
+}
+
+/// `String.prototype.replace` and `replaceAll`.
+pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Value>, all: bool, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let replacement = replacement_matches(input, pattern, all, heap)?;
+    let with = with.cloned().unwrap_or(Value::Undefined);
+    if !is_callable_value(&with, heap) {
+        let template = text_of(&with);
+        let names = replacement.regex.as_ref().map(|r| r.names.clone()).unwrap_or_default();
+        let pieces: Vec<String> =
+            replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names)).collect();
+        return Ok(Value::String(assemble(&replacement, &pieces)));
+    }
+    let replacement = Rc::new(replacement);
+    let shared = replacement.clone();
+    let each = Each {
+        callee: with,
+        this_arg: Value::Undefined,
+        count: replacement.matches.len(),
+        args: Rc::new(move |heap, _: &Vec<String>, n| {
+            let r = &shared;
+            let captures = &r.matches[n];
+            let mut args: Vec<Value> = captures.iter().map(|span| span_text(&r.text, *span)).collect();
+            args.push(index_value(captures[0].map(|(s, _)| s).unwrap_or(0)));
+            args.push(Value::String(r.input.clone()));
+            if let Some(regex) = &r.regex
+                && !regex.names.is_empty()
+            {
+                args.push(groups_object(&r.text, captures, regex, heap));
+            }
+            args
+        }),
+        step: Rc::new(|_, pieces: &mut Vec<String>, _, value| {
+            pieces.push(text_of(&value));
+            true
+        }),
+        finish: Rc::new(move |_, pieces| Value::String(assemble(&replacement, &pieces))),
+    };
+    native_call::run(each.start(Vec::new(), heap), heap)
+}
+
+/// `String.prototype.split` with a RegExp separator: captures are spliced
+/// into the result.
+pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let input = text_of(input);
+    let text: Vec<char> = input.chars().collect();
+    let limit = match limit {
+        None | Some(Value::Undefined) => u32::MAX as usize,
+        Some(value) => (to_number(value) as i64).rem_euclid(1 << 32) as usize,
+    };
+    let mut out: Vec<Value> = Vec::new();
+    if limit == 0 {
+        let array = heap.alloc_array();
+        return Ok(Value::Array(array));
+    }
+    let (_, regex) = pattern_regex(separator, "", heap)?;
+    if text.is_empty() {
+        // An empty input splits into nothing only when the separator
+        // matches the empty string.
+        if regex.exec_at(&text, 0).is_none() {
+            out.push(Value::String(String::new()));
+        }
+        let array = heap.alloc_array();
+        heap.array_splice(array, out);
+        return Ok(Value::Array(array));
+    }
+    let mut last = 0;
+    let mut at = 0;
+    while at < text.len() {
+        let Some(captures) = regex.exec_at(&text, at) else { break };
+        let (start, end) = captures[0].unwrap_or((at, at));
+        if start >= text.len() {
+            break;
+        }
+        // A match ending where the last piece ended splits nothing.
+        if end == last {
+            at = start + 1;
+            continue;
+        }
+        out.push(Value::String(text[last..start].iter().collect()));
+        if out.len() >= limit {
+            break;
+        }
+        for span in &captures[1..] {
+            out.push(span_text(&text, *span));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        if out.len() >= limit {
+            break;
+        }
+        last = end;
+        at = if end == start { end + 1 } else { end };
+    }
+    if out.len() < limit {
+        out.push(Value::String(text[last..].iter().collect()));
+    }
+    let array = heap.alloc_array();
+    heap.array_splice(array, out);
+    Ok(Value::Array(array))
+}
+
+/// `RegExp.prototype.toString`: `/source/flags`.
+pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(Value::Object(id)) = args.first() else {
+        return Value::String("/(?:)/".to_string());
+    };
+    let source = text_of(&heap.get_prop(*id, "source"));
+    let flags = text_of(&heap.get_prop(*id, "flags"));
+    Value::String(format!("/{source}/{flags}"))
+}

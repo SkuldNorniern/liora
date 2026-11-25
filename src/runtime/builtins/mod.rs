@@ -30,6 +30,7 @@ mod proxy;
 mod reflect;
 mod regex_engine;
 mod regexp;
+mod regexp_ops;
 mod set;
 mod string;
 mod stubs;
@@ -921,42 +922,42 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "RegExp",
         name: "create",
-        entry: BuiltinEntry::Normal(regexp::create),
+        entry: BuiltinEntry::Throwing(regexp::create),
     },
     BuiltinDef {
         category: "RegExp",
         name: "exec",
-        entry: BuiltinEntry::Normal(regexp::exec),
+        entry: BuiltinEntry::Throwing(regexp::exec),
     },
     BuiltinDef {
         category: "RegExp",
         name: "test",
-        entry: BuiltinEntry::Normal(regexp::test),
+        entry: BuiltinEntry::Throwing(regexp::test),
     },
     BuiltinDef {
         category: "RegExp",
         name: "compile",
-        entry: BuiltinEntry::Normal(regexp::compile),
+        entry: BuiltinEntry::Throwing(regexp::compile),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_match",
-        entry: BuiltinEntry::Normal(regexp::symbol_match),
+        entry: BuiltinEntry::Throwing(regexp::symbol_match),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_search",
-        entry: BuiltinEntry::Normal(regexp::symbol_search),
+        entry: BuiltinEntry::Throwing(regexp::symbol_search),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_replace",
-        entry: BuiltinEntry::Normal(regexp::symbol_replace),
+        entry: BuiltinEntry::Throwing(regexp::symbol_replace),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_split",
-        entry: BuiltinEntry::Normal(regexp::symbol_split),
+        entry: BuiltinEntry::Throwing(regexp::symbol_split),
     },
     BuiltinDef {
         category: "RegExp",
@@ -1637,6 +1638,11 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Host",
         name: "call",
         entry: BuiltinEntry::Throwing(host::call),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "toString",
+        entry: BuiltinEntry::Normal(regexp_ops::to_string),
     },
     BuiltinDef {
         category: "Symbol",
