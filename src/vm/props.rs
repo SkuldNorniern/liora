@@ -134,7 +134,7 @@ pub(crate) fn resolve_get_prop(
         Value::Map(_) => primitive_map_method(key),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
         Value::Set(_) => primitive_set_method(key),
-        Value::String(s) if key == "length" => Value::Int(s.len() as i32),
+        Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.chars().count() } as i32),
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
                 s.chars()
