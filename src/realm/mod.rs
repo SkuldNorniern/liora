@@ -247,6 +247,56 @@ mod tests {
     }
 
     #[test]
+    fn host_accessors_read_and_write_through_the_host_on_inheriting_objects() {
+        struct Stored(RefCell<String>);
+        impl HostHooks for Stored {
+            fn print(&self, _: &[&str]) {}
+            fn call(&self, binding: u32, this: &Value, args: &[Value], heap: &mut Heap) -> Result<Value, Value> {
+                let Value::Object(id) = this else { return Err(Value::String("TypeError: receiver required".into())); };
+                let tag = heap.get_prop(*id, "tag").to_string();
+                match binding {
+                    1 => Ok(Value::String(format!("{tag}:{}", self.0.borrow()))),
+                    2 => {
+                        let value = args.first().map(Value::to_string).unwrap_or_default();
+                        if value == "bad" {
+                            return Err(Value::String("TypeError: rejected".into()));
+                        }
+                        *self.0.borrow_mut() = value;
+                        Ok(Value::Undefined)
+                    }
+                    _ => Err(Value::String("TypeError: unknown".into())),
+                }
+            }
+        }
+        let host = Stored(RefCell::new("start".into()));
+        let mut realm = Realm::new();
+        let prototype = realm.heap_mut().alloc_object();
+        realm.heap_mut().define_host_accessor(prototype, "text", Some(1), Some(2));
+        realm.heap_mut().define_host_accessor(prototype, "fixed", Some(1), None);
+        let element = realm.heap_mut().alloc_object_with_prototype(Some(prototype));
+        realm.heap_mut().set_prop(element, "tag", Value::String("p".into()));
+        realm.set_global("element", Value::Object(element));
+        realm.run_script(&host, r#"
+            var before = element.text;
+            element.text = 'changed';
+            var after = element.text;
+            var dynamic = element['te' + 'xt'];
+            element.fixed = 'ignored';
+            var fixed = element.fixed;
+            var thrown = '';
+            try { element.text = 'bad'; } catch (e) { thrown = String(e); }
+            var kept = element.text;
+        "#).unwrap();
+        let global = |name| realm.get_global(name).to_string();
+        assert_eq!(global("before"), "p:start");
+        assert_eq!(global("after"), "p:changed");
+        assert_eq!(global("dynamic"), "p:changed");
+        assert_eq!(global("fixed"), "p:changed");
+        assert!(global("thrown").contains("rejected"), "{}", global("thrown"));
+        assert_eq!(global("kept"), "p:changed");
+    }
+
+    #[test]
     fn host_can_interrupt_nested_eval_and_resume_the_realm() {
         use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
         let flag = Arc::new(AtomicBool::new(true));

@@ -246,6 +246,19 @@ fn set_object_property_with_arguments_mapping(
         ));
     }
 
+    if let Some(accessor) = heap.host_accessor(object_id, key) {
+        let Some(binding) = accessor.set else {
+            return None;
+        };
+        return crate::host::call_via_host(
+            binding,
+            &Value::Object(object_id),
+            std::slice::from_ref(value),
+            heap,
+        )
+        .err();
+    }
+
     let had_own_property = heap.object_has_own_property(object_id, key);
     if invalidate_cache {
         state.getprop_cache.invalidate(object_id, false, key);
@@ -2450,9 +2463,29 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
-                ensure_prototype_for_read(&obj, &key_str, heap);
-                let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
-                state.stack.push(result);
+                if let Value::Object(id) = &obj
+                    && let Some(getter) = heap.host_accessor(*id, &key_str).map(|a| a.get)
+                {
+                    let read = match getter {
+                        Some(binding) => crate::host::call_via_host(binding, &obj, &[], heap),
+                        None => Ok(Value::Undefined),
+                    };
+                    match read {
+                        Ok(value) => state.stack.push(value),
+                        Err(thrown) => {
+                            if let Some(completion) = propagate_call_throw(
+                                program, heap, &mut state, &chunk, trace_pc, thrown,
+                            )? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                    }
+                } else {
+                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
+                    state.stack.push(result);
+                }
             }
             0x53 => {
                 let key_idx = read_u8(code, pc) as usize;
@@ -2511,9 +2544,29 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
-                ensure_prototype_for_read(&obj, &key_str, heap);
-                let result = resolve_get_prop(&obj, &key_str, None, heap);
-                state.stack.push(result);
+                if let Value::Object(id) = &obj
+                    && let Some(getter) = heap.host_accessor(*id, &key_str).map(|a| a.get)
+                {
+                    let read = match getter {
+                        Some(binding) => crate::host::call_via_host(binding, &obj, &[], heap),
+                        None => Ok(Value::Undefined),
+                    };
+                    match read {
+                        Ok(value) => state.stack.push(value),
+                        Err(thrown) => {
+                            if let Some(completion) = propagate_call_throw(
+                                program, heap, &mut state, &chunk, trace_pc, thrown,
+                            )? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                    }
+                } else {
+                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    let result = resolve_get_prop(&obj, &key_str, None, heap);
+                    state.stack.push(result);
+                }
             }
             0x55 => {
                 let value = state.stack.pop().ok_or_else(underflow)?;
@@ -2566,9 +2619,29 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     continue;
                 }
-                ensure_prototype_for_read(&obj, &key_str, heap);
-                let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
-                state.stack.push(result);
+                if let Value::Object(id) = &obj
+                    && let Some(getter) = heap.host_accessor(*id, &key_str).map(|a| a.get)
+                {
+                    let read = match getter {
+                        Some(binding) => crate::host::call_via_host(binding, &obj, &[], heap),
+                        None => Ok(Value::Undefined),
+                    };
+                    match read {
+                        Ok(value) => state.stack.push(value),
+                        Err(thrown) => {
+                            if let Some(completion) = propagate_call_throw(
+                                program, heap, &mut state, &chunk, trace_pc, thrown,
+                            )? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                    }
+                } else {
+                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
+                    state.stack.push(result);
+                }
             }
             0x58 => {
                 let key_idx = read_u16(code, pc) as usize;

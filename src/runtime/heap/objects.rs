@@ -1,4 +1,4 @@
-use super::Heap;
+use super::{Heap, HostAccessor};
 use crate::runtime::Value;
 
 impl Heap {
@@ -13,6 +13,38 @@ impl Heap {
             self.set_prop(id, key, Value::Builtin(super::b("Function", key)));
         }
         Value::Object(id)
+    }
+
+    /// Makes `key` on `object_id` an accessor served by the embedder: reads
+    /// call `get` with no arguments and writes call `set` with the value,
+    /// both through `HostHooks::call` with the reading object as `this`.
+    /// Objects inheriting from `object_id` see it too. A missing setter
+    /// ignores writes, as for a getter-only accessor in sloppy code.
+    pub fn define_host_accessor(&mut self, object_id: usize, key: &str, get: Option<u32>, set: Option<u32>) {
+        self.host_accessors
+            .entry(object_id)
+            .or_default()
+            .insert(key.to_string(), HostAccessor { get, set });
+    }
+
+    /// The embedder accessor for `key` on `object_id` or its prototypes.
+    #[inline]
+    pub fn host_accessor(&self, object_id: usize, key: &str) -> Option<HostAccessor> {
+        if self.host_accessors.is_empty() {
+            return None;
+        }
+        let mut current = Some(object_id);
+        while let Some(id) = current {
+            if let Some(accessor) = self.host_accessors.get(&id).and_then(|keys| keys.get(key)) {
+                return Some(*accessor);
+            }
+            let object = self.objects.get(id)?;
+            if object.props.contains_key(key) {
+                return None;
+            }
+            current = object.prototype;
+        }
+        None
     }
 
     /// Returns the private binding only for a function allocated in this heap.

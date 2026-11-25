@@ -26,6 +26,13 @@ struct HeapObject {
     prototype: Option<usize>,
 }
 
+/// Host bindings behind an accessor property, from `Heap::define_host_accessor`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostAccessor {
+    pub get: Option<u32>,
+    pub set: Option<u32>,
+}
+
 #[derive(Debug)]
 pub struct Heap {
     /// Shared by nested interpreter entries (eval and Function constructors).
@@ -33,6 +40,8 @@ pub struct Heap {
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
+    /// Embedder getters and setters, per object and property name.
+    host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
     maps: Vec<std::collections::HashMap<String, Value>>,
@@ -67,6 +76,7 @@ impl Default for Heap {
             interrupt: None,
             objects: Vec::new(),
             host_functions: HashMap::new(),
+            host_accessors: HashMap::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
             maps: Vec::new(),
