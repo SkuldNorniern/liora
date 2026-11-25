@@ -247,6 +247,59 @@ mod tests {
     }
 
     #[test]
+    fn getters_and_setters_run_for_reads_and_writes() {
+        let lines = run(&[r#"
+            var store = { hidden: 1 };
+            Object.defineProperty(store, 'value', {
+                get: function () { return this.hidden * 10; },
+                set: function (v) { this.hidden = v; return 'ignored'; },
+                configurable: true
+            });
+            var assigned = (store.value = 4);
+            print(store.value, assigned, store.hidden);
+
+            var literal = { _n: 2, get double() { return this._n * 2; }, set double(v) { this._n = v / 2; } };
+            literal.double = 10;
+            print(literal.double, literal._n);
+
+            class Temperature {
+                constructor(c) { this.c = c; }
+                get f() { return this.c * 9 / 5 + 32; }
+                set f(v) { this.c = (v - 32) * 5 / 9; }
+            }
+            var t = new Temperature(100);
+            t.f = 32;
+            print(new Temperature(100).f, t.c);
+
+            var child = Object.create(store);
+            print(child.value);
+
+            var thrown = '';
+            var poisoned = Object.defineProperty({}, 'p', { get: function () { throw new Error('boom'); } });
+            try { poisoned.p; } catch (e) { thrown = e.message; }
+            var readOnly = Object.defineProperty({}, 'r', { get: function () { return 'r'; } });
+            readOnly.r = 'changed';
+            var desc = Object.getOwnPropertyDescriptor(store, 'value');
+            print(thrown, readOnly.r, typeof desc.get, typeof desc.set, 'value' in desc);
+        "#]);
+        assert_eq!(lines, ["40 4 4", "10 5", "212 0", "40", "boom r function function false"]);
+    }
+
+    #[test]
+    fn class_fields_and_private_members_initialise_per_instance() {
+        let lines = run(&[r#"
+            class Base { a = 1; }
+            class Sub extends Base { b = this.a + 1; #secret = 'p'; constructor() { super(); this.c = this.b + 1; } reveal() { return this.#secret; } }
+            var s = new Sub();
+            class Counter { #n = 0; inc = () => ++this.#n; get n() { return this.#n; } #twice() { return this.#n * 2; } twice() { return this.#twice(); } }
+            var c = new Counter(); c.inc(); c.inc();
+            var other = new Counter();
+            print(s.a, s.b, s.c, s.reveal(), c.n, c.twice(), other.n, typeof s.secret);
+        "#]);
+        assert_eq!(lines, ["1 2 3 p 2 4 0 undefined"]);
+    }
+
+    #[test]
     fn loop_conditions_with_short_circuit_operators_run_the_body() {
         let lines = run(&[r#"
             var node = { up: { up: { up: null } } }, depth = 0, c = 0, d = 0;
