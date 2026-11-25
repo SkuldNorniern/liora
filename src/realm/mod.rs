@@ -247,6 +247,22 @@ mod tests {
     }
 
     #[test]
+    fn methods_named_like_builtins_call_the_objects_own_methods() {
+        let lines = run(&[r#"
+            var bag = { items: [], add: function (v) { this.items.push(v); return 'added'; },
+                get: function (k) { return 'got ' + k; }, set: function (k, v) { return k + '=' + v; },
+                has: function () { return 'mine'; }, join: function () { return 'joined'; },
+                trim: function () { return 'trimmed'; }, toString: function () { return 'bag'; } };
+            print(bag.add(1), bag.items.length, bag.get('a'), bag.set('k', 2), bag.has(0), bag.join(), bag.trim(), bag.toString());
+            var Proto = function () {}; Proto.prototype.add = function (v) { return v * 2; };
+            print(new Proto().add(21));
+            var map = new Map(); map.set('x', 1); var set = new Set(); set.add(2);
+            print(map.get('x'), set.has(2), [1, 2].join('-'), ' t '.trim(), ({}).hasOwnProperty('x'));
+        "#]);
+        assert_eq!(lines, ["added 1 got a k=2 mine joined trimmed bag", "42", "1 true 1-2 t false"]);
+    }
+
+    #[test]
     fn host_accessors_read_and_write_through_the_host_on_inheriting_objects() {
         struct Stored(RefCell<String>);
         impl HostHooks for Stored {

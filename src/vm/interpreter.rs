@@ -221,6 +221,43 @@ fn sync_mapped_local_from_arguments(
     state.set_local_at(stack_base, num_locals, local_slot, value.clone());
 }
 
+/// Builtins the compiler calls for a method name alone (`x.add(v)` becomes
+/// `Set.add(x, v)`), with the method name each stands for.
+const METHOD_SHORTCUTS: &[(&str, &str)] = &[
+    ("Set", "add"), ("Map", "get"), ("Map", "set"), ("Collection", "has"), ("Date", "getTime"),
+    ("Date", "toString"), ("Date", "toISOString"), ("Object", "hasOwnProperty"),
+    ("Object", "propertyIsEnumerable"), ("String", "charAt"), ("String", "repeat"),
+    ("String", "split"), ("String", "toLowerCase"), ("String", "toUpperCase"), ("String", "trim"),
+    ("Array", "concat"), ("Array", "fill"), ("Array", "includes"), ("Array", "indexOf"),
+    ("Array", "join"), ("Array", "reverse"), ("Array", "shift"), ("Array", "slice"),
+    ("Array", "unshift"),
+];
+
+/// When a name-based shortcut meets a plain object that has its own
+/// callable of that name (a user `get`, a DOM `classList.add`), the method
+/// call must go to that callable instead.
+fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Option<Value> {
+    static SHORTCUTS: std::sync::OnceLock<HashMap<u16, &'static str>> = std::sync::OnceLock::new();
+    let shortcuts = SHORTCUTS.get_or_init(|| {
+        METHOD_SHORTCUTS
+            .iter()
+            .filter_map(|(category, name)| builtins::resolve(category, name).map(|id| (id, *name)))
+            .collect()
+    });
+    let name = shortcuts.get(&builtin_id)?;
+    let Value::Object(object) = receiver else {
+        return None;
+    };
+    let callee = heap.get_prop(*object, name);
+    let callable = match &callee {
+        Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..) | Value::BoundBuiltin(..) => true,
+        Value::Builtin(id) => *id != builtin_id,
+        Value::Object(id) => heap.get_prop(*id, "__call__") != Value::Undefined,
+        _ => false,
+    };
+    callable.then_some(callee)
+}
+
 #[inline(always)]
 fn set_object_property_with_arguments_mapping(
     state: &mut RunState<'_>,
@@ -1722,8 +1759,17 @@ pub fn interpret_program_with_heap_and_entry(
                     heap.set_eval_outer_chunks(&program.chunks);
                     eval_scope_writeback_targets = Some(writeback_targets);
                 }
-                let mut ctx = builtins::BuiltinContext { heap };
-                let builtin_result = execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx);
+                let own_method = (argc >= 1)
+                    .then(|| own_method_for_shortcut(builtin_id, &state.stack[state.stack.len() - argc], heap))
+                    .flatten();
+                let builtin_result = if let Some(callee) = own_method {
+                    let args = state.stack.split_off(state.stack.len() - argc + 1);
+                    let this_arg = state.stack.pop().ok_or_else(underflow)?;
+                    Ok(BuiltinResult::Invoke { callee, this_arg, args, new_object: None })
+                } else {
+                    let mut ctx = builtins::BuiltinContext { heap };
+                    execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx)
+                };
                 if let Some(writeback_targets) = &eval_scope_writeback_targets {
                     let updated_eval_bindings = heap.eval_scope_bindings();
                     sync_eval_scope_bindings_to_stack(
