@@ -3036,6 +3036,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     } else {
         make_default_ctor(ce, span)
     };
+    let ctor_fe = with_instance_fields(ctor_fe, ce, span);
 
     compile_function_expr(&ctor_fe, ctx)?;
     // Stack: [..., ctor_fn]
@@ -3465,6 +3466,64 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     Ok(())
 }
 
+
+/// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
+/// start of the constructor, or right after `super(...)` in a subclass.
+fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
+    let synthetic = NodeId(u32::MAX);
+    let assignments: Vec<Statement> = ce
+        .body
+        .members
+        .iter()
+        .filter(|m| !m.is_static)
+        .filter_map(|m| {
+            let ClassMemberKind::Field(init) = &m.kind else { return None };
+            let property = match &m.key {
+                ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => MemberProperty::Identifier(name.clone()),
+                ClassMemberKey::Computed(key) => MemberProperty::Expression(key.clone()),
+            };
+            let value = init.clone().unwrap_or_else(|| {
+                Box::new(Expression::Identifier(IdentifierExpr { id: synthetic, span, name: "undefined".to_string() }))
+            });
+            Some(Statement::Expression(ExpressionStmt {
+                id: synthetic,
+                span,
+                expression: Box::new(Expression::Assign(AssignExpr {
+                    id: synthetic,
+                    span,
+                    left: Box::new(Expression::Member(MemberExpr {
+                        id: synthetic,
+                        span,
+                        object: Box::new(Expression::This(ThisExpr { id: synthetic, span })),
+                        property,
+                        optional: false,
+                    })),
+                    right: value,
+                })),
+            }))
+        })
+        .collect();
+    if assignments.is_empty() {
+        return ctor;
+    }
+    if let Statement::Block(block) = ctor.body.as_mut() {
+        let at = if ce.superclass.is_some() {
+            block
+                .body
+                .iter()
+                .position(|statement| {
+                    matches!(statement, Statement::Expression(e)
+                        if matches!(e.expression.as_ref(), Expression::Call(call) if matches!(call.callee.as_ref(), Expression::Super(_))))
+                })
+                .map_or(0, |i| i + 1)
+        } else {
+            0
+        };
+        block.body.splice(at..at, assignments);
+    }
+    ctor
+}
+
 fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
     use crate::frontend::ast::*;
     // Use a deterministic NodeId derived from the class's id so pre-scanning
@@ -3515,6 +3574,35 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_async: false,
         }
     }
+}
+
+
+/// `get x() {}` / `set x(v) {}` in an object literal: with the object on the
+/// stack, `Object.defineProperty(object, key, { get|set, enumerable, configurable })`.
+fn compile_literal_accessor(property: &ObjectProperty, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+    let half = if property.kind == ObjectPropertyKind::Get { "get" } else { "set" };
+    op(ctx, HirOp::Dup { span });
+    match &property.key {
+        ObjectPropertyKey::Static(key) => op(ctx, HirOp::LoadConst { value: HirConst::String(key.clone()), span }),
+        ObjectPropertyKey::Computed(key) => compile_expression(key, ctx)?,
+    }
+    op(ctx, HirOp::NewObject { span });
+    // SetProp takes [value, object] with the object on top and leaves the value.
+    op(ctx, HirOp::Dup { span });
+    compile_expression(&property.value, ctx)?;
+    op(ctx, HirOp::Swap { span });
+    op(ctx, HirOp::SetProp { key: half.to_string(), span });
+    op(ctx, HirOp::Pop { span });
+    for flag in ["enumerable", "configurable"] {
+        op(ctx, HirOp::Dup { span });
+        op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span });
+        op(ctx, HirOp::Swap { span });
+        op(ctx, HirOp::SetProp { key: flag.to_string(), span });
+        op(ctx, HirOp::Pop { span });
+    }
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "defineProperty"), argc: 3, span });
+    op(ctx, HirOp::Pop { span });
+    Ok(())
 }
 
 fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
@@ -8804,6 +8892,11 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Pop { span: e.span });
+                    }
+                    ObjectPropertyOrSpread::Property(property)
+                        if property.kind != ObjectPropertyKind::Data =>
+                    {
+                        compile_literal_accessor(property, ctx, e.span)?;
                     }
                     ObjectPropertyOrSpread::Property(property) => match &property.key {
                         ObjectPropertyKey::Static(key) => {
