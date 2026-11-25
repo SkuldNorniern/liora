@@ -177,7 +177,7 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
         (Value::String(x), Value::String(y)) => Value::String(format!("{}{}", x, y)),
         (Value::String(x), y) => Value::String(format!("{}{}", x, y)),
         (x, Value::String(y)) => Value::String(format!("{}{}", x, y)),
-        (Value::Int(x), Value::Int(y)) => Value::Int(x.saturating_add(*y)),
+        (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 + y),
         (Value::Number(x), Value::Int(y)) => Value::Number(x + *y as f64),
@@ -188,7 +188,7 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
 #[inline(always)]
 pub(crate) fn sub_values(a: &Value, b: &Value) -> Value {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Value::Int(x.saturating_sub(*y)),
+        (Value::Int(x), Value::Int(y)) => int_sub(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x - y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 - y),
         (Value::Number(x), Value::Int(y)) => Value::Number(x - *y as f64),
@@ -199,7 +199,7 @@ pub(crate) fn sub_values(a: &Value, b: &Value) -> Value {
 #[inline(always)]
 pub(crate) fn mul_values(a: &Value, b: &Value) -> Value {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Value::Int(x.saturating_mul(*y)),
+        (Value::Int(x), Value::Int(y)) => int_mul(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x * y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 * y),
         (Value::Number(x), Value::Int(y)) => Value::Number(x * *y as f64),
@@ -489,5 +489,26 @@ mod tests {
         assert!(loose_eq(&Value::Int(8), &Value::String("0o10".to_string())));
         assert!(loose_eq(&Value::Int(0), &Value::String("".to_string())));
         assert!(!loose_eq(&Value::Int(1), &Value::String("0x".to_string())));
+    }
+}
+
+/// Int addition that leaves the int range as a double, as JS numbers do.
+#[inline(always)]
+pub(crate) fn int_add(a: i32, b: i32) -> Value {
+    a.checked_add(b).map(Value::Int).unwrap_or(Value::Number(f64::from(a) + f64::from(b)))
+}
+
+#[inline(always)]
+pub(crate) fn int_sub(a: i32, b: i32) -> Value {
+    a.checked_sub(b).map(Value::Int).unwrap_or(Value::Number(f64::from(a) - f64::from(b)))
+}
+
+/// Int multiplication; a zero product with a negative factor is `-0`.
+#[inline(always)]
+pub(crate) fn int_mul(a: i32, b: i32) -> Value {
+    match a.checked_mul(b) {
+        Some(0) if a < 0 || b < 0 => Value::Number(-0.0),
+        Some(product) => Value::Int(product),
+        None => Value::Number(f64::from(a) * f64::from(b)),
     }
 }

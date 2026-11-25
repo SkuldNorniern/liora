@@ -13,7 +13,7 @@ use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, setup
 use super::ops::{
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
-    sub_values, value_to_prop_key_with_heap,
+    sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
 };
 use super::props::{GetPropCache, resolve_get_prop};
 use super::tiering::{JitTiering, JitTieringStats};
@@ -1414,7 +1414,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 state.stack.push(match (&lhs, &rhs) {
-                    (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_mul(*b)),
+                    (Value::Int(a), Value::Int(b)) => int_mul(*a, *b),
                     _ => mul_values(&lhs, &rhs),
                 });
             }
