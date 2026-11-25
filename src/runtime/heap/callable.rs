@@ -43,6 +43,45 @@ impl Heap {
         dynamic_function_index
     }
 
+    /// The cell for local `slot` of live frame `frame_id`, made on first use
+    /// with `value`.
+    pub(crate) fn capture_cell_for(&mut self, frame_id: usize, frame_index: usize, slot: u32, value: Value) -> usize {
+        let cells = self.cells_by_frame.entry(frame_id).or_default();
+        if let Some((_, cell)) = cells.iter().find(|(s, _)| *s == slot) {
+            return *cell;
+        }
+        let cell = self.capture_cells.len();
+        self.capture_cells.push(value);
+        self.cell_owner.push(Some((frame_id, frame_index, slot)));
+        cells.push((slot, cell));
+        cell
+    }
+
+    /// The frame is exiting: its cells keep the slots' last values.
+    #[inline]
+    pub(crate) fn flush_frame_cells(&mut self, frame_id: usize, read: impl Fn(u32) -> Option<Value>) {
+        if self.cells_by_frame.is_empty() {
+            return;
+        }
+        let Some(cells) = self.cells_by_frame.remove(&frame_id) else {
+            return;
+        };
+        for (slot, cell) in cells {
+            if let Some(value) = read(slot) {
+                self.capture_cells[cell] = value;
+            }
+            self.cell_owner[cell] = None;
+        }
+    }
+
+    /// A capture's value when no frame is at hand: its cell, else its copy.
+    pub(crate) fn capture_snapshot(&self, capture: &DynamicCapture) -> Value {
+        capture
+            .cell
+            .and_then(|cell| self.capture_cells.get(cell).cloned())
+            .unwrap_or_else(|| capture.value.clone())
+    }
+
     pub fn dynamic_captures_slice(&self, dynamic_function_index: usize) -> &[DynamicCapture] {
         self.dynamic_captures
             .get(dynamic_function_index)

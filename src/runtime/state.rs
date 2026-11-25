@@ -40,4 +40,7 @@ pub struct DynamicCapture {
     pub outer_slot: Option<u32>,
     pub outer_frame_id: Option<usize>,
     pub value: Value,
+    /// The binding cell this capture shares with the defining frame and
+    /// every other closure over the same variable.
+    pub cell: Option<usize>,
 }

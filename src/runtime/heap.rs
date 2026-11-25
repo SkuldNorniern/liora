@@ -62,6 +62,13 @@ pub struct Heap {
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<BytecodeChunk>,
     pub dynamic_captures: Vec<Vec<DynamicCapture>>,
+    /// Captured variables shared between a frame and its closures.
+    pub(crate) capture_cells: Vec<Value>,
+    /// The live frame a cell mirrors, until it exits: `(frame id, index in
+    /// the frame stack, local slot)`.
+    pub(crate) cell_owner: Vec<Option<(usize, usize, u32)>>,
+    /// Cells per live frame: `(slot, cell)`.
+    pub(crate) cells_by_frame: HashMap<usize, Vec<(u32, usize)>>,
     dynamic_function_props: Vec<HashMap<String, Value>>,
     pub generator_states: Vec<GeneratorState>,
     pub promises: Vec<PromiseRecord>,
@@ -97,6 +104,9 @@ impl Default for Heap {
             is_html_dda_object_id: None,
             dynamic_chunks: Vec::new(),
             dynamic_captures: Vec::new(),
+            capture_cells: Vec::new(),
+            cell_owner: Vec::new(),
+            cells_by_frame: HashMap::new(),
             dynamic_function_props: Vec::new(),
             generator_states: Vec::new(),
             promises: Vec::new(),

@@ -247,6 +247,33 @@ mod tests {
     }
 
     #[test]
+    fn closures_share_the_variables_they_capture() {
+        let lines = run(&[
+            r#"
+            (function () {
+                var list = [1, 2];
+                function size() { return list.length; }
+                var count = 0;
+                function bump() { count++; return count; }
+                function read() { return count; }
+                globalThis.size = size; globalThis.bump = bump; globalThis.read = read;
+                print(size(), bump(), read());
+                list = [1, 2, 3];
+                count = 10;
+            })();
+            "#,
+            "print(size(), bump(), read(), bump(), read());",
+            r#"
+            var make = function () { var n = 0; return { inc: function () { n++; }, get: function () { return n; } }; };
+            var a = make(), b = make();
+            a.inc(); a.inc(); b.inc();
+            print(a.get(), b.get());
+            "#,
+        ]);
+        assert_eq!(lines, ["2 1 1", "3 11 11 12 12", "2 1"]);
+    }
+
+    #[test]
     fn methods_named_like_builtins_call_the_objects_own_methods() {
         let lines = run(&[r#"
             var bag = { items: [], add: function (v) { this.items.push(v); return 'added'; },
