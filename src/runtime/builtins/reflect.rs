@@ -1,9 +1,10 @@
 //! Reflect builtin stubs for test262. apply throws; get/construct implement [[Get]]/[[Construct]].
 
+use super::native_call::{self, NativeStep};
 use super::{
     BuiltinContext, BuiltinError, error, is_callable_value, to_length, to_prop_key_with_heap,
 };
-use crate::runtime::Value;
+use crate::runtime::{Heap, Value};
 
 fn array_like_to_values(arr: &Value, heap: &crate::runtime::Heap) -> Option<Vec<Value>> {
     let len = match arr {
@@ -63,59 +64,62 @@ fn legacy_regexp_setter_id(key: &str) -> Option<u16> {
         _ => None,
     }
 }
-
-fn reflect_args(args: &[Value], min_count: usize) -> &[Value] {
-    if args.len() > min_count {
-        &args[1..]
-    } else {
-        args
-    }
-}
-
-pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 2);
-    let target = a.first().ok_or_else(|| {
-        BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.get requires at least 2 arguments".to_string(),
-            )],
-            ctx.heap,
-        ))
-    })?;
-    let key_val = a.get(1).ok_or_else(|| {
-        BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.get requires at least 2 arguments".to_string(),
-            )],
-            ctx.heap,
-        ))
-    })?;
-    let key = to_prop_key_with_heap(key_val, ctx.heap);
-    let receiver = a.get(2).cloned().unwrap_or_else(|| target.clone());
-
+/// Throws unless `target` is an object, as every `Reflect` function does.
+fn require_object(target: &Value, function: &str, heap: &mut Heap) -> Result<(), BuiltinError> {
     match target {
-        Value::Object(id) => {
-            if let Some(getter_id) = legacy_regexp_getter_id(&key) {
-                let is_regexp_constructor = matches!(ctx.heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
-                if is_regexp_constructor && ctx.heap.object_has_own_property(*id, &key) {
-                    return super::dispatch(getter_id, &[receiver], ctx);
-                }
-            }
-            Ok(ctx.heap.get_prop(*id, &key))
-        }
-        Value::Array(id) => Ok(ctx.heap.get_array_prop(*id, &key)),
-        Value::Builtin(id) => Ok(builtin_prop_value(*id, &key).unwrap_or(Value::Undefined)),
+        Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_)
+        | Value::BoundFunction(..) | Value::BoundBuiltin(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)
+        | Value::Promise(_) | Value::Generator(_) => Ok(()),
         _ => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.get: target must be an object".to_string(),
-            )],
-            ctx.heap,
+            &[Value::String(format!("Reflect.{function} called on non-object"))],
+            heap,
         ))),
     }
 }
 
+/// `Reflect.get(target, key, receiver)`: a getter runs with `receiver` as `this`.
+pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    require_object(&target, "get", ctx.heap)?;
+    let key = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let receiver = args.get(2).cloned().unwrap_or_else(|| target.clone());
+    let step = native_call::to_property_key(
+        key,
+        ctx.heap,
+        Box::new(move |key, heap| {
+            if let Value::Object(id) = &target {
+                if let Some((getter, _)) = heap.js_accessor(*id, &key) {
+                    if matches!(getter, Value::Undefined) {
+                        return NativeStep::Done(Value::Undefined);
+                    }
+                    return NativeStep::Call { callee: getter, this_arg: receiver, args: Vec::new(), then: Box::new(|value, _| NativeStep::Done(value)) };
+                }
+                if let Some(getter_id) = legacy_regexp_getter_id(&key) {
+                    let is_regexp_constructor = matches!(heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
+                    if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
+                        let mut ctx = BuiltinContext { heap };
+                        return match super::dispatch(getter_id, &[receiver], &mut ctx) {
+                            Ok(value) => NativeStep::Done(value),
+                            Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+                            Err(_) => NativeStep::Done(Value::Undefined),
+                        };
+                    }
+                }
+                return NativeStep::Done(heap.get_prop(*id, &key));
+            }
+            NativeStep::Done(match &target {
+                Value::Array(id) => heap.get_array_prop(*id, &key),
+                Value::Builtin(id) => builtin_prop_value(*id, &key).unwrap_or(Value::Undefined),
+                Value::Function(index) => heap.get_function_prop(*index, &key),
+                _ => Value::Undefined,
+            })
+        }),
+    );
+    native_call::run(step, ctx.heap)
+}
+
 pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 3);
+    let a = args;
     if a.len() < 3 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
@@ -154,7 +158,7 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
 }
 
 pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 2);
+    let a = args;
     let target = a.first().ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
@@ -242,78 +246,85 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     }
 }
 
+/// `Reflect.set(target, key, value, receiver)`: a setter runs with
+/// `receiver` as `this`; otherwise the value lands on the receiver.
 pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 3);
-    if a.len() < 3 {
-        return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.set requires at least 3 arguments".to_string(),
-            )],
-            ctx.heap,
-        )));
-    }
-
-    let target = a[0].clone();
-    let key = to_prop_key_with_heap(&a[1], ctx.heap);
-    let value = a[2].clone();
-    let receiver = a.get(3).cloned().unwrap_or_else(|| target.clone());
-
-    match target {
-        Value::Object(id) => {
-            if let Some(getter_id) = legacy_regexp_getter_id(&key) {
-                let is_regexp_constructor = matches!(ctx.heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == id);
-                if is_regexp_constructor && ctx.heap.object_has_own_property(id, &key) {
-                    if let Some(setter_id) = legacy_regexp_setter_id(&key) {
-                        let args = [receiver, value];
-                        super::dispatch(setter_id, &args, ctx)?;
-                        return Ok(Value::Bool(true));
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    require_object(&target, "set", ctx.heap)?;
+    let key = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let value = args.get(2).cloned().unwrap_or(Value::Undefined);
+    let receiver = args.get(3).cloned().unwrap_or_else(|| target.clone());
+    let step = native_call::to_property_key(
+        key,
+        ctx.heap,
+        Box::new(move |key, heap| {
+            if let Value::Object(id) = &target {
+                if let Some((_, setter)) = heap.js_accessor(*id, &key) {
+                    if matches!(setter, Value::Undefined) {
+                        return NativeStep::Done(Value::Bool(false));
                     }
-                    let _ = getter_id;
-                    return Ok(Value::Bool(false));
+                    return NativeStep::Call { callee: setter, this_arg: receiver, args: vec![value], then: Box::new(|_, _| NativeStep::Done(Value::Bool(true))) };
+                }
+                if let Some(setter_id) = legacy_regexp_setter_id(&key) {
+                    let is_regexp_constructor = matches!(heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
+                    if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
+                        let mut ctx = BuiltinContext { heap };
+                        return match super::dispatch(setter_id, &[receiver, value], &mut ctx) {
+                            Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+                            _ => NativeStep::Done(Value::Bool(true)),
+                        };
+                    }
                 }
             }
-            ctx.heap.set_prop(id, &key, value);
-            Ok(Value::Bool(true))
-        }
-        Value::Array(id) => {
-            ctx.heap.set_array_prop(id, &key, value);
-            Ok(Value::Bool(true))
-        }
-        Value::Function(function_index) => {
-            ctx.heap.set_function_prop(function_index, &key, value);
-            Ok(Value::Bool(true))
-        }
-        _ => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.set: target must be an object".to_string(),
-            )],
-            ctx.heap,
-        ))),
-    }
+            let stored = match &receiver {
+                Value::Object(id) => {
+                    heap.set_prop(*id, &key, value);
+                    true
+                }
+                Value::Array(id) => {
+                    heap.set_array_prop(*id, &key, value);
+                    true
+                }
+                Value::Function(index) => {
+                    heap.set_function_prop(*index, &key, value);
+                    true
+                }
+                _ => false,
+            };
+            NativeStep::Done(Value::Bool(stored))
+        }),
+    );
+    native_call::run(step, ctx.heap)
 }
 
-pub fn reflect_define_property(
-    args: &[Value],
-    ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 3);
-    if a.len() < 3 {
+/// `Reflect.defineProperty(target, key, descriptor)`.
+pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    require_object(&target, "defineProperty", ctx.heap)?;
+    let key = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
+    if !matches!(descriptor, Value::Object(_)) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Reflect.defineProperty requires 3 arguments".to_string(),
-            )],
+            &[Value::String("Property description must be an object".to_string())],
             ctx.heap,
         )));
     }
-    let _ = super::object::define_property(a, ctx.heap);
-    Ok(Value::Bool(true))
+    let step = native_call::to_property_key(
+        key,
+        ctx.heap,
+        Box::new(move |key, heap| {
+            let _ = super::object::define_property(&[target, Value::String(key), descriptor], heap);
+            NativeStep::Done(Value::Bool(true))
+        }),
+    );
+    native_call::run(step, ctx.heap)
 }
 
 pub fn reflect_get_own_property_descriptor(
     args: &[Value],
     ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 2);
+    let a = args;
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
@@ -326,7 +337,7 @@ pub fn reflect_get_own_property_descriptor(
 }
 
 pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 2);
+    let a = args;
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
@@ -343,7 +354,7 @@ pub fn reflect_delete_property(
     args: &[Value],
     ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let a = reflect_args(args, 2);
+    let a = args;
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
