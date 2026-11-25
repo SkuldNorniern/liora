@@ -3,7 +3,7 @@ use lamina::target::{Target, TargetArchitecture};
 use super::runtime::build_loop_sum_module;
 
 fn is_aarch64() -> bool {
-    Target::detect_host().architecture == TargetArchitecture::Aarch64
+    Target::detect_host().is_ok_and(|target| target.architecture == TargetArchitecture::Aarch64)
 }
 
 #[inline(always)]

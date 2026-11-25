@@ -1,7 +1,7 @@
 use lamina::ir::builder::var;
 use lamina::ir::instruction::{BinaryOp, CmpOp};
 use lamina::ir::{IRBuilder, PrimitiveType, Type, builder::i64};
-use lamina::mir::codegen::from_ir;
+use lamina::mir::codegen::from_ir_for_target;
 use lamina::runtime::{RuntimeResult, compile_to_runtime};
 use lamina::target::Target;
 
@@ -24,18 +24,10 @@ pub fn build_loop_sum_module(limit: u32) -> lamina::ir::Module<'static> {
         .function("main", Type::Primitive(PrimitiveType::I64))
         .export()
         .block("entry")
+        .copy("sum", Type::Primitive(PrimitiveType::I64), i64(0))
+        .copy("i", Type::Primitive(PrimitiveType::I64), i64(1))
         .jump("loop")
         .block("loop")
-        .phi(
-            "sum",
-            Type::Primitive(PrimitiveType::I64),
-            vec![(i64(0), "entry"), (var("sum_new"), "loop")],
-        )
-        .phi(
-            "i",
-            Type::Primitive(PrimitiveType::I64),
-            vec![(i64(1), "entry"), (var("i_new"), "loop")],
-        )
         .binary(
             BinaryOp::Add,
             "sum_new",
@@ -51,6 +43,9 @@ pub fn build_loop_sum_module(limit: u32) -> lamina::ir::Module<'static> {
             var("i_new"),
             i64(limit_i64),
         )
+        // Each predecessor assigns the values the loop header reads.
+        .copy("sum", Type::Primitive(PrimitiveType::I64), var("sum_new"))
+        .copy("i", Type::Primitive(PrimitiveType::I64), var("i_new"))
         .branch(var("cond"), "exit", "loop")
         .block("exit")
         .ret(Type::Primitive(PrimitiveType::I64), var("sum_new"));
@@ -61,8 +56,9 @@ pub fn build_loop_sum_module(limit: u32) -> lamina::ir::Module<'static> {
 fn compile_module_to_runtime_result(
     module: &lamina::ir::Module<'static>,
 ) -> Result<RuntimeResult, BackendError> {
-    let mir_module = from_ir(module, "jit").map_err(|e| BackendError::Lamina(e.into()))?;
-    let target = Target::detect_host();
+    let target = host_target()?;
+    let mir_module = from_ir_for_target(module, "jit", target.architecture.data_layout())
+        .map_err(|e| BackendError::Lamina(e.into()))?;
     compile_to_runtime(
         &mir_module,
         target.architecture,
@@ -70,6 +66,11 @@ fn compile_module_to_runtime_result(
         Some("main"),
     )
     .map_err(BackendError::Lamina)
+}
+
+/// The machine Liora runs on; JIT output only suits it.
+pub fn host_target() -> Result<Target, BackendError> {
+    Target::detect_host().map_err(BackendError::Process)
 }
 
 pub struct CompiledChunk {
