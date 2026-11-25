@@ -82,6 +82,23 @@ fn regexp_legacy_accessor_ids(key: &str) -> Option<(u16, Option<u16>)> {
     }
 }
 
+/// Defines `key` on `object_id` as an accessor when the descriptor has a
+/// `get` or `set`; false for a data descriptor.
+fn define_accessor_from(object_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> bool {
+    let has_get = heap.object_has_own_property(descriptor_id, "get");
+    let has_set = heap.object_has_own_property(descriptor_id, "set");
+    if !has_get && !has_set {
+        if heap.object_has_own_property(descriptor_id, "value") {
+            heap.delete_js_accessor(object_id, key);
+        }
+        return false;
+    }
+    let get = has_get.then(|| heap.get_prop(descriptor_id, "get"));
+    let set = has_set.then(|| heap.get_prop(descriptor_id, "set"));
+    heap.define_js_accessor(object_id, key, get, set);
+    true
+}
+
 pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
     let args = object_static_args(args, heap);
     let target = match args.first() {
@@ -96,6 +113,9 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
         Value::Object(id) => {
             if internal::is_internal_property_name(&key) {
                 return Value::Undefined;
+            }
+            if let Some((getter, setter)) = heap.own_js_accessor(*id, &key) {
+                return create_accessor_descriptor(getter, setter, true, true, heap);
             }
             if is_iterator_prototype_object(*id, heap)
                 && key == "Symbol.toStringTag"
@@ -226,6 +246,11 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
         .map(|v| to_prop_key_with_heap(v, heap))
         .unwrap_or_default();
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
+    if let (Value::Object(id), Value::Object(descriptor_id)) = (&target, &descriptor)
+        && define_accessor_from(*id, &key, *descriptor_id, heap)
+    {
+        return target;
+    }
     let descriptor_value = match descriptor {
         Value::Object(descriptor_id) => {
             if heap.object_has_own_property(descriptor_id, "value") {
@@ -266,6 +291,11 @@ pub fn define_properties(args: &[Value], heap: &mut Heap) -> Value {
             Some(Value::Object(id)) => heap.get_prop(*id, &key),
             _ => Value::Undefined,
         };
+        if let (Some(Value::Object(id)), Value::Object(descriptor_id)) = (Some(&target), &descriptor)
+            && define_accessor_from(*id, &key, *descriptor_id, heap)
+        {
+            continue;
+        }
         let descriptor_val = match &descriptor {
             Value::Object(desc_id) if heap.object_has_own_property(*desc_id, "value") => {
                 heap.get_prop(*desc_id, "value")

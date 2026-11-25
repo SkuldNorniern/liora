@@ -47,6 +47,57 @@ impl Heap {
         None
     }
 
+    /// Makes `key` on `object_id` an accessor property. A `None` half keeps
+    /// what was defined before, so a getter and a setter can come separately.
+    pub fn define_js_accessor(&mut self, object_id: usize, key: &str, get: Option<Value>, set: Option<Value>) {
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.props.remove(key);
+        }
+        let entry = self
+            .js_accessors
+            .entry(object_id)
+            .or_default()
+            .entry(key.to_string())
+            .or_insert((Value::Undefined, Value::Undefined));
+        if let Some(get) = get {
+            entry.0 = get;
+        }
+        if let Some(set) = set {
+            entry.1 = set;
+        }
+    }
+
+    /// The script accessor for `key` on `object_id` or its prototypes,
+    /// unless a data property of that name comes first.
+    #[inline]
+    pub fn js_accessor(&self, object_id: usize, key: &str) -> Option<(Value, Value)> {
+        if self.js_accessors.is_empty() {
+            return None;
+        }
+        let mut current = Some(object_id);
+        while let Some(id) = current {
+            if let Some(found) = self.js_accessors.get(&id).and_then(|keys| keys.get(key)) {
+                return Some(found.clone());
+            }
+            let object = self.objects.get(id)?;
+            if object.props.contains_key(key) {
+                return None;
+            }
+            current = object.prototype;
+        }
+        None
+    }
+
+    /// The accessor defined on `object_id` itself.
+    pub fn own_js_accessor(&self, object_id: usize, key: &str) -> Option<(Value, Value)> {
+        self.js_accessors.get(&object_id).and_then(|keys| keys.get(key)).cloned()
+    }
+
+    /// Removes an own accessor; true if there was one.
+    pub fn delete_js_accessor(&mut self, object_id: usize, key: &str) -> bool {
+        self.js_accessors.get_mut(&object_id).is_some_and(|keys| keys.remove(key).is_some())
+    }
+
     /// Returns the private binding only for a function allocated in this heap.
     pub fn host_function_binding(&self, id: usize) -> Option<u32> {
         self.host_functions.get(&id).copied()
@@ -78,10 +129,11 @@ impl Heap {
     }
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {
+        let accessor = self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.props.remove(key).is_some()
+            object.props.remove(key).is_some() || accessor
         } else {
-            false
+            accessor
         }
     }
 
@@ -90,13 +142,16 @@ impl Heap {
             .get(object_id)
             .map(|object| object.props.contains_key(key))
             .unwrap_or(false)
+            || self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key))
     }
 
     pub fn object_has_property(&self, object_id: usize, key: &str) -> bool {
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {
             if let Some(object) = self.objects.get(id) {
-                if object.props.contains_key(key) {
+                if object.props.contains_key(key)
+                    || self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))
+                {
                     return true;
                 }
                 current_object_id = object.prototype;

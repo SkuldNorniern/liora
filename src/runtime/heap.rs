@@ -42,6 +42,9 @@ pub struct Heap {
     host_functions: HashMap<usize, u32>,
     /// Embedder getters and setters, per object and property name.
     host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
+    /// Script getters and setters (`get x()`, `defineProperty`): per object
+    /// and property, the getter and setter, `Undefined` when absent.
+    js_accessors: HashMap<usize, HashMap<String, (Value, Value)>>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
     maps: Vec<std::collections::HashMap<String, Value>>,
@@ -84,6 +87,7 @@ impl Default for Heap {
             objects: Vec::new(),
             host_functions: HashMap::new(),
             host_accessors: HashMap::new(),
+            js_accessors: HashMap::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
             maps: Vec::new(),

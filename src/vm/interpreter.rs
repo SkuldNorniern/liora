@@ -4,7 +4,7 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::DynamicCapture;
 use crate::runtime::builtins;
 use crate::runtime::{Heap, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -46,6 +46,8 @@ struct RunState<'a> {
     tiering: JitTiering,
     next_frame_id: usize,
     promise_chain_targets: HashMap<usize, usize>,
+    /// Frames whose return value is dropped (setters called by assignment).
+    discard_returns: HashSet<usize>,
     jit_report: Option<&'a mut JitTieringStats>,
 }
 
@@ -1057,6 +1059,7 @@ pub fn interpret_program_with_heap_and_entry(
         ),
         next_frame_id: 1,
         promise_chain_targets: HashMap::new(),
+        discard_returns: HashSet::new(),
         jit_report,
     };
 
@@ -1691,7 +1694,9 @@ pub fn interpret_program_with_heap_and_entry(
                 if state.frames.is_empty() {
                     return Ok(Completion::Return(result));
                 }
-                state.stack.push(result);
+                if !popped.as_ref().is_some_and(|f| state.discard_returns.remove(&f.id)) {
+                    state.stack.push(result);
+                }
             }
             0x21 => {
                 let val = state.stack.pop().ok_or_else(underflow)?;
@@ -2614,6 +2619,16 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
+                } else if let Value::Object(id) = &obj
+                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                {
+                    if matches!(getter, Value::Undefined) {
+                        state.stack.push(Value::Undefined);
+                    } else if let Some(completion) = invoke_accessor(
+                        program, heap, &mut state, &chunk, trace_pc, getter, obj.clone(), Vec::new(), false,
+                    )? {
+                        return Ok(completion);
+                    }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
                     let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
@@ -2633,32 +2648,46 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
-                match &obj {
-                    Value::Object(id) => {
-                        if let Some(thrown) = set_object_property_with_arguments_mapping(
-                            &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                            true, heap,
-                        ) {
-                            if let Some(completion) = propagate_call_throw(
-                                program, heap, &mut state, &chunk, trace_pc, thrown,
-                            )? {
-                                return Ok(completion);
+                if let Value::Object(id) = &obj
+                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                {
+                    // The assignment's value is what was assigned, whatever the setter returns.
+                    state.stack.push(value.clone());
+                    if !matches!(setter, Value::Undefined)
+                        && let Some(completion) = invoke_accessor(
+                            program, heap, &mut state, &chunk, trace_pc, setter, obj.clone(), vec![value], true,
+                        )?
+                    {
+                        return Ok(completion);
+                    }
+                } else {
+                    match &obj {
+                        Value::Object(id) => {
+                            if let Some(thrown) = set_object_property_with_arguments_mapping(
+                                &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
+                                true, heap,
+                            ) {
+                                if let Some(completion) = propagate_call_throw(
+                                    program, heap, &mut state, &chunk, trace_pc, thrown,
+                                )? {
+                                    return Ok(completion);
+                                }
+                                continue;
                             }
-                            continue;
                         }
+                        Value::Array(id) => {
+                            state.getprop_cache.invalidate(*id, true, &key_str);
+                            heap.set_array_prop(*id, &key_str, value.clone());
+                        }
+                        Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
+                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        Value::DynamicFunction(i) => {
+                            heap.set_dynamic_function_prop(*i, &key_str, value.clone())
+                        }
+                        _ => {}
                     }
-                    Value::Array(id) => {
-                        state.getprop_cache.invalidate(*id, true, &key_str);
-                        heap.set_array_prop(*id, &key_str, value.clone());
-                    }
-                    Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
-                    Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
-                    Value::DynamicFunction(i) => {
-                        heap.set_dynamic_function_prop(*i, &key_str, value.clone())
-                    }
-                    _ => {}
+                    state.stack.push(value);
                 }
-                state.stack.push(value);
             }
             0x54 => {
                 let key = state.stack.pop().ok_or_else(underflow)?;
@@ -2695,6 +2724,16 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
+                } else if let Value::Object(id) = &obj
+                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                {
+                    if matches!(getter, Value::Undefined) {
+                        state.stack.push(Value::Undefined);
+                    } else if let Some(completion) = invoke_accessor(
+                        program, heap, &mut state, &chunk, trace_pc, getter, obj.clone(), Vec::new(), false,
+                    )? {
+                        return Ok(completion);
+                    }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
                     let result = resolve_get_prop(&obj, &key_str, None, heap);
@@ -2706,26 +2745,40 @@ pub fn interpret_program_with_heap_and_entry(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
-                match &obj {
-                    Value::Object(id) => {
-                        if let Some(thrown) = set_object_property_with_arguments_mapping(
-                            &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                            false, heap,
-                        ) {
-                            if let Some(completion) = propagate_call_throw(
-                                program, heap, &mut state, &chunk, trace_pc, thrown,
-                            )? {
-                                return Ok(completion);
-                            }
-                            continue;
-                        }
+                if let Value::Object(id) = &obj
+                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                {
+                    // The assignment's value is what was assigned, whatever the setter returns.
+                    state.stack.push(value.clone());
+                    if !matches!(setter, Value::Undefined)
+                        && let Some(completion) = invoke_accessor(
+                            program, heap, &mut state, &chunk, trace_pc, setter, obj.clone(), vec![value], true,
+                        )?
+                    {
+                        return Ok(completion);
                     }
-                    Value::Array(id) => heap.set_array_prop(*id, &key_str, value.clone()),
-                    Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
-                    Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
-                    _ => {}
+                } else {
+                    match &obj {
+                        Value::Object(id) => {
+                            if let Some(thrown) = set_object_property_with_arguments_mapping(
+                                &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
+                                false, heap,
+                            ) {
+                                if let Some(completion) = propagate_call_throw(
+                                    program, heap, &mut state, &chunk, trace_pc, thrown,
+                                )? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
+                        }
+                        Value::Array(id) => heap.set_array_prop(*id, &key_str, value.clone()),
+                        Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
+                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        _ => {}
+                    }
+                    state.stack.push(value);
                 }
-                state.stack.push(value);
             }
             0x57 => {
                 let key_idx = read_u16(code, pc) as usize;
@@ -2770,6 +2823,16 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
+                } else if let Value::Object(id) = &obj
+                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                {
+                    if matches!(getter, Value::Undefined) {
+                        state.stack.push(Value::Undefined);
+                    } else if let Some(completion) = invoke_accessor(
+                        program, heap, &mut state, &chunk, trace_pc, getter, obj.clone(), Vec::new(), false,
+                    )? {
+                        return Ok(completion);
+                    }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
                     let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
@@ -2789,29 +2852,43 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
-                match &obj {
-                    Value::Object(id) => {
-                        if let Some(thrown) = set_object_property_with_arguments_mapping(
-                            &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                            true, heap,
-                        ) {
-                            if let Some(completion) = propagate_call_throw(
-                                program, heap, &mut state, &chunk, trace_pc, thrown,
-                            )? {
-                                return Ok(completion);
+                if let Value::Object(id) = &obj
+                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                {
+                    // The assignment's value is what was assigned, whatever the setter returns.
+                    state.stack.push(value.clone());
+                    if !matches!(setter, Value::Undefined)
+                        && let Some(completion) = invoke_accessor(
+                            program, heap, &mut state, &chunk, trace_pc, setter, obj.clone(), vec![value], true,
+                        )?
+                    {
+                        return Ok(completion);
+                    }
+                } else {
+                    match &obj {
+                        Value::Object(id) => {
+                            if let Some(thrown) = set_object_property_with_arguments_mapping(
+                                &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
+                                true, heap,
+                            ) {
+                                if let Some(completion) = propagate_call_throw(
+                                    program, heap, &mut state, &chunk, trace_pc, thrown,
+                                )? {
+                                    return Ok(completion);
+                                }
+                                continue;
                             }
-                            continue;
                         }
+                        Value::Array(id) => {
+                            state.getprop_cache.invalidate(*id, true, &key_str);
+                            heap.set_array_prop(*id, &key_str, value.clone());
+                        }
+                        Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
+                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        _ => {}
                     }
-                    Value::Array(id) => {
-                        state.getprop_cache.invalidate(*id, true, &key_str);
-                        heap.set_array_prop(*id, &key_str, value.clone());
-                    }
-                    Value::Map(id) => heap.map_set(*id, &key_str, value.clone()),
-                    Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
-                    _ => {}
+                    state.stack.push(value);
                 }
-                state.stack.push(value);
             }
             0x56 => {
                 let proto = state.stack.pop().ok_or_else(underflow)?;
@@ -3037,6 +3114,34 @@ fn propagate_call_throw(
             return Ok(None);
         }
     }
+}
+
+/// Calls a script getter or setter for a property access. A getter's result
+/// lands on the stack as the read's value; with `discard`, a setter's is dropped.
+#[allow(clippy::too_many_arguments)]
+fn invoke_accessor(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    call_pc: usize,
+    function: Value,
+    this_arg: Value,
+    args: Vec<Value>,
+    discard: bool,
+) -> Result<Option<Completion>, VmError> {
+    let (frames, stack) = (state.frames.len(), state.stack.len());
+    let completion = handle_apply_invoke(program, heap, state, chunk, call_pc, function, this_arg, args, None)?;
+    if discard {
+        if state.frames.len() > frames {
+            if let Some(frame) = state.frames.last() {
+                state.discard_returns.insert(frame.id);
+            }
+        } else if state.stack.len() > stack {
+            state.stack.pop();
+        }
+    }
+    Ok(completion)
 }
 
 /// Finds the innermost exception handler covering `throw_pc`.
