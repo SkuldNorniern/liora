@@ -4,11 +4,6 @@
 use crate::runtime::{Heap, Value};
 
 const BYTES_PER_ELEMENT: usize = 8;
-
-fn constructor_args(args: &[Value]) -> &[Value] {
-    if args.len() >= 2 { &args[1..] } else { args }
-}
-
 fn to_non_negative_usize(value: &Value) -> usize {
     match value {
         Value::Int(x) if *x > 0 => *x as usize,
@@ -18,8 +13,7 @@ fn to_non_negative_usize(value: &Value) -> usize {
 }
 
 fn typed_array_values(args: &[Value], heap: &Heap) -> Vec<Value> {
-    let args = constructor_args(args);
-    match args.first() {
+        match args.first() {
         Some(Value::Array(id)) => heap
             .array_elements(*id)
             .map(|elements| elements.to_vec())
@@ -67,8 +61,7 @@ pub fn uint8_clamped_array(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn array_buffer(args: &[Value], heap: &mut Heap) -> Value {
-    let args = constructor_args(args);
-    let len = args.first().map(to_non_negative_usize).unwrap_or(0);
+        let len = args.first().map(to_non_negative_usize).unwrap_or(0);
     let prototype = match heap.array_buffer_prototype_value() {
         Value::Object(id) => Some(id),
         _ => None,
@@ -101,8 +94,7 @@ pub fn data_view(
     args: &[Value],
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, super::BuiltinError> {
-    let args = constructor_args(args);
-    let heap = &mut ctx.heap;
+        let heap = &mut ctx.heap;
     let buffer = args.first().cloned().unwrap_or(Value::Undefined);
     let byte_offset = args.get(1).map(|v| v.to_i64().max(0) as usize).unwrap_or(0);
     let buffer_len = match &buffer {

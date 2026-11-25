@@ -57,6 +57,9 @@ pub struct Heap {
     symbol_key_registry: HashMap<usize, String>,
     error_object_ids: HashSet<usize>,
     global_object_id: usize,
+    /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
+    /// `Array.isArray`): called as values, they get no `this` argument.
+    static_builtins: std::collections::HashSet<u16>,
     array_prototype_id: Option<usize>,
     array_buffer_prototype_id: Option<usize>,
     typed_array_constructor_id: Option<usize>,
@@ -101,6 +104,7 @@ impl Default for Heap {
             symbol_key_registry: HashMap::new(),
             error_object_ids: HashSet::new(),
             global_object_id: 0,
+            static_builtins: std::collections::HashSet::new(),
             array_prototype_id: None,
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,
@@ -121,6 +125,7 @@ impl Default for Heap {
             eval_outer_chunks: Vec::new(),
         };
         heap.init_globals();
+        heap.classify_builtins();
         heap
     }
 }

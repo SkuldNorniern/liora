@@ -19,30 +19,6 @@ pub(super) fn visible_object_property_names(heap: &Heap, object_id: usize) -> Ve
         .filter(|key| !internal::is_internal_property_name(key))
         .collect()
 }
-
-pub(super) fn object_static_args<'a>(args: &'a [Value], heap: &Heap) -> &'a [Value] {
-    if args.len() < 2 {
-        return args;
-    }
-    match &args[0] {
-        Value::Undefined | Value::Null => &args[1..],
-        Value::Object(object_id) => {
-            if *object_id == heap.global_object() {
-                return &args[1..];
-            }
-            let has_object_constructor_shape =
-                matches!(heap.get_prop(*object_id, "prototype"), Value::Object(_))
-                    && matches!(heap.get_prop(*object_id, "create"), Value::Builtin(_));
-            if has_object_constructor_shape {
-                &args[1..]
-            } else {
-                args
-            }
-        }
-        _ => args,
-    }
-}
-
 fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -> bool {
     match target {
         Some(Value::Object(id)) => heap.object_has_own_property(*id, key),
@@ -88,7 +64,6 @@ pub fn require_object_coercible(
 }
 
 pub fn from_entries(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let iterable = match args.first() {
         Some(v) => v,
         None => return Value::Object(heap.alloc_object()),
@@ -124,7 +99,6 @@ pub fn from_entries(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let prototype = args.first().and_then(|p| match p {
         Value::Null | Value::Undefined => None,
         Value::Object(id) => Some(*id),
@@ -135,7 +109,6 @@ pub fn create(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let arr_id = heap.alloc_array();
     let keys: Vec<String> = match args.first() {
         Some(Value::Object(obj_id)) => visible_object_keys(heap, *obj_id),
@@ -162,7 +135,6 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn values(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let arr_id = heap.alloc_array();
     match args.first() {
         Some(Value::Object(obj_id)) => {
@@ -187,7 +159,6 @@ pub fn values(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn entries(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let outer_id = heap.alloc_array();
     if let Some(Value::Object(obj_id)) = args.first() {
         let ks = visible_object_keys(heap, *obj_id);
@@ -206,7 +177,6 @@ pub fn entries(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn assign(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let target = match args.first() {
         Some(v) => v,
         None => return Value::Undefined,
@@ -351,7 +321,6 @@ pub fn is_sealed(_args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn has_own(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let key = args
         .get(1)
         .map(|v| to_prop_key_with_heap(v, heap))

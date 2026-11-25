@@ -3,7 +3,7 @@ use crate::runtime::builtins::internal;
 use crate::runtime::{Heap, Value};
 
 use super::{
-    is_typed_array_constructor, object_static_args, to_prop_key_with_heap,
+    is_typed_array_constructor, to_prop_key_with_heap,
     visible_object_property_names,
 };
 
@@ -100,7 +100,6 @@ fn define_accessor_from(object_id: usize, key: &str, descriptor_id: usize, heap:
 }
 
 pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let target = match args.first() {
         Some(value) => value,
         None => return Value::Undefined,
@@ -195,7 +194,6 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let names_array_id = heap.alloc_array();
     let target = args.first();
     let target = match target {
@@ -236,7 +234,6 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let target = match args.first() {
         Some(value) => value.clone(),
         None => return Value::Undefined,
@@ -277,7 +274,6 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn define_properties(args: &[Value], heap: &mut Heap) -> Value {
-    let args = object_static_args(args, heap);
     let target = match args.first() {
         Some(value) => value.clone(),
         None => return Value::Undefined,

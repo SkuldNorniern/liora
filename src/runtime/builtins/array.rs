@@ -787,7 +787,7 @@ pub fn copy_within(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn array_from(args: &[Value], heap: &mut Heap) -> Value {
-    let source = args.get(1);
+    let source = args.first();
     let arr_id = heap.alloc_array();
     if let Some(src) = source {
         match src {
@@ -833,7 +833,7 @@ mod array_from_tests {
         let mut heap = Heap::new();
         let obj_id = heap.alloc_object();
         heap.set_prop(obj_id, "length", Value::Int(3));
-        let args = [Value::Undefined, Value::Object(obj_id)];
+        let args = [Value::Object(obj_id)];
         let result = array_from(&args, &mut heap);
         if let Value::Array(arr_id) = result {
             assert_eq!(heap.array_len(arr_id), 3);
@@ -848,7 +848,7 @@ mod array_from_tests {
         let src_id = heap.alloc_array();
         heap.array_push(src_id, Value::Int(1));
         heap.array_push(src_id, Value::Int(2));
-        let args = [Value::Undefined, Value::Array(src_id)];
+        let args = [Value::Array(src_id)];
         let result = array_from(&args, &mut heap);
         if let Value::Array(arr_id) = result {
             let elems = heap.array_elements(arr_id).unwrap();
@@ -863,7 +863,7 @@ mod array_from_tests {
 
 pub fn array_of(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
-    for v in args.iter().skip(1) {
+    for v in args {
         heap.array_push(arr_id, v.clone());
     }
     Value::Array(arr_id)

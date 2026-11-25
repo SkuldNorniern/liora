@@ -49,7 +49,7 @@ pub fn promise_resolve_static(
     args: &[Value],
     ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let value = args.first().cloned().unwrap_or(Value::Undefined);
     match value {
         Value::Promise(_) => Ok(value),
         other => {
@@ -64,7 +64,7 @@ pub fn promise_reject_static(
     args: &[Value],
     ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let reason = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let reason = args.first().cloned().unwrap_or(Value::Undefined);
     let id = ctx.heap.alloc_promise(PromiseState::Rejected(reason));
     Ok(Value::Promise(id))
 }
@@ -241,7 +241,7 @@ pub fn promise_finally(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
 
 /// Promise.all(iterable) - for our synchronous engine, we assume all are resolved
 pub fn promise_all(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let iterable = args.get(1).or_else(|| args.first()).cloned().unwrap_or(Value::Undefined);
+    let iterable = args.first().cloned().unwrap_or(Value::Undefined);
     match iterable {
         Value::Array(arr_id) => {
             let len = ctx.heap.array_len(arr_id);

@@ -98,11 +98,6 @@ impl Heap {
         let arr_proto_id = self.alloc_object();
         self.set_prop(arr_proto_id, "push", Value::Builtin(b("Array", "push")));
         self.set_prop(arr_proto_id, "pop", Value::Builtin(b("Array", "pop")));
-        self.set_prop(
-            arr_proto_id,
-            "isArray",
-            Value::Builtin(b("Array", "isArray")),
-        );
         self.set_prop(arr_proto_id, "slice", Value::Builtin(b("Array", "slice")));
         self.set_prop(arr_proto_id, "concat", Value::Builtin(b("Array", "concat")));
         self.set_prop(
@@ -801,15 +796,19 @@ impl Heap {
         self.set_prop(global_id, "RegExp", Value::Object(regexp_id));
 
         let map_id = self.alloc_object();
-        self.set_prop(map_id, "set", Value::Builtin(b("Map", "set")));
-        self.set_prop(map_id, "get", Value::Builtin(b("Map", "get")));
-        self.set_prop(map_id, "has", Value::Builtin(b("Map", "has")));
+        let map_proto_id = self.alloc_object();
+        self.set_prop(map_proto_id, "set", Value::Builtin(b("Map", "set")));
+        self.set_prop(map_proto_id, "get", Value::Builtin(b("Map", "get")));
+        self.set_prop(map_proto_id, "has", Value::Builtin(b("Map", "has")));
+        self.set_prop(map_id, "prototype", Value::Object(map_proto_id));
         self.set_prop(global_id, "Map", Value::Object(map_id));
 
         let set_id = self.alloc_object();
-        self.set_prop(set_id, "add", Value::Builtin(b("Set", "add")));
-        self.set_prop(set_id, "has", Value::Builtin(b("Set", "has")));
-        self.set_prop(set_id, "size", Value::Builtin(b("Set", "size")));
+        let set_proto_id = self.alloc_object();
+        self.set_prop(set_proto_id, "add", Value::Builtin(b("Set", "add")));
+        self.set_prop(set_proto_id, "has", Value::Builtin(b("Set", "has")));
+        self.set_prop(set_proto_id, "size", Value::Builtin(b("Set", "size")));
+        self.set_prop(set_id, "prototype", Value::Object(set_proto_id));
         self.set_prop(global_id, "Set", Value::Object(set_id));
 
         let date_id = self.alloc_object();
@@ -1167,6 +1166,78 @@ impl Heap {
                 self.set_prototype(ctor_id, Some(func_proto_id));
             }
         }
+    }
+
+    /// Sorts the builtins installed so far into plain functions and methods.
+    /// A builtin is a plain function when it hangs off the global object or
+    /// a global namespace or constructor, and nowhere else: methods live on
+    /// prototypes and receive their receiver as the first argument.
+    pub(super) fn classify_builtins(&mut self) {
+        use std::collections::HashSet;
+        let global = self.global_object_id;
+        let mut namespaces: HashSet<usize> = HashSet::new();
+        let mut statics: HashSet<u16> = HashSet::new();
+        if let Some(object) = self.objects.get(global) {
+            for value in object.props.values() {
+                match value {
+                    Value::Builtin(id) => {
+                        statics.insert(*id);
+                    }
+                    Value::Object(id) => {
+                        namespaces.insert(*id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for namespace in &namespaces {
+            if let Some(object) = self.objects.get(*namespace) {
+                for (key, value) in &object.props {
+                    // Legacy `RegExp.$1`-style getters read their receiver.
+                    if let Value::Builtin(id) = value
+                        && key != "__call__"
+                        && !builtins::name(*id).starts_with("legacy_get_")
+                    {
+                        statics.insert(*id);
+                    }
+                }
+            }
+        }
+        let mut methods: HashSet<u16> = HashSet::new();
+        for (id, object) in self.objects.iter().enumerate() {
+            if id == global || namespaces.contains(&id) {
+                continue;
+            }
+            for value in object.props.values() {
+                if let Value::Builtin(builtin) = value {
+                    methods.insert(*builtin);
+                }
+            }
+        }
+        // Constructors whose call hook takes the arguments alone, as their
+        // direct calls (`String(x)`, `new Date(0)`) compile to.
+        let receiverless_hooks: HashSet<u16> =
+            [("Type", "String"), ("Type", "Number"), ("Type", "Boolean"), ("RegExp", "create"), ("Date", "create"), ("Symbol", "create")]
+                .iter()
+                .filter_map(|(category, name)| builtins::resolve(category, name))
+                .collect();
+        for namespace in &namespaces {
+            if let Some(Value::Builtin(id)) = self.objects.get(*namespace).and_then(|o| o.props.get("__call__")) {
+                if receiverless_hooks.contains(id) {
+                    statics.insert(*id);
+                } else {
+                    methods.insert(*id);
+                }
+            }
+        }
+        self.static_builtins = statics.difference(&methods).copied().collect();
+        self.static_builtins.extend(receiverless_hooks);
+    }
+
+    /// Whether a call of this builtin as a value passes `this` first.
+    #[inline]
+    pub fn builtin_takes_receiver(&self, id: u16) -> bool {
+        !self.static_builtins.contains(&id)
     }
 
     pub fn init_compat_globals(&mut self) {

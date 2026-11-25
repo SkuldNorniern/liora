@@ -1963,29 +1963,15 @@ pub fn interpret_program_with_heap_and_entry(
                 let receiver = state.stack.pop().ok_or_else(underflow)?;
                 match callee {
                     Value::Builtin(builtin_id) => {
-                        let name = builtins::name(builtin_id);
-                        let is_typed_array_constructor = builtins::category(builtin_id)
-                            == "TypedArray"
-                            && matches!(
-                                name,
-                                "Int32Array"
-                                    | "Uint8Array"
-                                    | "Uint8ClampedArray"
-                                    | "ArrayBuffer"
-                                    | "DataView"
-                            );
-                        if !is_typed_array_constructor {
+                        let with_receiver = heap.builtin_takes_receiver(builtin_id);
+                        if with_receiver {
                             state.stack.push(receiver);
                         }
                         for a in &args {
                             state.stack.push(a.clone());
                         }
                         let mut ctx = builtins::BuiltinContext { heap };
-                        let call_argc = if is_typed_array_constructor {
-                            argc
-                        } else {
-                            argc + 1
-                        };
+                        let call_argc = argc + usize::from(with_receiver);
                         match execute_builtin(builtin_id, call_argc, &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
                                 state.getprop_cache.invalidate_all();
@@ -2224,12 +2210,15 @@ pub fn interpret_program_with_heap_and_entry(
                         if let Value::Builtin(builtin_id) = heap.get_prop(obj_id, "__call__") {
                             let native = heap.host_function_binding(obj_id).is_some();
                             if native { state.stack.push(Value::Object(obj_id)); }
-                            state.stack.push(receiver);
+                            let with_receiver = native || heap.builtin_takes_receiver(builtin_id);
+                            if with_receiver {
+                                state.stack.push(receiver);
+                            }
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
                             let mut ctx = builtins::BuiltinContext { heap };
-                            match execute_builtin(builtin_id, argc + 1 + usize::from(native), &mut state.stack, &mut ctx)
+                            match execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
                                     state.getprop_cache.invalidate_all();
@@ -2365,12 +2354,15 @@ pub fn interpret_program_with_heap_and_entry(
                 let receiver = Value::Object(obj_id);
                 match callee {
                     Value::Builtin(builtin_id) => {
-                        state.stack.push(receiver);
+                        let with_receiver = heap.builtin_takes_receiver(builtin_id);
+                        if with_receiver {
+                            state.stack.push(receiver);
+                        }
                         for a in &args {
                             state.stack.push(a.clone());
                         }
                         let mut ctx = builtins::BuiltinContext { heap };
-                        match execute_builtin(builtin_id, argc + 1, &mut state.stack, &mut ctx) {
+                        match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
                                 state.getprop_cache.invalidate_all();
                                 state.stack.push(v);
@@ -2507,12 +2499,15 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         if let Value::Builtin(builtin_id) = heap.get_prop(obj_id_callee, "__call__")
                         {
-                            state.stack.push(receiver.clone());
+                            let with_receiver = heap.builtin_takes_receiver(builtin_id);
+                            if with_receiver {
+                                state.stack.push(receiver.clone());
+                            }
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
                             let mut ctx = builtins::BuiltinContext { heap };
-                            match execute_builtin(builtin_id, argc + 1, &mut state.stack, &mut ctx)
+                            match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
                                     state.getprop_cache.invalidate_all();
@@ -3314,12 +3309,15 @@ fn apply_invoke_once(
         }
         match &callee {
             Value::Builtin(builtin_id) => {
-                state.stack.push(this_arg.clone());
+                let with_receiver = heap.builtin_takes_receiver(*builtin_id);
+                if with_receiver {
+                    state.stack.push(this_arg.clone());
+                }
                 for a in &args {
                     state.stack.push(a.clone());
                 }
                 let mut ctx = builtins::BuiltinContext { heap };
-                match execute_builtin(*builtin_id, args.len() + 1, &mut state.stack, &mut ctx) {
+                match execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
                         state.getprop_cache.invalidate_all();
                         if let Some(target_promise_id) = promise_chain_target {
@@ -3603,12 +3601,15 @@ fn apply_invoke_once(
                         return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
                     }
                     if native { state.stack.push(Value::Object(*obj_id)); }
-                    state.stack.push(this_arg.clone());
+                    let with_receiver = native || heap.builtin_takes_receiver(builtin_id);
+                    if with_receiver {
+                        state.stack.push(this_arg.clone());
+                    }
                     for a in &args {
                         state.stack.push(a.clone());
                     }
                     let mut ctx = builtins::BuiltinContext { heap };
-                    match execute_builtin(builtin_id, args.len() + 1 + usize::from(native), &mut state.stack, &mut ctx) {
+                    match execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx) {
                         Ok(BuiltinResult::Push(v)) => {
                             state.getprop_cache.invalidate_all();
                             state.stack.push(v);

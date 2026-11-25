@@ -16,8 +16,7 @@ pub fn symbol(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn symbol_for(args: &[Value], heap: &mut Heap) -> Value {
     let key = args
-        .get(1)
-        .or_else(|| args.first())
+        .first()
         .map(super::to_prop_key)
         .unwrap_or_default();
     let id = heap.symbol_for(&key);
@@ -25,7 +24,7 @@ pub fn symbol_for(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
-    let sym = args.get(1).or_else(|| args.first());
+    let sym = args.first();
     let id = match sym {
         Some(Value::Symbol(sid)) => *sid,
         _ => return Value::Undefined,
