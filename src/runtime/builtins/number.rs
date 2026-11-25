@@ -164,9 +164,62 @@ pub fn is_safe_integer(args: &[Value], _heap: &mut Heap) -> Value {
     )
 }
 
-pub fn primitive_to_string(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    Value::String(s)
+/// `Number.prototype.toString(radix)`.
+pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let radix = match args.get(1) {
+        None | Some(Value::Undefined) => 10,
+        Some(value) => to_number(value) as i64,
+    };
+    if radix == 10 {
+        return Ok(Value::String(args.first().map(to_prop_key).unwrap_or_default()));
+    }
+    if !(2..=36).contains(&radix) {
+        return Err(super::BuiltinError::Throw(super::error::range_error(
+            &[Value::String("toString() radix must be between 2 and 36".to_string())],
+            ctx.heap,
+        )));
+    }
+    let n = args.first().map(to_number).unwrap_or(f64::NAN);
+    Ok(Value::String(to_radix_string(n, radix as u32)))
+}
+
+/// A number in another base: integer digits exactly, then up to 52
+/// fraction digits, trailing zeros dropped.
+fn to_radix_string(n: f64, radix: u32) -> String {
+    if !n.is_finite() {
+        return crate::runtime::value::number_to_js_string(n);
+    }
+    let negative = n < 0.0;
+    let n = n.abs();
+    let mut integer = n.trunc();
+    let mut fraction = n - integer;
+    let mut digits = Vec::new();
+    if integer == 0.0 {
+        digits.push('0');
+    }
+    while integer >= 1.0 {
+        let digit = (integer % f64::from(radix)) as u32;
+        digits.push(std::char::from_digit(digit, radix).unwrap_or('0'));
+        integer = (integer / f64::from(radix)).trunc();
+    }
+    digits.reverse();
+    let mut out: String = digits.into_iter().collect();
+    if fraction > 0.0 {
+        out.push('.');
+        for _ in 0..52 {
+            fraction *= f64::from(radix);
+            let digit = fraction.trunc() as u32;
+            out.push(std::char::from_digit(digit, radix).unwrap_or('0'));
+            fraction -= f64::from(digit);
+            if fraction <= 0.0 {
+                break;
+            }
+        }
+        while out.ends_with('0') {
+            out.pop();
+        }
+    }
+    if negative { format!("-{out}") } else { out }
 }
 
 pub fn primitive_value_of(args: &[Value], _heap: &mut Heap) -> Value {

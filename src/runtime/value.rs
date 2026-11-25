@@ -137,7 +137,7 @@ impl std::fmt::Display for Value {
             Value::Null => write!(f, "null"),
             Value::Bool(b) => write!(f, "{}", b),
             Value::Int(n) => write!(f, "{}", n),
-            Value::Number(n) => write!(f, "{}", n),
+            Value::Number(n) => f.write_str(&number_to_js_string(*n)),
             Value::BigInt(s) => write!(f, "{}n", s),
             Value::String(s) => write!(f, "{}", s),
             Value::Symbol(_) => write!(f, "Symbol()"),
@@ -168,5 +168,64 @@ mod tests {
         assert_eq!(Value::Undefined, Value::Undefined);
         assert_eq!(Value::Int(42), Value::Int(42));
         assert_ne!(Value::Int(1), Value::Int(2));
+    }
+}
+
+/// `Number::toString(10)`: the shortest digits that round-trip, laid out
+/// as the spec says (plain up to 21 digits, exponent form beyond, and for
+/// magnitudes below 1e-6).
+pub fn number_to_js_string(n: f64) -> String {
+    if n.is_nan() {
+        return "NaN".to_string();
+    }
+    if n == 0.0 {
+        return "0".to_string();
+    }
+    if n.is_infinite() {
+        return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
+    }
+    let sign = if n < 0.0 { "-" } else { "" };
+    // `{:e}` gives the shortest round-trip digits: `d.ddde±x`.
+    let formatted = format!("{:e}", n.abs());
+    let (mantissa, exponent) = formatted.split_once('e').unwrap_or((&formatted, "0"));
+    let digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let k = digits.len() as i32;
+    let point = exponent + 1;
+    let body = if k <= point && point <= 21 {
+        format!("{digits}{}", "0".repeat((point - k) as usize))
+    } else if 0 < point && point <= 21 {
+        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+    } else if -6 < point && point <= 0 {
+        format!("0.{}{digits}", "0".repeat((-point) as usize))
+    } else {
+        let e = point - 1;
+        let e_sign = if e < 0 { '-' } else { '+' };
+        if k == 1 {
+            format!("{digits}e{e_sign}{}", e.abs())
+        } else {
+            format!("{}.{}e{e_sign}{}", &digits[..1], &digits[1..], e.abs())
+        }
+    };
+    format!("{sign}{body}")
+}
+
+#[cfg(test)]
+mod number_string_tests {
+    use super::number_to_js_string as js;
+
+    #[test]
+    fn numbers_print_as_javascript_does() {
+        assert_eq!(js(f64::INFINITY), "Infinity");
+        assert_eq!(js(f64::NEG_INFINITY), "-Infinity");
+        assert_eq!(js(-0.0), "0");
+        assert_eq!(js(1.5), "1.5");
+        assert_eq!(js(0.1 + 0.2), "0.30000000000000004");
+        assert_eq!(js(1e21), "1e+21");
+        assert_eq!(js(123456789012345680000.0), "123456789012345680000");
+        assert_eq!(js(1e-7), "1e-7");
+        assert_eq!(js(0.000001), "0.000001");
+        assert_eq!(js(-2.5e-10), "-2.5e-10");
+        assert_eq!(js(4294967296.0), "4294967296");
     }
 }

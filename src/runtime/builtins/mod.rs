@@ -753,7 +753,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Number",
         name: "primitiveToString",
-        entry: BuiltinEntry::Normal(number::primitive_to_string),
+        entry: BuiltinEntry::Throwing(number::primitive_to_string),
     },
     BuiltinDef {
         category: "Number",
