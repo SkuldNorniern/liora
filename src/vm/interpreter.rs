@@ -3675,7 +3675,7 @@ impl ConstEntry {
     fn to_value(&self) -> Value {
         match self {
             ConstEntry::Bool(b) => Value::Bool(*b),
-            ConstEntry::Int(n) => Value::Int((*n).clamp(i32::MIN as i64, i32::MAX as i64) as i32),
+            ConstEntry::Int(n) => i32::try_from(*n).map(Value::Int).unwrap_or(Value::Number(*n as f64)),
             ConstEntry::Float(n) => Value::Number(*n),
             ConstEntry::BigInt(s) => Value::BigInt(s.clone()),
             ConstEntry::String(s) => Value::String(s.clone()),

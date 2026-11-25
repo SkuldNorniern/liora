@@ -215,7 +215,7 @@ impl JitTiering {
 
     #[inline(always)]
     fn jit_i64_to_value(result: i64) -> Value {
-        Value::Int(result.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+        i32::try_from(result).map(Value::Int).unwrap_or(Value::Number(result as f64))
     }
 
     fn ensure_tier_slot(&mut self, slot: usize) {
