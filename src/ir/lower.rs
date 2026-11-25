@@ -2168,6 +2168,8 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 id: cond_slot,
                 span: w.span,
             });
+            // `a && b` ends the condition in a later block than it began.
+            let condition_end = ctx.current_block;
 
             const WHILE_EXIT_PLACEHOLDER: HirBlockId = u32::MAX - 3;
             loop_stack_push(ctx, loop_id, WHILE_EXIT_PLACEHOLDER);
@@ -2212,7 +2214,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             {
                 *exit = exit_id;
             }
-            ctx.blocks[loop_id as usize].terminator = HirTerminator::Branch {
+            ctx.blocks[condition_end].terminator = HirTerminator::Branch {
                 cond: cond_slot,
                 then_block: body_id,
                 else_block: exit_id,
@@ -2262,6 +2264,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 id: cond_slot,
                 span: d.span,
             });
+            let condition_end = ctx.current_block;
 
             ctx.blocks.push(HirBlock {
                 id: ctx.blocks.len() as HirBlockId,
@@ -2290,7 +2293,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             {
                 *exit = exit_id;
             }
-            ctx.blocks[cond_id as usize].terminator = HirTerminator::Branch {
+            ctx.blocks[condition_end].terminator = HirTerminator::Branch {
                 cond: cond_slot,
                 then_block: body_id,
                 else_block: exit_id,

@@ -247,6 +247,18 @@ mod tests {
     }
 
     #[test]
+    fn loop_conditions_with_short_circuit_operators_run_the_body() {
+        let lines = run(&[r#"
+            var node = { up: { up: { up: null } } }, depth = 0, c = 0, d = 0;
+            while (node && node.up !== undefined && depth < 10) { node = node.up; depth++; }
+            do { c++; } while (c > 0 && c < 3);
+            while (d < 5 || false) { d++; }
+            print(depth, c, d);
+        "#]);
+        assert_eq!(lines, ["3 3 5"]);
+    }
+
+    #[test]
     fn closures_share_the_variables_they_capture() {
         let lines = run(&[
             r#"
