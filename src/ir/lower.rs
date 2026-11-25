@@ -1641,7 +1641,9 @@ fn compile_function(
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if use_local_function_name_binding {
+    // A declaration's name belongs to the enclosing scope: when that scope is
+    // visible, capture it, so the name is the very object `new` was called on.
+    if use_local_function_name_binding && !ctx.outer_binding_names.contains(&f.name) {
         let function_name_slot = *ctx.locals.entry(f.name.clone()).or_insert_with(|| {
             let slot = ctx.next_slot;
             ctx.next_slot += 1;
