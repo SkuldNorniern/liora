@@ -1638,6 +1638,16 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "call",
         entry: BuiltinEntry::Throwing(host::call),
     },
+    BuiltinDef {
+        category: "Symbol",
+        name: "toString",
+        entry: BuiltinEntry::Normal(symbol::symbol_to_string),
+    },
+    BuiltinDef {
+        category: "Symbol",
+        name: "valueOf",
+        entry: BuiltinEntry::Normal(symbol::symbol_value_of),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;

@@ -33,3 +33,18 @@ pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
         .map(|s| Value::String(s.to_string()))
         .unwrap_or(Value::Undefined)
 }
+
+/// `Symbol.prototype.toString`: `Symbol(description)`.
+pub fn symbol_to_string(args: &[Value], heap: &mut Heap) -> Value {
+    match args.first() {
+        Some(Value::Symbol(id)) => {
+            Value::String(format!("Symbol({})", heap.symbol_description(*id).unwrap_or_default()))
+        }
+        _ => Value::String("Symbol()".to_string()),
+    }
+}
+
+/// `Symbol.prototype.valueOf`: the symbol itself.
+pub fn symbol_value_of(args: &[Value], _heap: &mut Heap) -> Value {
+    args.first().cloned().unwrap_or(Value::Undefined)
+}

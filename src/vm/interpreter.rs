@@ -240,9 +240,10 @@ const METHOD_SHORTCUTS: &[(&str, &str)] = &[
     ("Array", "unshift"),
 ];
 
-/// When a name-based shortcut meets a plain object that has its own
-/// callable of that name (a user `get`, a DOM `classList.add`), the method
-/// call must go to that callable instead.
+/// The compiler turns some method calls into builtins by name alone
+/// (`x.get(k)` into `Map.get`). That is only a fast path: when the receiver's
+/// own method of that name is something else (a user `get`, a DOM
+/// `classList.add`, `Symbol.prototype.toString`), the call goes there.
 fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Option<Value> {
     static SHORTCUTS: std::sync::OnceLock<HashMap<u16, &'static str>> = std::sync::OnceLock::new();
     let shortcuts = SHORTCUTS.get_or_init(|| {
@@ -252,10 +253,11 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
             .collect()
     });
     let name = shortcuts.get(&builtin_id)?;
-    let Value::Object(object) = receiver else {
-        return None;
+    let callee = match receiver {
+        Value::Object(object) => heap.get_prop(*object, name),
+        Value::Undefined | Value::Null => return None,
+        other => super::props::resolve_get_prop(other, name, None, heap),
     };
-    let callee = heap.get_prop(*object, name);
     let callable = match &callee {
         Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..) | Value::BoundBuiltin(..) => true,
         Value::Builtin(id) => *id != builtin_id,
@@ -1508,7 +1510,11 @@ pub fn interpret_program_with_heap_and_entry(
                     Value::BigInt(_) => "bigint",
                     Value::String(_) => "string",
                     Value::Symbol(_) => "symbol",
-                    Value::Object(id) if heap.host_function_binding(*id).is_some() => "function",
+                    Value::Object(id)
+                        if heap.host_function_binding(*id).is_some() || heap.object_has_own_property(*id, "__call__") =>
+                    {
+                        "function"
+                    }
                     Value::Object(_)
                     | Value::Array(_)
                     | Value::Map(_)

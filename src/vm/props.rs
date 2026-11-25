@@ -170,6 +170,15 @@ pub(crate) fn resolve_get_prop(
         Value::Builtin(id) => builtin_prop(*id, key, heap),
         Value::Generator(gen_id) => generator_prop(*gen_id, key),
         Value::Promise(promise_id) => promise_prop(*promise_id, key),
+        Value::Symbol(id) => match key {
+            "toString" => Value::Builtin(b("Symbol", "toString")),
+            "valueOf" => Value::Builtin(b("Symbol", "valueOf")),
+            "description" => heap
+                .symbol_description(*id)
+                .map(|text| Value::String(text.to_string()))
+                .unwrap_or(Value::Undefined),
+            _ => Value::Undefined,
+        },
         _ => Value::Undefined,
     }
 }
@@ -307,7 +316,7 @@ pub(crate) fn primitive_map_method(key: &str) -> Value {
     match key {
         "set" => Value::Builtin(b("Map", "set")),
         "get" => Value::Builtin(b("Map", "get")),
-        "has" => Value::Builtin(b("Map", "has")),
+        "has" => Value::Builtin(b("Collection", "has")),
         "entries" => Value::Builtin(b("Map", "entries")),
         "values" => Value::Builtin(b("Map", "values")),
         "keys" => Value::Builtin(b("Map", "keys")),
@@ -318,7 +327,7 @@ pub(crate) fn primitive_map_method(key: &str) -> Value {
 pub(crate) fn primitive_set_method(key: &str) -> Value {
     match key {
         "add" => Value::Builtin(b("Set", "add")),
-        "has" => Value::Builtin(b("Set", "has")),
+        "has" => Value::Builtin(b("Collection", "has")),
         "entries" => Value::Builtin(b("Set", "entries")),
         "values" => Value::Builtin(b("Set", "values")),
         "keys" => Value::Builtin(b("Set", "keys")),
