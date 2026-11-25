@@ -98,6 +98,16 @@ impl Heap {
         self.js_accessors.get_mut(&object_id).is_some_and(|keys| keys.remove(key).is_some())
     }
 
+    /// Parks the continuation of a builtin that returns an invocation; the
+    /// VM takes it when it performs that call.
+    pub(crate) fn park_native_then(&mut self, then: crate::runtime::builtins::native_call::NativeThen) {
+        self.native_then = Some(crate::runtime::builtins::native_call::Parked(then));
+    }
+
+    pub(crate) fn take_native_then(&mut self) -> Option<crate::runtime::builtins::native_call::NativeThen> {
+        self.native_then.take().map(|parked| parked.0)
+    }
+
     /// Returns the private binding only for a function allocated in this heap.
     pub fn host_function_binding(&self, id: usize) -> Option<u32> {
         self.host_functions.get(&id).copied()
@@ -160,6 +170,29 @@ impl Heap {
             }
         }
         false
+    }
+
+    /// The array indices below `limit` that `object_id` or its prototypes
+    /// have, ascending: what a generic array method visits on an array-like.
+    pub fn index_keys_below(&self, object_id: usize, limit: usize) -> Vec<usize> {
+        let mut indices = Vec::new();
+        let mut current = Some(object_id);
+        while let Some(id) = current {
+            let Some(object) = self.objects.get(id) else { break };
+            let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());
+            for key in object.props.keys().chain(accessors) {
+                if let Ok(index) = key.parse::<usize>()
+                    && index < limit
+                    && index.to_string() == *key
+                {
+                    indices.push(index);
+                }
+            }
+            current = object.prototype;
+        }
+        indices.sort_unstable();
+        indices.dedup();
+        indices
     }
 
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {

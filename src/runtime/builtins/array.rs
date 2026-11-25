@@ -1,4 +1,4 @@
-use super::{BuiltinContext, BuiltinError, is_truthy, strict_eq, to_number};
+use super::{strict_eq, to_number};
 use crate::runtime::{Heap, Value};
 
 pub fn push(args: &[Value], heap: &mut Heap) -> Value {
@@ -551,114 +551,6 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     join(args, heap)
 }
 
-fn map_impl(args: &[Value], heap: &mut Heap) -> Value {
-    let receiver = match args.first() {
-        Some(v) => v,
-        None => return Value::Undefined,
-    };
-    let elements: Vec<Value> = match receiver {
-        Value::Array(id) => heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default(),
-        _ => return Value::Undefined,
-    };
-    let new_id = heap.alloc_array();
-    for v in elements.iter() {
-        heap.array_push(new_id, v.clone());
-    }
-    Value::Array(new_id)
-}
-
-pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let is_callable = args
-        .get(1)
-        .is_some_and(|callback| super::is_callable_value(callback, ctx.heap));
-    if !is_callable {
-        return Err(BuiltinError::Throw(Value::String(
-            "TypeError: map callback must be a function".to_string(),
-        )));
-    }
-    Ok(map_impl(args, ctx.heap))
-}
-
-fn reduce_impl(args: &[Value], heap: &mut Heap) -> Value {
-    let receiver = match args.first() {
-        Some(v) => v,
-        None => return Value::Undefined,
-    };
-    let elements: Vec<Value> = match receiver {
-        Value::Array(id) => heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default(),
-        _ => return Value::Undefined,
-    };
-    let initial = args.get(2).cloned();
-    initial
-        .or_else(|| elements.first().cloned())
-        .unwrap_or(Value::Undefined)
-}
-
-pub fn reduce(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = match args.first() {
-        Some(v) => v,
-        None => return Ok(Value::Undefined),
-    };
-    let elements: Vec<Value> = match receiver {
-        Value::Array(id) => ctx
-            .heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default(),
-        _ => return Ok(Value::Undefined),
-    };
-    let initial = args.get(2).cloned();
-    if elements.is_empty() && initial.is_none() {
-        return Err(BuiltinError::Throw(Value::String(
-            "TypeError: reduce of empty array with no initial value".to_string(),
-        )));
-    }
-    Ok(reduce_impl(args, ctx.heap))
-}
-
-pub fn reduce_right(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    reduce(args, ctx)
-}
-
-pub fn some(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(false)
-}
-
-pub fn every(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(true)
-}
-
-pub fn for_each(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Undefined
-}
-
-pub fn filter(args: &[Value], heap: &mut Heap) -> Value {
-    let receiver = match args.first() {
-        Some(v) => v,
-        None => return Value::Undefined,
-    };
-    let elements: Vec<Value> = match receiver {
-        Value::Array(id) => heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default(),
-        _ => return Value::Undefined,
-    };
-    let new_id = heap.alloc_array();
-    for v in &elements {
-        if is_truthy(v) {
-            heap.array_push(new_id, v.clone());
-        }
-    }
-    Value::Array(new_id)
-}
-
 pub fn splice(args: &[Value], heap: &mut Heap) -> Value {
     let receiver = match args.first() {
         Some(Value::Array(id)) => *id,
@@ -795,38 +687,6 @@ pub fn entries(args: &[Value], heap: &mut Heap) -> Value {
     Value::Array(new_id)
 }
 
-pub fn find(args: &[Value], _heap: &mut Heap) -> Value {
-    if let Some(Value::Array(_)) = args.first() {
-        Value::Undefined
-    } else {
-        Value::Undefined
-    }
-}
-
-pub fn find_index(args: &[Value], _heap: &mut Heap) -> Value {
-    if let Some(Value::Array(_)) = args.first() {
-        Value::Int(-1)
-    } else {
-        Value::Int(-1)
-    }
-}
-
-pub fn find_last(args: &[Value], _heap: &mut Heap) -> Value {
-    if let Some(Value::Array(_)) = args.first() {
-        Value::Undefined
-    } else {
-        Value::Undefined
-    }
-}
-
-pub fn find_last_index(args: &[Value], _heap: &mut Heap) -> Value {
-    if let Some(Value::Array(_)) = args.first() {
-        Value::Int(-1)
-    } else {
-        Value::Int(-1)
-    }
-}
-
 pub fn flat(args: &[Value], heap: &mut Heap) -> Value {
     let receiver = match args.first() {
         Some(Value::Array(id)) => *id,
@@ -865,10 +725,6 @@ pub fn flat(args: &[Value], heap: &mut Heap) -> Value {
         heap.array_push(new_id, v);
     }
     Value::Array(new_id)
-}
-
-pub fn flat_map(args: &[Value], heap: &mut Heap) -> Value {
-    flat(args, heap)
 }
 
 pub fn copy_within(args: &[Value], heap: &mut Heap) -> Value {

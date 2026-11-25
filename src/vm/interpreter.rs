@@ -3,6 +3,7 @@ use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::DynamicCapture;
 use crate::runtime::builtins;
+use crate::runtime::builtins::native_call::{NativeStep, NativeThen};
 use crate::runtime::{Heap, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -48,6 +49,10 @@ struct RunState<'a> {
     promise_chain_targets: HashMap<usize, usize>,
     /// Frames whose return value is dropped (setters called by assignment).
     discard_returns: HashSet<usize>,
+    /// Native continuations waiting on a frame's return, innermost last.
+    native_chains: HashMap<usize, Vec<NativeThen>>,
+    /// Set when a call threw instead of producing a value.
+    call_threw: bool,
     jit_report: Option<&'a mut JitTieringStats>,
 }
 
@@ -1060,6 +1065,8 @@ pub fn interpret_program_with_heap_and_entry(
         next_frame_id: 1,
         promise_chain_targets: HashMap::new(),
         discard_returns: HashSet::new(),
+        native_chains: HashMap::new(),
+        call_threw: false,
         jit_report,
     };
 
@@ -1693,6 +1700,26 @@ pub fn interpret_program_with_heap_and_entry(
                 state.stack.truncate(callee_stack_base);
                 if state.frames.is_empty() {
                     return Ok(Completion::Return(result));
+                }
+                if let Some(chain) = popped.as_ref().and_then(|f| state.native_chains.remove(&f.id)) {
+                    let (caller_chunk_index, caller_is_dynamic, caller_pc) = {
+                        let caller = state.frames.last().ok_or_else(underflow)?;
+                        (caller.chunk_index, caller.is_dynamic, caller.pc)
+                    };
+                    let caller_chunk =
+                        resolve_active_chunk(program, &state, caller_chunk_index, caller_is_dynamic)?;
+                    if let Some(completion) = run_native_chain(
+                        program,
+                        heap,
+                        &mut state,
+                        caller_chunk.as_chunk(),
+                        caller_pc.saturating_sub(1),
+                        chain,
+                        result,
+                    )? {
+                        return Ok(completion);
+                    }
+                    continue;
                 }
                 if !popped.as_ref().is_some_and(|f| state.discard_returns.remove(&f.id)) {
                     state.stack.push(result);
@@ -3049,6 +3076,7 @@ fn propagate_call_throw(
     throw_pc: usize,
     thrown_value: Value,
 ) -> Result<Option<Completion>, VmError> {
+    state.call_threw = true;
     if let Some((handler_pc, slot, is_finally)) = find_handler(current_chunk, throw_pc) {
         state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc);
         return Ok(None);
@@ -3058,6 +3086,7 @@ fn propagate_call_throw(
     loop {
         let popped_frame = state.frames.pop();
         if let Some(frame) = popped_frame.as_ref() {
+            state.native_chains.remove(&frame.id);
             write_back_dynamic_captures_for_frame(state, heap, frame);
             if let Some(target_promise_id) = state.promise_chain_targets.remove(&frame.id) {
                 if let Some(target_promise) = heap.get_promise_mut(target_promise_id)
@@ -3144,8 +3173,109 @@ fn invoke_accessor(
     Ok(completion)
 }
 
-/// Finds the innermost exception handler covering `throw_pc`.
+/// Performs a call requested by bytecode or a builtin. A builtin may answer
+/// with a native continuation (see `native_call`): its follow-up calls run
+/// here, or wait on the callee frame's return when the callee is script.
+#[allow(clippy::too_many_arguments)]
 fn handle_apply_invoke(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    current_chunk: &BytecodeChunk,
+    call_pc: usize,
+    callee: Value,
+    this_arg: Value,
+    args: Vec<Value>,
+    new_object: Option<usize>,
+) -> Result<Option<Completion>, VmError> {
+    let mut chain: Vec<NativeThen> = heap.take_native_then().into_iter().collect();
+    match invoke_for_chain(program, heap, state, current_chunk, call_pc, callee, this_arg, args, new_object, &mut chain)? {
+        ChainCall::Finished(completion) => Ok(completion),
+        ChainCall::Value(value) => run_native_chain(program, heap, state, current_chunk, call_pc, chain, value),
+    }
+}
+
+enum ChainCall {
+    /// Nothing left for the chain to do now: the call threw, completed the
+    /// run, or left a frame that resumes the chain when it returns.
+    Finished(Option<Completion>),
+    /// The call produced this value synchronously.
+    Value(Value),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn invoke_for_chain(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    current_chunk: &BytecodeChunk,
+    call_pc: usize,
+    callee: Value,
+    this_arg: Value,
+    args: Vec<Value>,
+    new_object: Option<usize>,
+    chain: &mut Vec<NativeThen>,
+) -> Result<ChainCall, VmError> {
+    state.call_threw = false;
+    let frames = state.frames.len();
+    let completion =
+        apply_invoke_once(program, heap, state, current_chunk, call_pc, callee, this_arg, args, new_object, chain)?;
+    if chain.is_empty() {
+        return Ok(ChainCall::Finished(completion));
+    }
+    if completion.is_some() || state.call_threw {
+        chain.clear();
+        return Ok(ChainCall::Finished(completion));
+    }
+    if state.frames.len() > frames {
+        if let Some(frame) = state.frames.last() {
+            state.native_chains.insert(frame.id, std::mem::take(chain));
+        }
+        return Ok(ChainCall::Finished(None));
+    }
+    Ok(ChainCall::Value(state.stack.pop().unwrap_or(Value::Undefined)))
+}
+
+/// Feeds `value` to the innermost continuation of `chain` and keeps going
+/// until the chain is done (its result is pushed) or waits on a frame.
+#[allow(clippy::too_many_arguments)]
+fn run_native_chain(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    current_chunk: &BytecodeChunk,
+    call_pc: usize,
+    mut chain: Vec<NativeThen>,
+    mut value: Value,
+) -> Result<Option<Completion>, VmError> {
+    loop {
+        let Some(then) = chain.pop() else {
+            state.stack.push(value);
+            return Ok(None);
+        };
+        match then(value, heap) {
+            NativeStep::Done(result) => value = result,
+            NativeStep::Throw(thrown) => {
+                let thrown = normalize_builtin_throw_value(heap, thrown);
+                return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
+            }
+            NativeStep::Call { callee, this_arg, args, then } => {
+                chain.push(then);
+                match invoke_for_chain(
+                    program, heap, state, current_chunk, call_pc, callee, this_arg, args, None, &mut chain,
+                )? {
+                    ChainCall::Finished(completion) => return Ok(completion),
+                    ChainCall::Value(result) => value = result,
+                }
+            }
+        }
+    }
+}
+
+/// One call. A builtin's request to invoke something else is followed here;
+/// when it parks a continuation, that joins `chain`.
+#[allow(clippy::too_many_arguments)]
+fn apply_invoke_once(
     program: &Program,
     heap: &mut Heap,
     state: &mut RunState,
@@ -3155,6 +3285,7 @@ fn handle_apply_invoke(
     mut this_arg: Value,
     mut args: Vec<Value>,
     mut new_object: Option<usize>,
+    chain: &mut Vec<NativeThen>,
 ) -> Result<Option<Completion>, VmError> {
     let mut promise_chain_target = None;
     if new_object == Some(PROMISE_CHAIN_SENTINEL) {
@@ -3239,6 +3370,9 @@ fn handle_apply_invoke(
                         args: a,
                         new_object: no,
                     }) => {
+                        if let Some(then) = heap.take_native_then() {
+                            chain.push(then);
+                        }
                         callee = c;
                         this_arg = t;
                         args = a;
@@ -3446,6 +3580,9 @@ fn handle_apply_invoke(
                         args: a,
                         new_object: no,
                     }) => {
+                        if let Some(then) = heap.take_native_then() {
+                            chain.push(then);
+                        }
                         callee = c;
                         this_arg = t;
                         args = a;
@@ -3497,6 +3634,9 @@ fn handle_apply_invoke(
                             args: a,
                             new_object: no,
                         }) => {
+                            if let Some(then) = heap.take_native_then() {
+                                chain.push(then);
+                            }
                             callee = c;
                             this_arg = t;
                             args = a;

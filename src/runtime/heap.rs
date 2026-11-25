@@ -40,6 +40,8 @@ pub struct Heap {
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
+    /// Continuation of a builtin that just asked the VM for a call.
+    native_then: Option<crate::runtime::builtins::native_call::Parked>,
     /// Embedder getters and setters, per object and property name.
     host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
     /// Script getters and setters (`get x()`, `defineProperty`): per object
@@ -87,6 +89,7 @@ impl Default for Heap {
             objects: Vec::new(),
             host_functions: HashMap::new(),
             host_accessors: HashMap::new(),
+            native_then: None,
             js_accessors: HashMap::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),

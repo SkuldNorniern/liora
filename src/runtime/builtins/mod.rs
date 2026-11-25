@@ -4,6 +4,7 @@
 //! See submodules: host, object, array, string, number, boolean, error, math, json, map, set.
 
 mod array;
+mod array_callbacks;
 mod boolean;
 mod compat;
 mod date;
@@ -21,6 +22,7 @@ mod iterator;
 mod json;
 mod map;
 mod math;
+pub mod native_call;
 mod number;
 mod object;
 mod promise;
@@ -407,37 +409,37 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "map",
-        entry: BuiltinEntry::Throwing(array::map),
+        entry: BuiltinEntry::Throwing(array_callbacks::map),
     },
     BuiltinDef {
         category: "Array",
         name: "reduce",
-        entry: BuiltinEntry::Throwing(array::reduce),
+        entry: BuiltinEntry::Throwing(array_callbacks::reduce),
     },
     BuiltinDef {
         category: "Array",
         name: "reduceRight",
-        entry: BuiltinEntry::Throwing(array::reduce_right),
+        entry: BuiltinEntry::Throwing(array_callbacks::reduce_right),
     },
     BuiltinDef {
         category: "Array",
         name: "some",
-        entry: BuiltinEntry::Normal(array::some),
+        entry: BuiltinEntry::Throwing(array_callbacks::some),
     },
     BuiltinDef {
         category: "Array",
         name: "every",
-        entry: BuiltinEntry::Normal(array::every),
+        entry: BuiltinEntry::Throwing(array_callbacks::every),
     },
     BuiltinDef {
         category: "Array",
         name: "forEach",
-        entry: BuiltinEntry::Normal(array::for_each),
+        entry: BuiltinEntry::Throwing(array_callbacks::for_each),
     },
     BuiltinDef {
         category: "Array",
         name: "filter",
-        entry: BuiltinEntry::Normal(array::filter),
+        entry: BuiltinEntry::Throwing(array_callbacks::filter),
     },
     BuiltinDef {
         category: "Array",
@@ -447,7 +449,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "sort",
-        entry: BuiltinEntry::Normal(array::sort),
+        entry: BuiltinEntry::Throwing(array_callbacks::sort),
     },
     BuiltinDef {
         category: "Array",
@@ -472,22 +474,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "find",
-        entry: BuiltinEntry::Normal(array::find),
+        entry: BuiltinEntry::Throwing(array_callbacks::find),
     },
     BuiltinDef {
         category: "Array",
         name: "findIndex",
-        entry: BuiltinEntry::Normal(array::find_index),
+        entry: BuiltinEntry::Throwing(array_callbacks::find_index),
     },
     BuiltinDef {
         category: "Array",
         name: "findLast",
-        entry: BuiltinEntry::Normal(array::find_last),
+        entry: BuiltinEntry::Throwing(array_callbacks::find_last),
     },
     BuiltinDef {
         category: "Array",
         name: "findLastIndex",
-        entry: BuiltinEntry::Normal(array::find_last_index),
+        entry: BuiltinEntry::Throwing(array_callbacks::find_last_index),
     },
     BuiltinDef {
         category: "Array",
@@ -497,7 +499,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "flatMap",
-        entry: BuiltinEntry::Normal(array::flat_map),
+        entry: BuiltinEntry::Throwing(array_callbacks::flat_map),
     },
     BuiltinDef {
         category: "Array",
@@ -512,7 +514,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "toSorted",
-        entry: BuiltinEntry::Normal(array::to_sorted),
+        entry: BuiltinEntry::Throwing(array_callbacks::to_sorted),
     },
     BuiltinDef {
         category: "Array",
@@ -527,7 +529,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "from",
-        entry: BuiltinEntry::Normal(array::array_from),
+        entry: BuiltinEntry::Throwing(array_callbacks::from),
     },
     BuiltinDef {
         category: "Array",
