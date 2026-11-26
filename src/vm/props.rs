@@ -303,6 +303,10 @@ pub(crate) fn primitive_number_method(key: &str) -> Value {
     match key {
         "toString" => Value::Builtin(b("Number", "primitiveToString")),
         "valueOf" => Value::Builtin(b("Number", "primitiveValueOf")),
+        "toFixed" => Value::Builtin(b("Number", "toFixed")),
+        "toPrecision" => Value::Builtin(b("Number", "toPrecision")),
+        "toExponential" => Value::Builtin(b("Number", "toExponential")),
+        "toLocaleString" => Value::Builtin(b("Number", "toLocaleString")),
         _ => Value::Undefined,
     }
 }

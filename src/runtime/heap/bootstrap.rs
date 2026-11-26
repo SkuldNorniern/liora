@@ -256,6 +256,30 @@ impl Heap {
             "sumPrecise",
             Value::Builtin(b("Math", "sumPrecise")),
         );
+        for name in [
+            "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh",
+            "acosh", "atanh", "exp", "expm1", "log", "log1p", "log10", "log2", "cbrt", "hypot",
+            "clz32", "imul", "fround", "f16round",
+        ] {
+            self.set_prop(math_id, name, Value::Builtin(b("Math", name)));
+        }
+        for (name, value) in [
+            ("E", std::f64::consts::E),
+            ("LN10", std::f64::consts::LN_10),
+            ("LN2", std::f64::consts::LN_2),
+            ("LOG10E", std::f64::consts::LOG10_E),
+            ("LOG2E", std::f64::consts::LOG2_E),
+            ("PI", std::f64::consts::PI),
+            ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
+            ("SQRT2", std::f64::consts::SQRT_2),
+        ] {
+            self.set_prop(math_id, name, Value::Number(value));
+        }
+        self.set_prop(
+            math_id,
+            "Symbol.toStringTag",
+            Value::String("Math".to_string()),
+        );
         self.set_prop(global_id, "Math", Value::Object(math_id));
 
         let json_id = self.alloc_object();
@@ -456,6 +480,21 @@ impl Heap {
         );
         self.set_prop(num_id, "isFinite", Value::Builtin(b("Number", "isFinite")));
         self.set_prop(num_id, "isNaN", Value::Builtin(b("Number", "isNaN")));
+        self.set_prop(num_id, "parseFloat", Value::Builtin(b("Global", "parseFloat")));
+        self.set_prop(num_id, "parseInt", Value::Builtin(b("Global", "parseInt")));
+        let num_proto_id = self.alloc_object();
+        for (name, category) in [
+            ("toString", "primitiveToString"),
+            ("toFixed", "toFixed"),
+            ("toPrecision", "toPrecision"),
+            ("toExponential", "toExponential"),
+            ("toLocaleString", "toLocaleString"),
+            ("valueOf", "primitiveValueOf"),
+        ] {
+            self.set_prop(num_proto_id, name, Value::Builtin(b("Number", category)));
+        }
+        self.set_prop(num_proto_id, "constructor", Value::Object(num_id));
+        self.set_prop(num_id, "prototype", Value::Object(num_proto_id));
         self.set_prop(global_id, "Number", Value::Object(num_id));
 
         self.set_prop(global_id, "Boolean", Value::Builtin(b("Type", "Boolean")));

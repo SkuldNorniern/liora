@@ -1,16 +1,60 @@
 use super::{number_to_value, random_f64, to_number};
 use crate::runtime::{Heap, Value};
 
+fn arg_number(args: &[Value], index: usize) -> f64 {
+    args.get(index).map(to_number).unwrap_or(f64::NAN)
+}
+
+fn unary(args: &[Value], f: fn(f64) -> f64) -> Value {
+    number_to_value(f(arg_number(args, 0)))
+}
+
+fn binary(args: &[Value], f: fn(f64, f64) -> f64) -> Value {
+    number_to_value(f(arg_number(args, 0), arg_number(args, 1)))
+}
+
+/// ToUint32 for a Number value.
+fn to_uint32(x: f64) -> u32 {
+    if !x.is_finite() {
+        return 0;
+    }
+    x.trunc().rem_euclid(4_294_967_296.0) as u32
+}
+
+/// Round half toward +Infinity (Math.round), keeping -0 for inputs in [-0.5, -0].
+fn js_round(x: f64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    if x > 0.0 && x < 0.5 {
+        return 0.0;
+    }
+    if x < 0.0 && x >= -0.5 {
+        return -0.0;
+    }
+    let floor = x.floor();
+    if x - floor >= 0.5 { floor + 1.0 } else { floor }
+}
+
+/// Round to the nearest IEEE 754 binary16 value, ties to even.
+fn to_f16_precision(x: f64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    let magnitude = x.abs();
+    // Unbiased exponent of a normal binary64 value; binary16 subnormals share
+    // the exponent floor of -14, so the quantum never gets finer than 2^-24.
+    let biased = ((magnitude.to_bits() >> 52) & 0x7ff) as i32;
+    let exponent = (biased - 1023).max(-14);
+    let quantum = 2f64.powi(exponent - 10);
+    let scaled = magnitude / quantum;
+    let rounded = scaled.round_ties_even() * quantum;
+    let result = if rounded > 65504.0 { f64::INFINITY } else { rounded };
+    if x < 0.0 { -result } else { result }
+}
+
 pub fn floor(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args
-        .first()
-        .map(|x| match x {
-            Value::Int(i) => *i as f64,
-            Value::Number(n) => *n,
-            _ => f64::NAN,
-        })
-        .unwrap_or(f64::NAN);
-    number_to_value(n.floor())
+    unary(args, f64::floor)
 }
 
 pub fn abs(args: &[Value], _heap: &mut Heap) -> Value {
@@ -18,7 +62,7 @@ pub fn abs(args: &[Value], _heap: &mut Heap) -> Value {
         .map(|x| match x {
             Value::Int(i) => Value::Int(if *i < 0 { -(*i) } else { *i }),
             Value::Number(n) => Value::Number(n.abs()),
-            _ => Value::Number(f64::NAN),
+            other => number_to_value(to_number(other).abs()),
         })
         .unwrap_or(Value::Number(f64::NAN))
 }
@@ -44,24 +88,27 @@ pub fn max(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn pow(args: &[Value], _heap: &mut Heap) -> Value {
-    let base = args.first().map(to_number).unwrap_or(f64::NAN);
-    let exp = args.get(1).map(to_number).unwrap_or(f64::NAN);
-    number_to_value(base.powf(exp))
+    let base = arg_number(args, 0);
+    let exp = arg_number(args, 1);
+    // Unlike the C pow, an infinite exponent with a base of +-1 is NaN.
+    let result = if exp.is_infinite() && base.abs() == 1.0 {
+        f64::NAN
+    } else {
+        base.powf(exp)
+    };
+    number_to_value(result)
 }
 
 pub fn ceil(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    number_to_value(n.ceil())
+    unary(args, f64::ceil)
 }
 
 pub fn round(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    number_to_value(n.round())
+    unary(args, js_round)
 }
 
 pub fn sqrt(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    number_to_value(n.sqrt())
+    unary(args, f64::sqrt)
 }
 
 pub fn random(_args: &[Value], _heap: &mut Heap) -> Value {
@@ -69,22 +116,135 @@ pub fn random(_args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn sign(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    let result = if n.is_nan() {
-        f64::NAN
+    let n = arg_number(args, 0);
+    let result = if n.is_nan() || n == 0.0 {
+        n
     } else if n > 0.0 {
         1.0
-    } else if n < 0.0 {
-        -1.0
     } else {
-        0.0
+        -1.0
     };
     number_to_value(result)
 }
 
 pub fn trunc(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    number_to_value(n.trunc())
+    unary(args, f64::trunc)
+}
+
+pub fn sin(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::sin)
+}
+
+pub fn cos(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::cos)
+}
+
+pub fn tan(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::tan)
+}
+
+pub fn asin(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::asin)
+}
+
+pub fn acos(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::acos)
+}
+
+pub fn atan(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::atan)
+}
+
+pub fn atan2(args: &[Value], _heap: &mut Heap) -> Value {
+    binary(args, f64::atan2)
+}
+
+pub fn sinh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::sinh)
+}
+
+pub fn cosh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::cosh)
+}
+
+pub fn tanh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::tanh)
+}
+
+pub fn asinh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::asinh)
+}
+
+pub fn acosh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::acosh)
+}
+
+pub fn atanh(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::atanh)
+}
+
+pub fn exp(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::exp)
+}
+
+pub fn expm1(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::exp_m1)
+}
+
+pub fn log(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::ln)
+}
+
+pub fn log1p(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::ln_1p)
+}
+
+pub fn log10(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::log10)
+}
+
+pub fn log2(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::log2)
+}
+
+pub fn cbrt(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, f64::cbrt)
+}
+
+/// Math.hypot(...values): Infinity wins over NaN; zero arguments give 0.
+pub fn hypot(args: &[Value], _heap: &mut Heap) -> Value {
+    let nums: Vec<f64> = args.iter().map(to_number).collect();
+    if nums.iter().any(|x| x.is_infinite()) {
+        return Value::Number(f64::INFINITY);
+    }
+    if nums.iter().any(|x| x.is_nan()) {
+        return Value::Number(f64::NAN);
+    }
+    let largest = nums.iter().fold(0.0f64, |a, &b| a.max(b.abs()));
+    if largest == 0.0 {
+        return Value::Int(0);
+    }
+    let sum: f64 = nums.iter().map(|x| (x / largest) * (x / largest)).sum();
+    number_to_value(largest * sum.sqrt())
+}
+
+pub fn clz32(args: &[Value], _heap: &mut Heap) -> Value {
+    let n = to_uint32(arg_number(args, 0));
+    Value::Int(n.leading_zeros() as i32)
+}
+
+pub fn imul(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = to_uint32(arg_number(args, 0)) as i32;
+    let b = to_uint32(arg_number(args, 1)) as i32;
+    number_to_value(f64::from(a.wrapping_mul(b)))
+}
+
+pub fn fround(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, |x| f64::from(x as f32))
+}
+
+pub fn f16round(args: &[Value], _heap: &mut Heap) -> Value {
+    unary(args, to_f16_precision)
 }
 
 pub fn sum_precise(args: &[Value], _heap: &mut Heap) -> Value {
@@ -146,5 +306,54 @@ mod tests {
         let args = [Value::Number(0.1), Value::Number(0.2), Value::Number(0.3)];
         let r = sum_precise(&args, &mut heap);
         assert!(matches!(r, Value::Number(n) if (n - 0.6).abs() < 1e-10));
+    }
+
+    #[test]
+    fn floor_coerces_strings() {
+        let mut heap = Heap::new();
+        assert_eq!(
+            floor(&[Value::String("3.7".to_string())], &mut heap),
+            Value::Int(3)
+        );
+    }
+
+    #[test]
+    fn round_rounds_halves_toward_positive_infinity() {
+        let mut heap = Heap::new();
+        assert_eq!(round(&[Value::Number(2.5)], &mut heap), Value::Int(3));
+        assert_eq!(round(&[Value::Number(-2.5)], &mut heap), Value::Int(-2));
+        assert!(matches!(
+            round(&[Value::Number(-0.4)], &mut heap),
+            Value::Number(n) if n == 0.0 && n.is_sign_negative()
+        ));
+    }
+
+    #[test]
+    fn hypot_infinity_beats_nan() {
+        let mut heap = Heap::new();
+        assert_eq!(
+            hypot(&[Value::Number(f64::NAN), Value::Number(f64::INFINITY)], &mut heap),
+            Value::Number(f64::INFINITY)
+        );
+        assert_eq!(hypot(&[Value::Int(3), Value::Int(4)], &mut heap), Value::Int(5));
+    }
+
+    #[test]
+    fn clz32_and_imul_use_int32_semantics() {
+        let mut heap = Heap::new();
+        assert_eq!(clz32(&[Value::Int(1)], &mut heap), Value::Int(31));
+        assert_eq!(clz32(&[Value::Int(0)], &mut heap), Value::Int(32));
+        assert_eq!(imul(&[Value::Int(0xffff_ffff_u32 as i32), Value::Int(5)], &mut heap), Value::Int(-5));
+    }
+
+    #[test]
+    fn f16round_matches_half_precision() {
+        assert_eq!(to_f16_precision(1.0), 1.0);
+        assert_eq!(to_f16_precision(1.0 + 2f64.powi(-11)), 1.0);
+        assert_eq!(to_f16_precision(1.0 + 3.0 * 2f64.powi(-11)), 1.0 + 2f64.powi(-9));
+        assert_eq!(to_f16_precision(65504.0), 65504.0);
+        assert_eq!(to_f16_precision(65520.0), f64::INFINITY);
+        assert_eq!(to_f16_precision(2f64.powi(-24)), 2f64.powi(-24));
+        assert_eq!(to_f16_precision(2f64.powi(-26)), 0.0);
     }
 }

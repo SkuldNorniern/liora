@@ -171,7 +171,12 @@ pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> R
         Some(value) => to_number(value) as i64,
     };
     if radix == 10 {
-        return Ok(Value::String(args.first().map(to_prop_key).unwrap_or_default()));
+        let text = match args.first() {
+            Some(Value::Int(n)) => crate::runtime::value::number_to_js_string(f64::from(*n)),
+            Some(Value::Number(n)) => crate::runtime::value::number_to_js_string(*n),
+            other => other.map(to_prop_key).unwrap_or_default(),
+        };
+        return Ok(Value::String(text));
     }
     if !(2..=36).contains(&radix) {
         return Err(super::BuiltinError::Throw(super::error::range_error(
@@ -224,6 +229,244 @@ fn to_radix_string(n: f64, radix: u32) -> String {
 
 pub fn primitive_value_of(args: &[Value], _heap: &mut Heap) -> Value {
     args.first().cloned().unwrap_or(Value::Undefined)
+}
+
+type BuiltinResult = Result<Value, super::BuiltinError>;
+
+/// The receiver of a Number.prototype method, as `args[0]`.
+fn this_number(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<f64, super::BuiltinError> {
+    match args.first() {
+        Some(Value::Int(n)) => Ok(f64::from(*n)),
+        Some(Value::Number(n)) => Ok(*n),
+        _ => Err(throw_error(
+            "Number.prototype method called on a non-number receiver",
+            ctx,
+            true,
+        )),
+    }
+}
+
+fn throw_error(message: &str, ctx: &mut super::BuiltinContext, type_error: bool) -> super::BuiltinError {
+    let args = [Value::String(message.to_string())];
+    let error = if type_error {
+        super::error::type_error(&args, ctx.heap)
+    } else {
+        super::error::range_error(&args, ctx.heap)
+    };
+    super::BuiltinError::Throw(error)
+}
+
+/// ToIntegerOrInfinity on an already converted number.
+fn to_integer(n: f64) -> f64 {
+    if n.is_nan() { 0.0 } else { n.trunc() }
+}
+
+/// Argument at `index` converted with ToNumber, or `None` when absent or undefined.
+fn optional_number_arg(args: &[Value], index: usize) -> Option<f64> {
+    match args.get(index) {
+        None | Some(Value::Undefined) => None,
+        Some(value) => Some(to_number(value)),
+    }
+}
+
+/// Exact decimal digits of a finite non-negative value, with the count of integer digits.
+/// 1100 fraction digits is enough for every binary64 value (the smallest subnormal has 1074).
+fn exact_fixed_digits(abs: f64) -> (Vec<u8>, usize) {
+    let text = format!("{abs:.1100}");
+    let int_len = text.find('.').unwrap_or(text.len());
+    (text.bytes().filter(u8::is_ascii_digit).collect(), int_len)
+}
+
+/// Exact significant digits of a finite non-negative value and its decimal exponent,
+/// so that the value is `d[0].d[1..] * 10^exponent`.
+fn exact_exponent_digits(abs: f64) -> (Vec<u8>, i32) {
+    let text = format!("{abs:.1100e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    (digits, exponent.parse().unwrap_or(0))
+}
+
+/// Keep the first `keep` ASCII digits, rounding half up. Returns the digits and whether
+/// a carry added a leading digit.
+fn round_digits(mut digits: Vec<u8>, keep: usize) -> (Vec<u8>, bool) {
+    let round_up = digits.get(keep).is_some_and(|&d| d >= b'5');
+    digits.truncate(keep);
+    if !round_up {
+        return (digits, false);
+    }
+    for i in (0..keep).rev() {
+        if digits[i] == b'9' {
+            digits[i] = b'0';
+        } else {
+            digits[i] += 1;
+            return (digits, false);
+        }
+    }
+    digits.insert(0, b'1');
+    (digits, true)
+}
+
+fn ascii(digits: &[u8]) -> String {
+    String::from_utf8_lossy(digits).into_owned()
+}
+
+fn exponent_suffix(exponent: i32) -> String {
+    format!("e{}{}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+}
+
+/// `Number.prototype.toFixed(fractionDigits)`.
+pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
+    let x = this_number(args, ctx)?;
+    let fraction_digits = to_integer(optional_number_arg(args, 1).unwrap_or(0.0));
+    if !(0.0..=100.0).contains(&fraction_digits) {
+        return Err(throw_error("toFixed() digits argument must be between 0 and 100", ctx, false));
+    }
+    if !x.is_finite() || x.abs() >= 1e21 {
+        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+    }
+    let fraction_digits = fraction_digits as usize;
+    let (digits, int_len) = exact_fixed_digits(x.abs());
+    let (digits, carry) = round_digits(digits, int_len + fraction_digits);
+    let text = ascii(&digits);
+    let (int_part, frac_part) = text.split_at(int_len + usize::from(carry));
+    let mut out = String::new();
+    if x < 0.0 {
+        out.push('-');
+    }
+    out.push_str(int_part);
+    if fraction_digits > 0 {
+        out.push('.');
+        out.push_str(frac_part);
+    }
+    Ok(Value::String(out))
+}
+
+/// `Number.prototype.toExponential(fractionDigits)`.
+pub fn to_exponential(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
+    let x = this_number(args, ctx)?;
+    let fraction_arg = optional_number_arg(args, 1);
+    if !x.is_finite() {
+        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+    }
+    let sign = if x < 0.0 { "-" } else { "" };
+    let abs = x.abs();
+    let Some(fraction_arg) = fraction_arg else {
+        // Shortest round-trip digits, as many as the value needs.
+        let text = format!("{abs:e}");
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        let exponent: i32 = exponent.parse().unwrap_or(0);
+        return Ok(Value::String(format!(
+            "{sign}{mantissa}{}",
+            exponent_suffix(exponent)
+        )));
+    };
+    let fraction_digits = to_integer(fraction_arg);
+    if !(0.0..=100.0).contains(&fraction_digits) {
+        return Err(throw_error("toExponential() argument must be between 0 and 100", ctx, false));
+    }
+    let fraction_digits = fraction_digits as usize;
+    let (digits, mut exponent) = exact_exponent_digits(abs);
+    let keep = fraction_digits + 1;
+    let (digits, carry) = round_digits(digits, keep);
+    let mut digits = digits;
+    if carry {
+        exponent += 1;
+        digits.truncate(keep);
+    }
+    let text = ascii(&digits);
+    let mut out = format!("{sign}{}", &text[..1]);
+    if fraction_digits > 0 {
+        out.push('.');
+        out.push_str(&text[1..]);
+    }
+    out.push_str(&exponent_suffix(exponent));
+    Ok(Value::String(out))
+}
+
+/// `Number.prototype.toPrecision(precision)`.
+pub fn to_precision(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
+    let x = this_number(args, ctx)?;
+    let Some(precision) = optional_number_arg(args, 1) else {
+        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+    };
+    let precision = to_integer(precision);
+    if !x.is_finite() {
+        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+    }
+    if !(1.0..=100.0).contains(&precision) {
+        return Err(throw_error("toPrecision() argument must be between 1 and 100", ctx, false));
+    }
+    let precision = precision as usize;
+    let sign = if x < 0.0 { "-" } else { "" };
+    let abs = x.abs();
+    let (digits, mut exponent) = if abs == 0.0 {
+        (vec![b'0'; precision], 0)
+    } else {
+        let (digits, exponent) = exact_exponent_digits(abs);
+        let (digits, carry) = round_digits(digits, precision);
+        let mut digits = digits;
+        let mut exponent = exponent;
+        if carry {
+            exponent += 1;
+            digits.truncate(precision);
+        }
+        (digits, exponent)
+    };
+    let text = ascii(&digits);
+    let precision_i = precision as i32;
+    let body = if exponent < -6 || exponent >= precision_i {
+        let mut out = text[..1].to_string();
+        if precision > 1 {
+            out.push('.');
+            out.push_str(&text[1..]);
+        }
+        out.push_str(&exponent_suffix(exponent));
+        out
+    } else if exponent == precision_i - 1 {
+        text
+    } else if exponent >= 0 {
+        let split = exponent as usize + 1;
+        format!("{}.{}", &text[..split], &text[split..])
+    } else {
+        format!("0.{}{}", "0".repeat((-exponent - 1) as usize), text)
+    };
+    Ok(Value::String(format!("{sign}{body}")))
+}
+
+/// `Number.prototype.toLocaleString()` for en-US: grouped integer digits and up to
+/// three fraction digits.
+pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
+    let x = this_number(args, ctx)?;
+    if x.is_nan() {
+        return Ok(Value::String("NaN".to_string()));
+    }
+    let sign = if x < 0.0 { "-" } else { "" };
+    if x.is_infinite() {
+        return Ok(Value::String(format!("{sign}\u{221e}")));
+    }
+    let shortest = format!("{}", x.abs());
+    let (int_text, frac_text) = shortest.split_once('.').unwrap_or((&shortest, ""));
+    let frac_padded = format!("{frac_text:0<3}");
+    let mut all = int_text.as_bytes().to_vec();
+    all.extend_from_slice(frac_padded.as_bytes());
+    let (digits, carry) = round_digits(all, int_text.len() + 3);
+    let text = ascii(&digits);
+    let (int_part, frac_part) = text.split_at(int_text.len() + usize::from(carry));
+    let frac_part = frac_part.trim_end_matches('0');
+
+    let mut grouped = String::new();
+    for (i, ch) in int_part.chars().enumerate() {
+        if i > 0 && (int_part.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    let mut out = format!("{sign}{grouped}");
+    if !frac_part.is_empty() {
+        out.push('.');
+        out.push_str(frac_part);
+    }
+    Ok(Value::String(out))
 }
 
 #[cfg(test)]
