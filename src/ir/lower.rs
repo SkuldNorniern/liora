@@ -9589,6 +9589,9 @@ if (result !== true) { throw new Test262Error("fail"); }
         while pc + 2 < code.len() {
             if code[pc] == 0x41 {
                 call_builtin_pcs.push((pc, u16::from(code[pc + 1])));
+            } else if code[pc] == 0x45 && pc + 3 < code.len() {
+                // Builtins past 255 use the 16-bit form.
+                call_builtin_pcs.push((pc, u16::from_le_bytes([code[pc + 1], code[pc + 2]])));
             }
             pc += 1;
         }
