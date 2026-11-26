@@ -1168,16 +1168,11 @@ fn compile_for_in_of_left_from_slot(
                 ctx,
             )
         }
+        // `for (x in o)` assigns as `x = key` would: a local, a captured
+        // variable, or a global.
         ForInOfLeft::Identifier(name) => {
-            let binding = Binding::Ident(name.clone());
-            compile_binding_from_slot(
-                &binding,
-                source_slot,
-                BindingStoreMode::AssignExisting,
-                missing_message,
-                span,
-                ctx,
-            )
+            let target = IdentifierExpr { id: NodeId(0), span, name: name.clone() };
+            store_identifier_from_slot_default(&target, source_slot, span, ctx)
         }
         ForInOfLeft::VarBinding(binding)
         | ForInOfLeft::LetBinding(binding)
