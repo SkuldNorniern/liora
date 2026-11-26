@@ -451,34 +451,113 @@ pub fn to_sorted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
     native_call::run(step, ctx.heap)
 }
 
-/// `Array.from(items, mapFn, thisArg)`.
+/// `Array.from(items, mapFn, thisArg)`: iterables through their iterator
+/// (Sets, Maps, generators, strings, objects with `Symbol.iterator`),
+/// anything else as an array-like.
 pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let items = super::array::array_from(&args[..args.len().min(1)], ctx.heap);
+    let source = args.first().cloned().unwrap_or(Value::Undefined);
     let map_fn = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if matches!(map_fn, Value::Undefined) {
-        return Ok(items);
-    }
-    if !is_callable_value(&map_fn, ctx.heap) {
+    let this_arg = args.get(2).cloned().unwrap_or(Value::Undefined);
+    if !matches!(map_fn, Value::Undefined) && !is_callable_value(&map_fn, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String("Array.from: when provided, the second argument must be a function".to_string())],
             ctx.heap,
         )));
     }
-    let values: Rc<[Value]> = match &items {
-        Value::Array(id) => ctx.heap.array_elements(*id).map(|e| e.to_vec()).unwrap_or_default().into(),
-        _ => Rc::from([]),
+    let iterable = match &source {
+        Value::Set(_) | Value::Map(_) | Value::Generator(_) | Value::String(_) => true,
+        Value::Object(id) => !matches!(ctx.heap.get_prop(*id, "Symbol.iterator"), Value::Undefined | Value::Null),
+        _ => false,
     };
-    let count = values.len();
-    let each = Each {
-        callee: map_fn,
-        this_arg: args.get(2).cloned().unwrap_or(Value::Undefined),
-        count,
-        args: Rc::new(move |_, _: &Vec<Value>, n| vec![values[n].clone(), index_value(n)]),
-        step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
-            out.push(value);
-            true
+    let collected = ctx.heap.alloc_array();
+    let then_map: Rc<dyn Fn(&mut Heap) -> Value> = Rc::new(move |_| Value::Array(collected));
+    let step = if iterable {
+        native_call::for_each_value(
+            source,
+            ctx.heap,
+            Rc::new(move |heap, value| {
+                heap.array_push(collected, value);
+                Ok(())
+            }),
+            then_map,
+        )
+    } else {
+        let items = super::array::array_from(&[source], ctx.heap);
+        native_call::NativeStep::Done(items)
+    };
+    if matches!(map_fn, Value::Undefined) {
+        return native_call::run(step, ctx.heap);
+    }
+    // Collect first, then map each value with its index.
+    let chained = chain_then(step, ctx.heap, Box::new(move |items, heap| {
+        let values: Rc<[Value]> = match &items {
+            Value::Array(id) => heap.array_elements(*id).map(|e| e.to_vec()).unwrap_or_default().into(),
+            _ => Rc::from([]),
+        };
+        let count = values.len();
+        Each {
+            callee: map_fn,
+            this_arg,
+            count,
+            args: Rc::new(move |_, _: &Vec<Value>, n| vec![values[n].clone(), index_value(n)]),
+            step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
+                out.push(value);
+                true
+            }),
+            finish: Rc::new(|heap, out| new_array(heap, out)),
+        }
+        .start(Vec::with_capacity(reserve(count)), heap)
+    }));
+    native_call::run(chained, ctx.heap)
+}
+
+/// Runs `step`, then hands its result to `next`.
+fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: native_call::NativeThen) -> native_call::NativeStep {
+    match step {
+        native_call::NativeStep::Done(value) => next(value, heap),
+        native_call::NativeStep::Throw(thrown) => native_call::NativeStep::Throw(thrown),
+        native_call::NativeStep::Call { callee, this_arg, args, then } => native_call::NativeStep::Call {
+            callee,
+            this_arg,
+            args,
+            then: Box::new(move |result, heap| {
+                let step = then(result, heap);
+                chain_then(step, heap, next)
+            }),
+        },
+    }
+}
+
+/// Builds array literals and spread argument lists: appends one value.
+pub fn append_one(args: &[Value], heap: &mut Heap) -> Value {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    if let Value::Array(id) = target {
+        heap.array_push(id, args.get(1).cloned().unwrap_or(Value::Undefined));
+    }
+    target
+}
+
+/// Appends everything `...value` yields, for any iterable.
+pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let Value::Array(id) = target else {
+        return Ok(target);
+    };
+    let source = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if matches!(source, Value::Undefined | Value::Null) {
+        return Err(BuiltinError::Throw(error::type_error(
+            &[Value::String(format!("{source} is not iterable"))],
+            ctx.heap,
+        )));
+    }
+    let step = native_call::for_each_value(
+        source,
+        ctx.heap,
+        Rc::new(move |heap, value| {
+            heap.array_push(id, value);
+            Ok(())
         }),
-        finish: Rc::new(|heap, out| new_array(heap, out)),
-    };
-    native_call::run(each.start(Vec::with_capacity(reserve(count)), ctx.heap), ctx.heap)
+        Rc::new(move |_| Value::Array(id)),
+    );
+    native_call::run(step, ctx.heap)
 }

@@ -3786,6 +3786,40 @@ fn compile_call_arg(arg: &CallArg, ctx: &mut LowerCtx<'_>, _span: Span) -> Resul
     }
 }
 
+/// Leaves a new array on the stack holding `items` in order: `None` is a
+/// hole, `(true, e)` spreads everything iterable `e` yields, `(false, e)`
+/// is one value. Stack-neutral apart from the result.
+fn compile_spread_list<'e>(
+    items: impl IntoIterator<Item = Option<(bool, &'e Expression)>>,
+    ctx: &mut LowerCtx<'_>,
+    span: Span,
+) -> Result<(), LowerError> {
+    op(ctx, HirOp::NewArray { span });
+    for item in items {
+        op(ctx, HirOp::Dup { span });
+        let builtin = match item {
+            None => {
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+                b("Array", "appendOne")
+            }
+            Some((spread, expr)) => {
+                compile_expression(expr, ctx)?;
+                if spread { b("Array", "appendSpread") } else { b("Array", "appendOne") }
+            }
+        };
+        op(ctx, HirOp::CallBuiltin { builtin, argc: 2, span });
+        op(ctx, HirOp::Pop { span });
+    }
+    Ok(())
+}
+
+fn call_arg_items(args: &[CallArg]) -> impl Iterator<Item = Option<(bool, &Expression)>> {
+    args.iter().map(|arg| match arg {
+        CallArg::Expr(expr) => Some((false, expr)),
+        CallArg::Spread(expr) => Some((true, expr)),
+    })
+}
+
 fn args_has_spread(args: &[CallArg]) -> bool {
     args.iter().any(|a| matches!(a, CallArg::Spread(_)))
 }
@@ -3796,24 +3830,7 @@ fn compile_new_with_spread(
     ctx: &mut LowerCtx<'_>,
     span: Span,
 ) -> Result<(), LowerError> {
-    ctx.blocks[ctx.current_block]
-        .ops
-        .push(HirOp::NewArray { span });
-    ctx.blocks[ctx.current_block].ops.push(HirOp::Dup { span });
-    ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-        key: "concat".to_string(),
-        span,
-    });
-    for arg in args {
-        match arg {
-            CallArg::Expr(expr) => compile_expression(expr, ctx)?,
-            CallArg::Spread(expr) => compile_expression(expr, ctx)?,
-        }
-    }
-    let argc = args.len() as u32;
-    ctx.blocks[ctx.current_block]
-        .ops
-        .push(HirOp::CallMethod { argc, span });
+    compile_spread_list(call_arg_items(args), ctx, span)?;
     let args_array_slot = ctx.next_slot;
     ctx.next_slot += 1;
     ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
@@ -3854,24 +3871,7 @@ fn compile_call_with_spread(
         id: callee_slot,
         span,
     });
-    ctx.blocks[ctx.current_block]
-        .ops
-        .push(HirOp::NewArray { span });
-    ctx.blocks[ctx.current_block].ops.push(HirOp::Dup { span });
-    ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-        key: "concat".to_string(),
-        span,
-    });
-    for arg in args {
-        match arg {
-            CallArg::Expr(expr) => compile_expression(expr, ctx)?,
-            CallArg::Spread(expr) => compile_expression(expr, ctx)?,
-        }
-    }
-    let argc = args.len() as u32;
-    ctx.blocks[ctx.current_block]
-        .ops
-        .push(HirOp::CallMethod { argc, span });
+    compile_spread_list(call_arg_items(args), ctx, span)?;
     let args_array_slot = ctx.next_slot;
     ctx.next_slot += 1;
     ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
@@ -8610,31 +8610,8 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
             }
         },
         Expression::New(n) => {
-            let only_spread = n.args.len() == 1 && matches!(&n.args[0], CallArg::Spread(_));
-            let has_spread = args_has_spread(&n.args);
-            if has_spread && !only_spread {
+            if args_has_spread(&n.args) {
                 compile_new_with_spread(n.callee.as_ref(), &n.args, ctx, n.span)?;
-            } else if only_spread {
-                if let CallArg::Spread(spread_expr) = &n.args[0] {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global("Reflect".to_string()),
-                        span: n.span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                        key: "construct".to_string(),
-                        span: n.span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global("Reflect".to_string()),
-                        span: n.span,
-                    });
-                    compile_expression(n.callee.as_ref(), ctx)?;
-                    compile_expression(spread_expr, ctx)?;
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                        argc: 2,
-                        span: n.span,
-                    });
-                }
             } else {
                 match n.callee.as_ref() {
                     Expression::Identifier(id) if id.name == "Error" => {
@@ -8919,29 +8896,12 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                 .iter()
                 .any(|x| matches!(x, ArrayElement::Spread(_)));
             if has_spread {
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::NewArray { span: e.span });
-                for elem in &e.elements {
-                    ctx.blocks[ctx.current_block]
-                        .ops
-                        .push(HirOp::Dup { span: e.span });
-                    match elem {
-                        ArrayElement::Expr(expr) => compile_expression(expr, ctx)?,
-                        ArrayElement::Spread(expr) => compile_expression(expr, ctx)?,
-                        ArrayElement::Hole => {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Array", "concat"),
-                        argc: 2,
-                        span: e.span,
-                    });
-                }
+                let items = e.elements.iter().map(|elem| match elem {
+                    ArrayElement::Expr(expr) => Some((false, expr)),
+                    ArrayElement::Spread(expr) => Some((true, expr)),
+                    ArrayElement::Hole => None,
+                });
+                compile_spread_list(items, ctx, e.span)?;
             } else {
                 ctx.blocks[ctx.current_block]
                     .ops
