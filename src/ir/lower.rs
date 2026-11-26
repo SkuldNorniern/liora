@@ -3756,6 +3756,11 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         }
     }
 
+    // Class methods and `constructor` are not enumerable.
+    op(ctx, HirOp::LoadLocal { id: proto_slot, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
+    op(ctx, HirOp::Pop { span });
+
     // The original ctor_fn is still on the stack as the class expression result.
     Ok(())
 }

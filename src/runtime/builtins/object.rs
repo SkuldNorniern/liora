@@ -311,6 +311,20 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     Value::String(format!("[object {}]", tag))
 }
 
+/// Makes a class prototype's own data properties (its methods and
+/// `constructor`) non-enumerable, as class definitions create them.
+pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
+    use crate::runtime::heap::property_map::attr;
+    if let Some(Value::Object(id)) = args.first() {
+        for key in heap.object_keys(*id) {
+            if heap.own_js_accessor(*id, &key).is_none() {
+                heap.set_own_property_attrs(*id, &key, attr::HIDDEN);
+            }
+        }
+    }
+    Value::Undefined
+}
+
 pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
     if let Some(Value::Object(id)) = args.first() {
         heap.seal_object(*id, true);
@@ -405,9 +419,6 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
     object_descriptors::define_property(args, heap)
 }
 
-pub fn define_properties(args: &[Value], heap: &mut Heap) -> Value {
-    object_descriptors::define_properties(args, heap)
-}
 
 #[cfg(test)]
 mod tests {

@@ -280,42 +280,6 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
     target
 }
 
-pub fn define_properties(args: &[Value], heap: &mut Heap) -> Value {
-    let target = match args.first() {
-        Some(value) => value.clone(),
-        None => return Value::Undefined,
-    };
-    let props = match args.get(1) {
-        Some(Value::Object(id)) => heap.object_keys(*id),
-        _ => return target,
-    };
-    for key in props {
-        let descriptor = match args.get(1) {
-            Some(Value::Object(id)) => heap.get_prop(*id, &key),
-            _ => Value::Undefined,
-        };
-        if let (Some(Value::Object(id)), Value::Object(descriptor_id)) = (Some(&target), &descriptor)
-            && define_accessor_from(*id, &key, *descriptor_id, heap)
-        {
-            continue;
-        }
-        let descriptor_val = match &descriptor {
-            Value::Object(desc_id) if heap.object_has_own_property(*desc_id, "value") => {
-                heap.get_prop(*desc_id, "value")
-            }
-            Value::Object(desc_id) if heap.object_has_own_property(*desc_id, "get") => {
-                heap.get_prop(*desc_id, "get")
-            }
-            _ => Value::Undefined,
-        };
-        match &target {
-            Value::Object(id) => heap.set_prop(*id, &key, descriptor_val),
-            Value::Array(id) => heap.set_array_prop(*id, &key, descriptor_val),
-            _ => {}
-        }
-    }
-    target
-}
 
 /// The fields a property descriptor object gives.
 #[derive(Default)]

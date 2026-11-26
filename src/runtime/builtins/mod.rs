@@ -666,6 +666,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "hideMethods",
+        entry: BuiltinEntry::Normal(object::hide_methods),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "isExtensible",
         entry: BuiltinEntry::Normal(object::is_extensible),
     },
