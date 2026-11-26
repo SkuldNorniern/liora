@@ -135,9 +135,9 @@ pub(crate) fn resolve_get_prop(
             }
         }
         Value::Map(id) if key == "size" => Value::Int(heap.map_size(*id) as i32),
-        Value::Map(_) => primitive_map_method(key),
+        Value::Map(_) => or_prototype(primitive_map_method(key), "Map", key, heap),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
-        Value::Set(_) => primitive_set_method(key),
+        Value::Set(_) => or_prototype(primitive_set_method(key), "Set", key, heap),
         Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.chars().count() } as i32),
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
@@ -159,7 +159,7 @@ pub(crate) fn resolve_get_prop(
             } else if key == "length" {
                 heap.static_function_lengths.get(*i).map(|n| Value::Int(*n as i32)).unwrap_or(Value::Int(0))
             } else {
-                function_prototype_prop(key)
+                or_prototype(function_prototype_prop(key), "Function", key, heap)
             }
         }
         Value::DynamicFunction(dyn_idx) => {
@@ -169,15 +169,15 @@ pub(crate) fn resolve_get_prop(
             } else if key == "length" {
                 heap.dynamic_chunks.get(*dyn_idx).map(|c| Value::Int(c.length as i32)).unwrap_or(Value::Int(0))
             } else {
-                function_prototype_prop(key)
+                or_prototype(function_prototype_prop(key), "Function", key, heap)
             }
         }
         Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
-            function_prototype_prop(key)
+            or_prototype(function_prototype_prop(key), "Function", key, heap)
         }
-        Value::Builtin(id) => builtin_prop(*id, key, heap),
-        Value::Generator(gen_id) => generator_prop(*gen_id, key),
-        Value::Promise(promise_id) => promise_prop(*promise_id, key),
+        Value::Builtin(id) => or_prototype(builtin_prop(*id, key, heap), "Function", key, heap),
+        Value::Generator(gen_id) => or_prototype(generator_prop(*gen_id, key), "Object", key, heap),
+        Value::Promise(promise_id) => or_prototype(promise_prop(*promise_id, key), "Promise", key, heap),
         Value::Symbol(id) => match key {
             "toString" => Value::Builtin(b("Symbol", "toString")),
             "valueOf" => Value::Builtin(b("Symbol", "valueOf")),
