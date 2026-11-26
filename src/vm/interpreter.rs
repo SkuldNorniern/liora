@@ -19,6 +19,7 @@ use super::props::{GetPropCache, resolve_get_prop};
 use super::tiering::{JitTiering, JitTieringStats};
 use super::types::{BuiltinResult, Completion, Program, VmError};
 
+#[derive(Clone)]
 struct Frame {
     id: usize,
     chunk_index: usize,
@@ -727,6 +728,15 @@ fn shared_cell(
 /// runs, else the shared cell.
 fn capture_current(state: &RunState<'_>, heap: &Heap, capture: &DynamicCapture) -> Value {
     let Some(cell) = capture.cell else {
+        // No shared cell: the variable still lives in its frame while that
+        // frame runs, so read it there rather than a creation-time copy.
+        if let (Some(slot), Some(frame_id)) = (capture.outer_slot, capture.outer_frame_id)
+            && let Some(frame) = state.frames.iter().rev().find(|frame| frame.id == frame_id)
+            && (slot as usize) < frame.num_locals
+            && let Some(value) = state.stack.get(frame.stack_base + slot as usize)
+        {
+            return value.clone();
+        }
         return capture.value.clone();
     };
     if let Some(Some((frame_id, frame_index, slot))) = heap.cell_owner.get(cell)
@@ -740,6 +750,35 @@ fn capture_current(state: &RunState<'_>, heap: &Heap, capture: &DynamicCapture) 
     heap.capture_snapshot(capture)
 }
 
+/// Closures work on copies of the variables they capture. When control
+/// moves to a deeper frame (a call), the frame left behind publishes its
+/// copies first and the new frame reloads its own, so it sees those writes;
+/// when control returns to a frame, that frame reloads its copies, so it
+/// sees what its callees assigned.
+fn switch_frames(state: &mut RunState<'_>, heap: &mut Heap, before: Option<(usize, usize)>, now: (usize, usize)) {
+    if let Some((depth, id)) = before
+        && depth < now.0
+        && let Some(caller) = state.frames.get(depth - 1).filter(|f| f.id == id).cloned()
+    {
+        publish_captures(state, heap, &caller);
+    }
+    reload_captures(state, heap, now.0 - 1);
+}
+
+fn reload_captures(state: &mut RunState<'_>, heap: &Heap, index: usize) {
+    let Some(frame) = state.frames.get(index) else { return };
+    let Some(dynamic_id) = frame.dynamic_function_id else { return };
+    let (base, locals) = (frame.stack_base, frame.num_locals);
+    let fresh: Vec<(usize, Value)> = heap
+        .dynamic_captures_slice(dynamic_id)
+        .iter()
+        .map(|capture| (capture.inner_slot as usize, capture_current(state, heap, capture)))
+        .collect();
+    for (slot, value) in fresh {
+        state.set_local_at(base, locals, slot, value);
+    }
+}
+
 fn write_back_dynamic_captures_for_frame(state: &mut RunState<'_>, heap: &mut Heap, frame: &Frame) {
     // Closures over this frame's variables keep their last values.
     heap.flush_frame_cells(frame.id, |slot| {
@@ -747,6 +786,12 @@ fn write_back_dynamic_captures_for_frame(state: &mut RunState<'_>, heap: &mut He
             .then(|| state.stack.get(frame.stack_base + slot as usize).cloned())
             .flatten()
     });
+    publish_captures(state, heap, frame);
+}
+
+/// Writes a closure frame's copies of captured variables back to their
+/// cells and owning frames. The frame stays live and keeps its own cells.
+fn publish_captures(state: &mut RunState<'_>, heap: &mut Heap, frame: &Frame) {
     let Some(dynamic_function_id) = frame.dynamic_function_id else {
         return;
     };
@@ -785,6 +830,16 @@ fn write_back_dynamic_captures_for_frame(state: &mut RunState<'_>, heap: &mut He
         }
     }
     for (cell, value) in cell_writes {
+        // A cell whose owning frame still runs lives in that frame's slot.
+        if let Some(Some((frame_id, frame_index, slot))) = heap.cell_owner.get(cell).copied()
+            && let Some(owner) = state.frames.get(frame_index).filter(|f| f.id == frame_id)
+            && (slot as usize) < owner.num_locals
+        {
+            let index = owner.stack_base + slot as usize;
+            if let Some(target) = state.stack.get_mut(index) {
+                *target = value.clone();
+            }
+        }
         if let Some(slot) = heap.capture_cells.get_mut(cell) {
             *slot = value;
         }
@@ -1078,8 +1133,18 @@ pub fn interpret_program_with_heap_and_entry(
     let mut loop_counter: u32 = 0;
     let mut recent_cycle_hashes: VecDeque<u64> =
         VecDeque::with_capacity(MAX_CYCLE_PERIOD * (CYCLE_THRESHOLD + 1));
+    // The frame that ran last, to keep captured variables in step when
+    // control moves between frames.
+    let mut active: Option<(usize, usize)> = state.frames.last().map(|f| (state.frames.len(), f.id));
 
     loop {
+        if let Some(top) = state.frames.last() {
+            let now = (state.frames.len(), top.id);
+            if active != Some(now) {
+                switch_frames(&mut state, heap, active, now);
+                active = Some(now);
+            }
+        }
         if let Some(remaining) = &mut heap.remaining_steps {
             if *remaining == 0 {
                 return Err(VmError::StepLimitExceeded);
