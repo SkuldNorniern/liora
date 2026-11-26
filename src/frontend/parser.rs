@@ -1047,7 +1047,16 @@ impl Parser {
             TokenType::Identifier => {
                 Ok((self.expect(TokenType::Identifier)?.lexeme, true, key_span))
             }
-            TokenType::Number => Ok((self.expect(TokenType::Number)?.lexeme, false, key_span)),
+            TokenType::Number => {
+                // `{0x10: 1}` names property "16".
+                let lexeme = self.expect(TokenType::Number)?.lexeme;
+                let key = match numeric_literal(&lexeme) {
+                    LiteralValue::Int(n) => n.to_string(),
+                    LiteralValue::Number(n) => crate::runtime::value::number_to_js_string(n),
+                    _ => lexeme,
+                };
+                Ok((key, false, key_span))
+            }
             TokenType::String => {
                 let raw = self.expect(TokenType::String)?.lexeme;
                 let normalized = if let Some(stripped) = raw
@@ -3273,14 +3282,7 @@ impl Parser {
             TokenType::Number => {
                 let span = token.span;
                 self.advance();
-                let val = if token.lexeme.contains('.')
-                    || token.lexeme.contains('e')
-                    || token.lexeme.contains('E')
-                {
-                    LiteralValue::Number(token.lexeme.parse().unwrap_or(0.0))
-                } else {
-                    LiteralValue::Int(token.lexeme.parse().unwrap_or(0))
-                };
+                let val = numeric_literal(&token.lexeme);
                 (
                     Expression::Literal(LiteralExpr {
                         id: self.next_id(),
@@ -5633,5 +5635,32 @@ mod tests {
     fn string_escape_null() {
         assert_eq!(process_string_escapes("\\0"), "\0");
         assert_eq!(process_string_escapes("\\0a"), "\0a");
+    }
+}
+
+/// The value of a numeric literal: decimal (with fraction and exponent),
+/// `0x`/`0o`/`0b`, legacy octal (`017`) and `_` separators. Integral
+/// values that fit an `i64` stay integers.
+pub(crate) fn numeric_literal(lexeme: &str) -> LiteralValue {
+    let text: String = lexeme.chars().filter(|c| *c != '_').collect();
+    let radix_digits = |digits: &str, radix: u32| -> f64 {
+        digits.chars().fold(0.0, |value, c| value * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)))
+    };
+    let lower = text.to_ascii_lowercase();
+    let value = if let Some(hex) = lower.strip_prefix("0x") {
+        radix_digits(hex, 16)
+    } else if let Some(octal) = lower.strip_prefix("0o") {
+        radix_digits(octal, 8)
+    } else if let Some(binary) = lower.strip_prefix("0b") {
+        radix_digits(binary, 2)
+    } else if text.len() > 1 && text.starts_with('0') && text.chars().all(|c| c.is_ascii_digit()) {
+        if text.chars().all(|c| ('0'..='7').contains(&c)) { radix_digits(&text[1..], 8) } else { text.parse().unwrap_or(f64::NAN) }
+    } else {
+        text.parse().unwrap_or(f64::NAN)
+    };
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 && !(value == 0.0 && value.is_sign_negative()) {
+        LiteralValue::Int(value as i64)
+    } else {
+        LiteralValue::Number(value)
     }
 }
