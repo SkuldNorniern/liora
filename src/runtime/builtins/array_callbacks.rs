@@ -525,6 +525,30 @@ fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: native_call:
                 chain_then(step, heap, next)
             }),
         },
+        native_call::NativeStep::Try { callee, this_arg, args, then, catch } => {
+            // Either way the step goes on, `next` waits for both.
+            let next = std::rc::Rc::new(std::cell::RefCell::new(Some(next)));
+            let on_catch = next.clone();
+            native_call::NativeStep::Try {
+                callee,
+                this_arg,
+                args,
+                then: Box::new(move |result, heap| {
+                    let step = then(result, heap);
+                    match next.borrow_mut().take() {
+                        Some(next) => chain_then(step, heap, next),
+                        None => step,
+                    }
+                }),
+                catch: Box::new(move |thrown, heap| {
+                    let step = catch(thrown, heap);
+                    match on_catch.borrow_mut().take() {
+                        Some(next) => chain_then(step, heap, next),
+                        None => step,
+                    }
+                }),
+            }
+        }
     }
 }
 

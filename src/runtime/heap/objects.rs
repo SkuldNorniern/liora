@@ -100,11 +100,11 @@ impl Heap {
 
     /// Parks the continuation of a builtin that returns an invocation; the
     /// VM takes it when it performs that call.
-    pub(crate) fn park_native_then(&mut self, then: crate::runtime::builtins::native_call::NativeThen) {
-        self.native_then = Some(crate::runtime::builtins::native_call::Parked(then));
+    pub(crate) fn park_native_then(&mut self, link: crate::runtime::builtins::native_call::Link) {
+        self.native_then = Some(crate::runtime::builtins::native_call::Parked(link));
     }
 
-    pub(crate) fn take_native_then(&mut self) -> Option<crate::runtime::builtins::native_call::NativeThen> {
+    pub(crate) fn take_native_then(&mut self) -> Option<crate::runtime::builtins::native_call::Link> {
         self.native_then.take().map(|parked| parked.0)
     }
 

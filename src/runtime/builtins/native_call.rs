@@ -22,12 +22,28 @@ pub enum NativeStep {
         args: Vec<Value>,
         then: NativeThen,
     },
+    /// Call `callee`; continue with its result, or with `catch` given what
+    /// it threw.
+    Try {
+        callee: Value,
+        this_arg: Value,
+        args: Vec<Value>,
+        then: NativeThen,
+        catch: NativeThen,
+    },
+}
+
+/// One waiting continuation: what to do with a call's result, and with
+/// what it throws when the call was a `Try`.
+pub struct Link {
+    pub then: NativeThen,
+    pub catch: Option<NativeThen>,
 }
 
 pub type NativeThen = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
 
 /// A continuation waiting on the heap for the VM to pick it up.
-pub struct Parked(pub NativeThen);
+pub struct Parked(pub Link);
 
 impl std::fmt::Debug for Parked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -41,6 +57,7 @@ impl std::fmt::Debug for NativeStep {
             Self::Done(value) => f.debug_tuple("Done").field(value).finish(),
             Self::Throw(value) => f.debug_tuple("Throw").field(value).finish(),
             Self::Call { callee, .. } => f.debug_struct("Call").field("callee", callee).finish_non_exhaustive(),
+            Self::Try { callee, .. } => f.debug_struct("Try").field("callee", callee).finish_non_exhaustive(),
         }
     }
 }
@@ -52,7 +69,11 @@ pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
         NativeStep::Done(value) => Ok(value),
         NativeStep::Throw(value) => Err(BuiltinError::Throw(value)),
         NativeStep::Call { callee, this_arg, args, then } => {
-            heap.park_native_then(then);
+            heap.park_native_then(Link { then, catch: None });
+            Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
+        }
+        NativeStep::Try { callee, this_arg, args, then, catch } => {
+            heap.park_native_then(Link { then, catch: Some(catch) });
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
     }
