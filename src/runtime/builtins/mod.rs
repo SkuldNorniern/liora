@@ -5,6 +5,7 @@
 
 mod array;
 mod array_callbacks;
+mod array_generic;
 mod boolean;
 mod compat;
 mod date;
@@ -1753,6 +1754,9 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             )));
         }
     };
+    if let Some(result) = array_generic::call(idx, args, ctx) {
+        return result;
+    }
     BUILTINS[idx].entry.call(args, ctx)
 }
 

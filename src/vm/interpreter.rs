@@ -262,6 +262,9 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
         Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..) | Value::BoundBuiltin(..) => true,
         Value::Builtin(id) => *id != builtin_id,
         Value::Object(id) => heap.get_prop(*id, "__call__") != Value::Undefined,
+        // An object without the method: calling it must throw, not run the
+        // builtin on a receiver it was never meant for.
+        Value::Undefined => matches!(receiver, Value::Object(_)),
         _ => false,
     };
     callable.then_some(callee)
