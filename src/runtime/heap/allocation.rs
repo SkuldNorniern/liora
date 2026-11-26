@@ -137,6 +137,7 @@ impl Heap {
         self.objects.push(super::HeapObject {
             props: super::property_map::PropertyMap::new(),
             prototype,
+            extensible: true,
         });
         id
     }

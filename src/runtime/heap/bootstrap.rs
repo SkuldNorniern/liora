@@ -1210,6 +1210,7 @@ impl Heap {
     /// a global namespace or constructor, and nowhere else: methods live on
     /// prototypes and receive their receiver as the first argument.
     pub(super) fn classify_builtins(&mut self) {
+        self.hide_builtin_methods();
         use std::collections::HashSet;
         let global = self.global_object_id;
         let mut namespaces: HashSet<usize> = HashSet::new();

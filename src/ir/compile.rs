@@ -406,6 +406,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             is_async: func.is_async,
             positions,
             eval_scopes,
+            is_strict: func.is_strict,
         },
     }
 }

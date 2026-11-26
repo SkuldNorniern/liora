@@ -211,6 +211,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         }
     }
 
@@ -267,6 +268,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         assert!(bytecode_to_lamina_binary(&chunk).is_none());
     }

@@ -95,7 +95,145 @@ impl Heap {
 
     /// Removes an own accessor; true if there was one.
     pub fn delete_js_accessor(&mut self, object_id: usize, key: &str) -> bool {
+        if let Some(attrs) = self.accessor_attrs.get_mut(&object_id) {
+            attrs.remove(key);
+        }
         self.js_accessors.get_mut(&object_id).is_some_and(|keys| keys.remove(key).is_some())
+    }
+
+    /// The attributes of an own property (see `property_map::attr`); an
+    /// accessor's never include `WRITABLE`.
+    pub fn own_property_attrs(&self, object_id: usize, key: &str) -> Option<u8> {
+        use super::property_map::attr;
+        if self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key)) {
+            return Some(
+                self.accessor_attrs
+                    .get(&object_id)
+                    .and_then(|attrs| attrs.get(key).copied())
+                    .unwrap_or(attr::ENUMERABLE | attr::CONFIGURABLE),
+            );
+        }
+        self.objects.get(object_id)?.props.attrs(key)
+    }
+
+    /// Changes an own property's attributes.
+    pub fn set_own_property_attrs(&mut self, object_id: usize, key: &str, attrs: u8) {
+        use super::property_map::attr;
+        if self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key)) {
+            self.accessor_attrs.entry(object_id).or_default().insert(key.to_string(), attrs & !attr::WRITABLE);
+        } else if let Some(object) = self.objects.get_mut(object_id) {
+            object.props.set_attrs(key, attrs);
+        }
+    }
+
+    /// Defines an own data property with exactly these attributes.
+    pub fn define_own_data(&mut self, object_id: usize, key: &str, value: Value, attrs: u8) {
+        self.delete_js_accessor(object_id, key);
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.props.insert_with_attrs(key.to_string(), value, attrs);
+        }
+    }
+
+    pub fn is_extensible(&self, object_id: usize) -> bool {
+        self.objects.get(object_id).is_some_and(|object| object.extensible)
+    }
+
+    pub fn prevent_extensions(&mut self, object_id: usize) {
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.extensible = false;
+        }
+    }
+
+    /// The own property keys, data and accessor.
+    pub fn own_keys(&self, object_id: usize) -> Vec<String> {
+        let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().cloned().collect()).unwrap_or_default();
+        if let Some(accessors) = self.js_accessors.get(&object_id) {
+            for key in accessors.keys() {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            }
+        }
+        keys
+    }
+
+    /// Whether `obj[key] = v` may create or change a data property (an
+    /// accessor's setter is handled before this): an own or inherited
+    /// read-only data property, or a new key on a non-extensible object,
+    /// refuses it.
+    pub fn assignment_allowed(&self, object_id: usize, key: &str) -> bool {
+        use super::property_map::attr;
+        let mut current = Some(object_id);
+        while let Some(id) = current {
+            let Some(object) = self.objects.get(id) else { break };
+            if let Some(attrs) = object.props.attrs(key) {
+                return attrs & attr::WRITABLE != 0 && (id == object_id || self.is_extensible(object_id));
+            }
+            if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
+                return true;
+            }
+            current = object.prototype;
+        }
+        self.is_extensible(object_id)
+    }
+
+    /// Whether an own property may be deleted.
+    pub fn deletion_allowed(&self, object_id: usize, key: &str) -> bool {
+        use super::property_map::attr;
+        self.own_property_attrs(object_id, key).is_none_or(|attrs| attrs & attr::CONFIGURABLE != 0)
+    }
+
+    /// Marks built-in methods and `constructor` links non-enumerable, as
+    /// the standard defines them; called once the global objects exist.
+    pub(crate) fn hide_builtin_methods(&mut self) {
+        use super::property_map::attr;
+        for object in &mut self.objects {
+            let keys: Vec<String> = object
+                .props
+                .iter()
+                .filter(|(key, value)| matches!(value, Value::Builtin(_)) || key.as_str() == "constructor")
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in keys {
+                object.props.set_attrs(&key, attr::HIDDEN);
+            }
+        }
+    }
+
+    /// `Object.freeze` (`frozen`) or `Object.seal`: no new properties, none
+    /// configurable, and when frozen none writable.
+    pub fn seal_object(&mut self, object_id: usize, frozen: bool) {
+        use super::property_map::attr;
+        let accessor_keys: Vec<String> = self.js_accessors.get(&object_id).map(|k| k.keys().cloned().collect()).unwrap_or_default();
+        for key in accessor_keys {
+            let attrs = self.own_property_attrs(object_id, &key).unwrap_or(0);
+            self.set_own_property_attrs(object_id, &key, attrs & !attr::CONFIGURABLE);
+        }
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.extensible = false;
+            object.props.update_attrs(|_, attrs| {
+                let attrs = attrs & !attr::CONFIGURABLE;
+                if frozen { attrs & !attr::WRITABLE } else { attrs }
+            });
+        }
+    }
+
+    /// `Object.isFrozen` / `Object.isSealed`.
+    pub fn is_sealed_object(&self, object_id: usize, frozen: bool) -> bool {
+        use super::property_map::attr;
+        if self.is_extensible(object_id) {
+            return false;
+        }
+        let accessors_sealed = self
+            .js_accessors
+            .get(&object_id)
+            .is_none_or(|keys| keys.keys().all(|key| self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::CONFIGURABLE == 0)));
+        accessors_sealed
+            && self.objects.get(object_id).is_some_and(|object| {
+                object.props.iter_with_attrs().all(|(key, _, attrs)| {
+                    key.starts_with("__") || (attrs & attr::CONFIGURABLE == 0 && (!frozen || attrs & attr::WRITABLE == 0))
+                })
+            })
     }
 
     /// Parks the continuation of a builtin that returns an invocation; the
@@ -216,39 +354,39 @@ impl Heap {
         indices
     }
 
+    /// The own enumerable string keys (`Object.keys`, `for-in`, spread).
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {
+        use super::property_map::attr;
         if let Some(view) = self.typed_views.get(&object_id) {
             return (0..view.length).map(|i| i.to_string()).collect();
         }
-        self.objects
+        let mut keys: Vec<String> = self
+            .objects
             .get(object_id)
             .map(|object| {
                 object
                     .props
-                    .iter()
-                    .filter_map(|(key, value)| {
-                        if key.starts_with("__") || matches!(value, Value::Builtin(_)) {
-                            None
-                        } else {
-                            Some(key.clone())
-                        }
-                    })
+                    .iter_with_attrs()
+                    .filter(|(key, _, attrs)| !key.starts_with("__") && attrs & attr::ENUMERABLE != 0)
+                    .map(|(key, _, _)| key.clone())
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(accessors) = self.js_accessors.get(&object_id) {
+            for key in accessors.keys() {
+                if !key.starts_with("__")
+                    && self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::ENUMERABLE != 0)
+                    && !keys.contains(key)
+                {
+                    keys.push(key.clone());
+                }
+            }
+        }
+        keys
     }
 
+    /// Every own string key, enumerable or not (`getOwnPropertyNames`).
     pub fn object_property_names(&self, object_id: usize) -> Vec<String> {
-        self.objects
-            .get(object_id)
-            .map(|object| {
-                object
-                    .props
-                    .keys()
-                    .filter(|key| !key.starts_with("__"))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.own_keys(object_id).into_iter().filter(|key| !key.starts_with("__")).collect()
     }
 }

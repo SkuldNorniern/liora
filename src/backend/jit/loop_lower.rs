@@ -252,6 +252,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }
@@ -272,6 +273,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }

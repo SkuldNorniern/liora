@@ -257,6 +257,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let program_chunks = vec![unsupported_chunk.clone()];
 
@@ -293,6 +294,7 @@ mod tests {
             is_async: true,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let program_chunks = vec![async_chunk.clone()];
 
@@ -321,6 +323,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let program_chunks = vec![trivial_chunk.clone()];
 
@@ -383,6 +386,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let program_chunks = vec![loop_chunk.clone()];
 
@@ -415,6 +419,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
 
         let first = tiering.maybe_execute_dynamic(0, &chunk, &[Value::Int(4)]);

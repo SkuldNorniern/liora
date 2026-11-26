@@ -26,6 +26,8 @@ mod symbols;
 struct HeapObject {
     props: property_map::PropertyMap,
     prototype: Option<usize>,
+    /// False after `Object.preventExtensions` (or `seal`, `freeze`).
+    extensible: bool,
 }
 
 /// Host bindings behind an accessor property, from `Heap::define_host_accessor`.
@@ -61,6 +63,9 @@ pub struct Heap {
     /// Script getters and setters (`get x()`, `defineProperty`): per object
     /// and property, the getter and setter, `Undefined` when absent.
     js_accessors: HashMap<usize, HashMap<String, (Value, Value)>>,
+    /// Accessor attributes (enumerable, configurable) where they differ from
+    /// an object literal's (both).
+    accessor_attrs: HashMap<usize, HashMap<String, u8>>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
     maps: Vec<collections::Table>,
@@ -117,6 +122,7 @@ impl Default for Heap {
             data_view_prototype_id: None,
             object_prototype_id: None,
             js_accessors: HashMap::new(),
+            accessor_attrs: HashMap::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
             maps: Vec::new(),

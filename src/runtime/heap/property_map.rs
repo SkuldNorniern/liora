@@ -8,9 +8,20 @@ use std::collections::HashMap;
 
 const INDEXED_FROM: usize = 12;
 
+/// Property attributes, as bits.
+pub mod attr {
+    pub const WRITABLE: u8 = 1;
+    pub const ENUMERABLE: u8 = 2;
+    pub const CONFIGURABLE: u8 = 4;
+    /// What assignment creates: writable, enumerable and configurable.
+    pub const DEFAULT: u8 = WRITABLE | ENUMERABLE | CONFIGURABLE;
+    /// Built-in methods and `constructor`: writable and configurable.
+    pub const HIDDEN: u8 = WRITABLE | CONFIGURABLE;
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PropertyMap {
-    entries: Vec<(String, Value)>,
+    entries: Vec<(String, Value, u8)>,
     index: Option<HashMap<String, usize>>,
 }
 
@@ -30,7 +41,7 @@ impl PropertyMap {
     fn position(&self, key: &str) -> Option<usize> {
         match &self.index {
             Some(index) => index.get(key).copied(),
-            None => self.entries.iter().position(|(k, _)| k == key),
+            None => self.entries.iter().position(|(k, _, _)| k == key),
         }
     }
 
@@ -46,27 +57,56 @@ impl PropertyMap {
         self.position(key).is_some()
     }
 
-    /// Sets `key`, keeping its place when it already exists.
+    /// Sets `key`, keeping its place and attributes when it already exists;
+    /// a new key gets the default attributes.
     pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
         if let Some(i) = self.position(&key) {
             return Some(std::mem::replace(&mut self.entries[i].1, value));
         }
+        self.push(key, value, attr::DEFAULT);
+        None
+    }
+
+    /// Sets `key` with `attrs`, keeping its place when it already exists.
+    pub fn insert_with_attrs(&mut self, key: String, value: Value, attrs: u8) {
+        if let Some(i) = self.position(&key) {
+            self.entries[i].1 = value;
+            self.entries[i].2 = attrs;
+            return;
+        }
+        self.push(key, value, attrs);
+    }
+
+    fn push(&mut self, key: String, value: Value, attrs: u8) {
         if let Some(index) = &mut self.index {
             index.insert(key.clone(), self.entries.len());
         }
-        self.entries.push((key, value));
+        self.entries.push((key, value, attrs));
         if self.index.is_none() && self.entries.len() > INDEXED_FROM {
-            self.index = Some(self.entries.iter().enumerate().map(|(i, (k, _))| (k.clone(), i)).collect());
+            self.index = Some(self.entries.iter().enumerate().map(|(i, (k, _, _))| (k.clone(), i)).collect());
         }
-        None
+    }
+
+    pub fn attrs(&self, key: &str) -> Option<u8> {
+        self.position(key).map(|i| self.entries[i].2)
+    }
+
+    pub fn set_attrs(&mut self, key: &str, attrs: u8) -> bool {
+        match self.position(key) {
+            Some(i) => {
+                self.entries[i].2 = attrs;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let i = self.position(key)?;
-        let (_, value) = self.entries.remove(i);
+        let (_, value, _) = self.entries.remove(i);
         if let Some(index) = &mut self.index {
             index.remove(key);
-            for (k, _) in &self.entries[i..] {
+            for (k, _, _) in &self.entries[i..] {
                 if let Some(slot) = index.get_mut(k) {
                     *slot -= 1;
                 }
@@ -83,14 +123,31 @@ impl PropertyMap {
         self.entries.is_empty()
     }
 
-    /// Entries in enumeration order.
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+    /// Entry positions in enumeration order.
+    fn order(&self) -> impl Iterator<Item = usize> + '_ {
         let mut indices: Vec<(u32, usize)> =
-            self.entries.iter().enumerate().filter_map(|(i, (k, _))| array_index(k).map(|n| (n, i))).collect();
+            self.entries.iter().enumerate().filter_map(|(i, (k, _, _))| array_index(k).map(|n| (n, i))).collect();
         indices.sort_unstable();
         let numeric = indices.into_iter().map(|(_, i)| i);
-        let named = self.entries.iter().enumerate().filter(|(_, (k, _))| array_index(k).is_none()).map(|(i, _)| i);
-        numeric.chain(named).map(move |i| (&self.entries[i].0, &self.entries[i].1))
+        let named = self.entries.iter().enumerate().filter(|(_, (k, _, _))| array_index(k).is_none()).map(|(i, _)| i);
+        numeric.chain(named)
+    }
+
+    /// Entries in enumeration order.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.order().map(move |i| (&self.entries[i].0, &self.entries[i].1))
+    }
+
+    /// Entries with their attributes, in enumeration order.
+    pub fn iter_with_attrs(&self) -> impl Iterator<Item = (&String, &Value, u8)> {
+        self.order().map(move |i| (&self.entries[i].0, &self.entries[i].1, self.entries[i].2))
+    }
+
+    /// Changes every entry's attributes.
+    pub fn update_attrs(&mut self, mut change: impl FnMut(&Value, u8) -> u8) {
+        for entry in &mut self.entries {
+            entry.2 = change(&entry.1, entry.2);
+        }
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &String> {
@@ -98,7 +155,7 @@ impl PropertyMap {
     }
 
     pub fn values(&self) -> impl Iterator<Item = &Value> {
-        self.entries.iter().map(|(_, v)| v)
+        self.entries.iter().map(|(_, v, _)| v)
     }
 }
 

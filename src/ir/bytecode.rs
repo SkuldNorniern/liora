@@ -26,6 +26,8 @@ pub struct BytecodeChunk {
     /// For each direct `eval` call (by pc): the block-scoped bindings
     /// visible there, as (source name, slot name).
     pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
+    /// Strict mode code: failed assignments and deletions throw.
+    pub is_strict: bool,
 }
 
 impl BytecodeChunk {
@@ -138,6 +140,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         assert_eq!(chunk.constants.len(), 1);
     }

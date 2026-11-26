@@ -315,6 +315,12 @@ fn set_object_property_with_arguments_mapping(
         .err();
     }
 
+    if !heap.assignment_allowed(object_id, key) {
+        // A read-only property or a non-extensible object: strict code throws.
+        return chunk.is_strict.then(|| {
+            create_native_error(heap, "TypeError", format!("Cannot assign to read only property '{key}' of object"))
+        });
+    }
     let had_own_property = heap.object_has_own_property(object_id, key);
     if invalidate_cache {
         state.getprop_cache.invalidate(object_id, false, key);
@@ -1725,8 +1731,24 @@ pub fn interpret_program_with_heap_and_entry(
                 let result = match &obj_val {
                     Value::Object(id) => {
                         state.getprop_cache.invalidate(*id, false, &key_str);
-                        heap.delete_prop(*id, &key_str);
-                        true
+                        if heap.deletion_allowed(*id, &key_str) {
+                            heap.delete_prop(*id, &key_str);
+                            true
+                        } else if chunk.is_strict {
+                            let thrown = create_native_error(
+                                heap,
+                                "TypeError",
+                                format!("Cannot delete property '{key_str}' of object"),
+                            );
+                            if let Some(completion) =
+                                propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)?
+                            {
+                                return Ok(completion);
+                            }
+                            continue;
+                        } else {
+                            false
+                        }
                     }
                     Value::Array(id) => {
                         state.getprop_cache.invalidate(*id, true, &key_str);
@@ -4240,6 +4262,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let program = Program {
             chunks: vec![chunk],
@@ -4295,6 +4318,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(Value::Int(42)) = result {
@@ -4326,6 +4350,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4379,6 +4404,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4424,6 +4450,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4463,6 +4490,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4513,6 +4541,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4538,6 +4567,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
@@ -4559,6 +4589,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            is_strict: false,
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));

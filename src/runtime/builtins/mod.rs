@@ -1455,12 +1455,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "defineProperty",
-        entry: BuiltinEntry::Normal(object::define_property),
+        entry: BuiltinEntry::Throwing(object::object_descriptors::define_property_checked),
     },
     BuiltinDef {
         category: "Object",
         name: "defineProperties",
-        entry: BuiltinEntry::Normal(object::define_properties),
+        entry: BuiltinEntry::Throwing(object::object_descriptors::define_properties_checked),
     },
     BuiltinDef {
         category: "Host",

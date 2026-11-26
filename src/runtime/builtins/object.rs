@@ -4,7 +4,7 @@ use crate::runtime::builtins::internal;
 use crate::runtime::{Heap, Value};
 
 #[path = "object_descriptors.rs"]
-mod object_descriptors;
+pub(crate) mod object_descriptors;
 
 pub(super) fn visible_object_keys(heap: &Heap, object_id: usize) -> Vec<String> {
     heap.object_keys(object_id)
@@ -44,7 +44,8 @@ fn object_own_property_is_enumerable(object_id: usize, key: &str, heap: &Heap) -
     {
         return false;
     }
-    !matches!(heap.get_prop(object_id, key), Value::Builtin(_))
+    heap.own_property_attrs(object_id, key)
+        .is_some_and(|attrs| attrs & crate::runtime::heap::property_map::attr::ENUMERABLE != 0)
 }
 
 pub fn require_object_coercible(
@@ -208,11 +209,17 @@ pub fn has_own_property(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(result)
 }
 
-pub fn prevent_extensions(args: &[Value], _heap: &mut Heap) -> Value {
+pub fn prevent_extensions(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(Value::Object(id)) = args.first() {
+        heap.prevent_extensions(*id);
+    }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
-pub fn seal(args: &[Value], _heap: &mut Heap) -> Value {
+pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(Value::Object(id)) = args.first() {
+        heap.seal_object(*id, false);
+    }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
@@ -304,24 +311,37 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     Value::String(format!("[object {}]", tag))
 }
 
-pub fn freeze(args: &[Value], _heap: &mut Heap) -> Value {
+pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(Value::Object(id)) = args.first() {
+        heap.seal_object(*id, true);
+    }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
-pub fn is_extensible(args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(
-        args.first()
-            .map(|v| matches!(v, Value::Object(_)))
-            .unwrap_or(false),
-    )
+/// Whether a value is an object that is still extensible.
+pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
+    Value::Bool(match args.first() {
+        Some(Value::Object(id)) => heap.is_extensible(*id),
+        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => true,
+        _ => false,
+    })
 }
 
-pub fn is_frozen(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(false)
+/// Primitives count as frozen and sealed.
+pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
+    Value::Bool(match args.first() {
+        Some(Value::Object(id)) => heap.is_sealed_object(*id, true),
+        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        _ => true,
+    })
 }
 
-pub fn is_sealed(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(false)
+pub fn is_sealed(args: &[Value], heap: &mut Heap) -> Value {
+    Value::Bool(match args.first() {
+        Some(Value::Object(id)) => heap.is_sealed_object(*id, false),
+        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        _ => true,
+    })
 }
 
 pub fn has_own(args: &[Value], heap: &mut Heap) -> Value {
@@ -351,7 +371,7 @@ pub fn is_same_value(args: &[Value], _heap: &mut Heap) -> Value {
     Value::Bool(same_value(a, b))
 }
 
-fn same_value(a: &Value, b: &Value) -> bool {
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             if x.is_nan() && y.is_nan() {

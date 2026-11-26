@@ -1,5 +1,6 @@
 use crate::runtime::builtins;
 use crate::runtime::builtins::internal;
+use crate::runtime::heap::property_map::attr;
 use crate::runtime::{Heap, Value};
 
 use super::{
@@ -114,7 +115,14 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 return Value::Undefined;
             }
             if let Some((getter, setter)) = heap.own_js_accessor(*id, &key) {
-                return create_accessor_descriptor(getter, setter, true, true, heap);
+                let attrs = heap.own_property_attrs(*id, &key).unwrap_or(0);
+                return create_accessor_descriptor(
+                    getter,
+                    setter,
+                    attrs & attr::ENUMERABLE != 0,
+                    attrs & attr::CONFIGURABLE != 0,
+                    heap,
+                );
             }
             if is_iterator_prototype_object(*id, heap)
                 && key == "Symbol.toStringTag"
@@ -147,10 +155,9 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 && internal::is_arguments_non_enumerable_property(&key)
             {
                 (true, false, true)
-            } else if matches!(value, Value::Builtin(_)) {
-                (true, false, true)
             } else {
-                (true, true, true)
+                let attrs = heap.own_property_attrs(*id, &key).unwrap_or(attr::DEFAULT);
+                (attrs & attr::WRITABLE != 0, attrs & attr::ENUMERABLE != 0, attrs & attr::CONFIGURABLE != 0)
             };
             create_data_descriptor(value, writable, enumerable, configurable, heap)
         }
@@ -308,4 +315,159 @@ pub fn define_properties(args: &[Value], heap: &mut Heap) -> Value {
         }
     }
     target
+}
+
+/// The fields a property descriptor object gives.
+#[derive(Default)]
+struct Descriptor {
+    value: Option<Value>,
+    writable: Option<bool>,
+    get: Option<Value>,
+    set: Option<Value>,
+    enumerable: Option<bool>,
+    configurable: Option<bool>,
+}
+
+impl Descriptor {
+    fn read(descriptor_id: usize, heap: &Heap) -> Self {
+        let field = |name: &str| heap.object_has_property(descriptor_id, name).then(|| heap.get_prop(descriptor_id, name));
+        let flag = |name: &str| field(name).map(|v| crate::runtime::builtins::is_truthy(&v));
+        Descriptor {
+            value: field("value"),
+            writable: flag("writable"),
+            get: field("get"),
+            set: field("set"),
+            enumerable: flag("enumerable"),
+            configurable: flag("configurable"),
+        }
+    }
+
+    fn is_accessor(&self) -> bool {
+        self.get.is_some() || self.set.is_some()
+    }
+
+    fn is_data(&self) -> bool {
+        self.value.is_some() || self.writable.is_some()
+    }
+}
+
+/// `ValidateAndApplyPropertyDescriptor` on an ordinary object: defines or
+/// changes `key`, or explains why it may not.
+fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> Result<(), String> {
+    let desc = Descriptor::read(descriptor_id, heap);
+    if desc.is_accessor() && desc.is_data() {
+        return Err("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into());
+    }
+    for accessor in [&desc.get, &desc.set].into_iter().flatten() {
+        if !matches!(accessor, Value::Undefined) && !crate::runtime::builtins::is_callable_value(accessor, heap) {
+            return Err(format!("Getter or setter must be a function: {accessor}"));
+        }
+    }
+    let bit = |on: bool, flag: u8| if on { flag } else { 0 };
+    let Some(current) = heap.own_property_attrs(object_id, key) else {
+        if !heap.is_extensible(object_id) {
+            return Err(format!("Cannot define property {key}, object is not extensible"));
+        }
+        let attrs = bit(desc.enumerable == Some(true), attr::ENUMERABLE) | bit(desc.configurable == Some(true), attr::CONFIGURABLE);
+        if desc.is_accessor() {
+            heap.define_js_accessor(object_id, key, Some(desc.get.unwrap_or(Value::Undefined)), Some(desc.set.unwrap_or(Value::Undefined)));
+            heap.set_own_property_attrs(object_id, key, attrs);
+        } else {
+            let attrs = attrs | bit(desc.writable == Some(true), attr::WRITABLE);
+            heap.define_own_data(object_id, key, desc.value.unwrap_or(Value::Undefined), attrs);
+        }
+        return Ok(());
+    };
+    let current_accessor = heap.own_js_accessor(object_id, key);
+    let refuse = || Err(format!("Cannot redefine property: {key}"));
+    if current & attr::CONFIGURABLE == 0 {
+        if desc.configurable == Some(true) || desc.enumerable.is_some_and(|e| e != (current & attr::ENUMERABLE != 0)) {
+            return refuse();
+        }
+        match &current_accessor {
+            Some((get, set)) => {
+                if desc.is_data()
+                    || desc.get.as_ref().is_some_and(|g| !crate::runtime::builtins::object::same_value(g, get))
+                    || desc.set.as_ref().is_some_and(|s| !crate::runtime::builtins::object::same_value(s, set))
+                {
+                    return refuse();
+                }
+            }
+            None => {
+                if desc.is_accessor() {
+                    return refuse();
+                }
+                if current & attr::WRITABLE == 0
+                    && (desc.writable == Some(true)
+                        || desc.value.as_ref().is_some_and(|v| !crate::runtime::builtins::object::same_value(v, &heap.get_prop(object_id, key))))
+                {
+                    return refuse();
+                }
+            }
+        }
+    }
+    let enumerable = desc.enumerable.unwrap_or(current & attr::ENUMERABLE != 0);
+    let configurable = desc.configurable.unwrap_or(current & attr::CONFIGURABLE != 0);
+    let attrs = bit(enumerable, attr::ENUMERABLE) | bit(configurable, attr::CONFIGURABLE);
+    if desc.is_accessor() {
+        let (get, set) = match current_accessor {
+            Some((get, set)) => (desc.get.unwrap_or(get), desc.set.unwrap_or(set)),
+            None => (desc.get.unwrap_or(Value::Undefined), desc.set.unwrap_or(Value::Undefined)),
+        };
+        heap.define_js_accessor(object_id, key, Some(get), Some(set));
+        heap.set_own_property_attrs(object_id, key, attrs);
+    } else if desc.is_data() || current_accessor.is_none() {
+        let (value, writable) = match current_accessor {
+            Some(_) => (Value::Undefined, false),
+            None => (heap.get_prop(object_id, key), current & attr::WRITABLE != 0),
+        };
+        let writable = desc.writable.unwrap_or(writable);
+        let value = desc.value.unwrap_or(value);
+        heap.define_own_data(object_id, key, value, attrs | bit(writable, attr::WRITABLE));
+    } else {
+        heap.set_own_property_attrs(object_id, key, attrs);
+    }
+    Ok(())
+}
+
+fn type_error(heap: &mut Heap, message: String) -> crate::runtime::builtins::BuiltinError {
+    crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::type_error(&[Value::String(message)], heap))
+}
+
+/// `Object.defineProperty(target, key, descriptor)`.
+pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
+    let Value::Object(descriptor_id) = descriptor else {
+        return Err(type_error(ctx.heap, "Property description must be an object".into()));
+    };
+    match target {
+        Value::Object(id) if ctx.heap.typed_view(id).is_none() => {
+            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            define_own_property(id, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            Ok(target)
+        }
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => {
+            Err(type_error(ctx.heap, "Object.defineProperty called on non-object".into()))
+        }
+        _ => Ok(define_property(args, ctx.heap)),
+    }
+}
+
+/// `Object.defineProperties(target, descriptors)`: every descriptor is read
+/// first, then each is applied.
+pub fn define_properties_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let Some(Value::Object(props_id)) = args.get(1).cloned() else {
+        return Ok(target);
+    };
+    let keys = ctx.heap.object_keys(props_id);
+    let descriptors: Vec<(String, Value)> = keys.into_iter().map(|key| {
+        let descriptor = ctx.heap.get_prop(props_id, &key);
+        (key, descriptor)
+    }).collect();
+    for (key, descriptor) in descriptors {
+        define_property_checked(&[target.clone(), Value::String(key), descriptor], ctx)?;
+    }
+    Ok(target)
 }
