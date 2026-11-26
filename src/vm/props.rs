@@ -77,6 +77,10 @@ impl GetPropCache {
         {
             return v.clone();
         }
+        if !is_array && heap.typed_view(obj_id).is_some() {
+            // Elements live in a buffer other views can change: never cached.
+            return heap.get_prop(obj_id, key);
+        }
         let result = if is_array {
             heap.get_array_prop(obj_id, key)
         } else {

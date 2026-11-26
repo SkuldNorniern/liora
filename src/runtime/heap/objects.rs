@@ -115,6 +115,12 @@ impl Heap {
 
     #[inline(always)]
     pub fn get_prop(&self, object_id: usize, key: &str) -> Value {
+        if !self.typed_views.is_empty()
+            && let Some(view) = self.typed_views.get(&object_id)
+            && let Some(index) = super::buffers::index_key(key)
+        {
+            return self.typed_get(*view, index);
+        }
         if key == "__call__" && self.host_function_binding(object_id).is_some() {
             return Value::Builtin(super::b("Host", "call"));
         }
@@ -133,6 +139,13 @@ impl Heap {
     }
 
     pub fn set_prop(&mut self, object_id: usize, key: &str, value: Value) {
+        if !self.typed_views.is_empty()
+            && let Some(view) = self.typed_views.get(&object_id).copied()
+            && let Some(index) = super::buffers::index_key(key)
+        {
+            self.typed_set_number(view, index, crate::runtime::builtins::to_number(&value));
+            return;
+        }
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert(key.to_string(), value);
         }
@@ -148,6 +161,11 @@ impl Heap {
     }
 
     pub fn object_has_own_property(&self, object_id: usize, key: &str) -> bool {
+        if let Some(view) = self.typed_views.get(&object_id)
+            && let Some(index) = super::buffers::index_key(key)
+        {
+            return index < view.length;
+        }
         self.objects
             .get(object_id)
             .map(|object| object.props.contains_key(key))
@@ -175,6 +193,9 @@ impl Heap {
     /// The array indices below `limit` that `object_id` or its prototypes
     /// have, ascending: what a generic array method visits on an array-like.
     pub fn index_keys_below(&self, object_id: usize, limit: usize) -> Vec<usize> {
+        if let Some(view) = self.typed_views.get(&object_id) {
+            return (0..view.length.min(limit)).collect();
+        }
         let mut indices = Vec::new();
         let mut current = Some(object_id);
         while let Some(id) = current {
@@ -196,6 +217,9 @@ impl Heap {
     }
 
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {
+        if let Some(view) = self.typed_views.get(&object_id) {
+            return (0..view.length).map(|i| i.to_string()).collect();
+        }
         self.objects
             .get(object_id)
             .map(|object| {

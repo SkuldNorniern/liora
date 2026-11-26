@@ -418,15 +418,16 @@ mod tests {
         let script = crate::driver::Driver::ast("function main() { return 1; }").unwrap();
         let mut functions = crate::ir::lower_script(&script).unwrap();
         let function = functions.iter_mut().find(|f| f.name.as_deref() == Some("main")).unwrap();
-        let id = crate::runtime::builtins::resolve("Promise", "all").unwrap();
+        let id = crate::runtime::builtins::resolve("TypedArray", "isView").unwrap();
+        assert!(id > 255, "needs a builtin id beyond one byte");
         function.blocks[0].ops = vec![HirOp::CallBuiltin {
             builtin: id, argc: 0, span: crate::diagnostics::Span::point(crate::diagnostics::Position::start()),
         }];
         let compiled = hir_to_bytecode(function);
         assert_eq!(compiled.chunk.code[0], Opcode::CallBuiltin16 as u8);
         let text = crate::ir::disassemble_compiled(std::slice::from_ref(&compiled));
-        assert!(text.contains("Promise.all"), "{text}");
-        assert!(matches!(crate::vm::interpret(&compiled.chunk), Ok(crate::vm::Completion::Return(crate::runtime::Value::Promise(_)))));
+        assert!(text.contains("TypedArray.isView"), "{text}");
+        assert!(matches!(crate::vm::interpret(&compiled.chunk), Ok(crate::vm::Completion::Return(crate::runtime::Value::Bool(false)))));
     }
 
     #[test]

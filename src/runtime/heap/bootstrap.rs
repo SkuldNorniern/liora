@@ -216,11 +216,6 @@ impl Heap {
         self.array_prototype_id = Some(arr_proto_id);
 
         let typed_array_proto_id = self.alloc_object();
-        self.set_prop(
-            typed_array_proto_id,
-            "filter",
-            Value::Builtin(b("Array", "filter")),
-        );
         let typed_array_ctor_id = self.alloc_object();
         self.set_prop(
             typed_array_ctor_id,
@@ -932,39 +927,7 @@ impl Heap {
             "unescape",
             Value::Builtin(b("Global", "unescape")),
         );
-        let int32array = b("TypedArray", "Int32Array");
-        self.set_prop(global_id, "Int32Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Int8Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Int16Array", Value::Builtin(int32array));
-        self.set_prop(
-            global_id,
-            "Uint8Array",
-            Value::Builtin(b("TypedArray", "Uint8Array")),
-        );
-        self.set_prop(
-            global_id,
-            "Uint8ClampedArray",
-            Value::Builtin(b("TypedArray", "Uint8ClampedArray")),
-        );
-        self.set_prop(global_id, "Uint16Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Uint32Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Float32Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Float64Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "Float16Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "BigInt64Array", Value::Builtin(int32array));
-        self.set_prop(global_id, "BigUint64Array", Value::Builtin(int32array));
-        let array_buffer_proto_id = self.alloc_object();
-        self.set_prop(
-            array_buffer_proto_id,
-            "resize",
-            Value::Builtin(b("TypedArray", "ArrayBufferResize")),
-        );
-        self.array_buffer_prototype_id = Some(array_buffer_proto_id);
-        self.set_prop(
-            global_id,
-            "ArrayBuffer",
-            Value::Builtin(b("TypedArray", "ArrayBuffer")),
-        );
+        self.init_typed_arrays(global_id);
         let func_proto_id = self.alloc_object();
         self.set_prop(func_proto_id, "call", Value::Builtin(b("Function", "call")));
         self.set_prop(func_proto_id, "bind", Value::Builtin(b("Function", "bind")));
@@ -1063,11 +1026,6 @@ impl Heap {
         self.set_prop(global_id, "WeakSet", Value::Object(weakset_id));
         let proxy_id = self.alloc_object();
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
-        self.set_prop(
-            global_id,
-            "DataView",
-            Value::Builtin(b("TypedArray", "DataView")),
-        );
 
         self.set_prop(global_id, "BigInt", Value::Builtin(b("Global", "BigInt")));
         self.set_prop(
@@ -1170,6 +1128,75 @@ impl Heap {
         }
     }
 
+    /// `ArrayBuffer`, `DataView` and one constructor per typed array kind,
+    /// each with its own prototype inheriting `%TypedArray%.prototype`.
+    fn init_typed_arrays(&mut self, global_id: usize) {
+        use super::buffers::ElementKind;
+        let typed_proto = self.typed_array_prototype_id;
+        if let Some(proto) = typed_proto {
+            for (name, method) in [
+                ("subarray", "subarray"),
+                ("slice", "slice"),
+                ("set", "set"),
+                ("fill", "fill"),
+                ("indexOf", "indexOf"),
+                ("lastIndexOf", "lastIndexOf"),
+                ("includes", "includes"),
+                ("join", "join"),
+                ("toString", "toString"),
+                ("reverse", "reverse"),
+                ("at", "at"),
+                ("copyWithin", "copyWithin"),
+                ("values", "values"),
+                ("keys", "keys"),
+                ("entries", "entries"),
+                ("Symbol.iterator", "values"),
+                ("map", "map"),
+                ("filter", "filter"),
+                ("sort", "sort"),
+            ] {
+                self.set_prop(proto, name, Value::Builtin(b("TypedArray", method)));
+            }
+            for name in ["forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex"] {
+                self.set_prop(proto, name, Value::Builtin(b("Array", name)));
+            }
+        }
+        for kind in ElementKind::ALL {
+            let proto = self.alloc_object_with_prototype(typed_proto);
+            // Each constructor inherits %TypedArray%, as `Object.getPrototypeOf(Int8Array)` shows.
+            let ctor = self.alloc_object_with_prototype(self.typed_array_constructor_id);
+            self.set_prop(ctor, "__call__", Value::Builtin(b("TypedArray", kind.name())));
+            self.set_prop(ctor, "prototype", Value::Object(proto));
+            self.set_prop(ctor, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
+            self.set_prop(ctor, "name", Value::String(kind.name().to_string()));
+            self.set_prop(proto, "constructor", Value::Object(ctor));
+            self.set_prop(proto, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
+            self.set_typed_prototype(kind, proto);
+            self.set_prop(global_id, kind.name(), Value::Object(ctor));
+        }
+        let buffer_proto = self.alloc_object();
+        self.set_prop(buffer_proto, "slice", Value::Builtin(b("TypedArray", "ArrayBufferSlice")));
+        self.set_prop(buffer_proto, "resize", Value::Builtin(b("TypedArray", "ArrayBufferResize")));
+        self.array_buffer_prototype_id = Some(buffer_proto);
+        let buffer_ctor = self.alloc_object();
+        self.set_prop(buffer_ctor, "__call__", Value::Builtin(b("TypedArray", "ArrayBuffer")));
+        self.set_prop(buffer_ctor, "prototype", Value::Object(buffer_proto));
+        self.set_prop(buffer_ctor, "isView", Value::Builtin(b("TypedArray", "isView")));
+        self.set_prop(buffer_proto, "constructor", Value::Object(buffer_ctor));
+        self.set_prop(global_id, "ArrayBuffer", Value::Object(buffer_ctor));
+        let view_proto = self.alloc_object();
+        for kind in ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64"] {
+            self.set_prop(view_proto, &format!("get{kind}"), Value::Builtin(b("TypedArray", &format!("get{kind}"))));
+            self.set_prop(view_proto, &format!("set{kind}"), Value::Builtin(b("TypedArray", &format!("set{kind}"))));
+        }
+        self.data_view_prototype_id = Some(view_proto);
+        let view_ctor = self.alloc_object();
+        self.set_prop(view_ctor, "__call__", Value::Builtin(b("TypedArray", "DataView")));
+        self.set_prop(view_ctor, "prototype", Value::Object(view_proto));
+        self.set_prop(view_proto, "constructor", Value::Object(view_ctor));
+        self.set_prop(global_id, "DataView", Value::Object(view_ctor));
+    }
+
     /// Sorts the builtins installed so far into plain functions and methods.
     /// A builtin is a plain function when it hangs off the global object or
     /// a global namespace or constructor, and nowhere else: methods live on
@@ -1219,8 +1246,26 @@ impl Heap {
         // Constructors whose call hook takes the arguments alone, as their
         // direct calls (`String(x)`, `new Date(0)`) compile to.
         let receiverless_hooks: HashSet<u16> =
-            [("Type", "String"), ("Type", "Number"), ("Type", "Boolean"), ("RegExp", "create"), ("Date", "create"), ("Symbol", "create")]
-                .iter()
+            [
+                ("Type", "String"),
+                ("Type", "Number"),
+                ("Type", "Boolean"),
+                ("RegExp", "create"),
+                ("Date", "create"),
+                ("Symbol", "create"),
+                ("TypedArray", "Int8Array"),
+                ("TypedArray", "Uint8Array"),
+                ("TypedArray", "Uint8ClampedArray"),
+                ("TypedArray", "Int16Array"),
+                ("TypedArray", "Uint16Array"),
+                ("TypedArray", "Int32Array"),
+                ("TypedArray", "Uint32Array"),
+                ("TypedArray", "Float32Array"),
+                ("TypedArray", "Float64Array"),
+                ("TypedArray", "ArrayBuffer"),
+                ("TypedArray", "DataView"),
+            ]
+            .iter()
                 .filter_map(|(category, name)| builtins::resolve(category, name))
                 .collect();
         for namespace in &namespaces {

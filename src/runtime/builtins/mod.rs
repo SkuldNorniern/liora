@@ -1341,31 +1341,6 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(encode::decode_uri_component_builtin),
     },
     BuiltinDef {
-        category: "TypedArray",
-        name: "Int32Array",
-        entry: BuiltinEntry::Normal(typed_array::int32_array),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "Uint8Array",
-        entry: BuiltinEntry::Normal(typed_array::uint8_array),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "Uint8ClampedArray",
-        entry: BuiltinEntry::Normal(typed_array::uint8_clamped_array),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "ArrayBuffer",
-        entry: BuiltinEntry::Normal(typed_array::array_buffer),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "ArrayBufferResize",
-        entry: BuiltinEntry::Throwing(typed_array::array_buffer_resize),
-    },
-    BuiltinDef {
         category: "Global",
         name: "Function",
         entry: BuiltinEntry::Throwing(function_ctor::function_constructor),
@@ -1439,11 +1414,6 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Atomics",
         name: "op",
         entry: BuiltinEntry::Throwing(stubs::unsupported_atomics),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "DataView",
-        entry: BuiltinEntry::Throwing(typed_array::data_view),
     },
     BuiltinDef {
         category: "Reflect",
@@ -1655,6 +1625,246 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "valueOf",
         entry: BuiltinEntry::Normal(symbol::symbol_value_of),
     },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Int8Array",
+        entry: BuiltinEntry::Throwing(typed_array::int8_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Uint8Array",
+        entry: BuiltinEntry::Throwing(typed_array::uint8_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Uint8ClampedArray",
+        entry: BuiltinEntry::Throwing(typed_array::uint8_clamped_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Int16Array",
+        entry: BuiltinEntry::Throwing(typed_array::int16_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Uint16Array",
+        entry: BuiltinEntry::Throwing(typed_array::uint16_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Int32Array",
+        entry: BuiltinEntry::Throwing(typed_array::int32_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Uint32Array",
+        entry: BuiltinEntry::Throwing(typed_array::uint32_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Float32Array",
+        entry: BuiltinEntry::Throwing(typed_array::float32_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "Float64Array",
+        entry: BuiltinEntry::Throwing(typed_array::float64_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ArrayBuffer",
+        entry: BuiltinEntry::Throwing(typed_array::array_buffer),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ArrayBufferSlice",
+        entry: BuiltinEntry::Throwing(typed_array::array_buffer_slice),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ArrayBufferResize",
+        entry: BuiltinEntry::Throwing(typed_array::array_buffer_resize),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "DataView",
+        entry: BuiltinEntry::Throwing(typed_array::data_view),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "subarray",
+        entry: BuiltinEntry::Throwing(typed_array::subarray),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "slice",
+        entry: BuiltinEntry::Throwing(typed_array::slice),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "set",
+        entry: BuiltinEntry::Throwing(typed_array::set),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "fill",
+        entry: BuiltinEntry::Throwing(typed_array::fill),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "indexOf",
+        entry: BuiltinEntry::Throwing(typed_array::index_of),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "lastIndexOf",
+        entry: BuiltinEntry::Throwing(typed_array::last_index_of),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "includes",
+        entry: BuiltinEntry::Throwing(typed_array::includes),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "join",
+        entry: BuiltinEntry::Throwing(typed_array::join),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "toString",
+        entry: BuiltinEntry::Throwing(typed_array::to_string),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "reverse",
+        entry: BuiltinEntry::Throwing(typed_array::reverse),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "at",
+        entry: BuiltinEntry::Throwing(typed_array::at),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "copyWithin",
+        entry: BuiltinEntry::Throwing(typed_array::copy_within),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "values",
+        entry: BuiltinEntry::Throwing(typed_array::values),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "keys",
+        entry: BuiltinEntry::Throwing(typed_array::keys),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "entries",
+        entry: BuiltinEntry::Throwing(typed_array::entries),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "map",
+        entry: BuiltinEntry::Throwing(typed_array::map),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "filter",
+        entry: BuiltinEntry::Throwing(typed_array::filter),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "sort",
+        entry: BuiltinEntry::Throwing(typed_array::sort),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getInt8",
+        entry: BuiltinEntry::Throwing(typed_array::get_int8),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setInt8",
+        entry: BuiltinEntry::Throwing(typed_array::set_int8),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getUint8",
+        entry: BuiltinEntry::Throwing(typed_array::get_uint8),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setUint8",
+        entry: BuiltinEntry::Throwing(typed_array::set_uint8),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getInt16",
+        entry: BuiltinEntry::Throwing(typed_array::get_int16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setInt16",
+        entry: BuiltinEntry::Throwing(typed_array::set_int16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getUint16",
+        entry: BuiltinEntry::Throwing(typed_array::get_uint16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setUint16",
+        entry: BuiltinEntry::Throwing(typed_array::set_uint16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getInt32",
+        entry: BuiltinEntry::Throwing(typed_array::get_int32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setInt32",
+        entry: BuiltinEntry::Throwing(typed_array::set_int32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getUint32",
+        entry: BuiltinEntry::Throwing(typed_array::get_uint32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setUint32",
+        entry: BuiltinEntry::Throwing(typed_array::set_uint32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getFloat32",
+        entry: BuiltinEntry::Throwing(typed_array::get_float32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setFloat32",
+        entry: BuiltinEntry::Throwing(typed_array::set_float32),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getFloat64",
+        entry: BuiltinEntry::Throwing(typed_array::get_float64),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setFloat64",
+        entry: BuiltinEntry::Throwing(typed_array::set_float64),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "isView",
+        entry: BuiltinEntry::Normal(typed_array::array_buffer_is_view),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
@@ -1773,8 +1983,8 @@ mod tests {
             assert_eq!(category(id), definition.category);
             assert_eq!(get(id).unwrap().name, definition.name);
         }
-        assert!(resolve("Promise", "all").unwrap() > 255);
-        assert!(by_category("Promise").any(|(id, def)| id > 255 && def.name == "finally"));
+        assert!(MAX_BUILTIN_ID > 255, "ids past one byte stay reachable");
+        assert!(by_category("TypedArray").any(|(id, def)| id > 255 && def.name == "isView"));
     }
 
     #[test]

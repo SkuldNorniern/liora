@@ -1,0 +1,241 @@
+//! `ArrayBuffer` bytes and the typed views and `DataView`s over them.
+//!
+//! A buffer is an ordinary object whose bytes live here, keyed by its id.
+//! A typed array is an ordinary object too: its integer-indexed elements
+//! are read from and written to the viewed bytes (see `Heap::get_prop` and
+//! `Heap::set_prop`), so every view of a buffer sees the same data.
+
+use super::Heap;
+use crate::runtime::Value;
+
+/// The element types of typed arrays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ElementKind {
+    Int8,
+    Uint8,
+    Uint8Clamped,
+    Int16,
+    Uint16,
+    Int32,
+    Uint32,
+    Float32,
+    Float64,
+}
+
+impl ElementKind {
+    pub const ALL: [ElementKind; 9] = [
+        ElementKind::Int8,
+        ElementKind::Uint8,
+        ElementKind::Uint8Clamped,
+        ElementKind::Int16,
+        ElementKind::Uint16,
+        ElementKind::Int32,
+        ElementKind::Uint32,
+        ElementKind::Float32,
+        ElementKind::Float64,
+    ];
+
+    pub fn size(self) -> usize {
+        match self {
+            Self::Int8 | Self::Uint8 | Self::Uint8Clamped => 1,
+            Self::Int16 | Self::Uint16 => 2,
+            Self::Int32 | Self::Uint32 | Self::Float32 => 4,
+            Self::Float64 => 8,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Int8 => "Int8Array",
+            Self::Uint8 => "Uint8Array",
+            Self::Uint8Clamped => "Uint8ClampedArray",
+            Self::Int16 => "Int16Array",
+            Self::Uint16 => "Uint16Array",
+            Self::Int32 => "Int32Array",
+            Self::Uint32 => "Uint32Array",
+            Self::Float32 => "Float32Array",
+            Self::Float64 => "Float64Array",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|k| *k == self).unwrap_or(0)
+    }
+
+    /// Reads one element from little-endian bytes.
+    pub fn read(self, bytes: &[u8]) -> Value {
+        let n = |i: usize| bytes.get(i).copied().unwrap_or(0);
+        match self {
+            Self::Int8 => Value::Int(i32::from(n(0) as i8)),
+            Self::Uint8 | Self::Uint8Clamped => Value::Int(i32::from(n(0))),
+            Self::Int16 => Value::Int(i32::from(i16::from_le_bytes([n(0), n(1)]))),
+            Self::Uint16 => Value::Int(i32::from(u16::from_le_bytes([n(0), n(1)]))),
+            Self::Int32 => Value::Int(i32::from_le_bytes([n(0), n(1), n(2), n(3)])),
+            Self::Uint32 => {
+                let v = u32::from_le_bytes([n(0), n(1), n(2), n(3)]);
+                i32::try_from(v).map(Value::Int).unwrap_or(Value::Number(f64::from(v)))
+            }
+            Self::Float32 => Value::Number(f64::from(f32::from_le_bytes([n(0), n(1), n(2), n(3)]))),
+            Self::Float64 => Value::Number(f64::from_le_bytes([n(0), n(1), n(2), n(3), n(4), n(5), n(6), n(7)])),
+        }
+    }
+
+    /// Converts a number as the spec's `ToInt8`/`ToUint8Clamp`/... do and
+    /// returns its little-endian bytes.
+    pub fn encode(self, number: f64) -> Vec<u8> {
+        match self {
+            Self::Int8 | Self::Uint8 => vec![to_uint32(number) as u8],
+            Self::Uint8Clamped => vec![clamp_u8(number)],
+            Self::Int16 | Self::Uint16 => (to_uint32(number) as u16).to_le_bytes().to_vec(),
+            Self::Int32 | Self::Uint32 => to_uint32(number).to_le_bytes().to_vec(),
+            Self::Float32 => (number as f32).to_le_bytes().to_vec(),
+            Self::Float64 => number.to_le_bytes().to_vec(),
+        }
+    }
+}
+
+/// `ToUint32`: modulo 2^32 of the truncated number; NaN and infinities are 0.
+pub fn to_uint32(number: f64) -> u32 {
+    if !number.is_finite() {
+        return 0;
+    }
+    number.trunc().rem_euclid(4_294_967_296.0) as u32
+}
+
+/// `ToUint8Clamp`: clamp to 0..=255, rounding half to even.
+fn clamp_u8(number: f64) -> u8 {
+    if number.is_nan() || number <= 0.0 {
+        return 0;
+    }
+    if number >= 255.0 {
+        return 255;
+    }
+    let floor = number.floor();
+    let rounded = if number - floor > 0.5 || (number - floor == 0.5 && floor % 2.0 != 0.0) { floor + 1.0 } else { floor };
+    rounded as u8
+}
+
+/// A typed array: `length` elements of `kind` from `offset` in `buffer`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypedView {
+    pub kind: ElementKind,
+    pub buffer: usize,
+    pub offset: usize,
+    pub length: usize,
+}
+
+/// A `DataView`: `length` bytes from `offset` in `buffer`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DataViewRecord {
+    pub buffer: usize,
+    pub offset: usize,
+    pub length: usize,
+}
+
+impl Heap {
+    /// A new `ArrayBuffer` of `length` zero bytes.
+    pub fn alloc_array_buffer(&mut self, bytes: Vec<u8>) -> usize {
+        let id = self.alloc_object_with_prototype(self.array_buffer_prototype_id);
+        self.set_prop(id, "byteLength", int_or_number(bytes.len()));
+        self.array_buffers.insert(id, bytes);
+        id
+    }
+
+    pub fn array_buffer_bytes(&self, id: usize) -> Option<&[u8]> {
+        self.array_buffers.get(&id).map(Vec::as_slice)
+    }
+
+    pub fn array_buffer_bytes_mut(&mut self, id: usize) -> Option<&mut Vec<u8>> {
+        self.array_buffers.get_mut(&id)
+    }
+
+    pub fn is_array_buffer(&self, id: usize) -> bool {
+        self.array_buffers.contains_key(&id)
+    }
+
+    /// Resizes a buffer's bytes and its `byteLength` (views keep their spans).
+    pub fn resize_array_buffer(&mut self, id: usize, length: usize) {
+        if let Some(bytes) = self.array_buffers.get_mut(&id) {
+            bytes.resize(length, 0);
+        }
+        self.set_prop(id, "byteLength", int_or_number(length));
+    }
+
+    /// The prototype typed arrays of `kind` get.
+    pub fn set_typed_prototype(&mut self, kind: ElementKind, prototype: usize) {
+        self.typed_prototypes[kind.index()] = Some(prototype);
+    }
+
+    pub fn typed_prototype(&self, kind: ElementKind) -> Option<usize> {
+        self.typed_prototypes[kind.index()]
+    }
+
+    /// A new typed array over `buffer`.
+    pub fn alloc_typed_view(&mut self, view: TypedView) -> usize {
+        let id = self.alloc_object_with_prototype(self.typed_prototype(view.kind));
+        self.set_prop(id, "buffer", Value::Object(view.buffer));
+        self.set_prop(id, "byteOffset", int_or_number(view.offset));
+        self.set_prop(id, "byteLength", int_or_number(view.length * view.kind.size()));
+        self.set_prop(id, "length", int_or_number(view.length));
+        self.typed_views.insert(id, view);
+        id
+    }
+
+    pub fn typed_view(&self, id: usize) -> Option<TypedView> {
+        self.typed_views.get(&id).copied()
+    }
+
+    /// Element `index` of a typed array, `Undefined` out of range.
+    pub fn typed_get(&self, view: TypedView, index: usize) -> Value {
+        if index >= view.length {
+            return Value::Undefined;
+        }
+        let start = view.offset + index * view.kind.size();
+        match self.array_buffers.get(&view.buffer).and_then(|b| b.get(start..start + view.kind.size())) {
+            Some(bytes) => view.kind.read(bytes),
+            None => Value::Undefined,
+        }
+    }
+
+    /// Writes element `index` (ignored out of range).
+    pub fn typed_set_number(&mut self, view: TypedView, index: usize, number: f64) {
+        if index >= view.length {
+            return;
+        }
+        let start = view.offset + index * view.kind.size();
+        let encoded = view.kind.encode(number);
+        if let Some(target) = self.array_buffers.get_mut(&view.buffer).and_then(|b| b.get_mut(start..start + encoded.len())) {
+            target.copy_from_slice(&encoded);
+        }
+    }
+
+    pub fn data_view_prototype(&self) -> Option<usize> {
+        self.data_view_prototype_id
+    }
+
+    pub fn alloc_data_view(&mut self, record: DataViewRecord, prototype: Option<usize>) -> usize {
+        let id = self.alloc_object_with_prototype(prototype);
+        self.set_prop(id, "buffer", Value::Object(record.buffer));
+        self.set_prop(id, "byteOffset", int_or_number(record.offset));
+        self.set_prop(id, "byteLength", int_or_number(record.length));
+        self.data_views.insert(id, record);
+        id
+    }
+
+    pub fn data_view(&self, id: usize) -> Option<DataViewRecord> {
+        self.data_views.get(&id).copied()
+    }
+}
+
+pub(crate) fn int_or_number(n: usize) -> Value {
+    i32::try_from(n).map(Value::Int).unwrap_or(Value::Number(n as f64))
+}
+
+/// A canonical array index key (`"0"`, `"17"`, not `"01"`).
+pub(crate) fn index_key(key: &str) -> Option<usize> {
+    let first = key.as_bytes().first()?;
+    if !first.is_ascii_digit() || key.len() > 1 && *first == b'0' {
+        return None;
+    }
+    key.parse().ok()
+}

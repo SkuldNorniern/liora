@@ -13,6 +13,7 @@ const MAX_ARRAY_LENGTH: usize = 10_000_000;
 mod allocation;
 mod arrays;
 mod bootstrap;
+pub mod buffers;
 pub mod property_map;
 mod callable;
 mod collections;
@@ -41,6 +42,14 @@ pub struct Heap {
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
+    /// `ArrayBuffer` bytes by buffer object id.
+    array_buffers: HashMap<usize, Vec<u8>>,
+    /// Typed arrays by object id.
+    typed_views: HashMap<usize, buffers::TypedView>,
+    data_views: HashMap<usize, buffers::DataViewRecord>,
+    /// Each element kind's prototype, in `ElementKind::ALL` order.
+    typed_prototypes: [Option<usize>; 9],
+    data_view_prototype_id: Option<usize>,
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
     /// Continuation of a builtin that just asked the VM for a call.
@@ -96,6 +105,11 @@ impl Default for Heap {
             host_functions: HashMap::new(),
             host_accessors: HashMap::new(),
             native_then: None,
+            array_buffers: HashMap::new(),
+            typed_views: HashMap::new(),
+            data_views: HashMap::new(),
+            typed_prototypes: [None; 9],
+            data_view_prototype_id: None,
             object_prototype_id: None,
             js_accessors: HashMap::new(),
             arrays: Vec::new(),
