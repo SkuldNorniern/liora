@@ -100,15 +100,25 @@ impl Lexer<'_> {
         self.scan_html_open_comment() || self.scan_html_close_comment()
     }
 
+    /// `IdentifierStartChar`: `$`, `_` or Unicode ID_Start.
     fn is_identifier_start(ch: char) -> bool {
-        ch == '_' || ch == '$' || ch.is_alphabetic()
+        ch == '_' || ch == '$' || unicode_ident::is_xid_start(ch) || Self::is_other_id_start(ch)
     }
 
+    /// `IdentifierPartChar`: `$`, ZWNJ, ZWJ or Unicode ID_Continue.
     fn is_identifier_part(ch: char) -> bool {
-        Self::is_identifier_start(ch)
-            || ch.is_alphanumeric()
+        ch == '$'
             || ch == '\u{200C}'
             || ch == '\u{200D}'
+            || unicode_ident::is_xid_continue(ch)
+            || Self::is_other_id_start(ch)
+            || matches!(ch, '\u{00B7}' | '\u{0387}' | '\u{1369}'..='\u{1371}' | '\u{19DA}')
+    }
+
+    /// Other_ID_Start, which ID_Start includes (kept explicit in case the
+    /// XID tables leave any of it out).
+    fn is_other_id_start(ch: char) -> bool {
+        matches!(ch, '\u{1885}' | '\u{1886}' | '\u{2118}' | '\u{212E}' | '\u{309B}' | '\u{309C}')
     }
 
     fn consume_identifier_escape(&mut self) -> Option<char> {
