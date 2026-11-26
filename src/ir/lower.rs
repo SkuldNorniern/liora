@@ -1966,7 +1966,9 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
                 }
 
-                try_exits || catch_exits || finally_exits
+                // Code after the statement runs unless finally always
+                // leaves, or both the try and the catch do.
+                finally_exits || (try_exits && catch_exits)
             } else if has_catch {
                 let catch_body = t.catch_body.as_ref().expect("catch body");
                 if let Some(catch_param) = &t.catch_param {
@@ -2005,7 +2007,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
                 }
 
-                try_exits || catch_exits
+                try_exits && catch_exits
             } else {
                 let finally_body = t.finally_body.as_ref().expect("finally body");
                 let finally_id = ctx.blocks.len() as HirBlockId;
@@ -2024,8 +2026,9 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 if !try_exits {
+                    // Normal completion runs the finally block too.
                     ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: after_id };
+                        HirTerminator::Jump { target: finally_id };
                 } else {
                     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
                 }
