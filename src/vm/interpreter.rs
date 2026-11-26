@@ -3070,16 +3070,31 @@ pub fn interpret_program_with_heap_and_entry(
                         gs.operand_stack = operand;
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
+                    let frame_id = state.frames[frame_idx].id;
                     state.frames.truncate(frame_idx);
-                    let outer_base = state
-                        .frames
-                        .last()
-                        .map(|f| f.stack_base + f.num_locals)
-                        .unwrap_or(0);
-                    state.stack.truncate(outer_base);
+                    // Only the generator's own slots go; the caller's operands stay.
+                    state.stack.truncate(stack_base);
                     let result_obj = heap.alloc_object();
                     heap.set_prop(result_obj, "value", yielded);
                     heap.set_prop(result_obj, "done", Value::Bool(false));
+                    if let Some(chain) = state.native_chains.remove(&frame_id)
+                        && let Some(caller) = state.frames.last()
+                    {
+                        let (caller_index, caller_dynamic, caller_pc) = (caller.chunk_index, caller.is_dynamic, caller.pc);
+                        let caller_chunk = resolve_active_chunk(program, &state, caller_index, caller_dynamic)?;
+                        if let Some(completion) = run_native_chain(
+                            program,
+                            heap,
+                            &mut state,
+                            caller_chunk.as_chunk(),
+                            caller_pc.saturating_sub(1),
+                            chain,
+                            Value::Object(result_obj),
+                        )? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     state.stack.push(Value::Object(result_obj));
                     continue;
                 }
@@ -3489,8 +3504,10 @@ fn apply_invoke_once(
                         args = a;
                         new_object = no;
                     }
-                    Ok(BuiltinResult::ResumeGenerator { .. }) => {
-                        state.stack.push(Value::Undefined);
+                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                        if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                            state.stack.push(Value::Undefined);
+                        }
                         return Ok(None);
                     }
                     Err(e) => return Err(e),
@@ -3699,8 +3716,10 @@ fn apply_invoke_once(
                         args = a;
                         new_object = no;
                     }
-                    Ok(BuiltinResult::ResumeGenerator { .. }) => {
-                        state.stack.push(Value::Undefined);
+                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                        if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                            state.stack.push(Value::Undefined);
+                        }
                         return Ok(None);
                     }
                     Err(e) => return Err(e),
@@ -3756,8 +3775,10 @@ fn apply_invoke_once(
                             args = a;
                             new_object = no;
                         }
-                        Ok(BuiltinResult::ResumeGenerator { .. }) => {
-                            state.stack.push(Value::Undefined);
+                        Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                            if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                                state.stack.push(Value::Undefined);
+                            }
                             return Ok(None);
                         }
                         Err(e) => return Err(e),
@@ -3859,10 +3880,12 @@ fn resume_generator(
     };
     match gs.status {
         crate::runtime::GeneratorStatus::Completed => {
+            // A finished generator answers `{ value: undefined, done: true }` at once.
             let done_obj = heap.alloc_object();
             heap.set_prop(done_obj, "value", Value::Undefined);
             heap.set_prop(done_obj, "done", Value::Bool(true));
-            return Ok(Some(Value::Object(done_obj)));
+            state.stack.push(Value::Object(done_obj));
+            return Ok(None);
         }
         crate::runtime::GeneratorStatus::NotStarted
         | crate::runtime::GeneratorStatus::Suspended => {
