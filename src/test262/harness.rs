@@ -336,29 +336,12 @@ fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (String, b
         }
     }
 
-    if has_async_flag(meta) {
-        prelude.push_str("globalThis.__test262AsyncDoneCalled = false;\n");
-        prelude.push_str("globalThis.__test262AsyncDoneError = undefined;\n");
-        prelude.push_str("if (typeof $DONE === \"function\") {\n");
-        prelude.push_str("  var __lioraDone = $DONE;\n");
-        prelude.push_str("  $DONE = function (error) {\n");
-        prelude.push_str("    globalThis.__test262AsyncDoneCalled = true;\n");
-        prelude.push_str("    globalThis.__test262AsyncDoneError = error;\n");
-        prelude.push_str("    return __lioraDone(error);\n");
-        prelude.push_str("  };\n");
-        prelude.push_str("}\n");
-    }
     (prelude, includes_ok)
 }
 
-fn wrap_test(body: &str, prelude: &str, is_async: bool) -> String {
+fn wrap_test(body: &str, prelude: &str) -> String {
     if body.contains("function main(") {
         format!("{}{}", prelude, body)
-    } else if is_async {
-        format!(
-            "function main() {{\nfunction __test__() {{\n{}\n{}\n}}\n__test__.call(globalThis);\nif (globalThis.__test262AsyncDoneCalled !== true) {{\n  throw new Test262Error(\"async test did not call $DONE\");\n}}\nif (globalThis.__test262AsyncDoneError !== undefined) {{\n  throw globalThis.__test262AsyncDoneError;\n}}\nreturn 0;\n}}\n",
-            prelude, body
-        )
     } else {
         format!(
             "function main() {{\nfunction __test__() {{\n{}\n{}\n}}\n__test__.call(globalThis);\nreturn 0;\n}}\n",
@@ -389,10 +372,37 @@ fn error_matches_negative(msg: &str, neg: &crate::test262::metadata::NegativeMet
         || (neg.error_type == "ReferenceError" && msg.contains("undefined variable"))
 }
 
+/// Collects what a test prints; async tests report through `$DONE`
+/// (doneprintHandle.js) printing `Test262:AsyncTestComplete` or
+/// `Test262:AsyncTestFailure:<reason>` once the job queue has run.
+#[derive(Default)]
+struct CaptureHost {
+    lines: std::cell::RefCell<Vec<String>>,
+}
+
+impl crate::host::HostHooks for CaptureHost {
+    fn print(&self, args: &[&str]) {
+        self.lines.borrow_mut().push(args.join(" "));
+    }
+}
+
+fn async_outcome(lines: &[String]) -> Result<(), String> {
+    for line in lines {
+        if line.starts_with("Test262:AsyncTestComplete") {
+            return Ok(());
+        }
+        if let Some(reason) = line.strip_prefix("Test262:AsyncTestFailure:") {
+            return Err(reason.to_string());
+        }
+    }
+    Err("async test did not call $DONE".to_string())
+}
+
 fn run_one(
     wrapped: &str,
     negative: Option<&crate::test262::metadata::NegativeMeta>,
     test262_mode: bool,
+    is_async: bool,
 ) -> RunOutcome {
     let wrapped = wrapped.to_string();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -401,12 +411,18 @@ fn run_one(
     let handle = thread::Builder::new()
         .stack_size(TEST_THREAD_STACK_SIZE)
         .spawn(move || {
-            let result = Driver::run_with_timeout_and_cancel(
+            let host = CaptureHost::default();
+            let result = Driver::run_with_host_timeout_and_cancel(
+                &host,
                 &wrapped,
                 Some(&cancel_clone),
                 false,
                 test262_mode,
             );
+            let lines = host.lines.take();
+            let result = result.map_err(|e| e.to_string()).and_then(|value| {
+                if is_async { async_outcome(&lines).map(|_| value) } else { Ok(value) }
+            });
             let _ = tx.send(result);
         })
         .expect("spawn test thread");
@@ -420,9 +436,8 @@ fn run_one(
                 RunOutcome::Pass
             }
         }
-        Ok(Err(e)) => {
+        Ok(Err(msg)) => {
             let _ = handle.join();
-            let msg = e.to_string();
             if msg.contains("infinite loop detected") || msg.contains("cancelled") {
                 RunOutcome::Timeout
             } else if let Some(neg) = negative {
@@ -493,11 +508,12 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
         };
     }
 
-    let wrapped = wrap_test(body, &prelude, is_async);
+    let wrapped = wrap_test(body, &prelude);
     let outcome = run_one(
         &wrapped,
         meta.as_ref().and_then(|m| m.negative.as_ref()),
         test262_root.is_some(),
+        is_async,
     );
 
     if matches!(outcome, RunOutcome::Pass) && needs_strict_rerun(meta.as_ref()) {
@@ -514,11 +530,12 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
             };
         }
         let strict_prelude = format!("\"use strict\";\n{}", base_prelude);
-        let strict_wrapped = wrap_test(body, &strict_prelude, is_async);
+        let strict_wrapped = wrap_test(body, &strict_prelude);
         let strict_outcome = run_one(
             &strict_wrapped,
             meta.as_ref().and_then(|m| m.negative.as_ref()),
             test262_root.is_some(),
+            is_async,
         );
         if !matches!(strict_outcome, RunOutcome::Pass) {
             return TestResult {

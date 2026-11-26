@@ -144,8 +144,18 @@ impl Driver {
         enable_infinite_loop_detection: bool,
         test262_mode: bool,
     ) -> Result<i64, DriverError> {
-        let host = CliHost;
-        with_host(&host, || {
+        Self::run_with_host_timeout_and_cancel(&CliHost, source, cancel, enable_infinite_loop_detection, test262_mode)
+    }
+
+    /// As `run_with_timeout_and_cancel`, with `host` receiving output.
+    pub fn run_with_host_timeout_and_cancel<H: HostHooks + 'static>(
+        host: &H,
+        source: &str,
+        cancel: Option<&AtomicBool>,
+        enable_infinite_loop_detection: bool,
+        test262_mode: bool,
+    ) -> Result<i64, DriverError> {
+        with_host(host, || {
             Self::run_with_host_and_limit_inner(
                 source,
                 false,
