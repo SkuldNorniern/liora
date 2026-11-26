@@ -665,6 +665,14 @@ fn ensure_prototype_for_read(obj: &Value, key: &str, heap: &mut Heap) {
     }
 }
 
+/// For a failed method call: what the method was looked up on.
+fn receiver_note(receiver: &Value) -> String {
+    match receiver {
+        Value::Undefined => String::new(),
+        other => format!("; receiver is {}", other.type_name_for_error()),
+    }
+}
+
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
     let object_id = heap.alloc_object();
     heap.record_error_object(object_id);
@@ -2446,8 +2454,8 @@ pub fn interpret_program_with_heap_and_entry(
                             heap,
                             "TypeError",
                             format!(
-                                "callee is not a function (got {})",
-                                callee.type_name_for_error(),
+                                "callee is not a function (got {}){}",
+                                callee.type_name_for_error(), receiver_note(&receiver),
                             ),
                         );
                         if let Some(completion) = propagate_call_throw(
@@ -2747,8 +2755,8 @@ pub fn interpret_program_with_heap_and_entry(
                             heap,
                             "TypeError",
                             format!(
-                                "callee is not a function (got {})",
-                                callee.type_name_for_error(),
+                                "callee is not a function (got {}){}",
+                                callee.type_name_for_error(), receiver_note(&receiver),
                             ),
                         );
                         if let Some(completion) = propagate_call_throw(
@@ -3956,8 +3964,8 @@ fn apply_invoke_once(
                     heap,
                     "TypeError",
                     format!(
-                        "callee is not a function (got {})",
-                        callee.type_name_for_error(),
+                        "callee is not a function (got {}){}",
+                        callee.type_name_for_error(), receiver_note(&this_arg),
                     ),
                 );
                 if let Some(completion) =

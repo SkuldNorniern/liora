@@ -9,6 +9,8 @@ impl Heap {
 
         let obj_proto_id = self.alloc_object();
         self.object_prototype_id = Some(obj_proto_id);
+        // The global object inherits from Object.prototype, as `window` does.
+        self.set_prototype(global_id, Some(obj_proto_id));
         self.set_prop(
             obj_proto_id,
             "toString",
