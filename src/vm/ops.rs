@@ -13,6 +13,24 @@ pub(crate) fn is_nullish(v: &Value) -> bool {
 }
 
 #[inline(always)]
+fn is_object_like(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Object(_)
+            | Value::Array(_)
+            | Value::Map(_)
+            | Value::Set(_)
+            | Value::Date(_)
+            | Value::Function(_)
+            | Value::DynamicFunction(_)
+            | Value::Builtin(_)
+            | Value::BoundBuiltin(..)
+            | Value::BoundFunction(..)
+            | Value::Generator(_)
+            | Value::Promise(_)
+    )
+}
+
 pub(crate) fn loose_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Null, Value::Undefined) | (Value::Undefined, Value::Null) => true,
@@ -54,6 +72,8 @@ pub(crate) fn loose_eq(a: &Value, b: &Value) -> bool {
         (Value::Symbol(_), _) | (_, Value::Symbol(_)) => false,
         (Value::BigInt(x), Value::BigInt(y)) => x == y,
         (Value::BigInt(_), _) | (_, Value::BigInt(_)) => false,
+        // Two objects are equal only when they are the same object.
+        _ if is_object_like(a) && is_object_like(b) => strict_eq(a, b),
         _ => {
             let na = builtins::to_number(a);
             let nb = builtins::to_number(b);
@@ -92,7 +112,13 @@ pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
         (Value::Set(x), Value::Set(y)) => x == y,
         (Value::Date(x), Value::Date(y)) => x == y,
         (Value::Function(x), Value::Function(y)) => x == y,
+        (Value::DynamicFunction(x), Value::DynamicFunction(y)) => x == y,
+        (Value::Generator(x), Value::Generator(y)) => x == y,
+        (Value::Promise(x), Value::Promise(y)) => x == y,
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        (Value::BoundBuiltin(..), Value::BoundBuiltin(..)) | (Value::BoundFunction(..), Value::BoundFunction(..)) => {
+            crate::runtime::builtins::strict_eq(a, b)
+        }
         _ => false,
     }
 }
