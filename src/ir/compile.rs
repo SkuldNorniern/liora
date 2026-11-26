@@ -147,9 +147,15 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
 
     let mut code = Vec::new();
     let mut const_idx = 0;
+    let mut positions: Vec<(u32, u32, u32)> = Vec::new();
 
     for block in func.blocks.iter() {
         for op in &block.ops {
+            let start = op.span().start;
+            let here = (start.line as u32, start.column as u32);
+            if here.0 > 0 && positions.last().is_none_or(|(_, line, column)| (*line, *column) != here) {
+                positions.push((code.len() as u32, here.0, here.1));
+            }
             match op {
                 HirOp::LoadConst { .. } => {
                     let idx = const_idx;
@@ -388,6 +394,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 .find_map(|(n, s)| (n == "arguments").then_some(*s)),
             is_generator: func.is_generator,
             is_async: func.is_async,
+            positions,
         },
     }
 }

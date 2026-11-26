@@ -311,6 +311,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let s = disassemble(&chunk);
         assert!(s.contains("PushConst"));

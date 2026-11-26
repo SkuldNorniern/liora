@@ -302,7 +302,7 @@ impl Driver {
         let value = match completion {
             Completion::Return(v) => v,
             Completion::Normal(v) => v,
-            Completion::Throw(v) => return Err(uncaught(&heap, &v, source)),
+            Completion::Throw(v) => return Err(uncaught(&heap, &v, source, 0)),
         };
         Ok(value)
     }
@@ -313,8 +313,16 @@ pub(crate) fn uncaught(
     heap: &crate::runtime::heap::Heap,
     value: &Value,
     source: &str,
+    line_offset: u32,
 ) -> DriverError {
-    let msg = heap.format_thrown_value(value);
+    let mut msg = heap.format_thrown_value(value);
+    // Where it was thrown, in the caller's own line numbers.
+    if let Value::Object(id) = value
+        && let (Value::Int(line), Value::Int(column)) = (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber"))
+    {
+        let line = (line as u32).saturating_sub(line_offset);
+        msg = format!("{msg} (at {line}:{column})");
+    }
     let diag = if msg.contains("callee is not a function") {
         crate::diagnostics::callee_not_function_diagnostic(msg)
     } else {
@@ -334,6 +342,9 @@ pub(crate) fn uncaught(
 
 /// Wraps top-level script code in the `main` entry the runner expects,
 /// with `this` bound to the global object.
+/// Lines `wrap_classic_script` puts before the script's own first line.
+pub(crate) const CLASSIC_SCRIPT_LINES_BEFORE: u32 = 2;
+
 pub(crate) fn wrap_classic_script(source: &str) -> String {
     format!(
         "function main() {{

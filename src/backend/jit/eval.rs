@@ -794,6 +794,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         }
     }
 
@@ -826,6 +827,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         assert!(!is_self_contained_int_loop(&chunk));
     }
@@ -886,6 +888,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = execute_int_loop(&chunk, &[]);
         assert_eq!(result, Some(45));
@@ -912,6 +915,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         assert!(supports_eval_subset(&chunk));
         let result = execute_int_loop(&chunk, &[]);
@@ -932,6 +936,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         assert!(supports_eval_subset(&chunk));
     }

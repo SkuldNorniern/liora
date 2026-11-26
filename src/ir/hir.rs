@@ -202,6 +202,65 @@ pub enum HirOp {
     },
 }
 
+
+impl HirOp {
+    /// Where in the source this operation comes from.
+    pub fn span(&self) -> Span {
+        match self {
+            Self::LoadConst { span, .. } |
+            Self::LoadLocal { span, .. } |
+            Self::StoreLocal { span, .. } |
+            Self::LoadThis { span, .. } |
+            Self::Add { span, .. } |
+            Self::Sub { span, .. } |
+            Self::Mul { span, .. } |
+            Self::Div { span, .. } |
+            Self::Mod { span, .. } |
+            Self::Pow { span, .. } |
+            Self::Lt { span, .. } |
+            Self::Lte { span, .. } |
+            Self::Gt { span, .. } |
+            Self::Gte { span, .. } |
+            Self::StrictEq { span, .. } |
+            Self::StrictNotEq { span, .. } |
+            Self::Eq { span, .. } |
+            Self::NotEq { span, .. } |
+            Self::LeftShift { span, .. } |
+            Self::RightShift { span, .. } |
+            Self::UnsignedRightShift { span, .. } |
+            Self::BitwiseAnd { span, .. } |
+            Self::BitwiseOr { span, .. } |
+            Self::BitwiseXor { span, .. } |
+            Self::Instanceof { span, .. } |
+            Self::In { span, .. } |
+            Self::Not { span, .. } |
+            Self::BitwiseNot { span, .. } |
+            Self::Typeof { span, .. } |
+            Self::Delete { span, .. } |
+            Self::NewObject { span, .. } |
+            Self::NewObjectWithProto { span, .. } |
+            Self::NewArray { span, .. } |
+            Self::GetProp { span, .. } |
+            Self::SetProp { span, .. } |
+            Self::GetPropDyn { span, .. } |
+            Self::SetPropDyn { span, .. } |
+            Self::Pop { span, .. } |
+            Self::Dup { span, .. } |
+            Self::Swap { span, .. } |
+            Self::Call { span, .. } |
+            Self::CallBuiltin { span, .. } |
+            Self::CallMethod { span, .. } |
+            Self::New { span, .. } |
+            Self::NewMethod { span, .. } |
+            Self::Rethrow { span, .. } |
+            Self::Yield { span, .. } |
+            Self::YieldDelegate { span, .. } |
+            Self::MakeGenerator { span, .. } |
+            Self::Await { span, .. } => *span,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum HirConst {
     Bool(bool),

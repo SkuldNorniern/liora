@@ -150,7 +150,7 @@ impl Realm {
             interpret_program_with_heap(program, heap, false, None, false, false, None)
         });
         match result? {
-            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped)),
+            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped, crate::driver::CLASSIC_SCRIPT_LINES_BEFORE)),
             Completion::Return(_) | Completion::Normal(_) => Ok(()),
         }
     }

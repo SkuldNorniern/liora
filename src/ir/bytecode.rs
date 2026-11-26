@@ -20,6 +20,17 @@ pub struct BytecodeChunk {
     pub arguments_slot: Option<u32>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// Source positions: `(pc, line, column)` where an instruction from a
+    /// new source location starts, ascending by `pc`.
+    pub positions: Vec<(u32, u32, u32)>,
+}
+
+impl BytecodeChunk {
+    /// The source `(line, column)` of the instruction at `pc`.
+    pub fn position_at(&self, pc: usize) -> Option<(u32, u32)> {
+        let index = self.positions.partition_point(|(start, _, _)| (*start as usize) <= pc);
+        index.checked_sub(1).map(|i| (self.positions[i].1, self.positions[i].2))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +131,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         assert_eq!(chunk.constants.len(), 1);
     }

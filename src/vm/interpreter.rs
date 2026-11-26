@@ -3191,6 +3191,7 @@ fn propagate_call_throw(
     thrown_value: Value,
 ) -> Result<Option<Completion>, VmError> {
     state.call_threw = true;
+    annotate_error(heap, &thrown_value, current_chunk, throw_pc);
     if let Some((handler_pc, slot, is_finally)) = find_handler(current_chunk, throw_pc) {
         state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc);
         return Ok(None);
@@ -3348,6 +3349,29 @@ fn invoke_for_chain(
         return Ok(ChainCall::Finished(None));
     }
     Ok(ChainCall::Value(state.stack.pop().unwrap_or(Value::Undefined)))
+}
+
+/// Gives an error object the source position it was thrown from, as
+/// `lineNumber`/`columnNumber` and a `stack` line, unless it has one.
+fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: usize) {
+    let Value::Object(id) = thrown else { return };
+    if heap.object_has_own_property(*id, "lineNumber") {
+        return;
+    }
+    let Some((line, column)) = chunk.position_at(pc) else { return };
+    heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
+    heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
+    if !heap.object_has_own_property(*id, "stack") {
+        let name = heap.get_prop(*id, "name");
+        let message = heap.get_prop(*id, "message");
+        let head = match (name, message) {
+            (Value::String(name), Value::String(message)) if !message.is_empty() => format!("{name}: {message}"),
+            (Value::String(name), _) => name,
+            _ => "Error".to_string(),
+        };
+        heap.set_prop(*id, "stack", Value::String(format!("{head}
+    at {line}:{column}")));
+    }
 }
 
 /// Runs a native step begun by an opcode: its result lands on the stack,
@@ -4003,6 +4027,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let program = Program {
             chunks: vec![chunk],
@@ -4056,6 +4081,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(Value::Int(42)) = result {
@@ -4085,6 +4111,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4136,6 +4163,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4179,6 +4207,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4216,6 +4245,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4264,6 +4294,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4287,6 +4318,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
@@ -4306,6 +4338,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            positions: Vec::new(),
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
