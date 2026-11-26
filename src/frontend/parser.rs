@@ -731,12 +731,13 @@ impl Parser {
                 }
                 continue;
             }
+            // `async`, `await` (outside async code) and `yield` (outside
+            // generators) are ordinary parameter names.
             if matches!(
                 self.current().map(|t| &t.token_type),
-                Some(TokenType::Identifier)
+                Some(TokenType::Identifier | TokenType::Async | TokenType::Await | TokenType::Yield)
             ) {
-                let token = self.expect(TokenType::Identifier)?;
-                let name = token.lexeme;
+                let (name, _) = self.expect_binding_identifier()?;
                 if self.optional(TokenType::Assign) {
                     let default_expr = self.parse_assignment_expression_allow_in()?;
                     params.push(crate::frontend::ast::Param::Default(
