@@ -330,8 +330,18 @@ pub(crate) fn uncaught(
     if let Value::Object(id) = value
         && let (Value::Int(line), Value::Int(column)) = (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber"))
     {
+        // The code there, so a minified one-line script still shows what failed.
+        let near = source
+            .lines()
+            .nth((line as usize).saturating_sub(1))
+            .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(48).collect::<String>())
+            .map(|text| text.trim_end().to_string())
+            .filter(|text| !text.is_empty());
         let line = (line as u32).saturating_sub(line_offset);
-        msg = format!("{msg} (at {line}:{column})");
+        msg = match near {
+            Some(near) => format!("{msg} (at {line}:{column}, near `{near}`)"),
+            None => format!("{msg} (at {line}:{column})"),
+        };
     }
     let diag = if msg.contains("callee is not a function") {
         crate::diagnostics::callee_not_function_diagnostic(msg)
