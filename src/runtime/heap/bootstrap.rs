@@ -815,44 +815,14 @@ impl Heap {
 
         let date_id = self.alloc_object();
         let date_proto_id = self.alloc_object();
-        self.set_prop(
-            date_proto_id,
-            "getTime",
-            Value::Builtin(b("Date", "getTime")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "toString",
-            Value::Builtin(b("Date", "toString")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "toISOString",
-            Value::Builtin(b("Date", "toISOString")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "getYear",
-            Value::Builtin(b("Date", "getYear")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "getFullYear",
-            Value::Builtin(b("Date", "getFullYear")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "setYear",
-            Value::Builtin(b("Date", "setYear")),
-        );
-        self.set_prop(
-            date_proto_id,
-            "toGMTString",
-            Value::Builtin(b("Date", "toGMTString")),
-        );
+        for &name in builtins::DATE_PROTOTYPE_METHODS {
+            self.set_prop(date_proto_id, name, Value::Builtin(b("Date", name)));
+        }
         self.set_prop(date_id, "prototype", Value::Object(date_proto_id));
         self.set_prop(date_id, "__call__", Value::Builtin(b("Date", "create")));
         self.set_prop(date_id, "now", Value::Builtin(b("Date", "now")));
+        self.set_prop(date_id, "UTC", Value::Builtin(b("Date", "UTC")));
+        self.set_prop(date_id, "parse", Value::Builtin(b("Date", "parse")));
         self.set_prop(date_id, "getTime", Value::Builtin(b("Date", "getTime")));
         self.set_prop(date_id, "toString", Value::Builtin(b("Date", "toString")));
         self.set_prop(

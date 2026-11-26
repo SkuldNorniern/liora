@@ -3,6 +3,76 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{number_to_value, to_number};
 
+const MS_PER_DAY: f64 = 86_400_000.0;
+const MS_PER_HOUR: f64 = 3_600_000.0;
+const MS_PER_MINUTE: f64 = 60_000.0;
+const MS_PER_SECOND: f64 = 1_000.0;
+
+/// Names of every method installed on the Date prototype.
+pub(crate) const PROTOTYPE_METHODS: &[&str] = &[
+    "getTime",
+    "valueOf",
+    "toString",
+    "toISOString",
+    "getYear",
+    "getFullYear",
+    "setYear",
+    "toGMTString",
+    "toUTCString",
+    "toDateString",
+    "toTimeString",
+    "toLocaleString",
+    "toLocaleDateString",
+    "toLocaleTimeString",
+    "toJSON",
+    "getDate",
+    "getDay",
+    "getHours",
+    "getMinutes",
+    "getSeconds",
+    "getMilliseconds",
+    "getMonth",
+    "getTimezoneOffset",
+    "getUTCFullYear",
+    "getUTCMonth",
+    "getUTCDate",
+    "getUTCDay",
+    "getUTCHours",
+    "getUTCMinutes",
+    "getUTCSeconds",
+    "getUTCMilliseconds",
+    "setTime",
+    "setMilliseconds",
+    "setSeconds",
+    "setMinutes",
+    "setHours",
+    "setDate",
+    "setMonth",
+    "setFullYear",
+    "setUTCMilliseconds",
+    "setUTCSeconds",
+    "setUTCMinutes",
+    "setUTCHours",
+    "setUTCDate",
+    "setUTCMonth",
+    "setUTCFullYear",
+];
+
+const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const WEEKDAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// Indexes into the broken-down time value used by getters and setters.
+const YEAR: usize = 0;
+const MONTH: usize = 1;
+const DATE: usize = 2;
+const HOURS: usize = 3;
+const MINUTES: usize = 4;
+const SECONDS: usize = 5;
+const MILLIS: usize = 6;
+const WEEKDAY: usize = 7;
+
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let ms = if args.len() >= 2 {
         let y = super::to_number(args.first().unwrap_or(&Value::Number(0.0))) as i32;
@@ -50,29 +120,456 @@ pub fn get_time(args: &[Value], heap: &mut Heap) -> Value {
     Value::Number(heap.date_timestamp(id))
 }
 
-fn format_date(ms: f64) -> String {
-    if !ms.is_finite() {
-        return "Invalid Date".to_string();
+/// The receiver's time value, or `None` when it is not a date or is NaN.
+fn finite_time(args: &[Value], heap: &Heap) -> Option<f64> {
+    let id = args.first().and_then(Value::as_date_id)?;
+    let t = heap.date_timestamp(id);
+    if t.is_finite() { Some(t) } else { None }
+}
+
+/// Offset of local time from UTC at time `t`, in milliseconds. The local time
+/// zone is UTC for now; replace this function to support real zones.
+fn local_offset_ms(_t: f64) -> f64 {
+    0.0
+}
+
+fn local_time(t: f64) -> f64 {
+    t + local_offset_ms(t)
+}
+
+/// Converts a local time value to UTC (spec UTC(t)).
+fn utc_from_local(t: f64) -> f64 {
+    t - local_offset_ms(t)
+}
+
+#[derive(Clone, Copy)]
+struct Fields {
+    year: i32,
+    month: i32, // 0-based
+    date: i32,
+    hours: i32,
+    minutes: i32,
+    seconds: i32,
+    millis: i32,
+    weekday: i32,
+}
+
+fn fields(t: f64) -> Fields {
+    let days = (t / MS_PER_DAY).floor();
+    let time = t.rem_euclid(MS_PER_DAY) as i64;
+    let (year, month, date) = days_to_ymd(days as i64);
+    Fields {
+        year,
+        month: month - 1,
+        date,
+        hours: (time / 3_600_000) as i32,
+        minutes: ((time / 60_000) % 60) as i32,
+        seconds: ((time / 1_000) % 60) as i32,
+        millis: (time % 1_000) as i32,
+        weekday: (days as i64 + 4).rem_euclid(7) as i32,
     }
-    let secs = (ms / 1000.0) as i64;
-    let millis = (ms % 1000.0) as i32;
-    let days = secs / 86400;
-    let t = secs % 86400;
-    let h = t / 3600;
-    let m = (t % 3600) / 60;
-    let s = t % 60;
-    let (y, mo, d) = days_to_ymd(days);
-    format!(
-        "{} {:02} {} {:04} {:02}:{:02}:{:02}.{:03} GMT",
-        weekday_name((days + 4) % 7),
-        d,
-        month_name(mo),
-        y,
-        h,
-        m,
-        s,
-        millis.abs()
-    )
+}
+
+fn make_time(h: f64, m: f64, s: f64, ms: f64) -> f64 {
+    if ![h, m, s, ms].iter().all(|v| v.is_finite()) {
+        return f64::NAN;
+    }
+    h.trunc() * MS_PER_HOUR + m.trunc() * MS_PER_MINUTE + s.trunc() * MS_PER_SECOND + ms.trunc()
+}
+
+fn make_day(year: f64, month: f64, date: f64) -> f64 {
+    if ![year, month, date].iter().all(|v| v.is_finite()) {
+        return f64::NAN;
+    }
+    let ym = year.trunc() + (month.trunc() / 12.0).floor();
+    if ym.abs() > 400_000.0 {
+        return f64::NAN;
+    }
+    let mn = month.trunc().rem_euclid(12.0);
+    let first_of_month = ymd_to_days(ym as i32, mn as i32 + 1, 1) as f64;
+    first_of_month + date.trunc() - 1.0
+}
+
+fn make_date(day: f64, time: f64) -> f64 {
+    if !day.is_finite() || !time.is_finite() {
+        return f64::NAN;
+    }
+    day * MS_PER_DAY + time
+}
+
+fn get_part(args: &[Value], heap: &Heap, index: usize, utc: bool) -> Value {
+    let t = match finite_time(args, heap) {
+        Some(t) => t,
+        None => return Value::Number(f64::NAN),
+    };
+    let f = fields(if utc { t } else { local_time(t) });
+    let v = match index {
+        YEAR => f.year,
+        MONTH => f.month,
+        DATE => f.date,
+        HOURS => f.hours,
+        MINUTES => f.minutes,
+        SECONDS => f.seconds,
+        MILLIS => f.millis,
+        _ => f.weekday,
+    };
+    Value::Number(v as f64)
+}
+
+macro_rules! date_getters {
+    ($($name:ident => $index:ident, $utc:expr;)*) => {
+        $(
+            pub fn $name(args: &[Value], heap: &mut Heap) -> Value {
+                get_part(args, heap, $index, $utc)
+            }
+        )*
+    };
+}
+
+date_getters! {
+    get_date => DATE, false;
+    get_day => WEEKDAY, false;
+    get_hours => HOURS, false;
+    get_minutes => MINUTES, false;
+    get_seconds => SECONDS, false;
+    get_milliseconds => MILLIS, false;
+    get_month => MONTH, false;
+    get_utc_full_year => YEAR, true;
+    get_utc_month => MONTH, true;
+    get_utc_date => DATE, true;
+    get_utc_day => WEEKDAY, true;
+    get_utc_hours => HOURS, true;
+    get_utc_minutes => MINUTES, true;
+    get_utc_seconds => SECONDS, true;
+    get_utc_milliseconds => MILLIS, true;
+}
+
+pub fn get_timezone_offset(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        // `0.0 - x` keeps a zero offset positive.
+        Some(t) => Value::Number(0.0 - local_offset_ms(t) / MS_PER_MINUTE),
+        None => Value::Number(f64::NAN),
+    }
+}
+
+pub fn set_time(args: &[Value], heap: &mut Heap) -> Value {
+    let id = match args.first().and_then(Value::as_date_id) {
+        Some(i) => i,
+        None => return Value::Number(f64::NAN),
+    };
+    let v = time_clip(args.get(1).map_or(f64::NAN, to_number));
+    heap.set_date_timestamp(id, v);
+    Value::Number(v)
+}
+
+/// Shared body of the setters. `first` is the index of the first component
+/// being replaced and `max` how many arguments the setter reads.
+fn set_parts(args: &[Value], heap: &mut Heap, first: usize, max: usize, utc: bool) -> Value {
+    let id = match args.first().and_then(Value::as_date_id) {
+        Some(i) => i,
+        None => return Value::Number(f64::NAN),
+    };
+    let given = args.len().saturating_sub(1).clamp(1, max);
+    let values: Vec<f64> = (0..given)
+        .map(|i| args.get(i + 1).map_or(f64::NAN, to_number))
+        .collect();
+
+    let stored = heap.date_timestamp(id);
+    let base = if !stored.is_nan() {
+        stored
+    } else if first == YEAR {
+        // setFullYear revives an invalid date, starting from +0.
+        0.0
+    } else {
+        return Value::Number(f64::NAN);
+    };
+
+    let f = fields(if utc { base } else { local_time(base) });
+    let mut parts = [
+        f.year as f64,
+        f.month as f64,
+        f.date as f64,
+        f.hours as f64,
+        f.minutes as f64,
+        f.seconds as f64,
+        f.millis as f64,
+    ];
+    for (i, v) in values.iter().enumerate() {
+        parts[first + i] = *v;
+    }
+
+    let date = make_date(
+        make_day(parts[0], parts[1], parts[2]),
+        make_time(parts[3], parts[4], parts[5], parts[6]),
+    );
+    let u = time_clip(if utc { date } else { utc_from_local(date) });
+    heap.set_date_timestamp(id, u);
+    Value::Number(u)
+}
+
+macro_rules! date_setters {
+    ($($name:ident => $first:ident, $max:expr, $utc:expr;)*) => {
+        $(
+            pub fn $name(args: &[Value], heap: &mut Heap) -> Value {
+                set_parts(args, heap, $first, $max, $utc)
+            }
+        )*
+    };
+}
+
+date_setters! {
+    set_milliseconds => MILLIS, 1, false;
+    set_seconds => SECONDS, 2, false;
+    set_minutes => MINUTES, 3, false;
+    set_hours => HOURS, 4, false;
+    set_date => DATE, 1, false;
+    set_month => MONTH, 2, false;
+    set_full_year => YEAR, 3, false;
+    set_utc_milliseconds => MILLIS, 1, true;
+    set_utc_seconds => SECONDS, 2, true;
+    set_utc_minutes => MINUTES, 3, true;
+    set_utc_hours => HOURS, 4, true;
+    set_utc_date => DATE, 1, true;
+    set_utc_month => MONTH, 2, true;
+    set_utc_full_year => YEAR, 3, true;
+}
+
+/// `Date.UTC(year, month = 0, day = 1, h = 0, m = 0, s = 0, ms = 0)`.
+pub fn utc(args: &[Value], _heap: &mut Heap) -> Value {
+    let nums: Vec<f64> = args.iter().take(7).map(to_number).collect();
+    let arg = |i: usize, default: f64| nums.get(i).copied().unwrap_or(default);
+    let year = arg(0, f64::NAN);
+    let year = if year.is_finite() && (0.0..=99.0).contains(&year.trunc()) {
+        1900.0 + year.trunc()
+    } else {
+        year
+    };
+    let date = make_date(
+        make_day(year, arg(1, 0.0), arg(2, 1.0)),
+        make_time(arg(3, 0.0), arg(4, 0.0), arg(5, 0.0), arg(6, 0.0)),
+    );
+    Value::Number(time_clip(date))
+}
+
+/// `Date.parse(string)`: ISO 8601 date-time forms, plus the toString and
+/// toUTCString formats. Returns NaN when the string is not understood.
+pub fn parse(args: &[Value], _heap: &mut Heap) -> Value {
+    let text = match args.first() {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => return Value::Number(f64::NAN),
+    };
+    let t = parse_iso(text.trim()).or_else(|| parse_legacy(text.trim()));
+    Value::Number(t.map(time_clip).unwrap_or(f64::NAN))
+}
+
+fn digits(b: &[u8], pos: &mut usize, n: usize) -> Option<u32> {
+    let slice = b.get(*pos..*pos + n)?;
+    if !slice.iter().all(|d| d.is_ascii_digit()) {
+        return None;
+    }
+    *pos += n;
+    Some(slice.iter().fold(0, |acc, d| acc * 10 + (*d - b'0') as u32))
+}
+
+fn parse_iso(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    let mut pos = 0;
+    let year = match *b.first()? {
+        sign @ (b'+' | b'-') => {
+            pos = 1;
+            let y = digits(b, &mut pos, 6)?;
+            if sign == b'-' {
+                if y == 0 {
+                    return None;
+                }
+                -(y as f64)
+            } else {
+                y as f64
+            }
+        }
+        _ => digits(b, &mut pos, 4)? as f64,
+    };
+
+    let (mut month, mut day) = (1.0, 1.0);
+    if b.get(pos) == Some(&b'-') {
+        pos += 1;
+        month = digits(b, &mut pos, 2)? as f64;
+        if b.get(pos) == Some(&b'-') {
+            pos += 1;
+            day = digits(b, &mut pos, 2)? as f64;
+        }
+    }
+
+    let (mut h, mut mi, mut sec, mut ms) = (0.0, 0.0, 0.0, 0.0);
+    let mut offset: Option<f64> = None;
+    let has_time = pos < b.len();
+    if has_time {
+        if b[pos] != b'T' {
+            return None;
+        }
+        pos += 1;
+        h = digits(b, &mut pos, 2)? as f64;
+        if b.get(pos) != Some(&b':') {
+            return None;
+        }
+        pos += 1;
+        mi = digits(b, &mut pos, 2)? as f64;
+        if b.get(pos) == Some(&b':') {
+            pos += 1;
+            sec = digits(b, &mut pos, 2)? as f64;
+            if b.get(pos) == Some(&b'.') {
+                pos += 1;
+                let start = pos;
+                while pos < b.len() && b[pos].is_ascii_digit() {
+                    pos += 1;
+                }
+                let frac = &b[start..pos];
+                if frac.is_empty() {
+                    return None;
+                }
+                // Keep milliseconds only; extra digits are truncated.
+                for i in 0..3 {
+                    let d = frac.get(i).map_or(0, |d| (*d - b'0') as u32);
+                    ms = ms * 10.0 + d as f64;
+                }
+            }
+        }
+        match b.get(pos).copied() {
+            Some(b'Z') => {
+                pos += 1;
+                offset = Some(0.0);
+            }
+            Some(sign @ (b'+' | b'-')) => {
+                pos += 1;
+                let oh = digits(b, &mut pos, 2)? as f64;
+                if b.get(pos) != Some(&b':') {
+                    return None;
+                }
+                pos += 1;
+                let om = digits(b, &mut pos, 2)? as f64;
+                let sign = if sign == b'-' { -1.0 } else { 1.0 };
+                offset = Some(sign * (oh * 60.0 + om) * MS_PER_MINUTE);
+            }
+            _ => {}
+        }
+    }
+    if pos != b.len() {
+        return None;
+    }
+
+    if !(1.0..=12.0).contains(&month) || !(1.0..=31.0).contains(&day) {
+        return None;
+    }
+    if h > 24.0 || mi > 59.0 || sec > 59.0 || (h == 24.0 && mi + sec + ms > 0.0) {
+        return None;
+    }
+
+    let date = make_date(make_day(year, month - 1.0, day), make_time(h, mi, sec, ms));
+    Some(match offset {
+        Some(off) => date - off,
+        // Date-only forms are UTC; date-time forms without an offset are local.
+        None if has_time => utc_from_local(date),
+        None => date,
+    })
+}
+
+/// Parses "+HHMM" or "-HHMM" into minutes east of UTC.
+fn parse_offset(s: &str) -> Option<i64> {
+    let sign = match *s.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    let digits: String = s[1..].chars().filter(|c| *c != ':').collect();
+    if digits.len() != 4 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let h: i64 = digits[..2].parse().ok()?;
+    let m: i64 = digits[2..].parse().ok()?;
+    Some(sign * (h * 60 + m))
+}
+
+/// Parses the toString ("Thu Jan 01 1970 00:00:00 GMT+0000 (...)") and
+/// toUTCString ("Thu, 01 Jan 1970 00:00:00 GMT") formats.
+fn parse_legacy(s: &str) -> Option<f64> {
+    let s = s.split('(').next()?;
+    let mut month: Option<i64> = None;
+    let mut numbers: Vec<i64> = Vec::new();
+    let mut time: Option<(i64, i64, i64)> = None;
+    let mut has_zone = false;
+    let mut zone_minutes: i64 = 0;
+
+    for tok in s
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+    {
+        if let Some(rest) = tok.strip_prefix("GMT").or_else(|| tok.strip_prefix("UTC")) {
+            has_zone = true;
+            if !rest.is_empty() {
+                zone_minutes = parse_offset(rest)?;
+            }
+        } else if tok == "Z" {
+            has_zone = true;
+        } else if tok.starts_with('+') || tok.starts_with('-') {
+            has_zone = true;
+            zone_minutes = parse_offset(tok)?;
+        } else if tok.contains(':') {
+            let parts: Vec<&str> = tok.split(':').collect();
+            if parts.len() < 2 || parts.len() > 3 {
+                return None;
+            }
+            let nums: Vec<i64> = parts
+                .iter()
+                .map(|p| p.parse::<i64>().ok())
+                .collect::<Option<_>>()?;
+            time = Some((nums[0], nums[1], nums.get(2).copied().unwrap_or(0)));
+        } else if tok.bytes().all(|c| c.is_ascii_digit()) {
+            numbers.push(tok.parse().ok()?);
+        } else {
+            let head = tok.get(..3)?;
+            if let Some(idx) = MONTH_NAMES.iter().position(|m| m.eq_ignore_ascii_case(head)) {
+                month = Some(idx as i64 + 1);
+            } else if !WEEKDAY_NAMES.iter().any(|w| w.eq_ignore_ascii_case(head)) {
+                return None;
+            }
+        }
+    }
+
+    let month = month?;
+    let (day, year) = match numbers.as_slice() {
+        [d, y] => (*d, *y),
+        _ => return None,
+    };
+    let (h, mi, sec) = time.unwrap_or((0, 0, 0));
+    let date = make_date(
+        make_day(year as f64, (month - 1) as f64, day as f64),
+        make_time(h as f64, mi as f64, sec as f64, 0.0),
+    );
+    Some(if has_zone {
+        date - zone_minutes as f64 * MS_PER_MINUTE
+    } else {
+        utc_from_local(date)
+    })
+}
+
+fn time_clip(time: f64) -> f64 {
+    if !time.is_finite() || time.abs() > 8.64e15 {
+        f64::NAN
+    } else {
+        time.trunc()
+    }
+}
+
+fn ymd_to_days(y: i32, mo: i32, d: i32) -> i64 {
+    let adj = if mo <= 2 { 1 } else { 0 };
+    let y_adj = (y as i64).saturating_sub(adj as i64);
+    let m = (mo + 9) % 12;
+    let era = y_adj / 400;
+    let yoe = y_adj % 400;
+    let doy = (153 * (m as i64) + 2) / 5 + (d as i64) - 1;
+    let doe = 365 * yoe + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
 }
 
 fn days_to_ymd(days: i64) -> (i32, i32, i32) {
@@ -90,72 +587,172 @@ fn days_to_ymd(days: i64) -> (i32, i32, i32) {
 }
 
 fn weekday_name(n: i64) -> &'static str {
-    match n.rem_euclid(7) {
-        0 => "Sun",
-        1 => "Mon",
-        2 => "Tue",
-        3 => "Wed",
-        4 => "Thu",
-        5 => "Fri",
-        6 => "Sat",
-        _ => "Sun",
-    }
+    WEEKDAY_NAMES[n.rem_euclid(7) as usize]
 }
 
 fn month_name(mo: i32) -> &'static str {
-    match mo {
-        1 => "Jan",
-        2 => "Feb",
-        3 => "Mar",
-        4 => "Apr",
-        5 => "May",
-        6 => "Jun",
-        7 => "Jul",
-        8 => "Aug",
-        9 => "Sep",
-        10 => "Oct",
-        11 => "Nov",
-        12 => "Dec",
-        _ => "Jan",
+    MONTH_NAMES.get((mo - 1) as usize).copied().unwrap_or("Jan")
+}
+
+fn year_string(y: i32) -> String {
+    if y < 0 {
+        format!("-{:04}", -y)
+    } else {
+        format!("{:04}", y)
     }
+}
+
+fn iso_year_string(y: i32) -> String {
+    if (0..=9999).contains(&y) {
+        format!("{:04}", y)
+    } else if y < 0 {
+        format!("-{:06}", -y)
+    } else {
+        format!("+{:06}", y)
+    }
+}
+
+fn clock_string(f: &Fields) -> String {
+    format!("{:02}:{:02}:{:02}", f.hours, f.minutes, f.seconds)
+}
+
+/// "GMT+0000" style offset label.
+fn gmt_offset_string(offset_ms: f64) -> String {
+    let minutes = (offset_ms / MS_PER_MINUTE) as i64;
+    let sign = if minutes < 0 { '-' } else { '+' };
+    let minutes = minutes.abs();
+    format!("GMT{}{:02}{:02}", sign, minutes / 60, minutes % 60)
+}
+
+fn zone_string(t: f64) -> String {
+    format!(
+        "{} (Coordinated Universal Time)",
+        gmt_offset_string(local_offset_ms(t))
+    )
+}
+
+/// "Thu Jan 01 1970" for the local date at time `t`.
+fn date_string(t: f64) -> String {
+    let f = fields(local_time(t));
+    format!(
+        "{} {} {:02} {}",
+        weekday_name(f.weekday as i64),
+        month_name(f.month + 1),
+        f.date,
+        year_string(f.year)
+    )
+}
+
+fn invalid_date() -> Value {
+    Value::String("Invalid Date".to_string())
 }
 
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
-    let id = match args.first().and_then(Value::as_date_id) {
-        Some(i) => i,
-        None => return Value::String("Invalid Date".to_string()),
+    let t = match finite_time(args, heap) {
+        Some(t) => t,
+        None => return invalid_date(),
     };
-    let ms = heap.date_timestamp(id);
-    Value::String(format_date(ms))
+    let f = fields(local_time(t));
+    Value::String(format!(
+        "{} {} {}",
+        date_string(t),
+        clock_string(&f),
+        zone_string(t)
+    ))
+}
+
+pub fn to_date_string(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(t) => Value::String(date_string(t)),
+        None => invalid_date(),
+    }
+}
+
+pub fn to_time_string(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(t) => {
+            let f = fields(local_time(t));
+            Value::String(format!("{} {}", clock_string(&f), zone_string(t)))
+        }
+        None => invalid_date(),
+    }
+}
+
+pub fn to_utc_string(args: &[Value], heap: &mut Heap) -> Value {
+    let t = match finite_time(args, heap) {
+        Some(t) => t,
+        None => return invalid_date(),
+    };
+    let f = fields(t);
+    Value::String(format!(
+        "{}, {:02} {} {} {} GMT",
+        weekday_name(f.weekday as i64),
+        f.date,
+        month_name(f.month + 1),
+        year_string(f.year),
+        clock_string(&f)
+    ))
+}
+
+pub fn to_gmt_string(args: &[Value], heap: &mut Heap) -> Value {
+    to_utc_string(args, heap)
 }
 
 pub fn to_iso_string(args: &[Value], heap: &mut Heap) -> Value {
-    let id = match args.first().and_then(Value::as_date_id) {
-        Some(i) => i,
-        None => return Value::String("Invalid Date".to_string()),
+    let t = match finite_time(args, heap) {
+        Some(t) => t,
+        None => return invalid_date(),
     };
-    let ms = heap.date_timestamp(id);
-    if !ms.is_finite() {
-        return Value::String("Invalid Date".to_string());
-    }
-    let secs = (ms / 1000.0) as i64;
-    let millis = (ms % 1000.0) as i32;
-    let t = secs % 86400;
-    let h = t / 3600;
-    let m = (t % 3600) / 60;
-    let s = t % 60;
-    let days = secs / 86400;
-    let (y, mo, d) = days_to_ymd(days);
+    let f = fields(t);
     Value::String(format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        y,
-        mo,
-        d,
-        h,
-        m,
-        s,
-        millis.abs()
+        "{}-{:02}-{:02}T{}.{:03}Z",
+        iso_year_string(f.year),
+        f.month + 1,
+        f.date,
+        clock_string(&f),
+        f.millis
     ))
+}
+
+pub fn to_json(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(_) => to_iso_string(args, heap),
+        None => Value::Null,
+    }
+}
+
+fn locale_date(f: &Fields) -> String {
+    format!("{}/{}/{}", f.month + 1, f.date, f.year)
+}
+
+fn locale_time(f: &Fields) -> String {
+    let h12 = if f.hours % 12 == 0 { 12 } else { f.hours % 12 };
+    let period = if f.hours < 12 { "AM" } else { "PM" };
+    format!("{}:{:02}:{:02} {}", h12, f.minutes, f.seconds, period)
+}
+
+pub fn to_locale_string(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(t) => {
+            let f = fields(local_time(t));
+            Value::String(format!("{}, {}", locale_date(&f), locale_time(&f)))
+        }
+        None => invalid_date(),
+    }
+}
+
+pub fn to_locale_date_string(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(t) => Value::String(locale_date(&fields(local_time(t)))),
+        None => invalid_date(),
+    }
+}
+
+pub fn to_locale_time_string(args: &[Value], heap: &mut Heap) -> Value {
+    match finite_time(args, heap) {
+        Some(t) => Value::String(locale_time(&fields(local_time(t)))),
+        None => invalid_date(),
+    }
 }
 
 pub fn get_year(args: &[Value], heap: &mut Heap) -> Value {
@@ -225,27 +822,4 @@ pub fn set_year(args: &[Value], heap: &mut Heap) -> Value {
     let clipped = time_clip(new_time);
     heap.set_date_timestamp(id, clipped);
     Value::Number(clipped)
-}
-
-fn time_clip(time: f64) -> f64 {
-    if !time.is_finite() || time.abs() > 8.64e15 {
-        f64::NAN
-    } else {
-        time.trunc()
-    }
-}
-
-fn ymd_to_days(y: i32, mo: i32, d: i32) -> i64 {
-    let adj = if mo <= 2 { 1 } else { 0 };
-    let y_adj = (y as i64).saturating_sub(adj as i64);
-    let m = (mo + 9) % 12 + 1;
-    let era = y_adj / 400;
-    let yoe = y_adj % 400;
-    let doy = (153 * (m as i64) + 2) / 5 + (d as i64) - 1;
-    let doe = 365 * yoe + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-
-pub fn to_gmt_string(args: &[Value], heap: &mut Heap) -> Value {
-    to_string(args, heap)
 }

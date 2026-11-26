@@ -288,15 +288,10 @@ pub(crate) fn primitive_string_method(key: &str) -> Value {
 }
 
 pub(crate) fn primitive_date_method(key: &str) -> Value {
-    match key {
-        "getTime" | "valueOf" => Value::Builtin(b("Date", "getTime")),
-        "toString" => Value::Builtin(b("Date", "toString")),
-        "toISOString" => Value::Builtin(b("Date", "toISOString")),
-        "getYear" => Value::Builtin(b("Date", "getYear")),
-        "getFullYear" => Value::Builtin(b("Date", "getFullYear")),
-        "setYear" => Value::Builtin(b("Date", "setYear")),
-        "toGMTString" => Value::Builtin(b("Date", "toGMTString")),
-        _ => Value::Undefined,
+    if builtins::DATE_PROTOTYPE_METHODS.iter().any(|name| *name == key) {
+        Value::Builtin(b("Date", key))
+    } else {
+        Value::Undefined
     }
 }
 

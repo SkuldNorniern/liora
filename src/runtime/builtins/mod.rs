@@ -10,6 +10,7 @@ mod boolean;
 mod collections;
 mod compat;
 mod date;
+pub(crate) use date::PROTOTYPE_METHODS as DATE_PROTOTYPE_METHODS;
 mod dollar262;
 mod encode;
 pub(crate) mod error;
@@ -1223,6 +1224,211 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Normal(date::to_gmt_string),
     },
     BuiltinDef {
+        category: "Date",
+        name: "valueOf",
+        entry: BuiltinEntry::Normal(date::get_time),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toUTCString",
+        entry: BuiltinEntry::Normal(date::to_utc_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toDateString",
+        entry: BuiltinEntry::Normal(date::to_date_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toTimeString",
+        entry: BuiltinEntry::Normal(date::to_time_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toLocaleString",
+        entry: BuiltinEntry::Normal(date::to_locale_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toLocaleDateString",
+        entry: BuiltinEntry::Normal(date::to_locale_date_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toLocaleTimeString",
+        entry: BuiltinEntry::Normal(date::to_locale_time_string),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "toJSON",
+        entry: BuiltinEntry::Normal(date::to_json),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getDate",
+        entry: BuiltinEntry::Normal(date::get_date),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getDay",
+        entry: BuiltinEntry::Normal(date::get_day),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getHours",
+        entry: BuiltinEntry::Normal(date::get_hours),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getMinutes",
+        entry: BuiltinEntry::Normal(date::get_minutes),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getSeconds",
+        entry: BuiltinEntry::Normal(date::get_seconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getMilliseconds",
+        entry: BuiltinEntry::Normal(date::get_milliseconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getMonth",
+        entry: BuiltinEntry::Normal(date::get_month),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getTimezoneOffset",
+        entry: BuiltinEntry::Normal(date::get_timezone_offset),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCFullYear",
+        entry: BuiltinEntry::Normal(date::get_utc_full_year),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCMonth",
+        entry: BuiltinEntry::Normal(date::get_utc_month),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCDate",
+        entry: BuiltinEntry::Normal(date::get_utc_date),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCDay",
+        entry: BuiltinEntry::Normal(date::get_utc_day),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCHours",
+        entry: BuiltinEntry::Normal(date::get_utc_hours),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCMinutes",
+        entry: BuiltinEntry::Normal(date::get_utc_minutes),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCSeconds",
+        entry: BuiltinEntry::Normal(date::get_utc_seconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "getUTCMilliseconds",
+        entry: BuiltinEntry::Normal(date::get_utc_milliseconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setTime",
+        entry: BuiltinEntry::Normal(date::set_time),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setMilliseconds",
+        entry: BuiltinEntry::Normal(date::set_milliseconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setSeconds",
+        entry: BuiltinEntry::Normal(date::set_seconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setMinutes",
+        entry: BuiltinEntry::Normal(date::set_minutes),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setHours",
+        entry: BuiltinEntry::Normal(date::set_hours),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setDate",
+        entry: BuiltinEntry::Normal(date::set_date),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setMonth",
+        entry: BuiltinEntry::Normal(date::set_month),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setFullYear",
+        entry: BuiltinEntry::Normal(date::set_full_year),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCMilliseconds",
+        entry: BuiltinEntry::Normal(date::set_utc_milliseconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCSeconds",
+        entry: BuiltinEntry::Normal(date::set_utc_seconds),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCMinutes",
+        entry: BuiltinEntry::Normal(date::set_utc_minutes),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCHours",
+        entry: BuiltinEntry::Normal(date::set_utc_hours),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCDate",
+        entry: BuiltinEntry::Normal(date::set_utc_date),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCMonth",
+        entry: BuiltinEntry::Normal(date::set_utc_month),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "setUTCFullYear",
+        entry: BuiltinEntry::Normal(date::set_utc_full_year),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "UTC",
+        entry: BuiltinEntry::Normal(date::utc),
+    },
+    BuiltinDef {
+        category: "Date",
+        name: "parse",
+        entry: BuiltinEntry::Normal(date::parse),
+    },
+    BuiltinDef {
         category: "Symbol",
         name: "create",
         entry: BuiltinEntry::Normal(symbol::symbol),
@@ -1993,7 +2199,18 @@ pub fn length(id: u16) -> i32 {
             | ("String", "search") => 1,
             ("String", "replace") | ("String", "replaceAll") => 2,
             ("String", "substr") | ("String", "substring") => 2,
-            ("Date", "setYear") => 1,
+            ("Date", "setYear")
+            | ("Date", "setTime")
+            | ("Date", "setMilliseconds")
+            | ("Date", "setUTCMilliseconds")
+            | ("Date", "setDate")
+            | ("Date", "setUTCDate")
+            | ("Date", "parse")
+            | ("Date", "toJSON") => 1,
+            ("Date", "setSeconds") | ("Date", "setUTCSeconds") | ("Date", "setMonth") | ("Date", "setUTCMonth") => 2,
+            ("Date", "setMinutes") | ("Date", "setUTCMinutes") | ("Date", "setFullYear") | ("Date", "setUTCFullYear") => 3,
+            ("Date", "setHours") | ("Date", "setUTCHours") => 4,
+            ("Date", "UTC") => 7,
             ("Array", "includes") | ("Array", "indexOf") | ("Array", "lastIndexOf") => 1,
             ("RegExp", "compile") => 2,
             ("Reflect", "get") | ("Reflect", "has") | ("Reflect", "deleteProperty") => 2,
