@@ -13,6 +13,7 @@ const MAX_ARRAY_LENGTH: usize = 10_000_000;
 mod allocation;
 mod arrays;
 mod bootstrap;
+pub mod property_map;
 mod callable;
 mod collections;
 mod diagnostics;
@@ -22,7 +23,7 @@ mod symbols;
 
 #[derive(Debug)]
 struct HeapObject {
-    props: HashMap<String, Value>,
+    props: property_map::PropertyMap,
     prototype: Option<usize>,
 }
 
@@ -40,6 +41,8 @@ pub struct Heap {
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
+    /// `Object.prototype`, which ordinary objects inherit.
+    object_prototype_id: Option<usize>,
     /// Continuation of a builtin that just asked the VM for a call.
     native_then: Option<crate::runtime::builtins::native_call::Parked>,
     /// Embedder getters and setters, per object and property name.
@@ -93,6 +96,7 @@ impl Default for Heap {
             host_functions: HashMap::new(),
             host_accessors: HashMap::new(),
             native_then: None,
+            object_prototype_id: None,
             js_accessors: HashMap::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),

@@ -8,6 +8,7 @@ impl Heap {
         self.global_object_id = global_id;
 
         let obj_proto_id = self.alloc_object();
+        self.object_prototype_id = Some(obj_proto_id);
         self.set_prop(
             obj_proto_id,
             "toString",

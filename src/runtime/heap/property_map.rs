@@ -1,0 +1,142 @@
+//! An object's own properties, in the order the spec enumerates them:
+//! array indices ascending, then other keys in insertion order. Small
+//! objects (most of them) are a plain vector searched linearly; past
+//! [`INDEXED_FROM`] entries a hash index is kept as well.
+
+use crate::runtime::Value;
+use std::collections::HashMap;
+
+const INDEXED_FROM: usize = 12;
+
+#[derive(Clone, Debug, Default)]
+pub struct PropertyMap {
+    entries: Vec<(String, Value)>,
+    index: Option<HashMap<String, usize>>,
+}
+
+fn array_index(key: &str) -> Option<u32> {
+    let first = key.as_bytes().first()?;
+    if !first.is_ascii_digit() || key.len() > 1 && *first == b'0' {
+        return None;
+    }
+    key.parse::<u32>().ok().filter(|n| *n != u32::MAX)
+}
+
+impl PropertyMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn position(&self, key: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(key).copied(),
+            None => self.entries.iter().position(|(k, _)| k == key),
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.position(key).map(|i| &self.entries[i].1)
+    }
+
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        self.position(key).map(|i| &mut self.entries[i].1)
+    }
+
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.position(key).is_some()
+    }
+
+    /// Sets `key`, keeping its place when it already exists.
+    pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
+        if let Some(i) = self.position(&key) {
+            return Some(std::mem::replace(&mut self.entries[i].1, value));
+        }
+        if let Some(index) = &mut self.index {
+            index.insert(key.clone(), self.entries.len());
+        }
+        self.entries.push((key, value));
+        if self.index.is_none() && self.entries.len() > INDEXED_FROM {
+            self.index = Some(self.entries.iter().enumerate().map(|(i, (k, _))| (k.clone(), i)).collect());
+        }
+        None
+    }
+
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        let i = self.position(key)?;
+        let (_, value) = self.entries.remove(i);
+        if let Some(index) = &mut self.index {
+            index.remove(key);
+            for (k, _) in &self.entries[i..] {
+                if let Some(slot) = index.get_mut(k) {
+                    *slot -= 1;
+                }
+            }
+        }
+        Some(value)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Entries in enumeration order.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+        let mut indices: Vec<(u32, usize)> =
+            self.entries.iter().enumerate().filter_map(|(i, (k, _))| array_index(k).map(|n| (n, i))).collect();
+        indices.sort_unstable();
+        let numeric = indices.into_iter().map(|(_, i)| i);
+        let named = self.entries.iter().enumerate().filter(|(_, (k, _))| array_index(k).is_none()).map(|(i, _)| i);
+        numeric.chain(named).map(move |i| (&self.entries[i].0, &self.entries[i].1))
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.iter().map(|(k, _)| k)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        self.entries.iter().map(|(_, v)| v)
+    }
+}
+
+impl<'a> IntoIterator for &'a PropertyMap {
+    type Item = (&'a String, &'a Value);
+    type IntoIter = Box<dyn Iterator<Item = (&'a String, &'a Value)> + 'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Box::new(self.iter())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_follow_the_spec_order() {
+        let mut map = PropertyMap::new();
+        for key in ["b", "2", "a", "0", "10", "01"] {
+            map.insert(key.to_string(), Value::Null);
+        }
+        let keys: Vec<&str> = map.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["0", "2", "10", "b", "a", "01"]);
+    }
+
+    #[test]
+    fn large_maps_stay_consistent_through_removal() {
+        let mut map = PropertyMap::new();
+        for i in 0..40 {
+            map.insert(format!("k{i}"), Value::Int(i));
+        }
+        assert_eq!(map.remove("k5"), Some(Value::Int(5)));
+        map.insert("k1".to_string(), Value::Int(100));
+        assert_eq!(map.get("k6"), Some(&Value::Int(6)));
+        assert_eq!(map.get("k1"), Some(&Value::Int(100)));
+        assert!(!map.contains_key("k5"));
+        assert_eq!(map.keys().nth(1).map(String::as_str), Some("k1"));
+        assert_eq!(map.len(), 39);
+    }
+}

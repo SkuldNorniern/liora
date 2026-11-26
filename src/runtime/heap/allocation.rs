@@ -33,7 +33,13 @@ impl Heap {
         self.global_object_id
     }
 
+    /// An ordinary object, inheriting `Object.prototype` (once it exists).
     pub fn alloc_object(&mut self) -> usize {
+        self.alloc_object_with_prototype(self.object_prototype_id)
+    }
+
+    /// An object with no prototype (`Object.create(null)`, internal records).
+    pub fn alloc_bare_object(&mut self) -> usize {
         self.alloc_object_with_prototype(None)
     }
 
@@ -118,7 +124,7 @@ impl Heap {
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         let id = self.objects.len();
         self.objects.push(super::HeapObject {
-            props: std::collections::HashMap::new(),
+            props: super::property_map::PropertyMap::new(),
             prototype,
         });
         id
@@ -160,8 +166,8 @@ mod tests {
     #[test]
     fn set_prototype_rejects_cycle() {
         let mut heap = Heap::new();
-        let object_a = heap.alloc_object();
-        let object_b = heap.alloc_object();
+        let object_a = heap.alloc_bare_object();
+        let object_b = heap.alloc_bare_object();
 
         heap.set_prototype(object_a, Some(object_b));
         assert_eq!(heap.get_proto(object_a), Some(object_b));
