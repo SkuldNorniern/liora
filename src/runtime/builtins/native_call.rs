@@ -110,6 +110,9 @@ type ThenValue = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
 /// Whether converting `value` to a primitive can run script: an object
 /// whose `Symbol.toPrimitive`, `toString` or `valueOf` is not the default.
 pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
+    if matches!(value, Value::Array(_)) {
+        return true;
+    }
     let Value::Object(id) = value else { return false };
     if heap.host_function_binding(*id).is_some() {
         return false;
@@ -129,6 +132,11 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
 /// `ToPrimitive(value, hint)`: `Symbol.toPrimitive`, else `valueOf` and
 /// `toString` in the hint's order. Primitives pass straight through.
 pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) -> NativeStep {
+    // An array converts through `Array.prototype.toString`, which joins it.
+    if let Value::Array(_) = value {
+        let joined = super::array::join(&[value], heap);
+        return then(joined, heap);
+    }
     let Value::Object(id) = value else {
         return then(value, heap);
     };

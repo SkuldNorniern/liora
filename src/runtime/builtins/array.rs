@@ -532,19 +532,35 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
         Some(v) => v,
         None => return Value::Undefined,
     };
-    let sep = args
-        .get(1)
-        .map(|v| v.to_string())
-        .unwrap_or_else(|| ",".to_string());
-    let elements: Vec<Value> = match arr {
-        Value::Array(id) => heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default(),
-        _ => return Value::Undefined,
+    let sep = match args.get(1) {
+        None | Some(Value::Undefined) => ",".to_string(),
+        Some(v) => v.to_string(),
     };
-    let parts: Vec<String> = elements.iter().map(|v| v.to_string()).collect();
-    Value::String(parts.join(&sep))
+    let Value::Array(id) = arr else {
+        return Value::Undefined;
+    };
+    Value::String(join_elements(heap, *id, &sep, &mut Vec::new()))
+}
+
+/// `join`: `undefined` and `null` are empty, nested arrays join with
+/// commas, and an array met again inside itself is empty (no cycles).
+fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>) -> String {
+    if open.contains(&id) {
+        return String::new();
+    }
+    open.push(id);
+    let parts: Vec<String> = heap
+        .array_elements(id)
+        .unwrap_or(&[])
+        .iter()
+        .map(|value| match value {
+            Value::Undefined | Value::Null => String::new(),
+            Value::Array(inner) => join_elements(heap, *inner, ",", open),
+            other => other.to_string(),
+        })
+        .collect();
+    open.pop();
+    parts.join(sep)
 }
 
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
