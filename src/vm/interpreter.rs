@@ -2967,6 +2967,7 @@ pub fn interpret_program_with_heap_and_entry(
                         Value::Array(id) => heap.set_array_prop(*id, &key_str, value.clone()),
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         _ => {}
                     }
                     state.stack.push(value);
@@ -3077,6 +3078,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         _ => {}
                     }
                     state.stack.push(value);
