@@ -233,6 +233,28 @@ impl Parser {
         tok
     }
 
+    /// Ends a statement: a `;`, or automatic semicolon insertion before a
+    /// `}`, the end of input, or a token on a later line. Anything else on
+    /// the same line is a syntax error (`a b c`).
+    fn end_statement(&mut self) -> Result<(), ParseError> {
+        if self.optional(TokenType::Semicolon) {
+            return Ok(());
+        }
+        let Some(next) = self.current() else { return Ok(()) };
+        if matches!(next.token_type, TokenType::RightBrace | TokenType::Eof) {
+            return Ok(());
+        }
+        let previous_line = self.pos.checked_sub(1).and_then(|i| self.tokens.get(i)).map(|t| t.span.end.line);
+        if previous_line.is_some_and(|line| next.span.start.line > line) {
+            return Ok(());
+        }
+        Err(ParseError {
+            code: ErrorCode::ParseUnexpectedToken,
+            message: format!("unexpected token '{}': expected ';' or a line break", next.lexeme),
+            span: Some(next.span),
+        })
+    }
+
     fn peek(&self) -> Option<&TokenType> {
         self.tokens.get(self.pos + 1).map(|t| &t.token_type)
     }
@@ -1394,7 +1416,7 @@ impl Parser {
             Some(Box::new(self.parse_expression()?))
         };
 
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
 
         let end_span = argument.as_ref().map(|e| e.span()).unwrap_or(start_span);
         let span = start_span.merge(end_span);
@@ -1406,7 +1428,7 @@ impl Parser {
         let start_span = self.expect(TokenType::Throw)?.span;
         let id = self.next_id();
         let argument = Box::new(self.parse_expression()?);
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         let span = start_span.merge(argument.span());
         Ok(Statement::Throw(ThrowStmt { id, span, argument }))
     }
@@ -1575,7 +1597,7 @@ impl Parser {
         } else {
             None
         };
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         let span = start_span;
         Ok(Statement::Break(BreakStmt { id, span, label }))
     }
@@ -1592,7 +1614,7 @@ impl Parser {
         } else {
             None
         };
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         let span = start_span;
         Ok(Statement::Continue(ContinueStmt { id, span, label }))
     }
@@ -2202,7 +2224,7 @@ impl Parser {
         let start_span = self.expect(TokenType::Var)?.span;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         let span = declarations
             .last()
             .map(|d| start_span.merge(d.span))
@@ -2218,7 +2240,7 @@ impl Parser {
         let start_span = self.expect(TokenType::Let)?.span;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         let span = declarations
             .last()
             .map(|d| start_span.merge(d.span))
@@ -2234,17 +2256,14 @@ impl Parser {
         let start_span = self.expect(TokenType::Const)?.span;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
-        if !self.optional(TokenType::Semicolon)
-            && let Some(next) = self.current()
-            && next.token_type != TokenType::RightBrace
-            && declarations.last().is_some_and(|d| d.span.end.line == next.span.start.line)
-        {
+        if let Some(missing) = declarations.iter().find(|d| d.init.is_none()) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
-                message: "expected semicolon or line terminator after const declaration".to_string(),
-                span: Some(next.span),
+                message: "missing initializer in const declaration".to_string(),
+                span: Some(missing.span),
             });
         }
+        self.end_statement()?;
         let span = declarations
             .last()
             .map(|d| start_span.merge(d.span))
@@ -2468,7 +2487,7 @@ impl Parser {
 
     fn parse_expression_statement(&mut self) -> Result<Statement, ParseError> {
         let expr = self.parse_expression()?;
-        self.optional(TokenType::Semicolon);
+        self.end_statement()?;
         Ok(Statement::Expression(ExpressionStmt {
             id: self.next_id(),
             span: expr.span(),
