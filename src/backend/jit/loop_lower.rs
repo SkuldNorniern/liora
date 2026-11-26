@@ -251,6 +251,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }
@@ -270,6 +271,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }

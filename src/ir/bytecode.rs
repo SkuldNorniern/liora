@@ -23,6 +23,9 @@ pub struct BytecodeChunk {
     /// Source positions: `(pc, line, column)` where an instruction from a
     /// new source location starts, ascending by `pc`.
     pub positions: Vec<(u32, u32, u32)>,
+    /// For each direct `eval` call (by pc): the block-scoped bindings
+    /// visible there, as (source name, slot name).
+    pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
 }
 
 impl BytecodeChunk {
@@ -103,6 +106,8 @@ pub enum Opcode {
     NewMethod = 0x44,
     Throw = 0x21,
     Rethrow = 0x22,
+    /// u16 slot: closures keep the slot's old binding.
+    RenewBinding = 0x2d,
     JumpIfFalse = 0x30,
     JumpIfNullish = 0x32,
     Jump = 0x31,
@@ -132,6 +137,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         assert_eq!(chunk.constants.len(), 1);
     }

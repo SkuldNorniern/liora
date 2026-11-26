@@ -474,6 +474,7 @@ fn push_external_function_frame(
 fn collect_eval_scope_bindings(
     program: &Program,
     state: &RunState<'_>,
+    aliases: &[(String, String)],
 ) -> (Vec<(String, Value)>, HashMap<String, usize>) {
     let mut bindings_by_name: HashMap<String, (usize, Value)> = HashMap::new();
     for frame in &state.frames {
@@ -495,6 +496,13 @@ fn collect_eval_scope_bindings(
         }
     }
 
+    // Block-scoped bindings visible at the call shadow outer ones by name.
+    for (source, scoped) in aliases {
+        if let Some(binding) = bindings_by_name.get(scoped).cloned() {
+            bindings_by_name.insert(source.clone(), binding);
+        }
+    }
+    bindings_by_name.retain(|name, _| !name.contains('@'));
     let mut bindings = Vec::with_capacity(bindings_by_name.len());
     let mut writeback_targets = HashMap::with_capacity(bindings_by_name.len());
     for (name, (slot, value)) in bindings_by_name {
@@ -817,8 +825,9 @@ fn publish_captures(state: &mut RunState<'_>, heap: &mut Heap, frame: &Frame) {
             if let Some(cell) = capture.cell {
                 cell_writes.push((cell, captured_value.clone()));
             }
-            if let (Some(outer_slot), Some(outer_frame_id)) =
-                (capture.outer_slot, capture.outer_frame_id)
+            // With a cell, the cell reaches the frame (while it owns it).
+            if capture.cell.is_none()
+                && let (Some(outer_slot), Some(outer_frame_id)) = (capture.outer_slot, capture.outer_frame_id)
             {
                 let outer_frame = state
                     .frames
@@ -1986,7 +1995,16 @@ pub fn interpret_program_with_heap_and_entry(
                 if is_direct_eval_call {
                     let mut promoted_functions: HashMap<usize, usize> = HashMap::new();
                     let (mut eval_scope_bindings, writeback_targets) =
-                        collect_eval_scope_bindings(program, &state);
+                        collect_eval_scope_bindings(
+                            program,
+                            &state,
+                            chunk
+                                .eval_scopes
+                                .iter()
+                                .find(|(pc, _)| *pc as usize == call_pc)
+                                .map(|(_, aliases)| aliases.as_slice())
+                                .unwrap_or(&[]),
+                        );
                     for (_, binding_value) in &mut eval_scope_bindings {
                         *binding_value = promote_eval_callable_value(
                             binding_value.clone(),
@@ -3145,6 +3163,15 @@ pub fn interpret_program_with_heap_and_entry(
                 state.stack.push(Value::Undefined);
             }
 
+            // ---- RenewBinding ----
+            0x2d => {
+                let slot = u16::from_le_bytes([code[pc], code[pc + 1]]) as u32;
+                pc += 2;
+                let frame = &state.frames[frame_idx];
+                let value = state.stack.get(frame.stack_base + slot as usize).cloned().unwrap_or(Value::Undefined);
+                heap.renew_frame_cell(frame.id, slot, value);
+            }
+
             // ---- Await ----
             // An async function suspends until the awaited value settles;
             // outside one, a settled promise is unwrapped in place.
@@ -4173,6 +4200,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let program = Program {
             chunks: vec![chunk],
@@ -4227,6 +4255,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(Value::Int(42)) = result {
@@ -4257,6 +4286,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4309,6 +4339,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4353,6 +4384,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4391,6 +4423,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4440,6 +4473,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4464,6 +4498,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
@@ -4484,6 +4519,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));

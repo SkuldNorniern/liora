@@ -210,6 +210,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         }
     }
 
@@ -265,6 +266,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
+            eval_scopes: Vec::new(),
         };
         assert!(bytecode_to_lamina_binary(&chunk).is_none());
     }

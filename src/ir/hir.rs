@@ -188,6 +188,18 @@ pub enum HirOp {
         slot: u32,
         span: Span,
     },
+    /// A new binding for the variable in `slot` (a loop iteration, a block
+    /// entered again); closures made before keep the old one.
+    RenewBinding {
+        slot: u32,
+        span: Span,
+    },
+    /// Marks the next instruction, a direct `eval`, with the block-scoped
+    /// bindings visible to it. Emits no code.
+    EvalScope {
+        aliases: Vec<(String, String)>,
+        span: Span,
+    },
     Yield {
         span: Span,
     },
@@ -253,6 +265,8 @@ impl HirOp {
             Self::New { span, .. } |
             Self::NewMethod { span, .. } |
             Self::Rethrow { span, .. } |
+            Self::RenewBinding { span, .. } |
+            Self::EvalScope { span, .. } |
             Self::Yield { span, .. } |
             Self::YieldDelegate { span, .. } |
             Self::MakeGenerator { span, .. } |

@@ -609,7 +609,9 @@ fn compile_init_block(
             terminator: HirTerminator::Return { span },
         }],
         current_block: 0,
-        locals: HashMap::new(),
+        locals: Locals::default(),
+        function_body: false,
+        iteration_bindings: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -640,7 +642,7 @@ fn compile_init_block(
         is_strict: strict,
         has_simple_parameter_list: true,
         num_locals: ctx.next_slot,
-        named_locals: named_locals_from_map(&ctx.locals),
+        named_locals: named_locals_from_map(&ctx.locals.slots),
         captured_names: Vec::new(),
         rest_param_index: None,
         entry_block: 0,
@@ -652,10 +654,120 @@ fn compile_init_block(
     Ok((init_hir, Vec::new()))
 }
 
+/// A function's local slots by name, seen through its block scopes.
+///
+/// A binding declared in a nested block (`let`, `const`, `class`, a catch
+/// parameter) gets a name of its own, `name@N`, so it shadows the outer
+/// binding only inside the block, and closures, which find captured
+/// variables by name, reach the right one. Inner functions inherit the
+/// renamed bindings visible where they are made.
+#[derive(Default)]
+struct Locals {
+    slots: HashMap<String, u32>,
+    /// Innermost last: source name to the slot name it means there.
+    scopes: Vec<HashMap<String, String>>,
+}
+
+static NEXT_SCOPED_NAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+impl Locals {
+    /// The slot name `name` refers to here.
+    fn resolve<'n>(&'n self, name: &'n str) -> &'n str {
+        for scope in self.scopes.iter().rev() {
+            if let Some(scoped) = scope.get(name) {
+                return scoped;
+            }
+        }
+        name
+    }
+
+    fn get(&self, name: &str) -> Option<&u32> {
+        self.slots.get(self.resolve(name))
+    }
+
+    fn contains_key(&self, name: &str) -> bool {
+        self.slots.contains_key(self.resolve(name))
+    }
+
+    fn insert(&mut self, name: String, slot: u32) -> Option<u32> {
+        let key = self.resolve(&name).to_string();
+        self.slots.insert(key, slot)
+    }
+
+    fn entry(&mut self, name: String) -> std::collections::hash_map::Entry<'_, String, u32> {
+        let key = self.resolve(&name).to_string();
+        self.slots.entry(key)
+    }
+
+    /// The bindings visible here, by the slot names closures capture.
+    fn visible_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for key in self.slots.keys() {
+            let source = key.split('@').next().unwrap_or(key);
+            let visible = self.resolve(source);
+            if self.slots.contains_key(visible) && !names.iter().any(|n| n == visible) {
+                names.push(visible.to_string());
+            }
+        }
+        names
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    /// Declares `name` in the innermost scope with a new slot.
+    fn declare_scoped(&mut self, name: &str, next_slot: &mut u32) -> u32 {
+        let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let scoped = format!("{name}@{serial}");
+        let slot = *next_slot;
+        *next_slot += 1;
+        self.slots.insert(scoped.clone(), slot);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_string(), scoped);
+        }
+        slot
+    }
+
+    /// Binds `name` in the innermost scope to an existing slot.
+    fn bind_scoped(&mut self, name: &str, slot: u32) {
+        let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let scoped = format!("{name}@{serial}");
+        self.slots.insert(scoped.clone(), slot);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_string(), scoped);
+        }
+    }
+}
+
+impl std::ops::Index<&str> for Locals {
+    type Output = u32;
+    fn index(&self, name: &str) -> &u32 {
+        &self.slots[self.resolve(name)]
+    }
+}
+
+impl std::ops::Index<&String> for Locals {
+    type Output = u32;
+    fn index(&self, name: &String) -> &u32 {
+        &self[name.as_str()]
+    }
+}
+
 struct LowerCtx<'a> {
     blocks: Vec<HirBlock>,
     current_block: usize,
-    locals: HashMap<String, u32>,
+    locals: Locals,
+    /// Set while the next block compiled is a function body: its lexical
+    /// bindings are the function's own.
+    function_body: bool,
+    /// The slots of a loop head's `let` bindings, for the loop to renew
+    /// each iteration.
+    iteration_bindings: Option<Vec<u32>>,
     with_object_slots: Vec<u32>,
     next_slot: u32,
     return_span: Span,
@@ -733,7 +845,7 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
 }
 
 fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> Vec<String> {
-    let mut binding_names: Vec<String> = ctx.locals.keys().cloned().collect();
+    let mut binding_names: Vec<String> = ctx.locals.visible_names();
     for outer_binding_name in &ctx.outer_binding_names {
         if !binding_names
             .iter()
@@ -755,10 +867,101 @@ fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> 
     let slot = ctx.next_slot;
     ctx.next_slot += 1;
     ctx.locals.insert(name.to_string(), slot);
-    if !ctx.captured_names.iter().any(|n| n == name) {
-        ctx.captured_names.push(name.to_string());
+    let name = ctx.locals.resolve(name).to_string();
+    if !ctx.captured_names.iter().any(|n| *n == name) {
+        ctx.captured_names.push(name);
     }
     Some(slot)
+}
+
+/// An inner function sees the renamed block bindings of where it is made
+/// (`x@3` among the outer names) under their source names.
+fn inherit_outer_aliases(ctx: &mut LowerCtx<'_>) {
+    let mut aliases = HashMap::new();
+    for outer in &ctx.outer_binding_names {
+        if let Some((source, _)) = outer.split_once('@') {
+            aliases.insert(source.to_string(), outer.clone());
+        }
+    }
+    for source in aliases.keys() {
+        if !ctx.outer_binding_names.contains(source) {
+            ctx.outer_binding_names.push(source.clone());
+        }
+    }
+    if !aliases.is_empty() {
+        ctx.locals.scopes.push(aliases);
+    }
+}
+
+/// Names a statement list declares lexically (`let`, `const`, `class`).
+fn lexical_names_of(statements: &[Statement]) -> Vec<String> {
+    let mut names = Vec::new();
+    for statement in statements {
+        match statement {
+            Statement::LetDecl(LetDeclStmt { declarations, .. })
+            | Statement::ConstDecl(ConstDeclStmt { declarations, .. }) => {
+                for declaration in declarations {
+                    collect_hoisted_var_names_from_binding(&declaration.binding, &mut names);
+                }
+            }
+            Statement::ClassDecl(class) => names.push(class.name.clone()),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Names a loop head declares with `let` or `const`.
+fn loop_head_lexical_names(stmt: &Statement) -> Vec<String> {
+    let mut names = Vec::new();
+    match stmt {
+        Statement::For(f) => {
+            if let Some(init) = &f.init {
+                names = lexical_names_of(std::slice::from_ref(init.as_ref()));
+            }
+        }
+        Statement::ForIn(ForInStmt { left, .. }) | Statement::ForOf(ForOfStmt { left, .. }) => match left {
+            ForInOfLeft::LetDecl(name) | ForInOfLeft::ConstDecl(name) => names.push(name.clone()),
+            ForInOfLeft::LetBinding(binding) | ForInOfLeft::ConstBinding(binding) => {
+                collect_hoisted_var_names_from_binding(binding, &mut names);
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    names
+}
+
+/// Tells a direct `eval` here which slot names its source names mean.
+fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    for scope in &ctx.locals.scopes {
+        for (source, scoped) in scope {
+            aliases.retain(|(name, _)| name != source);
+            aliases.push((source.clone(), scoped.clone()));
+        }
+    }
+    if !aliases.is_empty() {
+        ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, span });
+    }
+}
+
+/// A fresh binding for each slot: closures made so far keep the old one.
+fn renew_bindings(slots: &[u32], span: Span, ctx: &mut LowerCtx<'_>) {
+    for &slot in slots {
+        ctx.blocks[ctx.current_block].ops.push(HirOp::RenewBinding { slot, span });
+    }
+}
+
+/// The catch clause: its parameter is bound only inside it.
+fn compile_catch_body(body: &Statement, param: Option<&str>, slot: u32, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    ctx.locals.push_scope();
+    if let Some(param) = param {
+        ctx.locals.bind_scoped(param, slot);
+    }
+    let result = compile_statement(body, ctx);
+    ctx.locals.pop_scope();
+    result
 }
 
 #[derive(Clone, Copy)]
@@ -1604,7 +1807,9 @@ fn compile_function(
             terminator: HirTerminator::Return { span },
         }],
         current_block: 0,
-        locals: HashMap::new(),
+        locals: Locals::default(),
+        function_body: false,
+        iteration_bindings: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -1625,6 +1830,7 @@ fn compile_function(
         inherited_with_slot_count: 0,
         strict: function_is_strict,
     };
+    inherit_outer_aliases(&mut ctx);
 
     let (param_names, pattern_params) = build_param_names_and_patterns(&f.params);
     let rest_param_index = f.params.iter().position(|p| p.is_rest()).map(|i| i as u32);
@@ -1670,6 +1876,7 @@ fn compile_function(
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
 
+    ctx.function_body = true;
     let _ = compile_statement(&f.body, &mut ctx)?;
 
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
@@ -1680,7 +1887,7 @@ fn compile_function(
         is_strict: function_is_strict,
         has_simple_parameter_list,
         num_locals: ctx.next_slot,
-        named_locals: named_locals_from_map(&ctx.locals),
+        named_locals: named_locals_from_map(&ctx.locals.slots),
         captured_names: ctx.captured_names,
         rest_param_index,
         entry_block: 0,
@@ -1706,6 +1913,29 @@ fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statem
 }
 
 fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    let head_names = loop_head_lexical_names(stmt);
+    let switch_names = match stmt {
+        Statement::Switch(s) => s.cases.iter().flat_map(|case| lexical_names_of(&case.body)).collect(),
+        _ => Vec::new(),
+    };
+    if head_names.is_empty() && switch_names.is_empty() {
+        return compile_statement_in_scope(stmt, ctx);
+    }
+    ctx.locals.push_scope();
+    let mut slots = Vec::new();
+    for name in head_names.iter().chain(&switch_names) {
+        slots.push(ctx.locals.declare_scoped(name, &mut ctx.next_slot));
+    }
+    if !head_names.is_empty() {
+        ctx.iteration_bindings = Some(slots);
+    }
+    let result = compile_statement_in_scope(stmt, ctx);
+    ctx.iteration_bindings = None;
+    ctx.locals.pop_scope();
+    result
+}
+
+fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     match stmt {
         Statement::Labeled(l) => {
             if let Some(wrapped_body) = wrap_annex_b_function_clause(&l.body, ctx.strict) {
@@ -1752,6 +1982,40 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             return Ok(hit);
         }
         Statement::Block(b) => {
+            if std::mem::take(&mut ctx.function_body) {
+                return compile_block(b, ctx);
+            }
+            ctx.locals.push_scope();
+            let mut slots = Vec::new();
+            for name in lexical_names_of(&b.body) {
+                slots.push(ctx.locals.declare_scoped(&name, &mut ctx.next_slot));
+            }
+            // Entering the block again (a loop) makes its bindings anew.
+            renew_bindings(&slots, b.span, ctx);
+            for &slot in &slots {
+                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst { value: HirConst::Undefined, span: b.span });
+                ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span: b.span });
+            }
+            let result = compile_block(b, ctx);
+            ctx.locals.pop_scope();
+            return result;
+        }
+        Statement::Return(r) => {
+            ctx.return_span = r.span;
+            if let Some(ref expr) = r.argument {
+                compile_expression(expr, ctx)?;
+            }
+            ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
+            return Ok(true);
+        }
+        _ => {}
+    }
+    compile_statement_rest(stmt, ctx)
+}
+
+fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    {
+        {
             let mut block_func_index = get_func_index(ctx).clone();
             let mut hit_return = false;
             let mut taken_functions = ctx.functions.take();
@@ -1876,16 +2140,13 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 }
             }
             ctx.functions = taken_functions;
-            return Ok(hit_return);
+            Ok(hit_return)
         }
-        Statement::Return(r) => {
-            ctx.return_span = r.span;
-            if let Some(ref expr) = r.argument {
-                compile_expression(expr, ctx)?;
-            }
-            ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
-            return Ok(true);
-        }
+    }
+}
+
+fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    match stmt {
         Statement::Throw(t) => {
             compile_expression(&t.argument, ctx)?;
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Throw { span: t.span };
@@ -1923,9 +2184,6 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             let exits = if has_catch && has_finally {
                 let catch_body = t.catch_body.as_ref().expect("catch body");
                 let finally_body = t.finally_body.as_ref().expect("finally body");
-                if let Some(catch_param) = &t.catch_param {
-                    ctx.locals.insert(catch_param.clone(), exception_slot);
-                }
 
                 let catch_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
@@ -1963,7 +2221,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 }
 
                 ctx.current_block = catch_id as usize;
-                let catch_exits = compile_statement(catch_body, ctx)?;
+                let catch_exits = compile_catch_body(catch_body, t.catch_param.as_deref(), exception_slot, ctx)?;
                 if !catch_exits {
                     ctx.blocks[ctx.current_block].terminator =
                         HirTerminator::Jump { target: finally_id };
@@ -1989,9 +2247,6 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 finally_exits || (try_exits && catch_exits)
             } else if has_catch {
                 let catch_body = t.catch_body.as_ref().expect("catch body");
-                if let Some(catch_param) = &t.catch_param {
-                    ctx.locals.insert(catch_param.clone(), exception_slot);
-                }
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -2017,7 +2272,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 }
 
                 ctx.current_block = catch_id as usize;
-                let catch_exits = compile_statement(catch_body, ctx)?;
+                let catch_exits = compile_catch_body(catch_body, t.catch_param.as_deref(), exception_slot, ctx)?;
                 if !catch_exits {
                     ctx.blocks[ctx.current_block].terminator =
                         HirTerminator::Jump { target: after_id };
@@ -2389,6 +2644,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             return Ok(false);
         }
         Statement::For(f) => {
+            let iteration_bindings = ctx.iteration_bindings.take().unwrap_or_default();
             let cond_slot = ctx.next_slot;
             ctx.next_slot += 1;
             let patch_start = ctx.blocks.len();
@@ -2396,6 +2652,8 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             if let Some(ref init) = f.init {
                 compile_statement(init, ctx)?;
             }
+            // Each iteration has its own copy of the head's `let` bindings.
+            renew_bindings(&iteration_bindings, f.span, ctx);
 
             let loop_id = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock {
@@ -2460,6 +2718,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             });
             let update_id = ctx.blocks.len() as HirBlockId - 1;
             ctx.current_block = update_id as usize;
+            renew_bindings(&iteration_bindings, f.span, ctx);
             if let Some(ref upd) = f.update {
                 compile_expression(upd, ctx)?;
                 ctx.blocks[ctx.current_block]
@@ -2506,6 +2765,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             ctx.current_block = exit_id as usize;
         }
         Statement::ForIn(f) => {
+            let iteration_bindings = ctx.iteration_bindings.take().unwrap_or_default();
             let right_slot = ctx.next_slot;
             ctx.next_slot += 1;
             let keys_slot = ctx.next_slot;
@@ -2611,6 +2871,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 id: iter_value_slot,
                 span: f.span,
             });
+            renew_bindings(&iteration_bindings, f.span, ctx);
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-in", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
             loop_stack_pop(ctx);
@@ -2641,6 +2902,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             ctx.current_block = exit_id as usize;
         }
         Statement::ForOf(f) => {
+            let iteration_bindings = ctx.iteration_bindings.take().unwrap_or_default();
             // Use iterator protocol: call getIterator(iterable), then loop calling .next()
             let iter_slot = ctx.next_slot;
             ctx.next_slot += 1;
@@ -2753,6 +3015,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 id: iter_value_slot,
                 span: f.span,
             });
+            renew_bindings(&iteration_bindings, f.span, ctx);
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-of", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
             loop_stack_pop(ctx);
@@ -2937,6 +3200,9 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
                 terminator: HirTerminator::Jump { target: exit },
             });
             ctx.current_block = unreachable_id as usize;
+        }
+        Statement::Block(_) | Statement::Labeled(_) | Statement::Return(_) => {
+            unreachable!("compiled by compile_statement_in_scope")
         }
     }
     Ok(false)
@@ -3713,7 +3979,9 @@ fn compile_function_expr_to_hir(
             terminator: HirTerminator::Return { span },
         }],
         current_block: 0,
-        locals: HashMap::new(),
+        locals: Locals::default(),
+        function_body: false,
+        iteration_bindings: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -3734,6 +4002,7 @@ fn compile_function_expr_to_hir(
         inherited_with_slot_count: 0,
         strict: function_is_strict,
     };
+    inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
     let rest_param_index = fe.params.iter().position(|p| p.is_rest()).map(|i| i as u32);
     for name in &param_names {
@@ -3760,6 +4029,7 @@ fn compile_function_expr_to_hir(
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
+    ctx.function_body = true;
     let _ = compile_statement(&fe.body, &mut ctx)?;
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     Ok(HirFunction {
@@ -3768,7 +4038,7 @@ fn compile_function_expr_to_hir(
         is_strict: function_is_strict,
         has_simple_parameter_list,
         num_locals: ctx.next_slot,
-        named_locals: named_locals_from_map(&ctx.locals),
+        named_locals: named_locals_from_map(&ctx.locals.slots),
         captured_names: ctx.captured_names,
         rest_param_index,
         entry_block: 0,
@@ -7194,6 +7464,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                 for arg in &e.args {
                     compile_call_arg(arg, ctx, e.span)?;
                 }
+                emit_eval_scope(ctx, e.span);
                 ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                     builtin: b("Global", "eval"),
                     argc: e.args.len() as u32,
@@ -7381,6 +7652,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     for arg in &e.args {
                         compile_call_arg(arg, ctx, e.span)?;
                     }
+                    emit_eval_scope(ctx, e.span);
                     ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                         builtin: b("Global", "eval"),
                         argc: e.args.len() as u32,

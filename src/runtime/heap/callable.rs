@@ -74,6 +74,16 @@ impl Heap {
         }
     }
 
+    /// The variable in `slot` gets a new binding: the closures that share
+    /// its cell keep `value` (the old binding's last value) there.
+    pub(crate) fn renew_frame_cell(&mut self, frame_id: usize, slot: u32, value: Value) {
+        let Some(cells) = self.cells_by_frame.get_mut(&frame_id) else { return };
+        let Some(at) = cells.iter().position(|(s, _)| *s == slot) else { return };
+        let (_, cell) = cells.remove(at);
+        self.capture_cells[cell] = value;
+        self.cell_owner[cell] = None;
+    }
+
     /// The frame is suspending (a `yield` or an `await`): its cells keep
     /// the slots' values and are handed back for the frame that resumes.
     pub(crate) fn suspend_frame_cells(&mut self, frame_id: usize, read: impl Fn(u32) -> Option<Value>) -> Vec<(u32, usize)> {

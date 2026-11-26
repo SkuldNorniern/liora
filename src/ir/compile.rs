@@ -86,6 +86,8 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize) -> usize {
             HirOp::CallBuiltin { builtin, .. } => if *builtin < 256 { 3 } else { 4 },
             HirOp::CallMethod { .. } | HirOp::NewMethod { .. } => 2,
             HirOp::Rethrow { .. } => 2,
+            HirOp::RenewBinding { .. } => 3,
+            HirOp::EvalScope { .. } => 0,
             HirOp::Yield { .. }
             | HirOp::YieldDelegate { .. }
             | HirOp::MakeGenerator { .. }
@@ -148,6 +150,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
     let mut code = Vec::new();
     let mut const_idx = 0;
     let mut positions: Vec<(u32, u32, u32)> = Vec::new();
+    let mut eval_scopes: Vec<(u32, Vec<(String, String)>)> = Vec::new();
 
     for block in func.blocks.iter() {
         for op in &block.ops {
@@ -278,6 +281,13 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     code.push(Opcode::Rethrow as u8);
                     code.push((*slot).min(255) as u8);
                 }
+                HirOp::EvalScope { aliases, .. } => {
+                    eval_scopes.push((code.len() as u32, aliases.clone()));
+                }
+                HirOp::RenewBinding { slot, .. } => {
+                    code.push(Opcode::RenewBinding as u8);
+                    code.extend_from_slice(&(*slot as u16).to_le_bytes());
+                }
                 HirOp::Yield { .. } => {
                     code.push(Opcode::Yield as u8);
                 }
@@ -395,6 +405,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             is_generator: func.is_generator,
             is_async: func.is_async,
             positions,
+            eval_scopes,
         },
     }
 }
