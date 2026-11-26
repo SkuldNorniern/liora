@@ -13,6 +13,7 @@ pub(crate) enum BuiltinResult {
     ResumeGenerator {
         gen_id: usize,
         sent_value: Value,
+        throwing: bool,
     },
 }
 

@@ -63,6 +63,13 @@ pub struct GeneratorState {
     pub operand_stack: Vec<Value>,
     pub status: GeneratorStatus,
     pub this_value: Value,
+    /// Closure cells of the suspended frame's variables, by slot; the frame
+    /// that resumes it owns them again.
+    pub cells: Vec<(u32, usize)>,
+    /// For an async function: the promise its completion settles.
+    pub async_promise: Option<usize>,
+    /// The closure whose captured variables the frame works on.
+    pub dynamic_function_id: Option<usize>,
 }
 
 #[derive(Debug, Clone)]

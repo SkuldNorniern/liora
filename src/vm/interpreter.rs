@@ -57,6 +57,9 @@ struct RunState<'a> {
     /// kept here for it instead of unwinding the script.
     intercept_throws: bool,
     intercepted: Option<Value>,
+    /// A value to throw in the top frame before its next instruction: a
+    /// generator or async function resumed by throwing.
+    pending_throw: Option<Value>,
     jit_report: Option<&'a mut JitTieringStats>,
 }
 
@@ -1136,6 +1139,7 @@ pub fn interpret_program_with_heap_and_entry(
         call_threw: false,
         intercept_throws: false,
         intercepted: None,
+        pending_throw: None,
         jit_report,
     };
 
@@ -1163,6 +1167,18 @@ pub fn interpret_program_with_heap_and_entry(
                 }
                 switch_frames(&mut state, heap, active, now);
                 active = Some(now);
+            }
+            if let Some(thrown) = state.pending_throw.take() {
+                let top = state.frames.last().ok_or(VmError::StackUnderflow { chunk_index: 0, pc: 0, opcode: 0, stack_len: 0 })?;
+                let (index, dynamic, pc) = (top.chunk_index, top.is_dynamic, top.pc);
+                let chunk = resolve_active_chunk(program, &state, index, dynamic)?;
+                if let Some(completion) =
+                    propagate_call_throw(program, heap, &mut state, chunk.as_chunk(), pc.saturating_sub(1), thrown)?
+                {
+                    return Ok(completion);
+                }
+                active = None;
+                continue;
             }
         }
         if let Some(remaining) = &mut heap.remaining_steps {
@@ -1763,7 +1779,12 @@ pub fn interpret_program_with_heap_and_entry(
                     state.chunks_stack.pop();
                 }
                 let result = if let Some(ref f) = popped {
-                    if let Some(gen_id) = f.generator_id {
+                    if f.is_async {
+                        // The async function's promise resolves with what it returned.
+                        let promise_id = finish_async(heap, f);
+                        heap.resolve_promise(promise_id, val);
+                        Value::Promise(promise_id)
+                    } else if let Some(gen_id) = f.generator_id {
                         // Generator function body completed: return {value, done: true}
                         if let Some(gs) = heap.get_generator_mut(gen_id) {
                             gs.status = crate::runtime::GeneratorStatus::Completed;
@@ -1772,11 +1793,6 @@ pub fn interpret_program_with_heap_and_entry(
                         heap.set_prop(obj_id, "value", val);
                         heap.set_prop(obj_id, "done", Value::Bool(true));
                         Value::Object(obj_id)
-                    } else if f.is_async {
-                        // The async function's promise resolves with what it returned.
-                        let promise_id = heap.alloc_promise(crate::runtime::PromiseState::Pending);
-                        heap.resolve_promise(promise_id, val);
-                        Value::Promise(promise_id)
                     } else if let Some(obj_id) = f.new_object {
                         if matches!(
                             val,
@@ -2034,8 +2050,8 @@ pub fn interpret_program_with_heap_and_entry(
                             return Ok(c);
                         }
                     }
-                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
-                        if let Err(()) = resume_generator(heap, &mut state, gen_id, sent_value) {
+                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
+                        if let Err(()) = resume_generator(heap, &mut state, gen_id, sent_value, throwing) {
                             state.stack.push(Value::Undefined);
                         }
                     }
@@ -2105,9 +2121,9 @@ pub fn interpret_program_with_heap_and_entry(
                                     return Ok(c);
                                 }
                             }
-                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
                                 if let Err(()) =
-                                    resume_generator(heap, &mut state, gen_id, sent_value)
+                                    resume_generator(heap, &mut state, gen_id, sent_value, throwing)
                                 {
                                     state.stack.push(Value::Undefined);
                                 }
@@ -2302,9 +2318,9 @@ pub fn interpret_program_with_heap_and_entry(
                                     return Ok(c);
                                 }
                             }
-                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
                                 if let Err(()) =
-                                    resume_generator(heap, &mut state, gen_id, sent_value)
+                                    resume_generator(heap, &mut state, gen_id, sent_value, throwing)
                                 {
                                     state.stack.push(Value::Undefined);
                                 }
@@ -2352,9 +2368,9 @@ pub fn interpret_program_with_heap_and_entry(
                                         return Ok(c);
                                     }
                                 }
-                                Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                                Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
                                     if let Err(()) =
-                                        resume_generator(heap, &mut state, gen_id, sent_value)
+                                        resume_generator(heap, &mut state, gen_id, sent_value, throwing)
                                     {
                                         state.stack.push(Value::Undefined);
                                     }
@@ -2495,9 +2511,9 @@ pub fn interpret_program_with_heap_and_entry(
                                     return Ok(c);
                                 }
                             }
-                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
                                 if let Err(()) =
-                                    resume_generator(heap, &mut state, gen_id, sent_value)
+                                    resume_generator(heap, &mut state, gen_id, sent_value, throwing)
                                 {
                                     state.stack.push(Value::Undefined);
                                 }
@@ -2653,9 +2669,9 @@ pub fn interpret_program_with_heap_and_entry(
                                         return Ok(c);
                                     }
                                 }
-                                Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
+                                Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
                                     if let Err(()) =
-                                        resume_generator(heap, &mut state, gen_id, sent_value)
+                                        resume_generator(heap, &mut state, gen_id, sent_value, throwing)
                                     {
                                         state.stack.push(Value::Undefined);
                                     }
@@ -3129,9 +3145,17 @@ pub fn interpret_program_with_heap_and_entry(
                 state.stack.push(Value::Undefined);
             }
 
-            // ---- Await: synchronously unwrap a Promise value ----
+            // ---- Await ----
+            // An async function suspends until the awaited value settles;
+            // outside one, a settled promise is unwrapped in place.
             0x63 => {
                 let val = state.stack.pop().ok_or_else(underflow)?;
+                if state.frames[frame_idx].is_async {
+                    if let Some(completion) = suspend_async(program, heap, &mut state, frame_idx, pc, val)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 match val {
                     Value::Promise(promise_id) => {
                         let state_val = heap
@@ -3205,6 +3229,16 @@ fn propagate_call_throw(
         if let Some(frame) = popped_frame.as_ref() {
             let waiting = state.native_chains.remove(&frame.id);
             write_back_dynamic_captures_for_frame(state, heap, frame);
+            if frame.is_async {
+                // An async function never throws to its caller: its promise rejects.
+                if frame.is_dynamic {
+                    state.chunks_stack.pop();
+                }
+                state.stack.truncate(frame.stack_base);
+                let promise_id = finish_async(heap, frame);
+                heap.reject_promise(promise_id, uncaught_value);
+                return deliver_to_caller(program, heap, state, frame.id, waiting, Value::Promise(promise_id));
+            }
             if let Some(chain) = waiting.filter(|chain| chain.iter().any(|link| link.catch.is_some()))
                 && let Some(caller) = state.frames.last()
             {
@@ -3220,17 +3254,6 @@ fn propagate_call_throw(
                 state.chunks_stack.pop();
             }
             state.stack.truncate(frame.stack_base);
-            if frame.is_async {
-                let rejected_promise_id = heap.alloc_promise(
-                    crate::runtime::PromiseState::Rejected(uncaught_value.clone()),
-                );
-                let rejected_promise = Value::Promise(rejected_promise_id);
-                if state.frames.is_empty() {
-                    return Ok(Some(Completion::Return(rejected_promise)));
-                }
-                state.stack.push(rejected_promise);
-                return Ok(None);
-            }
         }
 
         if popped_frame.is_none() || state.frames.is_empty() {
@@ -3559,8 +3582,8 @@ fn apply_invoke_once(
                         args = a;
                         new_object = no;
                     }
-                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
-                        if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
+                        if resume_generator(heap, state, gen_id, sent_value, throwing).is_err() {
                             state.stack.push(Value::Undefined);
                         }
                         return Ok(None);
@@ -3758,8 +3781,8 @@ fn apply_invoke_once(
                         args = a;
                         new_object = no;
                     }
-                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
-                        if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                    Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
+                        if resume_generator(heap, state, gen_id, sent_value, throwing).is_err() {
                             state.stack.push(Value::Undefined);
                         }
                         return Ok(None);
@@ -3821,8 +3844,8 @@ fn apply_invoke_once(
                             args = a;
                             new_object = no;
                         }
-                        Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value }) => {
-                            if resume_generator(heap, state, gen_id, sent_value).is_err() {
+                        Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
+                            if resume_generator(heap, state, gen_id, sent_value, throwing).is_err() {
                                 state.stack.push(Value::Undefined);
                             }
                             return Ok(None);
@@ -3883,6 +3906,9 @@ fn create_generator_state_static(
         operand_stack: Vec::new(),
         status: crate::runtime::GeneratorStatus::NotStarted,
         this_value,
+        cells: Vec::new(),
+        async_promise: None,
+        dynamic_function_id: None,
     };
     heap.alloc_generator(gs)
 }
@@ -3910,6 +3936,9 @@ fn create_generator_state(
         operand_stack: Vec::new(),
         status: crate::runtime::GeneratorStatus::NotStarted,
         this_value,
+        cells: Vec::new(),
+        async_promise: None,
+        dynamic_function_id: None,
     };
     heap.alloc_generator(gs)
 }
@@ -3919,11 +3948,20 @@ fn resume_generator(
     state: &mut RunState,
     gen_id: usize,
     sent_value: Value,
+    throwing: bool,
 ) -> Result<Option<Value>, ()> {
     let gs = match heap.get_generator(gen_id) {
         Some(gs) => gs.clone(),
         None => return Err(()),
     };
+    if throwing && !matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
+        // Nothing to throw into: the throw goes to the caller.
+        if let Some(gs) = heap.get_generator_mut(gen_id) {
+            gs.status = crate::runtime::GeneratorStatus::Completed;
+        }
+        state.pending_throw = Some(sent_value);
+        return Ok(None);
+    }
     match gs.status {
         crate::runtime::GeneratorStatus::Completed => {
             // A finished generator answers `{ value: undefined, done: true }` at once.
@@ -3938,9 +3976,12 @@ fn resume_generator(
             let stack_base = state.stack.len();
             state.stack.extend(gs.locals.iter().cloned());
             state.stack.extend(gs.operand_stack.iter().cloned());
-            if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
+            if throwing {
+                state.pending_throw = Some(sent_value);
+            } else if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
                 state.stack.push(sent_value);
             }
+            let is_async = gs.async_promise.is_some();
             let num_locals = gs.locals.len();
             if gs.is_dynamic {
                 state.chunks_stack.push(Rc::new(gs.chunk.clone()));
@@ -3955,9 +3996,9 @@ fn resume_generator(
                     this_value: gs.this_value.clone(),
                     rethrow_after_finally: false,
                     new_object: None,
-                    dynamic_function_id: None,
+                    dynamic_function_id: gs.dynamic_function_id,
                     generator_id: Some(gen_id),
-                    is_async: false,
+                    is_async,
                 });
             } else {
                 let frame_id = state.allocate_frame_id();
@@ -3971,15 +4012,117 @@ fn resume_generator(
                     this_value: gs.this_value.clone(),
                     rethrow_after_finally: false,
                     new_object: None,
-                    dynamic_function_id: None,
+                    dynamic_function_id: gs.dynamic_function_id,
                     generator_id: Some(gen_id),
-                    is_async: false,
+                    is_async,
                 });
+            }
+            let (frame_id, frame_index) = (state.frames.last().map(|f| f.id).unwrap_or(0), state.frames.len() - 1);
+            for (slot, value) in heap.resume_frame_cells(&gs.cells, frame_id, frame_index) {
+                state.set_local_at(stack_base, num_locals, slot as usize, value);
             }
             if let Some(gs) = heap.get_generator_mut(gen_id) {
                 gs.status = crate::runtime::GeneratorStatus::Suspended;
+                gs.cells.clear();
             }
         }
+    }
+    Ok(None)
+}
+
+/// The promise an async function's frame settles when it completes; the
+/// coroutine, if it ever awaited, is done.
+fn finish_async(heap: &mut Heap, frame: &Frame) -> usize {
+    let awaited = frame.generator_id.and_then(|id| heap.get_generator_mut(id)).map(|gs| {
+        gs.status = crate::runtime::GeneratorStatus::Completed;
+        gs.async_promise
+    });
+    match awaited.flatten() {
+        Some(promise) => promise,
+        None => heap.alloc_promise(crate::runtime::PromiseState::Pending),
+    }
+}
+
+/// `await value` in an async function: the frame is saved as a coroutine
+/// that the settling of `value` resumes, and the caller gets the function's
+/// promise.
+fn suspend_async(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    frame_idx: usize,
+    resume_pc: usize,
+    value: Value,
+) -> Result<Option<Completion>, VmError> {
+    let frame = state.frames[frame_idx].clone();
+    let gen_id = match frame.generator_id {
+        Some(id) => id,
+        None => {
+            let chunk = resolve_active_chunk(program, state, frame.chunk_index, frame.is_dynamic)?.as_chunk().clone();
+            let promise = heap.alloc_promise(crate::runtime::PromiseState::Pending);
+            heap.alloc_generator(crate::runtime::GeneratorState {
+                chunk,
+                is_dynamic: frame.is_dynamic,
+                dyn_index: frame.chunk_index,
+                pc: 0,
+                locals: Vec::new(),
+                operand_stack: Vec::new(),
+                status: crate::runtime::GeneratorStatus::Suspended,
+                this_value: frame.this_value.clone(),
+                cells: Vec::new(),
+                async_promise: Some(promise),
+                dynamic_function_id: frame.dynamic_function_id,
+            })
+        }
+    };
+    let top = frame.stack_base + frame.num_locals;
+    let locals = state.stack.get(frame.stack_base..top).unwrap_or(&[]).to_vec();
+    let operands = state.stack.get(top..).unwrap_or(&[]).to_vec();
+    let cells = heap.suspend_frame_cells(frame.id, |slot| locals.get(slot as usize).cloned());
+    publish_captures(state, heap, &frame);
+    let promise = match heap.get_generator_mut(gen_id) {
+        Some(gs) => {
+            gs.pc = resume_pc;
+            gs.locals = locals;
+            gs.operand_stack = operands;
+            gs.cells = cells;
+            gs.status = crate::runtime::GeneratorStatus::Suspended;
+            gs.async_promise.unwrap_or(0)
+        }
+        None => 0,
+    };
+    let awaited = heap.promise_resolve(value);
+    let resume = |kind| crate::runtime::Reaction { kind, handler: Value::Undefined, capability: None, resume: Some(gen_id) };
+    heap.subscribe(awaited, resume(crate::runtime::ReactionKind::Fulfill), resume(crate::runtime::ReactionKind::Reject));
+    state.frames.truncate(frame_idx);
+    if frame.is_dynamic {
+        state.chunks_stack.pop();
+    }
+    state.stack.truncate(frame.stack_base);
+    let waiting = state.native_chains.remove(&frame.id);
+    deliver_to_caller(program, heap, state, frame.id, waiting, Value::Promise(promise))
+}
+
+/// Hands a finished (or suspended) frame's result to whoever called it: the
+/// native chain waiting on it, or the caller's operand stack.
+fn deliver_to_caller(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    frame_id: usize,
+    waiting: Option<Vec<Link>>,
+    result: Value,
+) -> Result<Option<Completion>, VmError> {
+    let Some(caller) = state.frames.last() else {
+        return Ok(Some(Completion::Return(result)));
+    };
+    if let Some(chain) = waiting {
+        let (index, dynamic, pc) = (caller.chunk_index, caller.is_dynamic, caller.pc);
+        let caller_chunk = resolve_active_chunk(program, state, index, dynamic)?;
+        return continue_chain(program, heap, state, caller_chunk.as_chunk(), pc.saturating_sub(1), chain, Next::Value(result));
+    }
+    if !state.discard_returns.remove(&frame_id) {
+        state.stack.push(result);
     }
     Ok(None)
 }

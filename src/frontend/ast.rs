@@ -486,6 +486,7 @@ pub struct ArrowFunctionExpr {
     pub span: Span,
     pub params: Vec<Param>,
     pub body: ArrowBody,
+    pub is_async: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -74,6 +74,33 @@ impl Heap {
         }
     }
 
+    /// The frame is suspending (a `yield` or an `await`): its cells keep
+    /// the slots' values and are handed back for the frame that resumes.
+    pub(crate) fn suspend_frame_cells(&mut self, frame_id: usize, read: impl Fn(u32) -> Option<Value>) -> Vec<(u32, usize)> {
+        let cells = self.cells_by_frame.remove(&frame_id).unwrap_or_default();
+        for &(slot, cell) in &cells {
+            if let Some(value) = read(slot) {
+                self.capture_cells[cell] = value;
+            }
+            self.cell_owner[cell] = None;
+        }
+        cells
+    }
+
+    /// A resumed frame owns its cells again; returns each slot's current
+    /// value, which closures may have changed while it was suspended.
+    pub(crate) fn resume_frame_cells(&mut self, cells: &[(u32, usize)], frame_id: usize, frame_index: usize) -> Vec<(u32, Value)> {
+        let mut values = Vec::with_capacity(cells.len());
+        for &(slot, cell) in cells {
+            self.cell_owner[cell] = Some((frame_id, frame_index, slot));
+            values.push((slot, self.capture_cells[cell].clone()));
+        }
+        if !cells.is_empty() {
+            self.cells_by_frame.entry(frame_id).or_default().extend_from_slice(cells);
+        }
+        values
+    }
+
     /// A capture's value when no frame is at hand: its cell, else its copy.
     pub(crate) fn capture_snapshot(&self, capture: &DynamicCapture) -> Value {
         capture

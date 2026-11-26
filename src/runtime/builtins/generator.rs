@@ -12,7 +12,7 @@ pub fn next(args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinE
             )));
         }
     };
-    Err(BuiltinError::ResumeGenerator { gen_id, sent_value })
+    Err(BuiltinError::ResumeGenerator { gen_id, sent_value, throwing: false })
 }
 
 pub fn generator_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -46,8 +46,6 @@ pub fn generator_throw(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             )));
         }
     };
-    if let Some(gs) = ctx.heap.get_generator_mut(gen_id) {
-        gs.status = crate::runtime::GeneratorStatus::Completed;
-    }
-    Err(BuiltinError::Throw(thrown))
+    let _ = ctx;
+    Err(BuiltinError::ResumeGenerator { gen_id, sent_value: thrown, throwing: true })
 }

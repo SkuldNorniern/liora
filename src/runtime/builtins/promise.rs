@@ -452,3 +452,24 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
         }
     }
 }
+
+fn awaiting(args: &[Value], throwing: bool) -> Result<Value, BuiltinError> {
+    match args.first() {
+        Some(Value::Generator(gen_id)) => Err(BuiltinError::ResumeGenerator {
+            gen_id: *gen_id,
+            sent_value: args.get(1).cloned().unwrap_or(Value::Undefined),
+            throwing,
+        }),
+        _ => Ok(Value::Undefined),
+    }
+}
+
+/// An awaited promise fulfilled: the async function continues with the value.
+pub fn async_resume(args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    awaiting(args, false)
+}
+
+/// An awaited promise rejected: the reason is thrown where the async function awaited.
+pub fn async_throw(args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    awaiting(args, true)
+}

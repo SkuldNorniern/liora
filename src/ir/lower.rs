@@ -271,7 +271,7 @@ fn collect_function_exprs_expr(expr: &Expression, out: &mut Vec<(NodeId, Functio
                 params: af.params.clone(),
                 body: Box::new(body),
                 is_generator: false,
-                is_async: false,
+                is_async: af.is_async,
             };
             out.push((af.id, fe_data.clone()));
             collect_function_exprs_stmt(&fe_data.body, out);
@@ -3789,7 +3789,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         params: af.params.clone(),
         body: Box::new(body_stmt),
         is_generator: false,
-        is_async: false,
+        is_async: af.is_async,
     };
     compile_function_expr(&as_fe, ctx)
 }

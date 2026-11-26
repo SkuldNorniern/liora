@@ -54,9 +54,12 @@ pub enum BuiltinError {
         args: Vec<Value>,
         new_object: Option<usize>,
     },
+    /// Continue a suspended generator or async function with `sent_value`,
+    /// or by throwing it at the suspension point.
     ResumeGenerator {
         gen_id: usize,
         sent_value: Value,
+        throwing: bool,
     },
 }
 
@@ -1908,6 +1911,16 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Promise",
         name: "withResolvers",
         entry: BuiltinEntry::Throwing(promise::with_resolvers),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "asyncResume",
+        entry: BuiltinEntry::Throwing(promise::async_resume),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "asyncThrow",
+        entry: BuiltinEntry::Throwing(promise::async_throw),
     },
     BuiltinDef {
         category: "Promise",

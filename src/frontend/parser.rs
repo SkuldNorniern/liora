@@ -1186,7 +1186,7 @@ impl Parser {
         self.advance();
         if let Some(params) = self.try_arrow_params() {
             self.advance();
-            return Ok(Some(self.parse_arrow_body(start_span, params)?));
+            return Ok(Some(self.parse_arrow_body(start_span, params, false)?));
         }
         self.pos = saved_pos;
         Ok(None)
@@ -1196,6 +1196,7 @@ impl Parser {
         &mut self,
         start_span: Span,
         params: Vec<Param>,
+        is_async: bool,
     ) -> Result<(Expression, Span), ParseError> {
         let body = if matches!(
             self.current().map(|t| &t.token_type),
@@ -1216,6 +1217,7 @@ impl Parser {
                 span,
                 params,
                 body,
+                is_async,
             }),
             span,
         ))
@@ -1230,7 +1232,7 @@ impl Parser {
         if let Some(params) = self.try_arrow_params() {
             self.advance();
             self.async_depth += 1;
-            let result = self.parse_arrow_body(async_span, params);
+            let result = self.parse_arrow_body(async_span, params, true);
             self.async_depth -= 1;
             return result.map(Some);
         }
@@ -3445,7 +3447,7 @@ impl Parser {
                 ) {
                     self.advance();
                     let (arrow_expr, _) =
-                        self.parse_arrow_body(span, vec![Param::Ident(name.clone())])?;
+                        self.parse_arrow_body(span, vec![Param::Ident(name.clone())], false)?;
                     return Ok(arrow_expr);
                 }
                 (
@@ -3577,6 +3579,7 @@ impl Parser {
                             span,
                             params: vec![crate::frontend::ast::Param::Ident(name_tok.lexeme)],
                             body,
+                            is_async: true,
                         }),
                         span,
                     )
