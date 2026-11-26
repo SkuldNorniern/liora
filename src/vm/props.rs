@@ -146,12 +146,12 @@ pub(crate) fn resolve_get_prop(
                     .map(|c| Value::String(c.to_string()))
                     .unwrap_or(Value::Undefined)
             } else {
-                primitive_string_method(key)
+                or_prototype(primitive_string_method(key), "String", key, heap)
             }
         }
-        Value::Date(_) => primitive_date_method(key),
-        Value::Number(_) | Value::Int(_) => primitive_number_method(key),
-        Value::Bool(_) => primitive_bool_method(key),
+        Value::Date(_) => or_prototype(primitive_date_method(key), "Date", key, heap),
+        Value::Number(_) | Value::Int(_) => or_prototype(primitive_number_method(key), "Number", key, heap),
+        Value::Bool(_) => or_prototype(primitive_bool_method(key), "Boolean", key, heap),
         Value::Function(i) => {
             let own = heap.get_function_prop(*i, key);
             if own != Value::Undefined {
@@ -185,6 +185,22 @@ pub(crate) fn resolve_get_prop(
                 .symbol_description(*id)
                 .map(|text| Value::String(text.to_string()))
                 .unwrap_or(Value::Undefined),
+            _ => or_prototype(Value::Undefined, "Symbol", key, heap),
+        },
+        _ => Value::Undefined,
+    }
+}
+
+/// What a primitive inherits: its fast-path method, else the property on
+/// the constructor's prototype object (and on up to `Object.prototype`),
+/// so methods scripts add to `String.prototype` and friends are found.
+fn or_prototype(found: Value, constructor: &str, key: &str, heap: &Heap) -> Value {
+    if !matches!(found, Value::Undefined) {
+        return found;
+    }
+    match heap.get_global(constructor) {
+        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+            Value::Object(proto) => heap.get_prop(proto, key),
             _ => Value::Undefined,
         },
         _ => Value::Undefined,

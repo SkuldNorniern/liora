@@ -26,6 +26,9 @@ impl Heap {
         );
         let obj_id = self.alloc_object();
         self.set_prop(obj_proto_id, "constructor", Value::Object(obj_id));
+        self.set_prop(obj_proto_id, "valueOf", Value::Builtin(b("Object", "valueOf")));
+        self.set_prop(obj_proto_id, "isPrototypeOf", Value::Builtin(b("Object", "isPrototypeOf")));
+        self.set_prop(obj_proto_id, "toLocaleString", Value::Builtin(b("Object", "toString")));
         self.set_prop(obj_id, "prototype", Value::Object(obj_proto_id));
         self.set_prop(obj_id, "__call__", Value::Builtin(b("Object", "create")));
         self.set_prop(obj_id, "create", Value::Builtin(b("Object", "create")));
@@ -442,6 +445,20 @@ impl Heap {
         );
         let str_id = self.alloc_object();
         self.set_prop(str_id, "prototype", Value::Object(str_proto_id));
+        for name in [
+            "slice", "indexOf", "lastIndexOf", "concat", "localeCompare", "normalize", "isWellFormed",
+            "toWellFormed", "valueOf", "toString", "includes", "padStart", "padEnd", "codePointAt",
+            "at", "repeat", "charCodeAt", "trimStart", "trimEnd",
+        ] {
+            self.set_prop(str_proto_id, name, Value::Builtin(b("String", name)));
+        }
+        self.set_prop(str_proto_id, "toLocaleLowerCase", Value::Builtin(b("String", "toLowerCase")));
+        self.set_prop(str_proto_id, "toLocaleUpperCase", Value::Builtin(b("String", "toUpperCase")));
+        self.set_prop(str_proto_id, "trimLeft", Value::Builtin(b("String", "trimStart")));
+        self.set_prop(str_proto_id, "trimRight", Value::Builtin(b("String", "trimEnd")));
+        self.set_prop(str_proto_id, "constructor", Value::Object(str_id));
+        self.set_prop(str_id, "fromCodePoint", Value::Builtin(b("String", "fromCodePoint")));
+        self.set_prop(str_id, "raw", Value::Builtin(b("String", "raw")));
         self.set_prop(str_id, "__call__", Value::Builtin(b("Type", "String")));
         self.set_prop(
             str_id,
@@ -497,7 +514,14 @@ impl Heap {
         self.set_prop(num_id, "prototype", Value::Object(num_proto_id));
         self.set_prop(global_id, "Number", Value::Object(num_id));
 
-        self.set_prop(global_id, "Boolean", Value::Builtin(b("Type", "Boolean")));
+        let bool_id = self.alloc_object();
+        let bool_proto_id = self.alloc_object();
+        self.set_prop(bool_id, "__call__", Value::Builtin(b("Type", "Boolean")));
+        self.set_prop(bool_id, "prototype", Value::Object(bool_proto_id));
+        self.set_prop(bool_proto_id, "constructor", Value::Object(bool_id));
+        self.set_prop(bool_proto_id, "toString", Value::Builtin(b("Number", "primitiveToString")));
+        self.set_prop(bool_proto_id, "valueOf", Value::Builtin(b("Number", "primitiveValueOf")));
+        self.set_prop(global_id, "Boolean", Value::Object(bool_id));
 
         let err_id = self.alloc_object();
         self.set_prop(err_id, "isError", Value::Builtin(b("Error", "isError")));
@@ -886,6 +910,12 @@ impl Heap {
         let sym_dispose = self.alloc_symbol(Some("Symbol.dispose".to_string()));
         let symbol_id = self.alloc_object();
         self.set_prop(symbol_id, "__call__", Value::Builtin(b("Symbol", "create")));
+        let symbol_proto_id = self.alloc_object();
+        self.set_prop(symbol_id, "prototype", Value::Object(symbol_proto_id));
+        self.set_prop(symbol_proto_id, "constructor", Value::Object(symbol_id));
+        self.set_prop(symbol_proto_id, "toString", Value::Builtin(b("Symbol", "toString")));
+        self.set_prop(symbol_proto_id, "valueOf", Value::Builtin(b("Symbol", "valueOf")));
+        self.set_prop(symbol_proto_id, "Symbol.toStringTag", Value::String("Symbol".into()));
         self.set_prop(symbol_id, "for", Value::Builtin(b("Symbol", "for")));
         self.set_prop(symbol_id, "keyFor", Value::Builtin(b("Symbol", "keyFor")));
         self.set_prop(symbol_id, "match", Value::Symbol(sym_match));

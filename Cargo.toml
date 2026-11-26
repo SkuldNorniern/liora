@@ -9,6 +9,7 @@ lamina = { git = "https://github.com/SkuldNorniern/lamina", rev = "85eeb63308efa
 inksac = "0.5.0"
 # Unicode ID_Start / ID_Continue tables for identifiers.
 unicode-ident = "1"
+unicode-normalization = "0.1"
 
 [profile.release]
 lto = true

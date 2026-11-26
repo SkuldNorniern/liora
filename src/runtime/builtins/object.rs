@@ -311,6 +311,31 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     Value::String(format!("[object {}]", tag))
 }
 
+/// `Object.prototype.valueOf`: the receiver itself.
+pub fn value_of(args: &[Value], _heap: &mut Heap) -> Value {
+    args.first().cloned().unwrap_or(Value::Undefined)
+}
+
+/// `Object.prototype.isPrototypeOf(v)`: whether the receiver is on `v`'s
+/// prototype chain.
+pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(this) = args.first().cloned() else { return Value::Bool(false) };
+    let Some(mut current) = args.get(1).cloned() else { return Value::Bool(false) };
+    if !matches!(current, Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_)) {
+        return Value::Bool(false);
+    }
+    for _ in 0..10_000 {
+        current = get_prototype_of(&[current], heap);
+        if matches!(current, Value::Null | Value::Undefined) {
+            return Value::Bool(false);
+        }
+        if same_value(&current, &this) {
+            return Value::Bool(true);
+        }
+    }
+    Value::Bool(false)
+}
+
 /// Makes a class prototype's own data properties (its methods and
 /// `constructor`) non-enumerable, as class definitions create them.
 pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {

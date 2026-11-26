@@ -764,3 +764,168 @@ pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
         _ => Ok(string(args, ctx.heap)),
     }
 }
+
+/// The receiver as a string (`this` is `args[0]`).
+fn this_text(args: &[Value]) -> String {
+    match args.first() {
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    }
+}
+
+/// A relative index (`slice`-style: negative counts from the end) clamped to `len`.
+fn relative_index(value: Option<&Value>, len: usize, default: usize) -> usize {
+    match value {
+        None | Some(Value::Undefined) => default,
+        Some(v) => {
+            let n = super::to_number(v);
+            let n = if n.is_nan() { 0.0 } else { n.trunc() };
+            if n < 0.0 { (len as f64 + n).max(0.0) as usize } else { (n as usize).min(len) }
+        }
+    }
+}
+
+pub fn slice(args: &[Value], _heap: &mut Heap) -> Value {
+    let chars: Vec<char> = this_text(args).chars().collect();
+    let start = relative_index(args.get(1), chars.len(), 0);
+    let end = relative_index(args.get(2), chars.len(), chars.len());
+    Value::String(if start < end { chars[start..end].iter().collect() } else { String::new() })
+}
+
+fn search_position(args: &[Value], len: usize, default: usize) -> usize {
+    match args.get(2) {
+        None | Some(Value::Undefined) => default,
+        Some(v) => {
+            let n = super::to_number(v);
+            if n.is_nan() { default } else { n.trunc().clamp(0.0, len as f64) as usize }
+        }
+    }
+}
+
+pub fn index_of(args: &[Value], _heap: &mut Heap) -> Value {
+    let chars: Vec<char> = this_text(args).chars().collect();
+    let needle: Vec<char> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).chars().collect();
+    let from = match args.get(2) {
+        None | Some(Value::Undefined) => 0,
+        Some(v) => {
+            let n = super::to_number(v);
+            if n.is_nan() { 0 } else { n.trunc().clamp(0.0, chars.len() as f64) as usize }
+        }
+    };
+    let found = (from..=chars.len().saturating_sub(needle.len()))
+        .find(|&i| i + needle.len() <= chars.len() && chars[i..i + needle.len()] == needle[..]);
+    Value::Int(found.map(|i| i as i32).unwrap_or(-1))
+}
+
+pub fn last_index_of(args: &[Value], _heap: &mut Heap) -> Value {
+    let chars: Vec<char> = this_text(args).chars().collect();
+    let needle: Vec<char> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).chars().collect();
+    if needle.len() > chars.len() {
+        return Value::Int(-1);
+    }
+    let from = search_position(args, chars.len(), chars.len()).min(chars.len() - needle.len());
+    let found = (0..=from).rev().find(|&i| chars[i..i + needle.len()] == needle[..]);
+    Value::Int(found.map(|i| i as i32).unwrap_or(-1))
+}
+
+pub fn concat(args: &[Value], _heap: &mut Heap) -> Value {
+    let mut text = this_text(args);
+    for part in args.iter().skip(1) {
+        text.push_str(&part.to_string());
+    }
+    Value::String(text)
+}
+
+/// Compares by code points (no locale data): negative, zero or positive.
+pub fn locale_compare(args: &[Value], _heap: &mut Heap) -> Value {
+    let that = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into());
+    Value::Int(match this_text(args).cmp(&that) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    })
+}
+
+pub fn normalize(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    use unicode_normalization::UnicodeNormalization;
+    let text = this_text(args);
+    let form = match args.get(1) {
+        None | Some(Value::Undefined) => "NFC".to_string(),
+        Some(v) => v.to_string(),
+    };
+    let normalized: String = match form.as_str() {
+        "NFC" => text.nfc().collect(),
+        "NFD" => text.nfd().collect(),
+        "NFKC" => text.nfkc().collect(),
+        "NFKD" => text.nfkd().collect(),
+        _ => {
+            return Err(BuiltinError::Throw(super::error::range_error(
+                &[Value::String("The normalization form should be one of NFC, NFD, NFKC, NFKD.".into())],
+                ctx.heap,
+            )));
+        }
+    };
+    Ok(Value::String(normalized))
+}
+
+/// Strings here are always well-formed Unicode (no lone surrogates).
+pub fn is_well_formed(_args: &[Value], _heap: &mut Heap) -> Value {
+    Value::Bool(true)
+}
+
+pub fn to_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
+    Value::String(this_text(args))
+}
+
+/// `String.prototype.toString` / `valueOf`.
+pub fn this_string_value(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    match args.first() {
+        Some(Value::String(text)) => Ok(Value::String(text.clone())),
+        _ => Err(BuiltinError::Throw(super::error::type_error(
+            &[Value::String("String.prototype.valueOf requires that 'this' be a String".into())],
+            ctx.heap,
+        ))),
+    }
+}
+
+/// `String.fromCodePoint(...codePoints)`.
+pub fn from_code_point(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let mut text = String::new();
+    for arg in args {
+        let n = super::to_number(arg);
+        match (n.fract() == 0.0 && (0.0..=1114111.0).contains(&n)).then(|| char::from_u32(n as u32)).flatten() {
+            Some(c) => text.push(c),
+            None if n.fract() == 0.0 && (0xD800 as f64..=0xDFFF as f64).contains(&n) => text.push('\u{FFFD}'),
+            None => {
+                return Err(BuiltinError::Throw(super::error::range_error(
+                    &[Value::String(format!("Invalid code point {}", arg))],
+                    ctx.heap,
+                )));
+            }
+        }
+    }
+    Ok(Value::String(text))
+}
+
+/// `String.raw(template, ...substitutions)`.
+pub fn raw(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(Value::Object(template)) = args.first() else { return Value::String(String::new()) };
+    let raw = heap.get_prop(*template, "raw");
+    let parts: Vec<String> = match raw {
+        Value::Array(id) => (0..heap.array_len(id)).map(|i| heap.get_array_prop(id, &i.to_string()).to_string()).collect(),
+        Value::Object(id) => {
+            let len = super::to_number(&heap.get_prop(id, "length")).max(0.0) as usize;
+            (0..len).map(|i| heap.get_prop(id, &i.to_string()).to_string()).collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut text = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        text.push_str(part);
+        if i + 1 < parts.len() && let Some(sub) = args.get(i + 1) {
+            text.push_str(&sub.to_string());
+        }
+    }
+    Value::String(text)
+}

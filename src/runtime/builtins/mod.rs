@@ -691,6 +691,16 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "valueOf",
+        entry: BuiltinEntry::Normal(object::value_of),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "isPrototypeOf",
+        entry: BuiltinEntry::Normal(object::is_prototype_of),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "hideMethods",
         entry: BuiltinEntry::Normal(object::hide_methods),
     },
@@ -1190,6 +1200,66 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "String",
         name: "sup",
         entry: BuiltinEntry::Normal(string::sup),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "slice",
+        entry: BuiltinEntry::Normal(string::slice),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "indexOf",
+        entry: BuiltinEntry::Normal(string::index_of),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "lastIndexOf",
+        entry: BuiltinEntry::Normal(string::last_index_of),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "concat",
+        entry: BuiltinEntry::Normal(string::concat),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "localeCompare",
+        entry: BuiltinEntry::Normal(string::locale_compare),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "normalize",
+        entry: BuiltinEntry::Throwing(string::normalize),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "isWellFormed",
+        entry: BuiltinEntry::Normal(string::is_well_formed),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "toWellFormed",
+        entry: BuiltinEntry::Normal(string::to_well_formed),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "valueOf",
+        entry: BuiltinEntry::Throwing(string::this_string_value),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "toString",
+        entry: BuiltinEntry::Throwing(string::this_string_value),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "fromCodePoint",
+        entry: BuiltinEntry::Throwing(string::from_code_point),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "raw",
+        entry: BuiltinEntry::Normal(string::raw),
     },
     BuiltinDef {
         category: "String",
