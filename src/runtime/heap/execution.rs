@@ -38,6 +38,12 @@ impl Heap {
         self.promises.get_mut(id)
     }
 
+    /// Queues `callback` to run at the next microtask checkpoint, after the
+    /// jobs already waiting (the host's `queueMicrotask`).
+    pub fn enqueue_microtask(&mut self, callback: Value) {
+        self.jobs.push_back(Job::Callback { callback });
+    }
+
     pub fn has_jobs(&self) -> bool {
         !self.jobs.is_empty()
     }

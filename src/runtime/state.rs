@@ -51,6 +51,8 @@ pub enum Job {
     /// Adopt a thenable's state: call `then` on it with `promise`'s
     /// resolving functions.
     ResolveThenable { promise: usize, thenable: Value, then: Value },
+    /// A callback the host queued (`queueMicrotask`).
+    Callback { callback: Value },
 }
 
 #[derive(Debug, Clone)]

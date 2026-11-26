@@ -422,6 +422,23 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 }),
             }
         }
+        Job::Callback { callback } => {
+            let after = done.clone();
+            NativeStep::Try {
+                callee: callback,
+                this_arg: Value::Undefined,
+                args: Vec::new(),
+                then: Box::new(move |_, heap| run_jobs(heap, done)),
+                catch: Box::new(move |thrown, heap| {
+                    // A throwing microtask is reported; the others still run.
+                    let message = format!("Uncaught {}", heap.format_thrown_value(&thrown));
+                    if !crate::host::print_via_host(&[&message]) {
+                        eprintln!("{message}");
+                    }
+                    run_jobs(heap, after)
+                }),
+            }
+        }
         Job::ResolveThenable { promise, thenable, then } => {
             let (resolve, reject) = resolving_functions(heap, promise);
             if let Value::Promise(source) = thenable {
