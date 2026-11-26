@@ -280,6 +280,12 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
+    // An object's own or inherited Symbol.toStringTag names it.
+    if let Some(Value::Object(id)) = args.first()
+        && let Value::String(tag) = heap.get_prop(*id, "Symbol.toStringTag")
+    {
+        return Value::String(format!("[object {tag}]"));
+    }
     let tag = match args.first() {
         Some(Value::Object(id)) => {
             if heap.is_error_object(*id) {
