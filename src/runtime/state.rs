@@ -15,10 +15,42 @@ pub enum PromiseState {
     Rejected(Value),
 }
 
+/// A promise: its state, the reactions waiting on it, whether its
+/// resolution has begun (resolving functions work once), and whether
+/// anything ever handled it.
 #[derive(Debug, Clone)]
 pub struct PromiseRecord {
     pub state: PromiseState,
-    pub callbacks: Vec<(Value, Value)>,
+    pub fulfill_reactions: Vec<Reaction>,
+    pub reject_reactions: Vec<Reaction>,
+    pub resolved: bool,
+    pub handled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactionKind {
+    Fulfill,
+    Reject,
+}
+
+/// What happens when a promise settles: call `handler` and settle
+/// `capability` with its outcome, or resume an `await`ing async function.
+#[derive(Debug, Clone)]
+pub struct Reaction {
+    pub kind: ReactionKind,
+    pub handler: Value,
+    pub capability: Option<usize>,
+    /// The suspended async function to resume, by generator state id.
+    pub resume: Option<usize>,
+}
+
+/// A queued promise job (a microtask).
+#[derive(Debug, Clone)]
+pub enum Job {
+    Reaction { reaction: Reaction, argument: Value },
+    /// Adopt a thenable's state: call `then` on it with `promise`'s
+    /// resolving functions.
+    ResolveThenable { promise: usize, thenable: Value, then: Value },
 }
 
 #[derive(Debug, Clone)]

@@ -94,6 +94,8 @@ pub struct Heap {
     dynamic_function_props: Vec<HashMap<String, Value>>,
     pub generator_states: Vec<GeneratorState>,
     pub promises: Vec<PromiseRecord>,
+    /// Promise jobs waiting for the next microtask checkpoint.
+    pub(crate) jobs: std::collections::VecDeque<crate::runtime::Job>,
     eval_scope_bindings: Vec<(String, Value)>,
     eval_outer_chunks: Vec<BytecodeChunk>,
 }
@@ -142,6 +144,7 @@ impl Default for Heap {
             dynamic_function_props: Vec::new(),
             generator_states: Vec::new(),
             promises: Vec::new(),
+            jobs: std::collections::VecDeque::new(),
             eval_scope_bindings: Vec::new(),
             eval_outer_chunks: Vec::new(),
         };

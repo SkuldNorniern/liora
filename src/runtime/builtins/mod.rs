@@ -12,7 +12,7 @@ mod compat;
 mod date;
 mod dollar262;
 mod encode;
-mod error;
+pub(crate) mod error;
 mod eval;
 mod function_ctor;
 mod function_proto;
@@ -26,7 +26,7 @@ mod math;
 pub mod native_call;
 mod number;
 mod object;
-mod promise;
+pub(crate) mod promise;
 mod proxy;
 mod reflect;
 mod regex_engine;
@@ -1888,6 +1888,56 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Array",
         name: "appendSpread",
         entry: BuiltinEntry::Throwing(array_callbacks::append_spread),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "allSettled",
+        entry: BuiltinEntry::Throwing(promise::promise_all_settled),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "race",
+        entry: BuiltinEntry::Throwing(promise::promise_race),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "any",
+        entry: BuiltinEntry::Throwing(promise::promise_any),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "withResolvers",
+        entry: BuiltinEntry::Throwing(promise::with_resolvers),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "finallyStep",
+        entry: BuiltinEntry::Throwing(promise::finally_step),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "passOutcome",
+        entry: BuiltinEntry::Throwing(promise::pass_outcome),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "allResolveElement",
+        entry: BuiltinEntry::Throwing(promise::all_resolve_element),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "allSettledFulfilled",
+        entry: BuiltinEntry::Throwing(promise::all_settled_fulfilled),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "allSettledRejected",
+        entry: BuiltinEntry::Throwing(promise::all_settled_rejected),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "anyRejectElement",
+        entry: BuiltinEntry::Throwing(promise::any_reject_element),
     },
 ];
 

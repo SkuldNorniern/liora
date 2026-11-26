@@ -47,7 +47,6 @@ struct RunState<'a> {
     getprop_cache: GetPropCache,
     tiering: JitTiering,
     next_frame_id: usize,
-    promise_chain_targets: HashMap<usize, usize>,
     /// Frames whose return value is dropped (setters called by assignment).
     discard_returns: HashSet<usize>,
     /// Native continuations waiting on a frame's return, innermost last.
@@ -548,7 +547,6 @@ const CHECK_INTERVAL_MASK: u32 = CHECK_INTERVAL - 1;
 const MAX_CALL_DEPTH: usize = 10_000;
 /// Heap values one test262 test may allocate.
 const TEST262_MAX_VALUES: usize = 1_000_000;
-const PROMISE_CHAIN_SENTINEL: usize = usize::MAX;
 
 pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
     let program = Program {
@@ -1133,7 +1131,6 @@ pub fn interpret_program_with_heap_and_entry(
             enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none() && heap.interrupt.is_none(),
         ),
         next_frame_id: 1,
-        promise_chain_targets: HashMap::new(),
         discard_returns: HashSet::new(),
         native_chains: HashMap::new(),
         call_threw: false,
@@ -1734,6 +1731,18 @@ pub fn interpret_program_with_heap_and_entry(
 
             // ---- Control flow: Return / Throw / Finally ----
             0x20 => {
+                if state.frames.len() == 1 && heap.has_jobs() {
+                    // Microtask checkpoint before the run ends: the jobs run,
+                    // then this Return runs again with the same value.
+                    let top = state.frames[0].stack_base + state.frames[0].num_locals;
+                    let value = if state.stack.len() > top { state.stack.pop().unwrap_or(Value::Undefined) } else { Value::Undefined };
+                    state.frames[0].pc = trace_pc;
+                    let step = builtins::promise::run_jobs(heap, value);
+                    if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 let popped = state.frames.pop();
                 let callee_stack_base = popped.as_ref().map(|f| f.stack_base).unwrap_or(0);
                 let callee_locals_top = popped
@@ -1764,9 +1773,9 @@ pub fn interpret_program_with_heap_and_entry(
                         heap.set_prop(obj_id, "done", Value::Bool(true));
                         Value::Object(obj_id)
                     } else if f.is_async {
-                        // Async function body completed: wrap return value in a fulfilled Promise
-                        let promise_id =
-                            heap.alloc_promise(crate::runtime::PromiseState::Fulfilled(val));
+                        // The async function's promise resolves with what it returned.
+                        let promise_id = heap.alloc_promise(crate::runtime::PromiseState::Pending);
+                        heap.resolve_promise(promise_id, val);
                         Value::Promise(promise_id)
                     } else if let Some(obj_id) = f.new_object {
                         if matches!(
@@ -1794,19 +1803,6 @@ pub fn interpret_program_with_heap_and_entry(
                 } else {
                     val
                 };
-                let mut result = result;
-                if let Some(target_promise_id) = popped
-                    .as_ref()
-                    .and_then(|frame| state.promise_chain_targets.remove(&frame.id))
-                {
-                    if let Some(target_promise) = heap.get_promise_mut(target_promise_id)
-                        && matches!(target_promise.state, crate::runtime::PromiseState::Pending)
-                    {
-                        target_promise.state =
-                            crate::runtime::PromiseState::Fulfilled(result.clone());
-                    }
-                    result = Value::Promise(target_promise_id);
-                }
                 state.stack.truncate(callee_stack_base);
                 if state.frames.is_empty() {
                     return Ok(Completion::Return(result));
@@ -3220,17 +3216,6 @@ fn propagate_call_throw(
                 let caller_chunk = resolve_active_chunk(program, state, index, dynamic)?;
                 return continue_chain(program, heap, state, caller_chunk.as_chunk(), pc.saturating_sub(1), chain, Next::Thrown(uncaught_value));
             }
-            if let Some(target_promise_id) = state.promise_chain_targets.remove(&frame.id) {
-                if let Some(target_promise) = heap.get_promise_mut(target_promise_id)
-                    && matches!(target_promise.state, crate::runtime::PromiseState::Pending)
-                {
-                    target_promise.state =
-                        crate::runtime::PromiseState::Rejected(uncaught_value.clone());
-                }
-                state.stack.truncate(frame.stack_base);
-                state.stack.push(Value::Promise(target_promise_id));
-                return Ok(None);
-            }
             if frame.is_dynamic {
                 state.chunks_stack.pop();
             }
@@ -3513,18 +3498,6 @@ fn apply_invoke_once(
     mut new_object: Option<usize>,
     chain: &mut Vec<Link>,
 ) -> Result<Option<Completion>, VmError> {
-    let mut promise_chain_target = None;
-    if new_object == Some(PROMISE_CHAIN_SENTINEL) {
-        let maybe_target = match args.last() {
-            Some(Value::Int(promise_id)) if *promise_id >= 0 => Some(*promise_id as usize),
-            _ => None,
-        };
-        if let Some(target) = maybe_target {
-            args.pop();
-            promise_chain_target = Some(target);
-            new_object = None;
-        }
-    }
     loop {
         if let Value::BoundFunction(target, bound_this, bound_args) = &callee {
             let mut merged = bound_args.clone();
@@ -3551,38 +3524,13 @@ fn apply_invoke_once(
                 match execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
                         state.getprop_cache.invalidate_all();
-                        if let Some(target_promise_id) = promise_chain_target {
-                            if let Some(target_promise) = heap.get_promise_mut(target_promise_id)
-                                && matches!(
-                                    target_promise.state,
-                                    crate::runtime::PromiseState::Pending
-                                )
-                            {
-                                target_promise.state = crate::runtime::PromiseState::Fulfilled(v);
-                            }
-                            state.stack.push(Value::Promise(target_promise_id));
-                        } else {
-                            state.stack.push(v);
-                        }
+                        state.stack.push(v);
                         return Ok(None);
                     }
                     Ok(BuiltinResult::Throw(v)) => {
                         let thrown = normalize_builtin_throw_value(heap, v);
                         if state.intercept_throws {
                             state.intercepted = Some(thrown);
-                            return Ok(None);
-                        }
-                        if let Some(target_promise_id) = promise_chain_target {
-                            if let Some(target_promise) = heap.get_promise_mut(target_promise_id)
-                                && matches!(
-                                    target_promise.state,
-                                    crate::runtime::PromiseState::Pending
-                                )
-                            {
-                                target_promise.state =
-                                    crate::runtime::PromiseState::Rejected(thrown);
-                            }
-                            state.stack.push(Value::Promise(target_promise_id));
                             return Ok(None);
                         }
                         if let Some(completion) = propagate_call_throw(
@@ -3639,7 +3587,6 @@ fn apply_invoke_once(
                     return Ok(None);
                 }
                 if !dynamic_chunk_has_captures(heap, *heap_idx, &callee_chunk)
-                    && promise_chain_target.is_none()
                     && let Some(value) =
                         state
                             .tiering
@@ -3678,11 +3625,6 @@ fn apply_invoke_once(
                     generator_id: None,
                     is_async: chunk_is_async,
                 });
-                if let Some(target_promise_id) = promise_chain_target {
-                    state
-                        .promise_chain_targets
-                        .insert(frame_id, target_promise_id);
-                }
                 return Ok(None);
             }
             Value::Function(func_idx) => {
@@ -3699,8 +3641,7 @@ fn apply_invoke_once(
                         return Ok(None);
                     }
 
-                    if promise_chain_target.is_none()
-                        && let Some(value) = state.tiering.maybe_execute(
+                    if let Some(value) = state.tiering.maybe_execute(
                             *func_idx,
                             callee_chunk,
                             &args,
@@ -3753,11 +3694,6 @@ fn apply_invoke_once(
                         generator_id: None,
                         is_async: chunk_is_async,
                     });
-                    if let Some(target_promise_id) = promise_chain_target {
-                        state
-                            .promise_chain_targets
-                            .insert(frame_id, target_promise_id);
-                    }
                     return Ok(None);
                 }
 
@@ -3765,7 +3701,7 @@ fn apply_invoke_once(
                     .eval_outer_chunk(*func_idx)
                     .cloned()
                     .ok_or(VmError::InvalidConstIndex(*func_idx))?;
-                let frame_id = push_external_function_frame(
+                push_external_function_frame(
                     state,
                     external_chunk,
                     *func_idx,
@@ -3774,11 +3710,6 @@ fn apply_invoke_once(
                     new_object,
                     heap,
                 );
-                if let Some(target_promise_id) = promise_chain_target {
-                    state
-                        .promise_chain_targets
-                        .insert(frame_id, target_promise_id);
-                }
                 return Ok(None);
             }
             Value::BoundBuiltin(builtin_id, bound_val, _append_target) => {

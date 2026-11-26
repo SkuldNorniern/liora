@@ -117,3 +117,13 @@ mod tests {
         }
     }
 }
+
+/// An `AggregateError` holding `errors` (an array), as `Promise.any`
+/// rejects with.
+pub fn aggregate_error_value(heap: &mut Heap, errors: Value, message: &str) -> Value {
+    let error = make_error(heap, message.to_string(), "AggregateError");
+    if let Value::Object(id) = error {
+        heap.set_prop(id, "errors", errors);
+    }
+    error
+}

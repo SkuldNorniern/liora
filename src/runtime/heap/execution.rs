@@ -1,5 +1,5 @@
 use super::Heap;
-use crate::runtime::{GeneratorState, PromiseRecord, PromiseState};
+use crate::runtime::{GeneratorState, Job, PromiseRecord, PromiseState, Reaction, Value};
 
 impl Heap {
     pub fn alloc_generator(&mut self, state: GeneratorState) -> usize {
@@ -16,11 +16,16 @@ impl Heap {
         self.generator_states.get_mut(id)
     }
 
+    /// A new promise; a settled `state` counts as already resolved.
     pub fn alloc_promise(&mut self, state: PromiseState) -> usize {
         let id = self.promises.len();
+        let resolved = !matches!(state, PromiseState::Pending);
         self.promises.push(PromiseRecord {
             state,
-            callbacks: Vec::new(),
+            fulfill_reactions: Vec::new(),
+            reject_reactions: Vec::new(),
+            resolved,
+            handled: false,
         });
         id
     }
@@ -31,5 +36,103 @@ impl Heap {
 
     pub fn get_promise_mut(&mut self, id: usize) -> Option<&mut PromiseRecord> {
         self.promises.get_mut(id)
+    }
+
+    pub fn has_jobs(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
+    pub fn next_job(&mut self) -> Option<Job> {
+        self.jobs.pop_front()
+    }
+
+    /// The `then` of a value when it is a thenable: a native promise's own,
+    /// or an object's callable `then`.
+    fn then_of(&self, value: &Value) -> Option<Value> {
+        match value {
+            Value::Promise(_) => Some(Value::Builtin(super::b("Promise", "then"))),
+            Value::Object(id) => {
+                let then = self.get_prop(*id, "then");
+                crate::runtime::builtins::is_callable_value(&then, self).then_some(then)
+            }
+            _ => None,
+        }
+    }
+
+    /// The promise resolve functions: they work once per promise. A
+    /// thenable is adopted in a job; anything else fulfills.
+    pub fn resolve_promise(&mut self, id: usize, value: Value) {
+        let Some(record) = self.promises.get_mut(id) else { return };
+        if record.resolved {
+            return;
+        }
+        record.resolved = true;
+        if value == Value::Promise(id) {
+            let error = crate::runtime::builtins::error::type_error(
+                &[Value::String("Chaining cycle detected for promise".to_string())],
+                self,
+            );
+            self.settle(id, PromiseState::Rejected(error));
+            return;
+        }
+        match self.then_of(&value) {
+            Some(then) => self.jobs.push_back(Job::ResolveThenable { promise: id, thenable: value, then }),
+            None => self.settle(id, PromiseState::Fulfilled(value)),
+        }
+    }
+
+    /// The promise reject functions.
+    pub fn reject_promise(&mut self, id: usize, reason: Value) {
+        let Some(record) = self.promises.get_mut(id) else { return };
+        if record.resolved {
+            return;
+        }
+        record.resolved = true;
+        self.settle(id, PromiseState::Rejected(reason));
+    }
+
+    /// Settles a pending promise and queues its reactions.
+    pub fn settle(&mut self, id: usize, state: PromiseState) {
+        let Some(record) = self.promises.get_mut(id) else { return };
+        if !matches!(record.state, PromiseState::Pending) {
+            return;
+        }
+        let fulfill = std::mem::take(&mut record.fulfill_reactions);
+        let reject = std::mem::take(&mut record.reject_reactions);
+        let (reactions, argument) = match &state {
+            PromiseState::Fulfilled(value) => (fulfill, value.clone()),
+            PromiseState::Rejected(reason) => (reject, reason.clone()),
+            PromiseState::Pending => return,
+        };
+        record.state = state;
+        for reaction in reactions {
+            self.jobs.push_back(Job::Reaction { reaction, argument: argument.clone() });
+        }
+    }
+
+    /// `PerformPromiseThen`: runs the reactions when `id` settles (queued at
+    /// once when it already has).
+    pub fn subscribe(&mut self, id: usize, on_fulfilled: Reaction, on_rejected: Reaction) {
+        let Some(record) = self.promises.get_mut(id) else { return };
+        record.handled = true;
+        match record.state.clone() {
+            PromiseState::Pending => {
+                record.fulfill_reactions.push(on_fulfilled);
+                record.reject_reactions.push(on_rejected);
+            }
+            PromiseState::Fulfilled(value) => self.jobs.push_back(Job::Reaction { reaction: on_fulfilled, argument: value }),
+            PromiseState::Rejected(reason) => self.jobs.push_back(Job::Reaction { reaction: on_rejected, argument: reason }),
+        }
+    }
+
+    /// `PromiseResolve(%Promise%, value)`: a promise stays itself; anything
+    /// else gets a new promise resolved with it.
+    pub fn promise_resolve(&mut self, value: Value) -> usize {
+        if let Value::Promise(id) = value {
+            return id;
+        }
+        let id = self.alloc_promise(PromiseState::Pending);
+        self.resolve_promise(id, value);
+        id
     }
 }

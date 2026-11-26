@@ -978,20 +978,27 @@ impl Heap {
                 self.set_prototype(ctor_id, Some(func_proto_id));
             }
         }
+        // `new Promise(executor)` runs through `__call__`; promise values
+        // find `then`/`catch`/`finally` directly (`props`) and here.
         let promise_id = self.alloc_object();
         let promise_proto_id = self.alloc_object();
+        self.set_prop(promise_id, "__call__", Value::Builtin(b("Promise", "constructor")));
         self.set_prop(promise_id, "prototype", Value::Object(promise_proto_id));
-        self.set_prop(
-            promise_id,
-            "resolve",
-            Value::Builtin(b("Promise", "resolve_static")),
-        );
-        self.set_prop(
-            promise_id,
-            "reject",
-            Value::Builtin(b("Promise", "reject_static")),
-        );
-        self.set_prop(promise_id, "all", Value::Builtin(b("Promise", "all")));
+        self.set_prop(promise_proto_id, "constructor", Value::Object(promise_id));
+        for (name, builtin) in [
+            ("resolve", "resolve_static"),
+            ("reject", "reject_static"),
+            ("all", "all"),
+            ("allSettled", "allSettled"),
+            ("race", "race"),
+            ("any", "any"),
+            ("withResolvers", "withResolvers"),
+        ] {
+            self.set_prop(promise_id, name, Value::Builtin(b("Promise", builtin)));
+        }
+        for name in ["then", "catch", "finally"] {
+            self.set_prop(promise_proto_id, name, Value::Builtin(b("Promise", name)));
+        }
         self.set_prop(global_id, "Promise", Value::Object(promise_id));
         self.set_prop(global_id, "isNaN", Value::Builtin(b("Global", "isNaN")));
         self.set_prop(
@@ -1254,6 +1261,7 @@ impl Heap {
                 ("RegExp", "create"),
                 ("Date", "create"),
                 ("Symbol", "create"),
+                ("Promise", "constructor"),
                 ("Map", "create"),
                 ("Set", "create"),
                 ("WeakMap", "create"),
