@@ -72,6 +72,25 @@ pub struct GeneratorState {
     pub async_promise: Option<usize>,
     /// The closure whose captured variables the frame works on.
     pub dynamic_function_id: Option<usize>,
+    /// For an async generator: the `next`/`throw`/`return` calls waiting,
+    /// oldest first, each with the promise it returned.
+    pub async_requests: Option<std::collections::VecDeque<AsyncGenRequest>>,
+    /// An async generator is running one of its requests.
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncGenKind {
+    Next,
+    Throw,
+    Return,
+}
+
+#[derive(Debug, Clone)]
+pub struct AsyncGenRequest {
+    pub kind: AsyncGenKind,
+    pub value: Value,
+    pub promise: usize,
 }
 
 #[derive(Debug, Clone)]

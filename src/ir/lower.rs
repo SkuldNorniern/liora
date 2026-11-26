@@ -612,6 +612,7 @@ fn compile_init_block(
         locals: Locals::default(),
         function_body: false,
         iteration_bindings: None,
+        async_generator: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -768,6 +769,8 @@ struct LowerCtx<'a> {
     /// The slots of a loop head's `let` bindings, for the loop to renew
     /// each iteration.
     iteration_bindings: Option<Vec<u32>>,
+    /// Compiling an async generator: `yield` awaits its operand.
+    async_generator: bool,
     with_object_slots: Vec<u32>,
     next_slot: u32,
     return_span: Span,
@@ -1810,6 +1813,7 @@ fn compile_function(
         locals: Locals::default(),
         function_body: false,
         iteration_bindings: None,
+        async_generator: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -1876,6 +1880,7 @@ fn compile_function(
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
 
+    ctx.async_generator = f.is_async && f.is_generator;
     ctx.function_body = true;
     let _ = compile_statement(&f.body, &mut ctx)?;
 
@@ -3982,6 +3987,7 @@ fn compile_function_expr_to_hir(
         locals: Locals::default(),
         function_body: false,
         iteration_bindings: None,
+        async_generator: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -4029,6 +4035,7 @@ fn compile_function_expr_to_hir(
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
+    ctx.async_generator = fe.is_async && fe.is_generator;
     ctx.function_body = true;
     let _ = compile_statement(&fe.body, &mut ctx)?;
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
@@ -8231,6 +8238,9 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     .ops
                     .push(HirOp::YieldDelegate { span: y.span });
             } else {
+                if ctx.async_generator {
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Await { span: y.span });
+                }
                 ctx.blocks[ctx.current_block]
                     .ops
                     .push(HirOp::Yield { span: y.span });

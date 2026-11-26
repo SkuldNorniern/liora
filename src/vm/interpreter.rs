@@ -1787,7 +1787,14 @@ pub fn interpret_program_with_heap_and_entry(
                 {
                     state.chunks_stack.pop();
                 }
-                let result = if let Some(ref f) = popped {
+                let async_generator = popped
+                    .as_ref()
+                    .and_then(|f| f.generator_id)
+                    .filter(|id| heap.get_generator(*id).is_some_and(|gs| gs.async_requests.is_some()));
+                let result = if let Some(gen_id) = async_generator {
+                    builtins::generator::settle_request(gen_id, heap, Ok(val), true);
+                    Value::Undefined
+                } else if let Some(ref f) = popped {
                     if f.is_async {
                         // The async function's promise resolves with what it returned.
                         let promise_id = finish_async(heap, f);
@@ -3127,9 +3134,21 @@ pub fn interpret_program_with_heap_and_entry(
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
                     let frame_id = state.frames[frame_idx].id;
+                    let frame_dynamic = state.frames[frame_idx].is_dynamic;
                     state.frames.truncate(frame_idx);
                     // Only the generator's own slots go; the caller's operands stay.
                     state.stack.truncate(stack_base);
+                    if heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some()) {
+                        if frame_dynamic {
+                            state.chunks_stack.pop();
+                        }
+                        builtins::generator::settle_request(gen_id, heap, Ok(yielded), false);
+                        let waiting = state.native_chains.remove(&frame_id);
+                        if let Some(completion) = deliver_to_caller(program, heap, &mut state, frame_id, waiting, Value::Undefined)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     let result_obj = heap.alloc_object();
                     heap.set_prop(result_obj, "value", yielded);
                     heap.set_prop(result_obj, "done", Value::Bool(false));
@@ -3256,6 +3275,17 @@ fn propagate_call_throw(
         if let Some(frame) = popped_frame.as_ref() {
             let waiting = state.native_chains.remove(&frame.id);
             write_back_dynamic_captures_for_frame(state, heap, frame);
+            if let Some(gen_id) = frame.generator_id
+                && heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some())
+            {
+                // An async generator's throw rejects the request it was running.
+                if frame.is_dynamic {
+                    state.chunks_stack.pop();
+                }
+                state.stack.truncate(frame.stack_base);
+                builtins::generator::settle_request(gen_id, heap, Err(uncaught_value), true);
+                return deliver_to_caller(program, heap, state, frame.id, waiting, Value::Undefined);
+            }
             if frame.is_async {
                 // An async function never throws to its caller: its promise rejects.
                 if frame.is_dynamic {
@@ -3936,6 +3966,8 @@ fn create_generator_state_static(
         cells: Vec::new(),
         async_promise: None,
         dynamic_function_id: None,
+        async_requests: chunk.is_async.then(std::collections::VecDeque::new),
+        busy: false,
     };
     heap.alloc_generator(gs)
 }
@@ -3965,7 +3997,10 @@ fn create_generator_state(
         this_value,
         cells: Vec::new(),
         async_promise: None,
-        dynamic_function_id: None,
+        // Its frames work on the closure's captured variables.
+        dynamic_function_id: is_dynamic.then_some(dyn_index),
+        async_requests: chunk.is_async.then(std::collections::VecDeque::new),
+        busy: false,
     };
     heap.alloc_generator(gs)
 }
@@ -4008,7 +4043,7 @@ fn resume_generator(
             } else if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
                 state.stack.push(sent_value);
             }
-            let is_async = gs.async_promise.is_some();
+            let is_async = gs.async_promise.is_some() || gs.async_requests.is_some();
             let num_locals = gs.locals.len();
             if gs.is_dynamic {
                 state.chunks_stack.push(Rc::new(gs.chunk.clone()));
@@ -4099,6 +4134,8 @@ fn suspend_async(
                 cells: Vec::new(),
                 async_promise: Some(promise),
                 dynamic_function_id: frame.dynamic_function_id,
+                async_requests: None,
+                busy: false,
             })
         }
     };
@@ -4114,9 +4151,9 @@ fn suspend_async(
             gs.operand_stack = operands;
             gs.cells = cells;
             gs.status = crate::runtime::GeneratorStatus::Suspended;
-            gs.async_promise.unwrap_or(0)
+            gs.async_promise
         }
-        None => 0,
+        None => None,
     };
     let awaited = heap.promise_resolve(value);
     let resume = |kind| crate::runtime::Reaction { kind, handler: Value::Undefined, capability: None, resume: Some(gen_id) };
@@ -4127,7 +4164,9 @@ fn suspend_async(
     }
     state.stack.truncate(frame.stack_base);
     let waiting = state.native_chains.remove(&frame.id);
-    deliver_to_caller(program, heap, state, frame.id, waiting, Value::Promise(promise))
+    // An async generator's caller (the request that resumed it) needs no value.
+    let result = promise.map(Value::Promise).unwrap_or(Value::Undefined);
+    deliver_to_caller(program, heap, state, frame.id, waiting, result)
 }
 
 /// Hands a finished (or suspended) frame's result to whoever called it: the

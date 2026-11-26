@@ -16,7 +16,7 @@ pub(crate) mod error;
 mod eval;
 mod function_ctor;
 mod function_proto;
-mod generator;
+pub(crate) mod generator;
 mod host;
 mod html_comments;
 pub mod internal;
@@ -1911,6 +1911,11 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Promise",
         name: "withResolvers",
         entry: BuiltinEntry::Throwing(promise::with_resolvers),
+    },
+    BuiltinDef {
+        category: "Promise",
+        name: "asyncGenDrain",
+        entry: BuiltinEntry::Throwing(generator::async_gen_drain),
     },
     BuiltinDef {
         category: "Promise",
