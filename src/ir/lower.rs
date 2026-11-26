@@ -8647,33 +8647,6 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: n.span,
                         });
                     }
-                    Expression::Identifier(id) if id.name == "Map" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Map", "create"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Set" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Set", "create"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "WeakMap" && n.args.is_empty() => {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("WeakMap", "create"),
-                            argc: 0,
-                            span: n.span,
-                        });
-                    }
                     Expression::Identifier(id) if id.name == "Proxy" && n.args.len() == 2 => {
                         for arg in &n.args {
                             compile_call_arg(arg, ctx, n.span)?;

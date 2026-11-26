@@ -792,21 +792,26 @@ impl Heap {
         );
         self.set_prop(global_id, "RegExp", Value::Object(regexp_id));
 
-        let map_id = self.alloc_object();
-        let map_proto_id = self.alloc_object();
-        self.set_prop(map_proto_id, "set", Value::Builtin(b("Map", "set")));
-        self.set_prop(map_proto_id, "get", Value::Builtin(b("Map", "get")));
-        self.set_prop(map_proto_id, "has", Value::Builtin(b("Map", "has")));
-        self.set_prop(map_id, "prototype", Value::Object(map_proto_id));
-        self.set_prop(global_id, "Map", Value::Object(map_id));
-
-        let set_id = self.alloc_object();
-        let set_proto_id = self.alloc_object();
-        self.set_prop(set_proto_id, "add", Value::Builtin(b("Set", "add")));
-        self.set_prop(set_proto_id, "has", Value::Builtin(b("Set", "has")));
-        self.set_prop(set_proto_id, "size", Value::Builtin(b("Set", "size")));
-        self.set_prop(set_id, "prototype", Value::Object(set_proto_id));
-        self.set_prop(global_id, "Set", Value::Object(set_id));
+        // Map, Set, WeakMap and WeakSet: constructors called through
+        // `__call__`, methods on their prototypes. Instances are `Value::Map`
+        // / `Value::Set`, whose methods `props` also resolves directly.
+        for (name, construct, methods) in [
+            ("Map", ("Map", "create"), &["get", "set", "has", "delete", "clear", "forEach", "entries", "keys", "values"][..]),
+            ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values"][..]),
+            ("WeakMap", ("WeakMap", "create"), &["get", "set", "has", "delete"][..]),
+            ("WeakSet", ("WeakSet", "create"), &["add", "has", "delete"][..]),
+        ] {
+            let ctor = self.alloc_object();
+            let proto = self.alloc_object();
+            let category = if name.ends_with("Map") { "Map" } else { "Set" };
+            for method in methods {
+                self.set_prop(proto, method, Value::Builtin(b(category, method)));
+            }
+            self.set_prop(ctor, "__call__", Value::Builtin(b(construct.0, construct.1)));
+            self.set_prop(ctor, "prototype", Value::Object(proto));
+            self.set_prop(proto, "constructor", Value::Object(ctor));
+            self.set_prop(global_id, name, Value::Object(ctor));
+        }
 
         let date_id = self.alloc_object();
         let date_proto_id = self.alloc_object();
@@ -1020,10 +1025,6 @@ impl Heap {
             Value::Builtin(b("Reflect", "deleteProperty")),
         );
         self.set_prop(global_id, "Reflect", Value::Object(reflect_id));
-        let weakmap_id = self.alloc_object();
-        self.set_prop(global_id, "WeakMap", Value::Object(weakmap_id));
-        let weakset_id = self.alloc_object();
-        self.set_prop(global_id, "WeakSet", Value::Object(weakset_id));
         let proxy_id = self.alloc_object();
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
 
@@ -1253,6 +1254,10 @@ impl Heap {
                 ("RegExp", "create"),
                 ("Date", "create"),
                 ("Symbol", "create"),
+                ("Map", "create"),
+                ("Set", "create"),
+                ("WeakMap", "create"),
+                ("WeakSet", "create"),
                 ("TypedArray", "Int8Array"),
                 ("TypedArray", "Uint8Array"),
                 ("TypedArray", "Uint8ClampedArray"),

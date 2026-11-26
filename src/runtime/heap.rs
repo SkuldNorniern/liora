@@ -16,7 +16,7 @@ mod bootstrap;
 pub mod buffers;
 pub mod property_map;
 mod callable;
-mod collections;
+pub mod collections;
 mod diagnostics;
 mod execution;
 mod objects;
@@ -39,6 +39,8 @@ pub struct HostAccessor {
 pub struct Heap {
     /// Shared by nested interpreter entries (eval and Function constructors).
     pub(crate) remaining_steps: Option<u64>,
+    /// Most values (objects, arrays, maps, sets) the heap may hold.
+    pub(crate) max_values: Option<usize>,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
@@ -61,8 +63,8 @@ pub struct Heap {
     js_accessors: HashMap<usize, HashMap<String, (Value, Value)>>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
-    maps: Vec<std::collections::HashMap<String, Value>>,
-    sets: Vec<std::collections::HashSet<String>>,
+    maps: Vec<collections::Table>,
+    sets: Vec<collections::Table>,
     dates: Vec<f64>,
     symbols: Vec<Option<String>>,
     symbol_for_registry: HashMap<String, usize>,
@@ -100,6 +102,7 @@ impl Default for Heap {
     fn default() -> Self {
         let mut heap = Self {
             remaining_steps: None,
+            max_values: None,
             interrupt: None,
             objects: Vec::new(),
             host_functions: HashMap::new(),

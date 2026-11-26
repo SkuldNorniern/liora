@@ -2,7 +2,7 @@ mod calls;
 pub mod engine;
 pub mod interpreter;
 pub mod ops;
-mod props;
+pub(crate) mod props;
 mod tiering;
 mod types;
 

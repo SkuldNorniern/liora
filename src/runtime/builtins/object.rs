@@ -256,6 +256,10 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             Some(proto_id) => Value::Object(proto_id),
             None => Value::Null,
         },
+        // Maps and Sets are values without an object of their own: their
+        // prototype is their constructor's.
+        Some(Value::Map(id)) => collection_prototype(heap, if heap.map_table(*id).is_some_and(|t| t.weak) { "WeakMap" } else { "Map" }),
+        Some(Value::Set(id)) => collection_prototype(heap, if heap.set_table(*id).is_some_and(|t| t.weak) { "WeakSet" } else { "Set" }),
         Some(Value::Builtin(id)) if is_typed_array_constructor(*id) => {
             let typed_array_ctor = heap.typed_array_constructor_value();
             if typed_array_ctor == Value::Undefined {
@@ -550,5 +554,15 @@ mod tests {
             &mut heap,
         );
         assert_eq!(result, Value::Bool(false));
+    }
+}
+
+fn collection_prototype(heap: &Heap, constructor: &str) -> Value {
+    match heap.get_global(constructor) {
+        Value::Object(id) => match heap.get_prop(id, "prototype") {
+            Value::Object(proto) => Value::Object(proto),
+            _ => Value::Null,
+        },
+        _ => Value::Null,
     }
 }

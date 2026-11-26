@@ -387,7 +387,7 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
     match obj {
         Value::Object(id) => Ok(heap.object_has_property(*id, &key_str)),
         Value::Array(id) => Ok(heap.array_has_property(*id, &key_str)),
-        Value::Map(id) => Ok(key_str == "size" || heap.map_has(*id, &key_str)),
+        Value::Map(_) => Ok(!matches!(super::props::primitive_map_method(&key_str), Value::Undefined) || key_str == "size"),
         Value::Set(_) => Ok(key_str == "size"),
         Value::Function(idx) => {
             let has_own = heap.function_has_own_property(*idx, &key_str);

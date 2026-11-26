@@ -254,48 +254,25 @@ pub fn prototype_to_string_tag_set(
     Ok(Value::Undefined)
 }
 
+/// A live iterator over a Map: `mode` 0 yields entries, 1 values, 2 keys.
 fn make_map_iterator(ctx: &mut BuiltinContext, map_id: usize, mode: i32) -> Value {
-    let keys: Vec<String> = ctx.heap.map_keys(map_id);
-    let keys_arr = ctx.heap.alloc_array();
-    for k in &keys {
-        ctx.heap.array_push(keys_arr, Value::String(k.clone()));
-    }
     let iter_obj = alloc_iterator_object(ctx);
-    ctx.heap
-        .set_prop(iter_obj, "__iter_map", Value::Map(map_id));
-    ctx.heap
-        .set_prop(iter_obj, "__iter_keys", Value::Array(keys_arr));
+    ctx.heap.set_prop(iter_obj, "__iter_map", Value::Map(map_id));
     ctx.heap.set_prop(iter_obj, "__iter_idx", Value::Int(0));
     ctx.heap.set_prop(iter_obj, "__iter_mode", Value::Int(mode));
     let next_id = super::resolve("Iterator", "mapNext").unwrap();
-    ctx.heap.set_prop(
-        iter_obj,
-        "next",
-        Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false),
-    );
+    ctx.heap.set_prop(iter_obj, "next", Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false));
     Value::Object(iter_obj)
 }
 
+/// A live iterator over a Set, yielding values or `[value, value]` entries.
 fn make_set_iterator_with_mode(ctx: &mut BuiltinContext, set_id: usize, entries: bool) -> Value {
-    let keys: Vec<String> = ctx.heap.set_keys(set_id);
-    let keys_arr = ctx.heap.alloc_array();
-    for k in &keys {
-        ctx.heap.array_push(keys_arr, Value::String(k.clone()));
-    }
     let iter_obj = alloc_iterator_object(ctx);
-    ctx.heap
-        .set_prop(iter_obj, "__iter_set", Value::Set(set_id));
-    ctx.heap
-        .set_prop(iter_obj, "__iter_keys", Value::Array(keys_arr));
+    ctx.heap.set_prop(iter_obj, "__iter_set", Value::Set(set_id));
     ctx.heap.set_prop(iter_obj, "__iter_idx", Value::Int(0));
-    ctx.heap
-        .set_prop(iter_obj, "__iter_entries", Value::Bool(entries));
+    ctx.heap.set_prop(iter_obj, "__iter_entries", Value::Bool(entries));
     let next_id = super::resolve("Iterator", "setNext").unwrap();
-    ctx.heap.set_prop(
-        iter_obj,
-        "next",
-        Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false),
-    );
+    ctx.heap.set_prop(iter_obj, "next", Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false));
     Value::Object(iter_obj)
 }
 
@@ -398,47 +375,8 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             );
             Ok(Value::Object(iter_obj))
         }
-        Value::Map(map_id) => {
-            let keys: Vec<String> = ctx.heap.map_keys(map_id);
-            let keys_arr = ctx.heap.alloc_array();
-            for k in &keys {
-                ctx.heap.array_push(keys_arr, Value::String(k.clone()));
-            }
-            let iter_obj = alloc_iterator_object(ctx);
-            ctx.heap
-                .set_prop(iter_obj, "__iter_map", Value::Map(map_id));
-            ctx.heap
-                .set_prop(iter_obj, "__iter_keys", Value::Array(keys_arr));
-            ctx.heap.set_prop(iter_obj, "__iter_idx", Value::Int(0));
-            ctx.heap.set_prop(iter_obj, "__iter_mode", Value::Int(0)); // 0=entries
-            let next_id = super::resolve("Iterator", "mapNext").unwrap();
-            ctx.heap.set_prop(
-                iter_obj,
-                "next",
-                Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false),
-            );
-            Ok(Value::Object(iter_obj))
-        }
-        Value::Set(set_id) => {
-            let keys: Vec<String> = ctx.heap.set_keys(set_id);
-            let keys_arr = ctx.heap.alloc_array();
-            for k in &keys {
-                ctx.heap.array_push(keys_arr, Value::String(k.clone()));
-            }
-            let iter_obj = alloc_iterator_object(ctx);
-            ctx.heap
-                .set_prop(iter_obj, "__iter_set", Value::Set(set_id));
-            ctx.heap
-                .set_prop(iter_obj, "__iter_keys", Value::Array(keys_arr));
-            ctx.heap.set_prop(iter_obj, "__iter_idx", Value::Int(0));
-            let next_id = super::resolve("Iterator", "setNext").unwrap();
-            ctx.heap.set_prop(
-                iter_obj,
-                "next",
-                Value::BoundBuiltin(next_id, Box::new(Value::Object(iter_obj)), false),
-            );
-            Ok(Value::Object(iter_obj))
-        }
+        Value::Map(map_id) => Ok(make_map_iterator(ctx, map_id, 0)),
+        Value::Set(set_id) => Ok(make_set_iterator_with_mode(ctx, set_id, false)),
         Value::Object(obj_id) => {
             let iterator_method = ctx.heap.get_prop(obj_id, "Symbol.iterator");
             if !matches!(iterator_method, Value::Undefined | Value::Null) {
@@ -520,135 +458,58 @@ pub fn array_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
 }
 
 pub fn map_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let iter_val = args.first().cloned().unwrap_or(Value::Undefined);
-    let obj_id = match iter_val {
-        Value::Object(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad map iterator".to_string(),
-            )));
-        }
-    };
-    let map_val = ctx.heap.get_prop(obj_id, "__iter_map");
-    let keys_val = ctx.heap.get_prop(obj_id, "__iter_keys");
-    let idx_val = ctx.heap.get_prop(obj_id, "__iter_idx");
-    let mode_val = ctx.heap.get_prop(obj_id, "__iter_mode");
-    let map_id = match map_val {
-        Value::Map(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad map iterator state".to_string(),
-            )));
-        }
-    };
-    let keys_arr = match keys_val {
-        Value::Array(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad map iterator state".to_string(),
-            )));
-        }
-    };
-    let idx = match idx_val {
-        Value::Int(i) if i >= 0 => i as usize,
-        _ => 0,
-    };
-    let mode = match mode_val {
-        Value::Int(m) => m,
-        _ => 0,
-    };
-    let len = ctx.heap.array_len(keys_arr);
-    let result_obj = ctx.heap.alloc_object();
-    if idx < len {
-        let key_str = match ctx.heap.get_array_prop(keys_arr, &idx.to_string()) {
-            Value::String(s) => s,
-            _ => {
-                return Err(BuiltinError::Throw(Value::String(
-                    "TypeError: bad map iterator key".to_string(),
-                )));
-            }
-        };
-        let val = ctx.heap.map_get(map_id, &key_str);
-        let value = match mode {
-            0 => {
-                let pair = ctx.heap.alloc_array();
-                ctx.heap.array_push(pair, Value::String(key_str.clone()));
-                ctx.heap.array_push(pair, val);
-                Value::Array(pair)
-            }
-            1 => val,
-            _ => Value::String(key_str),
-        };
-        ctx.heap.set_prop(result_obj, "value", value);
-        ctx.heap.set_prop(result_obj, "done", Value::Bool(false));
-        ctx.heap
-            .set_prop(obj_id, "__iter_idx", Value::Int((idx + 1) as i32));
-    } else {
-        ctx.heap.set_prop(result_obj, "value", Value::Undefined);
-        ctx.heap.set_prop(result_obj, "done", Value::Bool(true));
-    }
-    Ok(Value::Object(result_obj))
+    collection_next(args, ctx, true)
 }
 
 pub fn set_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let iter_val = args.first().cloned().unwrap_or(Value::Undefined);
-    let obj_id = match iter_val {
-        Value::Object(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad set iterator".to_string(),
-            )));
-        }
+    collection_next(args, ctx, false)
+}
+
+/// The next live entry of a Map or Set iterator.
+fn collection_next(args: &[Value], ctx: &mut BuiltinContext, map: bool) -> Result<Value, BuiltinError> {
+    let Some(Value::Object(iterator)) = args.first() else {
+        return Err(BuiltinError::Throw(Value::String("TypeError: bad collection iterator".to_string())));
     };
-    let keys_val = ctx.heap.get_prop(obj_id, "__iter_keys");
-    let idx_val = ctx.heap.get_prop(obj_id, "__iter_idx");
-    let keys_arr = match keys_val {
-        Value::Array(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad set iterator state".to_string(),
-            )));
-        }
-    };
-    let idx = match idx_val {
+    let iterator = *iterator;
+    let position = match ctx.heap.get_prop(iterator, "__iter_idx") {
         Value::Int(i) if i >= 0 => i as usize,
-        _ => 0,
+        Value::Number(n) if n >= 0.0 => n as usize,
+        _ => usize::MAX,
     };
-    let entries = match ctx.heap.get_prop(obj_id, "__iter_entries") {
-        Value::Bool(b) => b,
-        _ => false,
-    };
-    let len = ctx.heap.array_len(keys_arr);
-    let result_obj = ctx.heap.alloc_object();
-    if idx < len {
-        let val = ctx.heap.get_array_prop(keys_arr, &idx.to_string());
-        let val = match &val {
-            Value::String(s) => {
-                if let Ok(n) = s.parse::<i32>() {
-                    Value::Int(n)
-                } else {
-                    val
-                }
-            }
-            v => v.clone(),
-        };
-        let value = if entries {
-            let pair = ctx.heap.alloc_array();
-            ctx.heap.array_push(pair, val.clone());
-            ctx.heap.array_push(pair, val);
-            Value::Array(pair)
-        } else {
-            val
-        };
-        ctx.heap.set_prop(result_obj, "value", value);
-        ctx.heap.set_prop(result_obj, "done", Value::Bool(false));
-        ctx.heap
-            .set_prop(obj_id, "__iter_idx", Value::Int((idx + 1) as i32));
+    let found = if map {
+        match ctx.heap.get_prop(iterator, "__iter_map") {
+            Value::Map(id) => ctx.heap.map_table(id).and_then(|t| t.next_from(position)).map(|(at, k, v)| (at, k.clone(), v.clone())),
+            _ => None,
+        }
     } else {
-        ctx.heap.set_prop(result_obj, "value", Value::Undefined);
-        ctx.heap.set_prop(result_obj, "done", Value::Bool(true));
-    }
-    Ok(Value::Object(result_obj))
+        match ctx.heap.get_prop(iterator, "__iter_set") {
+            Value::Set(id) => ctx.heap.set_table(id).and_then(|t| t.next_from(position)).map(|(at, k, v)| (at, k.clone(), v.clone())),
+            _ => None,
+        }
+    };
+    let Some((at, key, value)) = found else {
+        // Once done, stays done.
+        ctx.heap.set_prop(iterator, "__iter_idx", Value::Number(f64::MAX));
+        return Ok(iterator_result_object(ctx, Value::Undefined, true));
+    };
+    ctx.heap.set_prop(iterator, "__iter_idx", i32::try_from(at + 1).map(Value::Int).unwrap_or(Value::Number((at + 1) as f64)));
+    let pair = |ctx: &mut BuiltinContext, a: Value, b: Value| {
+        let id = ctx.heap.alloc_array();
+        ctx.heap.array_splice(id, vec![a, b]);
+        Value::Array(id)
+    };
+    let result = if map {
+        match ctx.heap.get_prop(iterator, "__iter_mode") {
+            Value::Int(1) => value,
+            Value::Int(2) => key,
+            _ => pair(ctx, key, value),
+        }
+    } else if matches!(ctx.heap.get_prop(iterator, "__iter_entries"), Value::Bool(true)) {
+        pair(ctx, key.clone(), key)
+    } else {
+        key
+    };
+    Ok(iterator_result_object(ctx, result, false))
 }
 
 pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

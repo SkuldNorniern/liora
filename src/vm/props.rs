@@ -321,7 +321,10 @@ pub(crate) fn primitive_map_method(key: &str) -> Value {
         "set" => Value::Builtin(b("Map", "set")),
         "get" => Value::Builtin(b("Map", "get")),
         "has" => Value::Builtin(b("Collection", "has")),
-        "entries" => Value::Builtin(b("Map", "entries")),
+        "delete" => Value::Builtin(b("Map", "delete")),
+        "clear" => Value::Builtin(b("Map", "clear")),
+        "forEach" => Value::Builtin(b("Map", "forEach")),
+        "entries" | "Symbol.iterator" => Value::Builtin(b("Map", "entries")),
         "values" => Value::Builtin(b("Map", "values")),
         "keys" => Value::Builtin(b("Map", "keys")),
         _ => Value::Undefined,
@@ -332,9 +335,11 @@ pub(crate) fn primitive_set_method(key: &str) -> Value {
     match key {
         "add" => Value::Builtin(b("Set", "add")),
         "has" => Value::Builtin(b("Collection", "has")),
+        "delete" => Value::Builtin(b("Set", "delete")),
+        "clear" => Value::Builtin(b("Set", "clear")),
+        "forEach" => Value::Builtin(b("Set", "forEach")),
         "entries" => Value::Builtin(b("Set", "entries")),
-        "values" => Value::Builtin(b("Set", "values")),
-        "keys" => Value::Builtin(b("Set", "keys")),
+        "values" | "keys" | "Symbol.iterator" => Value::Builtin(b("Set", "values")),
         _ => Value::Undefined,
     }
 }

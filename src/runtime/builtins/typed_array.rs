@@ -118,7 +118,7 @@ fn from_source(kind: ElementKind, source: &Value, heap: &mut Heap) -> usize {
 fn source_values(source: &Value, heap: &Heap) -> Vec<Value> {
     match source {
         Value::Array(id) => heap.array_elements(*id).map(|e| e.to_vec()).unwrap_or_default(),
-        Value::Set(id) => heap.set_keys(*id).into_iter().map(Value::String).collect(),
+        Value::Set(id) => heap.set_values(*id),
         Value::Object(id) => match heap.typed_view(*id) {
             Some(view) => elements(heap, view),
             None => {

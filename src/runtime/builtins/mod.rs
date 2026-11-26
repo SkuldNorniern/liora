@@ -7,6 +7,7 @@ mod array;
 mod array_callbacks;
 mod array_generic;
 mod boolean;
+mod collections;
 mod compat;
 mod date;
 mod dollar262;
@@ -21,7 +22,6 @@ mod html_comments;
 pub mod internal;
 mod iterator;
 mod json;
-mod map;
 mod math;
 pub mod native_call;
 mod number;
@@ -32,13 +32,11 @@ mod reflect;
 mod regex_engine;
 mod regexp;
 mod regexp_ops;
-mod set;
 mod string;
 mod stubs;
 mod symbol;
 mod timeout;
 mod typed_array;
-mod weakmap;
 
 use crate::runtime::{Heap, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -279,20 +277,6 @@ pub(crate) fn random_f64() -> f64 {
     (state as f64) / (u64::MAX as f64)
 }
 
-fn collection_has(args: &[Value], heap: &mut Heap) -> Value {
-    let (receiver, value) = match args {
-        [r, v] => (r, v),
-        _ => return Value::Bool(false),
-    };
-    let key = to_prop_key(value);
-    if let Some(id) = receiver.as_map_id() {
-        return Value::Bool(heap.map_has(id, &key));
-    }
-    if let Some(id) = receiver.as_set_id() {
-        return Value::Bool(heap.set_has(id, &key));
-    }
-    Value::Bool(false)
-}
 
 pub fn seed_random(seed: u64) {
     RNG_STATE.store(if seed == 0 { 1 } else { seed }, Ordering::Relaxed);
@@ -1039,22 +1023,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Map",
         name: "create",
-        entry: BuiltinEntry::Normal(map::create),
+        entry: BuiltinEntry::Throwing(collections::map_construct),
     },
     BuiltinDef {
         category: "Map",
         name: "set",
-        entry: BuiltinEntry::Normal(map::set),
+        entry: BuiltinEntry::Throwing(collections::map_set),
     },
     BuiltinDef {
         category: "Map",
         name: "get",
-        entry: BuiltinEntry::Normal(map::get),
+        entry: BuiltinEntry::Throwing(collections::map_get),
     },
     BuiltinDef {
         category: "Map",
         name: "has",
-        entry: BuiltinEntry::Normal(map::has),
+        entry: BuiltinEntry::Throwing(collections::map_has),
     },
     BuiltinDef {
         category: "Map",
@@ -1075,22 +1059,17 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Set",
         name: "create",
-        entry: BuiltinEntry::Normal(set::create),
+        entry: BuiltinEntry::Throwing(collections::set_construct),
     },
     BuiltinDef {
         category: "Set",
         name: "add",
-        entry: BuiltinEntry::Normal(set::add),
+        entry: BuiltinEntry::Throwing(collections::set_add),
     },
     BuiltinDef {
         category: "Set",
         name: "has",
-        entry: BuiltinEntry::Normal(set::has),
-    },
-    BuiltinDef {
-        category: "Set",
-        name: "size",
-        entry: BuiltinEntry::Normal(set::size),
+        entry: BuiltinEntry::Throwing(collections::set_has),
     },
     BuiltinDef {
         category: "Set",
@@ -1110,7 +1089,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "WeakMap",
         name: "create",
-        entry: BuiltinEntry::Normal(weakmap::create),
+        entry: BuiltinEntry::Throwing(collections::weak_map_construct),
     },
     BuiltinDef {
         category: "Proxy",
@@ -1151,7 +1130,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Collection",
         name: "has",
-        entry: BuiltinEntry::Normal(collection_has),
+        entry: BuiltinEntry::Throwing(collections::collection_has),
     },
     // String annex B HTML (small, strike, sub, sup) 0xB1..0xB4
     BuiltinDef {
@@ -1864,6 +1843,51 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "TypedArray",
         name: "isView",
         entry: BuiltinEntry::Normal(typed_array::array_buffer_is_view),
+    },
+    BuiltinDef {
+        category: "Map",
+        name: "delete",
+        entry: BuiltinEntry::Throwing(collections::map_delete),
+    },
+    BuiltinDef {
+        category: "Map",
+        name: "clear",
+        entry: BuiltinEntry::Throwing(collections::map_clear),
+    },
+    BuiltinDef {
+        category: "Map",
+        name: "forEach",
+        entry: BuiltinEntry::Throwing(collections::map_for_each),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "delete",
+        entry: BuiltinEntry::Throwing(collections::set_delete),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "clear",
+        entry: BuiltinEntry::Throwing(collections::set_clear),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "forEach",
+        entry: BuiltinEntry::Throwing(collections::set_for_each),
+    },
+    BuiltinDef {
+        category: "WeakSet",
+        name: "create",
+        entry: BuiltinEntry::Throwing(collections::weak_set_construct),
+    },
+    BuiltinDef {
+        category: "Array",
+        name: "appendOne",
+        entry: BuiltinEntry::Normal(array_callbacks::append_one),
+    },
+    BuiltinDef {
+        category: "Array",
+        name: "appendSpread",
+        entry: BuiltinEntry::Throwing(array_callbacks::append_spread),
     },
 ];
 

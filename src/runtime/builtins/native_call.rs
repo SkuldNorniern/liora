@@ -190,3 +190,105 @@ pub fn to_property_key(value: Value, heap: &mut Heap, then: Box<dyn FnOnce(Strin
         then(key, heap)
     }))
 }
+
+/// Walks any iterable (`for...of` semantics): arrays, strings, Maps, Sets
+/// and typed arrays directly; other objects through `[Symbol.iterator]()`
+/// and `next()`, which may be script. `each` sees every value and may
+/// throw; `finish` makes the result once the iterable is done.
+pub fn for_each_value(
+    iterable: Value,
+    heap: &mut Heap,
+    each: Rc<dyn Fn(&mut Heap, Value) -> Result<(), Value>>,
+    finish: Rc<dyn Fn(&mut Heap) -> Value>,
+) -> NativeStep {
+    let direct: Option<Vec<Value>> = match &iterable {
+        Value::Array(id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
+        Value::String(text) => Some(text.chars().map(|c| Value::String(c.to_string())).collect()),
+        Value::Set(id) => Some(heap.set_values(*id)),
+        Value::Map(id) => Some(
+            heap.map_table(*id)
+                .map(|table| table.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(k, v)| {
+                    let pair = heap.alloc_array();
+                    heap.array_splice(pair, vec![k, v]);
+                    Value::Array(pair)
+                })
+                .collect(),
+        ),
+        Value::Object(id) => heap
+            .typed_view(*id)
+            .map(|view| (0..view.length).map(|i| heap.typed_get(view, i)).collect()),
+        _ => None,
+    };
+    if let Some(values) = direct {
+        for value in values {
+            if let Err(thrown) = each(heap, value) {
+                return NativeStep::Throw(thrown);
+            }
+        }
+        return NativeStep::Done(finish(heap));
+    }
+    let method = match &iterable {
+        Value::Object(id) => heap.get_prop(*id, "Symbol.iterator"),
+        Value::Generator(_) => {
+            return iterate_steps(iterable, heap, each, finish);
+        }
+        _ => Value::Undefined,
+    };
+    if !super::is_callable_value(&method, heap) {
+        return NativeStep::Throw(super::error::type_error(&[Value::String("object is not iterable".to_string())], heap));
+    }
+    NativeStep::Call {
+        callee: method,
+        this_arg: iterable,
+        args: Vec::new(),
+        then: Box::new(move |iterator, heap| iterate_steps(iterator, heap, each, finish)),
+    }
+}
+
+fn iterate_steps(
+    iterator: Value,
+    heap: &mut Heap,
+    each: Rc<dyn Fn(&mut Heap, Value) -> Result<(), Value>>,
+    finish: Rc<dyn Fn(&mut Heap) -> Value>,
+) -> NativeStep {
+    let next = crate::vm::props::resolve_get_prop(&iterator, "next", None, heap);
+    if !super::is_callable_value(&next, heap) {
+        return NativeStep::Throw(super::error::type_error(&[Value::String("iterator.next is not a function".to_string())], heap));
+    }
+    NativeStep::Call {
+        callee: next,
+        this_arg: iterator.clone(),
+        args: Vec::new(),
+        then: Box::new(move |result, heap| {
+            let Value::Object(result_id) = result else {
+                return NativeStep::Throw(super::error::type_error(&[Value::String("iterator result is not an object".to_string())], heap));
+            };
+            if super::is_truthy(&heap.get_prop(result_id, "done")) {
+                return NativeStep::Done(finish(heap));
+            }
+            let value = heap.get_prop(result_id, "value");
+            if let Err(thrown) = each(heap, value) {
+                return close_iterator(iterator, thrown, heap);
+            }
+            iterate_steps(iterator, heap, each, finish)
+        }),
+    }
+}
+
+/// `IteratorClose` after an abrupt completion: call `iterator.return()` if
+/// it has one, then throw the original error whatever `return` did.
+fn close_iterator(iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
+    let close = crate::vm::props::resolve_get_prop(&iterator, "return", None, heap);
+    if !super::is_callable_value(&close, heap) {
+        return NativeStep::Throw(thrown);
+    }
+    NativeStep::Call {
+        callee: close,
+        this_arg: iterator,
+        args: Vec::new(),
+        then: Box::new(move |_, _| NativeStep::Throw(thrown)),
+    }
+}
