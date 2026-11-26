@@ -441,12 +441,26 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         }
         Value::Object(obj_id) => {
             let iterator_method = ctx.heap.get_prop(obj_id, "Symbol.iterator");
-            if !matches!(iterator_method, Value::Undefined | Value::Null)
-                && !super::is_callable_value(&iterator_method, ctx.heap)
-            {
-                return Err(BuiltinError::Throw(Value::String(
-                    "TypeError: object is not iterable".to_string(),
-                )));
+            if !matches!(iterator_method, Value::Undefined | Value::Null) {
+                if !super::is_callable_value(&iterator_method, ctx.heap) {
+                    return Err(BuiltinError::Throw(Value::String(
+                        "TypeError: object is not iterable".to_string(),
+                    )));
+                }
+                // `GetIterator`: call `obj[Symbol.iterator]()`; it must return an object.
+                let step = super::native_call::NativeStep::Call {
+                    callee: iterator_method,
+                    this_arg: Value::Object(obj_id),
+                    args: Vec::new(),
+                    then: Box::new(|iterator, heap| match iterator {
+                        Value::Object(_) | Value::Generator(_) => super::native_call::NativeStep::Done(iterator),
+                        _ => super::native_call::NativeStep::Throw(super::error::type_error(
+                            &[Value::String("Result of the Symbol.iterator method is not an object".to_string())],
+                            heap,
+                        )),
+                    }),
+                };
+                return super::native_call::run(step, ctx.heap);
             }
             let next_method = ctx.heap.get_prop(obj_id, "next");
             if !super::is_callable_value(&next_method, ctx.heap) {
