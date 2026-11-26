@@ -1758,6 +1758,29 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
             let mut preallocated_block_functions: Vec<(&FunctionDeclStmt, u32, Option<usize>)> =
                 Vec::new();
 
+            // The block's lexical bindings exist before its hoisted functions
+            // are compiled, so those functions can close over them.
+            let mut lexical_names = Vec::new();
+            for statement in &b.body {
+                match statement {
+                    Statement::LetDecl(LetDeclStmt { declarations, .. })
+                    | Statement::ConstDecl(ConstDeclStmt { declarations, .. }) => {
+                        for declaration in declarations {
+                            collect_hoisted_var_names_from_binding(&declaration.binding, &mut lexical_names);
+                        }
+                    }
+                    Statement::ClassDecl(class) => lexical_names.push(class.name.clone()),
+                    _ => {}
+                }
+            }
+            for name in lexical_names {
+                let _ = ctx.locals.entry(name).or_insert_with(|| {
+                    let slot = ctx.next_slot;
+                    ctx.next_slot += 1;
+                    slot
+                });
+            }
+
             for statement in &b.body {
                 if let Statement::FunctionDecl(nested_function) = statement {
                     let mut placeholder_index = None;
