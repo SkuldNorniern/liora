@@ -28,6 +28,8 @@ pub struct BytecodeChunk {
     pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
     /// Strict mode code: failed assignments and deletions throw.
     pub is_strict: bool,
+    /// The function's `length`.
+    pub length: u32,
 }
 
 impl BytecodeChunk {
@@ -141,6 +143,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert_eq!(chunk.constants.len(), 1);
     }

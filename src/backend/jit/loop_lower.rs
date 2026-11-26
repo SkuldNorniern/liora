@@ -253,6 +253,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }
@@ -274,6 +275,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }

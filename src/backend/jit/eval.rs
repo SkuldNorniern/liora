@@ -797,6 +797,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         }
     }
 
@@ -832,6 +833,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert!(!is_self_contained_int_loop(&chunk));
     }
@@ -895,6 +897,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = execute_int_loop(&chunk, &[]);
         assert_eq!(result, Some(45));
@@ -924,6 +927,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert!(supports_eval_subset(&chunk));
         let result = execute_int_loop(&chunk, &[]);
@@ -947,6 +951,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         assert!(supports_eval_subset(&chunk));
     }

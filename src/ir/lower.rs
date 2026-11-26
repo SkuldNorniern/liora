@@ -651,6 +651,7 @@ fn compile_init_block(
         exception_regions: ctx.exception_regions,
         is_generator: false,
         is_async: false,
+        length: 0,
     };
     Ok((init_hir, Vec::new()))
 }
@@ -817,6 +818,7 @@ fn hir_placeholder() -> HirFunction {
         exception_regions: vec![],
         is_generator: false,
         is_async: false,
+        length: 0,
     }
 }
 
@@ -933,6 +935,20 @@ fn loop_head_lexical_names(stmt: &Statement) -> Vec<String> {
         _ => {}
     }
     names
+}
+
+/// `ExpectedArgumentCount`: the parameters before the first one with a
+/// default value or a rest parameter.
+fn expected_argument_count(params: &[Param]) -> u32 {
+    params
+        .iter()
+        .take_while(|param| {
+            !matches!(
+                param,
+                Param::Default(..) | Param::Rest(_) | Param::RestPattern(_) | Param::ObjectPatternDefault(..) | Param::ArrayPatternDefault(..)
+            )
+        })
+        .count() as u32
 }
 
 /// Tells a direct `eval` here which slot names its source names mean.
@@ -1900,6 +1916,7 @@ fn compile_function(
         exception_regions: ctx.exception_regions,
         is_generator: f.is_generator,
         is_async: f.is_async,
+        length: expected_argument_count(&f.params),
     })
 }
 
@@ -4058,6 +4075,7 @@ fn compile_function_expr_to_hir(
         exception_regions: ctx.exception_regions,
         is_generator: fe.is_generator,
         is_async: fe.is_async,
+        length: expected_argument_count(&fe.params),
     })
 }
 

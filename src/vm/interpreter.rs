@@ -1126,6 +1126,7 @@ pub fn interpret_program_with_heap_and_entry(
             }
         }
     }
+    heap.static_function_lengths = program.chunks.iter().map(|chunk| chunk.length).collect();
     let mut state = RunState {
         stack,
         frames: vec![Frame {
@@ -4263,6 +4264,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let program = Program {
             chunks: vec![chunk],
@@ -4319,6 +4321,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(Value::Int(42)) = result {
@@ -4351,6 +4354,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4405,6 +4409,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4451,6 +4456,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4491,6 +4497,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4542,6 +4549,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -4568,6 +4576,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
@@ -4590,6 +4599,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));

@@ -41,6 +41,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit.try_compile(0, &chunk).expect("compile");
@@ -64,6 +65,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit.try_compile(0, &chunk).expect("compile");
@@ -87,6 +89,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit.try_compile(0, &chunk).expect("compile");
@@ -110,6 +113,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let first_result = jit.try_compile(0, &chunk).expect("compile first time");
@@ -137,6 +141,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let first_result = jit.try_compile(0, &chunk).expect("compile first time");
@@ -164,6 +169,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         assert_eq!(jit.try_compile(0, &div_chunk).expect("compile"), Some(7));
@@ -183,6 +189,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit2 = JitSession::new();
         assert_eq!(jit2.try_compile(0, &mod_chunk).expect("compile"), Some(2));
@@ -205,6 +212,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         assert_eq!(jit.try_compile(0, &chunk).expect("compile"), Some(1024));
@@ -227,6 +235,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit.try_compile(0, &chunk).expect("compile");
@@ -252,6 +261,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit
@@ -287,6 +297,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            length: 0,
         };
         let mut jit = JitSession::new();
         let result = jit

@@ -407,6 +407,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             positions,
             eval_scopes,
             is_strict: func.is_strict,
+            length: func.length,
         },
     }
 }
@@ -473,6 +474,7 @@ mod tests {
             exception_regions: vec![],
             is_generator: false,
             is_async: false,
+            length: 0,
         };
         let cf = hir_to_bytecode(&func);
         assert_eq!(cf.chunk.constants.len(), 1);
@@ -509,6 +511,7 @@ mod tests {
             exception_regions: vec![],
             is_generator: false,
             is_async: false,
+            length: 0,
         };
 
         let cf = hir_to_bytecode(&func);
@@ -564,6 +567,7 @@ mod tests {
             exception_regions: vec![],
             is_generator: false,
             is_async: false,
+            length: 0,
         };
 
         let cf = hir_to_bytecode(&func);

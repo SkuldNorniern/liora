@@ -23,6 +23,8 @@ pub struct HirFunction {
     pub exception_regions: Vec<ExceptionRegion>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// `length`: the parameters before the first default or rest.
+    pub length: u32,
 }
 
 pub type HirBlockId = u32;
@@ -340,6 +342,7 @@ mod tests {
             exception_regions: vec![],
             is_generator: false,
             is_async: false,
+            length: 0,
         };
         assert_eq!(func.blocks.len(), 1);
     }

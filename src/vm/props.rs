@@ -156,6 +156,8 @@ pub(crate) fn resolve_get_prop(
             let own = heap.get_function_prop(*i, key);
             if own != Value::Undefined {
                 own
+            } else if key == "length" {
+                heap.static_function_lengths.get(*i).map(|n| Value::Int(*n as i32)).unwrap_or(Value::Int(0))
             } else {
                 function_prototype_prop(key)
             }
@@ -164,6 +166,8 @@ pub(crate) fn resolve_get_prop(
             let own = heap.get_dynamic_function_prop(*dyn_idx, key);
             if own != Value::Undefined {
                 own
+            } else if key == "length" {
+                heap.dynamic_chunks.get(*dyn_idx).map(|c| Value::Int(c.length as i32)).unwrap_or(Value::Int(0))
             } else {
                 function_prototype_prop(key)
             }

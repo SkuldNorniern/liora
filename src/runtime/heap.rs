@@ -66,6 +66,8 @@ pub struct Heap {
     /// Accessor attributes (enumerable, configurable) where they differ from
     /// an object literal's (both).
     accessor_attrs: HashMap<usize, HashMap<String, u8>>,
+    /// `length` of each of the running program's functions, by index.
+    pub(crate) static_function_lengths: Vec<u32>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
     maps: Vec<collections::Table>,
@@ -123,6 +125,7 @@ impl Default for Heap {
             object_prototype_id: None,
             js_accessors: HashMap::new(),
             accessor_attrs: HashMap::new(),
+            static_function_lengths: Vec::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
             maps: Vec::new(),
