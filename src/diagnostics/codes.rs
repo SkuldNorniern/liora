@@ -72,6 +72,8 @@ pub enum ErrorCode {
     RunCancelled,
     /// Host instruction budget exhausted
     RunStepLimitExceeded,
+    /// Host heap budget exhausted
+    RunOutOfMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,6 +127,7 @@ impl ErrorCode {
             | Self::RunInvalidJumpTarget
             | Self::RunInfiniteLoopDetected
             | Self::RunStepLimitExceeded
+            | Self::RunOutOfMemory
             | Self::RunCancelled => ErrorCategory::Runtime,
         }
     }
@@ -163,6 +166,7 @@ impl ErrorCode {
             Self::RunInfiniteLoopDetected => "JSINA-RUN-007",
             Self::RunCancelled => "JSINA-RUN-008",
             Self::RunStepLimitExceeded => "JSINA-RUN-010",
+            Self::RunOutOfMemory => "JSINA-RUN-011",
             Self::RunInvalidJumpTarget => "JSINA-RUN-009",
         }
     }

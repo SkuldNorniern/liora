@@ -330,6 +330,10 @@ pub fn vm_error_to_diagnostic(e: &VmError) -> Diagnostic {
         .with_cause("cycle detection found the same execution state repeated")
         .with_help("add a terminating condition or break to the loop"),
 
+        VmError::OutOfMemory => Diagnostic::error(ErrorCode::RunOutOfMemory, "heap limit exceeded", None)
+            .with_cause("the script allocated more values than the host allows")
+            .with_help("reduce allocation, or raise the host's heap limit"),
+
         VmError::StepLimitExceeded => Diagnostic::error(
             ErrorCode::RunStepLimitExceeded,
             "instruction limit exceeded",

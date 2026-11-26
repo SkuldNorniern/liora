@@ -33,6 +33,17 @@ impl Heap {
         self.global_object_id
     }
 
+    /// Values allocated so far: objects, arrays, maps and sets.
+    pub fn allocated_values(&self) -> usize {
+        self.objects.len() + self.arrays.len() + self.maps.len() + self.sets.len()
+    }
+
+    /// Whether the heap passed its limit.
+    #[inline]
+    pub fn over_limit(&self) -> bool {
+        self.max_values.is_some_and(|max| self.allocated_values() > max)
+    }
+
     /// An ordinary object, inheriting `Object.prototype` (once it exists).
     pub fn alloc_object(&mut self) -> usize {
         self.alloc_object_with_prototype(self.object_prototype_id)

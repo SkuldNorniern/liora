@@ -540,6 +540,10 @@ fn setup_dynamic_function_locals(
 }
 
 const CHECK_INTERVAL_MASK: u32 = CHECK_INTERVAL - 1;
+/// Nested calls a script may make before `RangeError`.
+const MAX_CALL_DEPTH: usize = 10_000;
+/// Heap values one test262 test may allocate.
+const TEST262_MAX_VALUES: usize = 1_000_000;
 const PROMISE_CHAIN_SENTINEL: usize = usize::MAX;
 
 pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
@@ -860,6 +864,8 @@ fn interpret_program_with_trace_and_limit(
     heap.remaining_steps = step_limit;
     if test262_mode {
         heap.init_test262_globals();
+        // A runaway test fails instead of exhausting the machine.
+        heap.max_values = Some(TEST262_MAX_VALUES);
     }
     if compat_mode {
         heap.init_compat_globals();
@@ -1141,6 +1147,17 @@ pub fn interpret_program_with_heap_and_entry(
         if let Some(top) = state.frames.last() {
             let now = (state.frames.len(), top.id);
             if active != Some(now) {
+                if now.0 > MAX_CALL_DEPTH {
+                    // Unbounded recursion: a catchable RangeError, as engines throw.
+                    let (index, dynamic, pc) = (top.chunk_index, top.is_dynamic, top.pc);
+                    let chunk = resolve_active_chunk(program, &state, index, dynamic)?;
+                    let thrown = create_native_error(heap, "RangeError", "Maximum call stack size exceeded".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk.as_chunk(), pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    active = None;
+                    continue;
+                }
                 switch_frames(&mut state, heap, active, now);
                 active = Some(now);
             }
@@ -1177,6 +1194,9 @@ pub fn interpret_program_with_heap_and_entry(
                 || heap.interrupt.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed))
             {
                 return Err(VmError::Cancelled);
+            }
+            if heap.over_limit() {
+                return Err(VmError::OutOfMemory);
             }
             if enable_infinite_loop_detection {
                 let h = hash_execution_state(

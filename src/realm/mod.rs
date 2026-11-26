@@ -48,6 +48,12 @@ impl Realm {
     /// Budget for each script's bytecode execution, including nested eval.
     /// Parsing and native builtin work are outside this instruction count.
     /// `None` preserves unrestricted execution for standalone embedders.
+    /// Most values (objects, arrays, maps, sets) scripts may allocate in
+    /// this realm; past it they stop with an out-of-memory error.
+    pub fn set_heap_limit(&mut self, limit: Option<usize>) {
+        self.heap.max_values = limit;
+    }
+
     pub fn set_instruction_limit(&mut self, limit: Option<u64>) {
         self.instruction_limit = limit;
     }

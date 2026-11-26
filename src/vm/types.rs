@@ -40,6 +40,8 @@ pub enum VmError {
     StepLimitExceeded,
     InfiniteLoopDetected,
     Cancelled,
+    /// The heap grew past the host's limit (there is no collector yet).
+    OutOfMemory,
 }
 
 impl std::fmt::Display for VmError {
@@ -69,6 +71,7 @@ impl std::fmt::Display for VmError {
             Self::StepLimitExceeded => write!(f, "instruction limit exceeded"),
             Self::InfiniteLoopDetected => write!(f, "infinite loop detected"),
             Self::Cancelled => write!(f, "execution cancelled (timeout)"),
+            Self::OutOfMemory => write!(f, "heap limit exceeded"),
         }
     }
 }
