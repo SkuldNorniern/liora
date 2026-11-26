@@ -1384,11 +1384,17 @@ impl Parser {
             }));
         }
 
-        if parts.len() == 1 {
+        // Each substitution becomes a string: fold everything onto a string,
+        // starting with an empty one unless the template opens with text.
+        let starts_with_text = matches!(&parts[0], Expression::Literal(LiteralExpr { value: LiteralValue::String(_), .. }));
+        if parts.len() == 1 && starts_with_text {
             return Ok(parts.remove(0));
         }
-
-        let mut result = parts.remove(0);
+        let mut result = if starts_with_text {
+            parts.remove(0)
+        } else {
+            Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(String::new()) })
+        };
         for part in parts {
             result = Expression::Binary(BinaryExpr {
                 id: self.next_id(),
