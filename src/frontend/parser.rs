@@ -486,6 +486,205 @@ impl Parser {
         Ok(Script { id, span, body })
     }
 
+    /// Parses an ES module: strict code where `await` is reserved and
+    /// top-level `await` is allowed, with import and export declarations.
+    pub fn parse_module(&mut self) -> Result<Module, ParseError> {
+        let start_span = self.current().map(|t| t.span).unwrap_or(Span::point(crate::diagnostics::Position::start()));
+        self.async_depth += 1;
+        let mut items = Vec::new();
+        while !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Eof) | None) {
+            let token_type = self.current().map(|t| t.token_type.clone());
+            let item = match token_type {
+                // `import(` and `import.meta` are expressions.
+                Some(TokenType::Import) if !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Dot)) => {
+                    ModuleItem::Import(self.parse_import_declaration()?)
+                }
+                Some(TokenType::Export) => ModuleItem::Export(self.parse_export_declaration()?),
+                _ => ModuleItem::Statement(self.parse_statement()?),
+            };
+            items.push(item);
+        }
+        self.async_depth -= 1;
+        let end_span = self.current().map(|t| t.span).unwrap_or(start_span);
+        Ok(Module { span: start_span.merge(end_span), items })
+    }
+
+    fn is_contextual(&self, word: &str) -> bool {
+        self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == word)
+    }
+
+    fn expect_contextual(&mut self, word: &str) -> Result<(), ParseError> {
+        if self.is_contextual(word) {
+            self.advance();
+            return Ok(());
+        }
+        Err(ParseError {
+            code: ErrorCode::ParseUnexpectedToken,
+            message: format!("expected '{word}'"),
+            span: self.current().map(|t| t.span),
+        })
+    }
+
+    fn parse_module_specifier(&mut self) -> Result<String, ParseError> {
+        let token = self.expect(TokenType::String)?;
+        let s = token.lexeme.as_str();
+        let raw = s
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .unwrap_or(s);
+        Ok(process_string_escapes(raw))
+    }
+
+    /// An exported or imported name: an identifier, a keyword or a string.
+    fn parse_module_export_name(&mut self) -> Result<String, ParseError> {
+        if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
+            return self.parse_module_specifier();
+        }
+        Ok(self.expect_property_name()?.lexeme)
+    }
+
+    /// `with { type: "json" }` after a module specifier, which is skipped.
+    fn skip_import_attributes(&mut self) -> Result<(), ParseError> {
+        if self.optional(TokenType::With) || self.is_contextual("assert") {
+            if self.is_contextual("assert") {
+                self.advance();
+            }
+            self.expect(TokenType::LeftBrace)?;
+            let mut depth = 1;
+            while depth > 0 {
+                match self.current().map(|t| &t.token_type) {
+                    Some(TokenType::LeftBrace) => depth += 1,
+                    Some(TokenType::RightBrace) => depth -= 1,
+                    Some(TokenType::Eof) | None => break,
+                    _ => {}
+                }
+                self.advance();
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
+        let start = self.expect(TokenType::Import)?.span;
+        let mut decl = ImportDecl { span: start, specifier: String::new(), default: None, namespace: None, named: Vec::new() };
+        if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
+            decl.specifier = self.parse_module_specifier()?;
+        } else {
+            if !matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace) | Some(TokenType::Multiply)) {
+                decl.default = Some(self.expect_binding_identifier()?.0);
+                if !self.optional(TokenType::Comma) {
+                    self.expect_contextual("from")?;
+                    decl.specifier = self.parse_module_specifier()?;
+                    self.skip_import_attributes()?;
+                    self.end_statement()?;
+                    return Ok(decl);
+                }
+            }
+            if self.optional(TokenType::Multiply) {
+                self.expect_contextual("as")?;
+                decl.namespace = Some(self.expect_binding_identifier()?.0);
+            } else {
+                self.expect(TokenType::LeftBrace)?;
+                while !self.optional(TokenType::RightBrace) {
+                    let imported = self.parse_module_export_name()?;
+                    let local = if self.is_contextual("as") {
+                        self.advance();
+                        self.expect_binding_identifier()?.0
+                    } else {
+                        imported.clone()
+                    };
+                    decl.named.push((imported, local));
+                    if !self.optional(TokenType::Comma) {
+                        self.expect(TokenType::RightBrace)?;
+                        break;
+                    }
+                }
+            }
+            self.expect_contextual("from")?;
+            decl.specifier = self.parse_module_specifier()?;
+        }
+        self.skip_import_attributes()?;
+        self.end_statement()?;
+        Ok(decl)
+    }
+
+    fn parse_export_declaration(&mut self) -> Result<ExportDecl, ParseError> {
+        self.expect(TokenType::Export)?;
+        let token_type = self.current().map(|t| t.token_type.clone());
+        match token_type {
+            Some(TokenType::Multiply) => {
+                self.advance();
+                let alias = if self.is_contextual("as") {
+                    self.advance();
+                    Some(self.parse_module_export_name()?)
+                } else {
+                    None
+                };
+                self.expect_contextual("from")?;
+                let from = self.parse_module_specifier()?;
+                self.skip_import_attributes()?;
+                self.end_statement()?;
+                Ok(ExportDecl::All { from, alias })
+            }
+            Some(TokenType::LeftBrace) => {
+                self.advance();
+                let mut specifiers = Vec::new();
+                while !self.optional(TokenType::RightBrace) {
+                    let local = self.parse_module_export_name()?;
+                    let exported = if self.is_contextual("as") {
+                        self.advance();
+                        self.parse_module_export_name()?
+                    } else {
+                        local.clone()
+                    };
+                    specifiers.push((local, exported));
+                    if !self.optional(TokenType::Comma) {
+                        self.expect(TokenType::RightBrace)?;
+                        break;
+                    }
+                }
+                let from = if self.is_contextual("from") {
+                    self.advance();
+                    let from = self.parse_module_specifier()?;
+                    self.skip_import_attributes()?;
+                    Some(from)
+                } else {
+                    None
+                };
+                self.end_statement()?;
+                Ok(ExportDecl::Named { specifiers, from })
+            }
+            Some(TokenType::Default) => {
+                self.advance();
+                let named_follows = |p: &Self, offset: usize| {
+                    p.tokens.get(p.pos + offset).is_some_and(|t| t.token_type == TokenType::Identifier)
+                };
+                match self.current().map(|t| t.token_type.clone()) {
+                    Some(TokenType::Function) if named_follows(self, 1) || (self.peek() == Some(&TokenType::Multiply) && named_follows(self, 2)) => {
+                        Ok(ExportDecl::DefaultDeclaration(self.parse_statement()?))
+                    }
+                    Some(TokenType::Async)
+                        if self.peek() == Some(&TokenType::Function)
+                            && (named_follows(self, 2) || (self.tokens.get(self.pos + 2).is_some_and(|t| t.token_type == TokenType::Multiply) && named_follows(self, 3))) =>
+                    {
+                        Ok(ExportDecl::DefaultDeclaration(self.parse_statement()?))
+                    }
+                    Some(TokenType::Class) if named_follows(self, 1) && !matches!(self.tokens.get(self.pos + 1).map(|t| t.lexeme.as_str()), Some("extends")) => {
+                        Ok(ExportDecl::DefaultDeclaration(self.parse_statement()?))
+                    }
+                    _ => {
+                        let mut expression = self.parse_expression_no_comma()?;
+                        name_anonymous_function(&mut expression, "default");
+                        self.end_statement()?;
+                        Ok(ExportDecl::Default(expression))
+                    }
+                }
+            }
+            _ => Ok(ExportDecl::Declaration(self.parse_statement()?)),
+        }
+    }
+
     fn parse_statement(&mut self) -> Result<Statement, ParseError> {
         self.check_recursion()?;
         let stmt = self.parse_statement_inner()?;

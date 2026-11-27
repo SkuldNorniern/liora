@@ -10,6 +10,46 @@ pub struct Script {
     pub body: Vec<Statement>,
 }
 
+/// An ES module: statements with import and export declarations between them.
+#[derive(Debug, Clone)]
+pub struct Module {
+    pub span: Span,
+    pub items: Vec<ModuleItem>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ModuleItem {
+    Statement(Statement),
+    Import(ImportDecl),
+    Export(ExportDecl),
+}
+
+/// `import d, { a as b } from "x"`, `import * as ns from "x"`, `import "x"`.
+#[derive(Debug, Clone)]
+pub struct ImportDecl {
+    pub span: Span,
+    pub specifier: String,
+    pub default: Option<String>,
+    pub namespace: Option<String>,
+    /// (imported name, local name).
+    pub named: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExportDecl {
+    /// `export var|let|const|function|class ...`.
+    Declaration(Statement),
+    /// `export default function f() {}` / `export default class C {}`:
+    /// the declaration's own name is the local binding.
+    DefaultDeclaration(Statement),
+    /// `export default <expression>`.
+    Default(Expression),
+    /// `export { a as b }`, or re-exported `from` another module.
+    Named { specifiers: Vec<(String, String)>, from: Option<String> },
+    /// `export * from "x"` or `export * as ns from "x"`.
+    All { from: String, alias: Option<String> },
+}
+
 #[derive(Debug, Clone)]
 pub enum Statement {
     Block(BlockStmt),
