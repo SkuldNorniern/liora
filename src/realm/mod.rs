@@ -7,6 +7,7 @@
 //! (see [`global_code`]).
 
 mod global_code;
+pub mod module;
 
 use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
 use crate::frontend::ast::Statement;
@@ -17,12 +18,15 @@ use crate::runtime::{Heap, Value};
 use crate::vm::{Completion, Program, interpret_program_with_heap};
 
 pub use global_code::GlobalCode;
+pub use module::ModuleSource;
 
 pub struct Realm {
     heap: Heap,
     instruction_limit: Option<u64>,
     /// Every script's functions; indices stay valid for the realm's life.
     program: Program,
+    /// URLs of the modules already linked in this realm.
+    modules: std::collections::HashSet<String>,
 }
 
 impl Default for Realm {
@@ -42,6 +46,7 @@ impl Realm {
                 init_entry: None,
                 global_funcs: Vec::new(),
             },
+            modules: std::collections::HashSet::new(),
         }
     }
 
@@ -94,8 +99,100 @@ impl Realm {
         if self.heap.interrupt.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
             return Err(crate::vm::VmError::Cancelled.into());
         }
+        self.run_script_spliced(host, source, |_| Ok(()))
+    }
+
+    /// The module specifiers `source` requests, in order, so the embedder
+    /// can fetch them before [`Realm::run_modules`].
+    pub fn module_requests(source: &str) -> Result<Vec<String>, DriverError> {
+        let parsed = crate::frontend::Parser::new(source)
+            .parse_module()
+            .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
+        Ok(module::requests(&parsed))
+    }
+
+    /// Whether the module at `url` has been linked in this realm already.
+    pub fn has_module(&self, url: &str) -> bool {
+        self.modules.contains(url)
+    }
+
+    /// Links and evaluates the module graph rooted at `entry`. `modules`
+    /// holds every module of the graph not yet in this realm, with each
+    /// specifier's resolved URL. Dependencies run first, each module once.
+    pub fn run_modules<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        entry: &str,
+        modules: &[ModuleSource],
+    ) -> Result<(), DriverError> {
+        if self.modules.is_empty() {
+            self.run_script(host, module::HELPERS)?;
+        }
+        let by_url: std::collections::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
+        // Post-order over modules this realm has not linked yet.
+        let mut order: Vec<&ModuleSource> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        fn visit<'a>(
+            url: &str,
+            by_url: &std::collections::HashMap<&str, &'a ModuleSource>,
+            linked: &std::collections::HashSet<String>,
+            seen: &mut std::collections::HashSet<String>,
+            order: &mut Vec<&'a ModuleSource>,
+        ) -> Result<(), DriverError> {
+            if linked.contains(url) || !seen.insert(url.to_string()) {
+                return Ok(());
+            }
+            let Some(module) = by_url.get(url) else {
+                return Err(module_error(format!("module '{url}' was not loaded")));
+            };
+            for specifier in Realm::module_requests(&module.source)? {
+                let resolved = module
+                    .resolved
+                    .get(&specifier)
+                    .ok_or_else(|| module_error(format!("cannot resolve '{specifier}' from '{url}'")))?;
+                visit(resolved, by_url, linked, seen, order)?;
+            }
+            order.push(module);
+            Ok(())
+        }
+        visit(entry, &by_url, &self.modules, &mut seen, &mut order)?;
+        if order.is_empty() {
+            return Ok(());
+        }
+
+        let mut functions = Vec::new();
+        let mut plan = Vec::new();
+        for module in &order {
+            let parsed = crate::frontend::Parser::new(&module.source)
+                .parse_module()
+                .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
+            check_module_early_errors(&parsed, &module.source)?;
+            let requests = module::requests(&parsed);
+            let (function, is_async) = module::wrap(parsed).map_err(module_error)?;
+            functions.push(Some(function));
+            plan.push((*module, requests, is_async));
+        }
+        let script = module::graph_script(&plan);
+        for module in &order {
+            self.modules.insert(module.url.clone());
+        }
+        self.run_script_spliced(host, &script, |body| {
+            module::splice(body, &mut functions);
+            Ok(())
+        })
+    }
+
+    fn run_script_spliced<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        source: &str,
+        splice: impl FnOnce(&mut Vec<Statement>) -> Result<(), DriverError>,
+    ) -> Result<(), DriverError> {
         let wrapped = wrap_classic_script(source);
         let mut script = Driver::ast(&wrapped)?;
+        if let Some(body) = script_body(&mut script.body) {
+            splice(body)?;
+        }
         let names = script_body(&mut script.body)
             .map(|body| GlobalCode::rewrite(body).names)
             .unwrap_or_default();
@@ -177,6 +274,28 @@ fn script_body(body: &mut [Statement]) -> Option<&mut Vec<Statement>> {
         Statement::Block(block) => Some(&mut block.body),
         _ => None,
     }
+}
+
+fn module_error(message: impl Into<String>) -> DriverError {
+    DriverError::Lower(LowerError::Unsupported(message.into(), None))
+}
+
+/// Early errors of a module's statements, checked as strict code.
+fn check_module_early_errors(parsed: &crate::frontend::ast::Module, source: &str) -> Result<(), DriverError> {
+    use crate::frontend::ast::{ExportDecl, ModuleItem};
+    let mut script = crate::frontend::Parser::new("'use strict';").parse().map_err(|error| DriverError::Parse { error, source: None })?;
+    for item in &parsed.items {
+        match item {
+            ModuleItem::Statement(statement)
+            | ModuleItem::Export(ExportDecl::Declaration(statement))
+            | ModuleItem::Export(ExportDecl::DefaultDeclaration(statement)) => script.body.push(statement.clone()),
+            _ => {}
+        }
+    }
+    crate::frontend::check_early_errors(&script).map_err(|early| DriverError::Diagnostic {
+        diagnostics: early.into_iter().map(|e| e.to_diagnostic()).collect(),
+        source: Some(source.to_string()),
+    })
 }
 
 #[cfg(test)]
@@ -570,5 +689,81 @@ mod tests {
         assert!(realm.run_script(&host, "missing();").is_err());
         realm.run_script(&host, "console.log(kept);").expect("runs");
         assert_eq!(lines.take(), ["5"]);
+    }
+
+    fn run_graph(entry: &str, modules: &[(&str, &str, &[(&str, &str)])]) -> Vec<String> {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        let sources: Vec<ModuleSource> = modules
+            .iter()
+            .map(|(url, source, resolved)| ModuleSource {
+                url: url.to_string(),
+                source: source.to_string(),
+                resolved: resolved.iter().map(|(s, u)| (s.to_string(), u.to_string())).collect(),
+            })
+            .collect();
+        realm.run_modules(&host, entry, &sources).expect("modules run");
+        lines.take()
+    }
+
+    #[test]
+    fn modules_link_live_bindings_defaults_namespaces_and_reexports() {
+        let lines = run_graph(
+            "main",
+            &[
+                (
+                    "main",
+                    "import count, { bump, n as value } from './counter';
+                     import * as all from './counter';
+                     import { twice } from './util';
+                     console.log(value, count());
+                     bump();
+                     console.log(value, all.n, twice(value), Object.keys(all).join(','), String(all[Symbol.toStringTag]));
+                     try { value = 1; } catch (e) { console.log(e instanceof TypeError); }
+                     console.log(typeof this, function (value) { return value; }(9));",
+                    &[("./counter", "counter"), ("./util", "util")],
+                ),
+                (
+                    "counter",
+                    "export let n = 1;
+export function bump() { n += 1; }
+export default function () { return n * 10; }",
+                    &[],
+                ),
+                ("util", "import { n } from './counter';
+export const twice = x => x * 2;
+export { n as counted };
+export * from './counter';", &[("./counter", "counter")]),
+            ],
+        );
+        assert_eq!(lines, ["1 10", "2 2 4 bump,default,n Module", "true", "undefined 9"]);
+    }
+
+    #[test]
+    fn module_cycles_see_hoisted_functions_and_top_level_await_runs_in_order() {
+        let lines = run_graph(
+            "a",
+            &[
+                ("a", "import { b } from './b';
+export function a() { return 'a'; }
+console.log('a runs', b());", &[("./b", "b")]),
+                ("b", "import { a } from './a';
+export function b() { return 'b'; }
+console.log('b runs', a());", &[("./a", "a")]),
+            ],
+        );
+        assert_eq!(lines, ["b runs a", "a runs b"]);
+        let lines = run_graph(
+            "main",
+            &[
+                ("main", "import { v } from './slow';
+console.log('main', v);", &[("./slow", "slow")]),
+                ("slow", "export let v = 1;
+v = await Promise.resolve(2);
+console.log('slow');", &[]),
+            ],
+        );
+        assert_eq!(lines, ["slow", "main 2"]);
     }
 }
