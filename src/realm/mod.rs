@@ -27,7 +27,12 @@ pub struct Realm {
     program: Program,
     /// URLs of the modules already linked in this realm.
     modules: std::collections::HashSet<String>,
+    /// `Intl` is installed before the realm's first script.
+    intl_installed: bool,
 }
+
+/// ECMA-402 `Intl`, self-hosted.
+const INTL: &str = include_str!("intl.js");
 
 impl Default for Realm {
     fn default() -> Self {
@@ -47,6 +52,7 @@ impl Realm {
                 global_funcs: Vec::new(),
             },
             modules: std::collections::HashSet::new(),
+            intl_installed: false,
         }
     }
 
@@ -99,7 +105,20 @@ impl Realm {
         if self.heap.interrupt.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
             return Err(crate::vm::VmError::Cancelled.into());
         }
+        self.install_intl(host)?;
         self.run_script_spliced(host, source, |_| Ok(()))
+    }
+
+    fn install_intl<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
+        if self.intl_installed {
+            return Ok(());
+        }
+        self.intl_installed = true;
+        // Its own budget: it must not eat into a page script's.
+        let limit = self.instruction_limit.take();
+        let result = self.run_script_spliced(host, INTL, |_| Ok(()));
+        self.instruction_limit = limit;
+        result
     }
 
     /// The module specifiers `source` requests, in order, so the embedder
@@ -125,6 +144,7 @@ impl Realm {
         entry: &str,
         modules: &[ModuleSource],
     ) -> Result<(), DriverError> {
+        self.install_intl(host)?;
         if self.modules.is_empty() {
             self.run_script(host, module::HELPERS)?;
         }
@@ -765,5 +785,35 @@ console.log('slow');", &[]),
             ],
         );
         assert_eq!(lines, ["slow", "main 2"]);
+    }
+
+    #[test]
+    fn intl_formats_numbers_dates_plurals_and_lists() {
+        let lines = run(&[r#"
+            console.log(new Intl.NumberFormat('en-US').format(1234567.891));
+            console.log(new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(-42.5));
+            console.log(new Intl.NumberFormat('en', { style: 'percent' }).format(0.256), new Intl.NumberFormat('en', { notation: 'compact' }).format(15300));
+            var d = new Date(Date.UTC(2026, 10, 27, 15, 4, 5));
+            console.log(new Intl.DateTimeFormat('en-US').format(d), Intl.DateTimeFormat().resolvedOptions().timeZone);
+            console.log(new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short' }).format(d));
+            console.log(new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }).format(d));
+            console.log(new Intl.PluralRules('en', { type: 'ordinal' }).select(22), new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-1, 'day'));
+            console.log(new Intl.ListFormat('en').format(['a', 'b', 'c']), ['b', 'a10', 'a9'].sort(new Intl.Collator('en', { numeric: true }).compare).join());
+            console.log(Intl.getCanonicalLocales('EN-us')[0], new Intl.Locale('ko').maximize().toString(), Object.prototype.toString.call(Intl));
+        "#]);
+        assert_eq!(
+            lines,
+            [
+                "1,234,567.891",
+                "-$42.50",
+                "26% 15.3K",
+                "11/27/2026 UTC",
+                "November 27, 2026, 3:04 PM",
+                "2026\u{b144} 11\u{c6d4} 27\u{c77c}",
+                "two yesterday",
+                "a, b, and c a9,a10,b",
+                "en-US ko-Kore-KR [object Intl]",
+            ]
+        );
     }
 }
