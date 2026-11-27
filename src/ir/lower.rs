@@ -152,6 +152,7 @@ fn collect_function_exprs_stmt(stmt: &Statement, out: &mut Vec<(NodeId, Function
                     body: f.body.clone(),
                     is_generator: f.is_generator,
                     is_async: f.is_async,
+                    inferred_name: false,
                 },
             ));
             collect_function_exprs_stmt(&f.body, out);
@@ -267,11 +268,12 @@ fn collect_function_exprs_expr(expr: &Expression, out: &mut Vec<(NodeId, Functio
             let fe_data = FunctionExprData {
                 id: af.id,
                 span: af.span,
-                name: None,
+                name: af.name.clone(),
                 params: af.params.clone(),
                 body: Box::new(body),
                 is_generator: false,
                 is_async: af.is_async,
+                inferred_name: false,
             };
             out.push((af.id, fe_data.clone()));
             collect_function_exprs_stmt(&fe_data.body, out);
@@ -556,6 +558,7 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
                 None,
                 None,
                 script_is_strict,
+                func_expr_map.get(&fe.id).copied(),
             )?);
         }
     }
@@ -3874,6 +3877,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             })),
             is_generator: false,
             is_async: false,
+            inferred_name: false,
         }
     } else {
         FunctionExprData {
@@ -3888,6 +3892,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             })),
             is_generator: false,
             is_async: false,
+            inferred_name: false,
         }
     }
 }
@@ -3925,6 +3930,10 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
     let idx = if ctx.functions.is_some() {
         let mut taken_funcs = ctx.functions.take().unwrap();
         let visible_func_index = get_func_index(ctx).clone();
+        // Its own slot comes first, so a named expression can refer to itself.
+        let own = taken_funcs.len();
+        taken_funcs.push(hir_placeholder());
+        let own_index = ctx.functions_base + own as u32;
         let hir = compile_function_expr_to_hir(
             fe,
             &visible_func_index,
@@ -3934,6 +3943,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             Some(visible_outer_binding_names(ctx)),
             Some(ctx.with_binding_names.clone()),
             ctx.strict,
+            Some(own_index),
         )?;
         let nested_captures: Vec<String> = hir
             .captured_names
@@ -3941,8 +3951,8 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             .filter(|n| !ctx.locals.contains_key(*n))
             .cloned()
             .collect();
-        taken_funcs.push(hir);
-        let computed_idx = ctx.functions_base + (taken_funcs.len() - 1) as u32;
+        taken_funcs[own] = hir;
+        let computed_idx = own_index;
         ctx.functions = Some(taken_funcs);
         for cap in nested_captures {
             get_or_alloc_capture_slot(ctx, &cap);
@@ -3988,6 +3998,7 @@ fn compile_function_expr_to_hir(
     outer_binding_names: Option<Vec<String>>,
     outer_with_binding_names: Option<Vec<String>>,
     inherited_strict: bool,
+    self_index: Option<u32>,
 ) -> Result<HirFunction, LowerError> {
     let span = fe.span;
     let function_is_strict = inherited_strict
@@ -4056,13 +4067,27 @@ fn compile_function_expr_to_hir(
         }
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
+    // A named function expression sees itself under its name, unless a
+    // parameter or variable of that name shadows it.
+    if let (Some(name), false, Some(self_index)) = (fe.name.as_ref(), fe.inferred_name, self_index)
+        && !ctx.locals.contains_key(name)
+    {
+        let slot = ctx.next_slot;
+        ctx.next_slot += 1;
+        ctx.locals.insert(name.clone(), slot);
+        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst { value: HirConst::Function(self_index), span });
+        ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
+    }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
     ctx.async_generator = fe.is_async && fe.is_generator;
     ctx.function_body = true;
     let _ = compile_statement(&fe.body, &mut ctx)?;
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     Ok(HirFunction {
-        name: fe.name.clone(),
+        // Only declarations are known by name to the program (and become
+        // globals at top level); an expression's `name` property is set
+        // where it is created.
+        name: None,
         params: param_names,
         is_strict: function_is_strict,
         has_simple_parameter_list,
@@ -4085,11 +4110,12 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
     let as_fe = FunctionExprData {
         id: af.id,
         span,
-        name: None,
+        name: af.name.clone(),
         params: af.params.clone(),
         body: Box::new(body_stmt),
         is_generator: false,
         is_async: af.is_async,
+        inferred_name: false,
     };
     compile_function_expr(&as_fe, ctx)
 }
@@ -4391,28 +4417,19 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
                     ObjectPropertyKey::Static(s) => s.clone(),
                     ObjectPropertyKey::Computed(_) => return None,
                 };
-                let (target, shorthand) = match &p.value {
-                    Expression::Identifier(id) => (
-                        ObjectPatternTarget::Ident(id.name.clone()),
-                        key_str == id.name,
-                    ),
-                    Expression::ObjectLiteral(inner) => {
-                        let b =
-                            expr_to_binding_for_assign(&Expression::ObjectLiteral(inner.clone()))?;
-                        (ObjectPatternTarget::Pattern(Box::new(b)), false)
+                let (value, default_init) = expr_to_binding_element(&p.value)?;
+                let (target, shorthand) = match value {
+                    Binding::Ident(name) => {
+                        let shorthand = key_str == name;
+                        (ObjectPatternTarget::Ident(name), shorthand)
                     }
-                    Expression::ArrayLiteral(inner) => {
-                        let b =
-                            expr_to_binding_for_assign(&Expression::ArrayLiteral(inner.clone()))?;
-                        (ObjectPatternTarget::Pattern(Box::new(b)), false)
-                    }
-                    _ => return None,
+                    pattern => (ObjectPatternTarget::Pattern(Box::new(pattern)), false),
                 };
                 props.push(ObjectPatternProp {
                     key: key_str,
                     target,
                     shorthand,
-                    default_init: None,
+                    default_init,
                 });
             }
             Some(Binding::ObjectPattern(props))
@@ -4421,28 +4438,11 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
             let mut elems = Vec::new();
             for el in &arr.elements {
                 match el {
-                    ArrayElement::Expr(Expression::Identifier(id)) => {
+                    ArrayElement::Expr(expr) => {
+                        let (binding, default_init) = expr_to_binding_element(expr)?;
                         elems.push(ArrayPatternElem {
-                            binding: Some(Binding::Ident(id.name.clone())),
-                            default_init: None,
-                            rest: false,
-                        });
-                    }
-                    ArrayElement::Expr(Expression::ObjectLiteral(inner)) => {
-                        let nested =
-                            expr_to_binding_for_assign(&Expression::ObjectLiteral(inner.clone()))?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(nested),
-                            default_init: None,
-                            rest: false,
-                        });
-                    }
-                    ArrayElement::Expr(Expression::ArrayLiteral(inner)) => {
-                        let nested =
-                            expr_to_binding_for_assign(&Expression::ArrayLiteral(inner.clone()))?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(nested),
-                            default_init: None,
+                            binding: Some(binding),
+                            default_init,
                             rest: false,
                         });
                     }
@@ -4453,37 +4453,46 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
                             rest: false,
                         });
                     }
-                    ArrayElement::Spread(Expression::Identifier(id)) => {
+                    ArrayElement::Spread(expr) => {
+                        let binding = expr_target_to_binding(expr)?;
                         elems.push(ArrayPatternElem {
-                            binding: Some(Binding::Ident(id.name.clone())),
+                            binding: Some(binding),
                             default_init: None,
                             rest: true,
                         });
                     }
-                    ArrayElement::Spread(Expression::ObjectLiteral(inner)) => {
-                        let nested =
-                            expr_to_binding_for_assign(&Expression::ObjectLiteral(inner.clone()))?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(nested),
-                            default_init: None,
-                            rest: true,
-                        });
-                    }
-                    ArrayElement::Spread(Expression::ArrayLiteral(inner)) => {
-                        let nested =
-                            expr_to_binding_for_assign(&Expression::ArrayLiteral(inner.clone()))?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(nested),
-                            default_init: None,
-                            rest: true,
-                        });
-                    }
-                    _ => return None,
                 }
             }
             Some(Binding::ArrayPattern(elems))
         }
         _ => None,
+    }
+}
+
+/// An assignment target: an identifier or a nested literal pattern.
+fn expr_target_to_binding(expr: &Expression) -> Option<Binding> {
+    match expr {
+        Expression::Identifier(id) => Some(Binding::Ident(id.name.clone())),
+        Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => {
+            expr_to_binding_for_assign(expr)
+        }
+        _ => None,
+    }
+}
+
+/// One pattern element: a target, optionally with `= default`. The default is
+/// named after the target when the target is a plain identifier.
+fn expr_to_binding_element(expr: &Expression) -> Option<(Binding, Option<Box<Expression>>)> {
+    match expr {
+        Expression::Assign(assign) => {
+            let binding = expr_target_to_binding(&assign.left)?;
+            let mut default_init = (*assign.right).clone();
+            if let Binding::Ident(name) = &binding {
+                crate::frontend::ast::name_anonymous_function(&mut default_init, name);
+            }
+            Some((binding, Some(Box::new(default_init))))
+        }
+        other => Some((expr_target_to_binding(other)?, None)),
     }
 }
 

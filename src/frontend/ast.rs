@@ -478,6 +478,9 @@ pub struct FunctionExprData {
     pub body: Box<Statement>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// `name` came from what the function was assigned to, not from the
+    /// source; such a name is not bound inside the function.
+    pub inferred_name: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -487,6 +490,22 @@ pub struct ArrowFunctionExpr {
     pub params: Vec<Param>,
     pub body: ArrowBody,
     pub is_async: bool,
+    pub name: Option<String>,
+}
+
+/// Gives an anonymous function, arrow or class expression the name it is
+/// bound to (NamedEvaluation). Named expressions and other expressions are
+/// left alone.
+pub fn name_anonymous_function(expr: &mut Expression, name: &str) {
+    match expr {
+        Expression::FunctionExpr(f) if f.name.is_none() => {
+            f.name = Some(name.to_string());
+            f.inferred_name = true;
+        }
+        Expression::ClassExpr(c) if c.name.is_none() => c.name = Some(name.to_string()),
+        Expression::ArrowFunction(a) if a.name.is_none() => a.name = Some(name.to_string()),
+        _ => {}
+    }
 }
 
 #[derive(Debug, Clone)]

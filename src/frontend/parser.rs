@@ -739,7 +739,8 @@ impl Parser {
             ) {
                 let (name, _) = self.expect_binding_identifier()?;
                 if self.optional(TokenType::Assign) {
-                    let default_expr = self.parse_assignment_expression_allow_in()?;
+                    let mut default_expr = self.parse_assignment_expression_allow_in()?;
+                    crate::frontend::ast::name_anonymous_function(&mut default_expr, &name);
                     params.push(crate::frontend::ast::Param::Default(
                         name,
                         Box::new(default_expr),
@@ -804,6 +805,8 @@ impl Parser {
             body,
             is_generator,
             is_async,
+            // A method's name is not a binding inside it.
+            inferred_name: true,
         }))
     }
 
@@ -868,6 +871,7 @@ impl Parser {
             body,
             is_generator,
             is_async,
+            inferred_name: false,
         })
     }
 
@@ -991,6 +995,7 @@ impl Parser {
                     body: Box::new(body),
                     is_generator: method_is_generator,
                     is_async: method_is_async,
+                    inferred_name: false,
                 };
                 let kind = if is_get {
                     ClassMemberKind::Get(fe)
@@ -1219,6 +1224,7 @@ impl Parser {
                 params,
                 body,
                 is_async,
+                name: None,
             }),
             span,
         ))
@@ -2139,10 +2145,7 @@ impl Parser {
                         Expression::Assign(assign) => {
                             if let Expression::Identifier(ident) = assign.left.as_ref() {
                                 let mut default_init = *assign.right.clone();
-                                Self::assign_default_initializer_name(
-                                    &mut default_init,
-                                    &ident.name,
-                                );
+                                name_anonymous_function(&mut default_init, &ident.name);
                                 (
                                     crate::frontend::ast::ObjectPatternTarget::Ident(
                                         ident.name.clone(),
@@ -2201,11 +2204,8 @@ impl Parser {
                             let binding =
                                 self.expression_to_for_in_of_pattern(assign.left.as_ref())?;
                             let mut default_init = *assign.right.clone();
-                            for binding_name in binding.names() {
-                                Self::assign_default_initializer_name(
-                                    &mut default_init,
-                                    binding_name,
-                                );
+                            if let Binding::Ident(name) = &binding {
+                                name_anonymous_function(&mut default_init, name);
                             }
                             elems.push(ArrayPatternElem {
                                 binding: Some(binding),
@@ -2316,6 +2316,13 @@ impl Parser {
                 });
             }
 
+            let init = match (&binding, init) {
+                (Binding::Ident(name), Some(mut init)) => {
+                    crate::frontend::ast::name_anonymous_function(&mut init, name);
+                    Some(init)
+                }
+                (_, init) => init,
+            };
             decls.push(VarDeclarator {
                 id: self.next_id(),
                 span: decl_span,
@@ -2355,8 +2362,8 @@ impl Parser {
                     let (nested, _) = self.parse_binding()?;
                     let default_init = if self.optional(TokenType::Assign) {
                         let mut default_expr = self.parse_assignment_expression_allow_in()?;
-                        for name in nested.names() {
-                            Self::assign_default_initializer_name(&mut default_expr, name);
+                        if let Binding::Ident(name) = &nested {
+                            name_anonymous_function(&mut default_expr, name);
                         }
                         Some(Box::new(default_expr))
                     } else {
@@ -2387,7 +2394,7 @@ impl Parser {
                     }
                     let default_init = if self.optional(TokenType::Assign) {
                         let mut default_expr = self.parse_assignment_expression_allow_in()?;
-                        Self::assign_default_initializer_name(&mut default_expr, &key);
+                        name_anonymous_function(&mut default_expr, &key);
                         Some(Box::new(default_expr))
                     } else {
                         None
@@ -2467,10 +2474,8 @@ impl Parser {
                 };
                 let default_init = if self.optional(TokenType::Assign) {
                     let mut default_expr = self.parse_assignment_expression_allow_in()?;
-                    if let Some(binding_target) = binding.as_ref() {
-                        for binding_name in binding_target.names() {
-                            Self::assign_default_initializer_name(&mut default_expr, binding_name);
-                        }
+                    if let Some(Binding::Ident(name)) = binding.as_ref() {
+                        name_anonymous_function(&mut default_expr, name);
                     }
                     Some(Box::new(default_expr))
                 } else {
@@ -2520,22 +2525,6 @@ impl Parser {
             });
         }
         Ok(expr)
-    }
-
-    fn assign_default_initializer_name(initializer: &mut Expression, binding_name: &str) {
-        match initializer {
-            Expression::FunctionExpr(function_expr) => {
-                if function_expr.name.is_none() {
-                    function_expr.name = Some(binding_name.to_string());
-                }
-            }
-            Expression::ClassExpr(class_expr) => {
-                if class_expr.name.is_none() {
-                    class_expr.name = Some(binding_name.to_string());
-                }
-            }
-            _ => {}
-        }
     }
 
     fn parse_assignment_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
@@ -2632,7 +2621,10 @@ impl Parser {
                     self.end_recursion();
                     let left_span = left.span();
                     self.advance();
-                    let right = self.parse_expression_prec(2)?;
+                    let mut right = self.parse_expression_prec(2)?;
+                    if let Expression::Identifier(target) = &left {
+                        name_anonymous_function(&mut right, &target.name);
+                    }
                     let span = left_span.merge(right.span());
                     return Ok(Expression::Assign(AssignExpr {
                         id: self.next_id(),
@@ -2885,7 +2877,10 @@ impl Parser {
                     self.end_recursion();
                     let left_span = left.span();
                     self.advance();
-                    let right = self.parse_expression_prec(2)?;
+                    let mut right = self.parse_expression_prec(2)?;
+                    if let Expression::Identifier(target) = &left {
+                        name_anonymous_function(&mut right, &target.name);
+                    }
                     let span = left_span.merge(right.span());
                     return Ok(Expression::LogicalAssign(LogicalAssignExpr {
                         id: self.next_id(),
@@ -2899,7 +2894,10 @@ impl Parser {
                     self.end_recursion();
                     let left_span = left.span();
                     self.advance();
-                    let right = self.parse_expression_prec(2)?;
+                    let mut right = self.parse_expression_prec(2)?;
+                    if let Expression::Identifier(target) = &left {
+                        name_anonymous_function(&mut right, &target.name);
+                    }
                     let span = left_span.merge(right.span());
                     return Ok(Expression::LogicalAssign(LogicalAssignExpr {
                         id: self.next_id(),
@@ -2913,7 +2911,10 @@ impl Parser {
                     self.end_recursion();
                     let left_span = left.span();
                     self.advance();
-                    let right = self.parse_expression_prec(2)?;
+                    let mut right = self.parse_expression_prec(2)?;
+                    if let Expression::Identifier(target) = &left {
+                        name_anonymous_function(&mut right, &target.name);
+                    }
                     let span = left_span.merge(right.span());
                     return Ok(Expression::LogicalAssign(LogicalAssignExpr {
                         id: self.next_id(),
@@ -3581,6 +3582,7 @@ impl Parser {
                             params: vec![crate::frontend::ast::Param::Ident(name_tok.lexeme)],
                             body,
                             is_async: true,
+                            name: None,
                         }),
                         span,
                     )
@@ -3614,6 +3616,7 @@ impl Parser {
                 let start_span = token.span;
                 self.advance();
                 let mut properties = Vec::new();
+                let mut has_cover_initialized_name = false;
                 while !matches!(
                     self.current().map(|t| &t.token_type),
                     Some(TokenType::RightBrace) | Some(TokenType::Eof) | None
@@ -3758,7 +3761,26 @@ impl Parser {
                                 method_is_async,
                             )?
                         } else if self.optional(TokenType::Colon) {
-                            self.parse_assignment_expression_allow_in()?
+                            let mut value = self.parse_assignment_expression_allow_in()?;
+                            name_anonymous_function(&mut value, &key);
+                            value
+                        } else if is_identifier_key && self.optional(TokenType::Assign) {
+                            // Cover grammar for `{ key = default } = source`; only valid as
+                            // a destructuring target, which is checked after the literal.
+                            has_cover_initialized_name = true;
+                            let mut default_expr = self.parse_assignment_expression_allow_in()?;
+                            name_anonymous_function(&mut default_expr, &key);
+                            let target = Expression::Identifier(IdentifierExpr {
+                                id: self.next_id(),
+                                span: key_span,
+                                name: key.clone(),
+                            });
+                            Expression::Assign(AssignExpr {
+                                id: self.next_id(),
+                                span: key_span.merge(default_expr.span()),
+                                left: Box::new(target),
+                                right: Box::new(default_expr),
+                            })
                         } else if is_identifier_key {
                             Expression::Identifier(IdentifierExpr {
                                 id: self.next_id(),
@@ -3785,6 +3807,15 @@ impl Parser {
                     }
                 }
                 let end_tok = self.expect(TokenType::RightBrace)?;
+                if has_cover_initialized_name
+                    && !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Assign))
+                {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "invalid shorthand property initializer".to_string(),
+                        span: Some(end_tok.span),
+                    });
+                }
                 let span = start_span.merge(end_tok.span);
                 (
                     Expression::ObjectLiteral(ObjectLiteralExpr {
