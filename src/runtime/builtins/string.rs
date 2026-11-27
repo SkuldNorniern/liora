@@ -882,6 +882,9 @@ pub fn to_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
 pub fn this_string_value(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     match args.first() {
         Some(Value::String(text)) => Ok(Value::String(text.clone())),
+        Some(Value::Object(id)) if matches!(ctx.heap.wrapped_primitive(*id), Some(Value::String(_))) => {
+            Ok(ctx.heap.wrapped_primitive(*id).unwrap_or(Value::Undefined))
+        }
         _ => Err(BuiltinError::Throw(super::error::type_error(
             &[Value::String("String.prototype.valueOf requires that 'this' be a String".into())],
             ctx.heap,

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, setup_callee_locals};
-use super::ops::{
+use super::ops::{primitive_binary, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
     sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
@@ -1543,6 +1543,42 @@ pub fn interpret_program_with_heap_and_entry(
                     });
                 }
             }
+            // Numeric and relational operators on objects: both operands
+            // go through `ToPrimitive` (number hint, left first), which may
+            // run script, and the operator applies to the primitives.
+            0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x19 | 0x1a | 0x1b | 0x1e | 0x1f | 0x23 | 0x24 | 0x25 | 0x26
+                if state.stack.len() >= 2
+                    && (needs_to_primitive(&state.stack[state.stack.len() - 1], heap)
+                        || needs_to_primitive(&state.stack[state.stack.len() - 2], heap)) =>
+            {
+                let rhs = state.stack.pop().ok_or_else(underflow)?;
+                let lhs = state.stack.pop().ok_or_else(underflow)?;
+                let step = to_primitive(lhs, Hint::Number, heap, Box::new(move |left, heap| {
+                    to_primitive(rhs, Hint::Number, heap, Box::new(move |right, _| NativeStep::Done(primitive_binary(op, &left, &right))))
+                }));
+                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                    return Ok(completion);
+                }
+            }
+            // `==` / `!=` between an object and a primitive compares the
+            // object's primitive value.
+            0x2a | 0x2b
+                if state.stack.len() >= 2 && {
+                    let (l, r) = (&state.stack[state.stack.len() - 2], &state.stack[state.stack.len() - 1]);
+                    let primitive = |v: &Value| !matches!(v, Value::Object(_) | Value::Array(_) | Value::Undefined | Value::Null);
+                    (needs_to_primitive(l, heap) && primitive(r)) || (needs_to_primitive(r, heap) && primitive(l))
+                } =>
+            {
+                let rhs = state.stack.pop().ok_or_else(underflow)?;
+                let lhs = state.stack.pop().ok_or_else(underflow)?;
+                let negate = op == 0x2b;
+                let step = to_primitive(lhs, Hint::Default, heap, Box::new(move |left, heap| {
+                    to_primitive(rhs, Hint::Default, heap, Box::new(move |right, _| NativeStep::Done(Value::Bool(loose_eq(&left, &right) != negate))))
+                }));
+                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                    return Ok(completion);
+                }
+            }
             0x11 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
@@ -1935,6 +1971,22 @@ pub fn interpret_program_with_heap_and_entry(
                 let offset = read_i16(code, pc);
                 pc += 2;
                 pc = apply_relative_jump(pc, offset, code.len())?;
+            }
+            // Wide jumps: 32-bit offsets.
+            0x64..=0x66 => {
+                let offset = i32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
+                pc += 4;
+                let taken = match op {
+                    0x64 => !is_truthy(&state.stack.pop().ok_or_else(underflow)?),
+                    0x66 => is_nullish(&state.stack.pop().ok_or_else(underflow)?),
+                    _ => true,
+                };
+                if taken {
+                    pc = pc
+                        .checked_add_signed(offset as isize)
+                        .filter(|target| *target <= code.len())
+                        .ok_or(VmError::InvalidJumpTarget { pc, offset: offset.clamp(i16::MIN as i32, i16::MAX as i32) as i16 })?;
+                }
             }
             0x32 => {
                 let offset = read_i16(code, pc);
@@ -2527,6 +2579,12 @@ pub fn interpret_program_with_heap_and_entry(
                         let prototype_id = heap.ensure_dynamic_function_prototype(*dyn_idx);
                         heap.alloc_object_with_prototype(Some(prototype_id))
                     }
+                    // A built-in constructor object: the new object inherits
+                    // from its `prototype` (`new String("a")` is a String).
+                    Value::Object(ctor) => match heap.get_prop(*ctor, "prototype") {
+                        Value::Object(prototype_id) => heap.alloc_object_with_prototype(Some(prototype_id)),
+                        _ => heap.alloc_object(),
+                    },
                     _ => heap.alloc_object(),
                 };
                 let receiver = Value::Object(obj_id);
@@ -2699,6 +2757,14 @@ pub fn interpret_program_with_heap_and_entry(
                                     ) {
                                         v
                                     } else {
+                                        // `new String(x)`, `new Number(x)`, `new Boolean(x)`:
+                                        // the new object wraps the converted primitive.
+                                        if let Value::Object(id) = &receiver
+                                            && matches!(v, Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_))
+                                            && builtins::category(builtin_id) == "Type"
+                                        {
+                                            heap.install_wrapped_primitive(*id, v.clone());
+                                        }
                                         receiver.clone()
                                     };
                                     state.stack.push(constructed);

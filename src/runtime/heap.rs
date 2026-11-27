@@ -81,6 +81,9 @@ pub struct Heap {
     /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
     /// `Array.isArray`): called as values, they get no `this` argument.
     static_builtins: std::collections::HashSet<u16>,
+    /// String, Number, Boolean, Symbol and BigInt wrapper objects, by id,
+    /// with the primitive each wraps.
+    wrapped_primitives: HashMap<usize, Value>,
     array_prototype_id: Option<usize>,
     array_buffer_prototype_id: Option<usize>,
     typed_array_constructor_id: Option<usize>,
@@ -138,6 +141,7 @@ impl Default for Heap {
             error_object_ids: HashSet::new(),
             global_object_id: 0,
             static_builtins: std::collections::HashSet::new(),
+            wrapped_primitives: HashMap::new(),
             array_prototype_id: None,
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,

@@ -166,6 +166,14 @@ pub fn is_safe_integer(args: &[Value], _heap: &mut Heap) -> Value {
 
 /// `Number.prototype.toString(radix)`.
 pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    // A Number or Boolean wrapper converts its primitive.
+    if let Some(Value::Object(id)) = args.first()
+        && let Some(primitive) = ctx.heap.wrapped_primitive(*id)
+    {
+        let mut unwrapped = args.to_vec();
+        unwrapped[0] = primitive;
+        return primitive_to_string(&unwrapped, ctx);
+    }
     let radix = match args.get(1) {
         None | Some(Value::Undefined) => 10,
         Some(value) => to_number(value) as i64,
@@ -227,8 +235,11 @@ fn to_radix_string(n: f64, radix: u32) -> String {
     if negative { format!("-{out}") } else { out }
 }
 
-pub fn primitive_value_of(args: &[Value], _heap: &mut Heap) -> Value {
-    args.first().cloned().unwrap_or(Value::Undefined)
+pub fn primitive_value_of(args: &[Value], heap: &mut Heap) -> Value {
+    match args.first() {
+        Some(Value::Object(id)) => heap.wrapped_primitive(*id).unwrap_or(Value::Object(*id)),
+        other => other.cloned().unwrap_or(Value::Undefined),
+    }
 }
 
 type BuiltinResult = Result<Value, super::BuiltinError>;
@@ -238,6 +249,9 @@ fn this_number(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<f64, s
     match args.first() {
         Some(Value::Int(n)) => Ok(f64::from(*n)),
         Some(Value::Number(n)) => Ok(*n),
+        Some(Value::Object(id)) if matches!(ctx.heap.wrapped_primitive(*id), Some(Value::Int(_) | Value::Number(_))) => {
+            Ok(super::to_number(&ctx.heap.wrapped_primitive(*id).unwrap_or(Value::Undefined)))
+        }
         _ => Err(throw_error(
             "Number.prototype method called on a non-number receiver",
             ctx,

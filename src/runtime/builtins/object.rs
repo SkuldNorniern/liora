@@ -99,6 +99,27 @@ pub fn from_entries(args: &[Value], heap: &mut Heap) -> Value {
     Value::Object(obj_id)
 }
 
+/// `Object(value)` / `new Object(value)`: objects are returned as they are,
+/// primitives are wrapped, and `undefined` or `null` give a new object.
+pub fn to_object(args: &[Value], heap: &mut Heap) -> Value {
+    match args.first() {
+        None | Some(Value::Undefined) | Some(Value::Null) => {
+            let prototype = match heap.get_global("Object") {
+                Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+                    Value::Object(proto) => Some(proto),
+                    _ => None,
+                },
+                _ => None,
+            };
+            Value::Object(heap.alloc_object_with_prototype(prototype))
+        }
+        Some(
+            primitive @ (Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_) | Value::Symbol(_) | Value::BigInt(_)),
+        ) => Value::Object(heap.wrap_primitive(primitive.clone())),
+        Some(object) => object.clone(),
+    }
+}
+
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let prototype = args.first().and_then(|p| match p {
         Value::Null | Value::Undefined => None,
@@ -280,6 +301,12 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         return Value::String(format!("[object {tag}]"));
     }
     let tag = match args.first() {
+        Some(Value::Object(id)) if heap.wrapped_primitive(*id).is_some() => match heap.wrapped_primitive(*id) {
+            Some(Value::String(_)) => "String",
+            Some(Value::Bool(_)) => "Boolean",
+            Some(Value::Number(_) | Value::Int(_)) => "Number",
+            _ => "Object",
+        },
         Some(Value::Object(id)) => {
             if heap.is_error_object(*id) {
                 "Error"

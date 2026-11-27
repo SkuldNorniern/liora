@@ -538,3 +538,25 @@ pub(crate) fn int_mul(a: i32, b: i32) -> Value {
         None => Value::Number(f64::from(a) * f64::from(b)),
     }
 }
+
+/// A numeric, relational or bitwise operator (by opcode) on primitives.
+pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
+    match op {
+        0x11 => sub_values(a, b),
+        0x12 => mul_values(a, b),
+        0x13 => div_values(a, b),
+        0x14 => lt_values(a, b),
+        0x15 => mod_values(a, b),
+        0x16 => pow_values(a, b),
+        0x19 => lte_values(a, b),
+        0x1a => gt_values(a, b),
+        0x1b => gte_values(a, b),
+        0x1e => Value::Int(a.to_i32().wrapping_shl((b.to_i32() as u32) & 0x1f)),
+        0x1f => Value::Int(a.to_i32().wrapping_shr((b.to_i32() as u32) & 0x1f)),
+        0x23 => Value::Int((a.to_i32() as u32).wrapping_shr((b.to_i32() as u32) & 0x1f) as i32),
+        0x24 => Value::Int(a.to_i32() & b.to_i32()),
+        0x25 => Value::Int(a.to_i32() | b.to_i32()),
+        0x26 => Value::Int(a.to_i32() ^ b.to_i32()),
+        _ => Value::Undefined,
+    }
+}

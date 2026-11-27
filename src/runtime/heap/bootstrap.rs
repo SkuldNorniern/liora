@@ -32,7 +32,7 @@ impl Heap {
         self.set_prop(obj_proto_id, "isPrototypeOf", Value::Builtin(b("Object", "isPrototypeOf")));
         self.set_prop(obj_proto_id, "toLocaleString", Value::Builtin(b("Object", "toString")));
         self.set_prop(obj_id, "prototype", Value::Object(obj_proto_id));
-        self.set_prop(obj_id, "__call__", Value::Builtin(b("Object", "create")));
+        self.set_prop(obj_id, "__call__", Value::Builtin(b("Object", "toObject")));
         self.set_prop(obj_id, "create", Value::Builtin(b("Object", "create")));
         self.set_prop(obj_id, "keys", Value::Builtin(b("Object", "keys")));
         self.set_prop(obj_id, "values", Value::Builtin(b("Object", "values")));
@@ -1300,6 +1300,7 @@ impl Heap {
                 ("Type", "String"),
                 ("Type", "Number"),
                 ("Type", "Boolean"),
+                ("Object", "toObject"),
                 ("RegExp", "create"),
                 ("Date", "create"),
                 ("Symbol", "create"),

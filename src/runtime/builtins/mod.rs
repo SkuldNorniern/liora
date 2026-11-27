@@ -636,6 +636,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "toObject",
+        entry: BuiltinEntry::Normal(object::to_object),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "keys",
         entry: BuiltinEntry::Normal(object::keys),
     },

@@ -6228,7 +6228,18 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
             });
         }
         Expression::Unary(e) => match e.op {
-            UnaryOp::Plus => compile_expression(&e.argument, ctx)?,
+            // `+x` is ToNumber(x): `x * 1` converts the same way (and keeps
+            // integers integers).
+            UnaryOp::Plus => {
+                compile_expression(&e.argument, ctx)?;
+                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
+                    value: HirConst::Int(1),
+                    span: e.span,
+                });
+                ctx.blocks[ctx.current_block]
+                    .ops
+                    .push(HirOp::Mul { span: e.span });
+            }
             UnaryOp::Minus => {
                 if let Expression::Literal(lit) = e.argument.as_ref()
                     && let LiteralValue::BigInt(s) = &lit.value

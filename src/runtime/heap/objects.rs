@@ -143,6 +143,51 @@ impl Heap {
         }
     }
 
+    /// The primitive a wrapper object (`new String("a")`, `Object(1)`) holds.
+    pub fn wrapped_primitive(&self, object_id: usize) -> Option<Value> {
+        self.wrapped_primitives.get(&object_id).cloned()
+    }
+
+    /// Makes `object_id` a wrapper of `primitive`; a string wrapper gets its
+    /// read-only `length` and index properties.
+    pub fn install_wrapped_primitive(&mut self, object_id: usize, primitive: Value) {
+        use super::property_map::attr;
+        if let Value::String(text) = &primitive {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            for (index, unit) in units.iter().enumerate() {
+                let key = index.to_string();
+                self.set_prop(object_id, &key, Value::String(String::from_utf16_lossy(&[*unit])));
+                self.set_own_property_attrs(object_id, &key, attr::ENUMERABLE);
+            }
+            self.set_prop(object_id, "length", Value::Int(units.len() as i32));
+            self.set_own_property_attrs(object_id, "length", 0);
+        }
+        self.wrapped_primitives.insert(object_id, primitive);
+    }
+
+    /// A new wrapper object for `primitive`, inheriting from its type's
+    /// prototype (ToObject).
+    pub fn wrap_primitive(&mut self, primitive: Value) -> usize {
+        let constructor = match &primitive {
+            Value::String(_) => "String",
+            Value::Number(_) | Value::Int(_) => "Number",
+            Value::Bool(_) => "Boolean",
+            Value::Symbol(_) => "Symbol",
+            Value::BigInt(_) => "BigInt",
+            _ => "Object",
+        };
+        let prototype = match self.get_global(constructor) {
+            Value::Object(ctor) => match self.get_prop(ctor, "prototype") {
+                Value::Object(proto) => Some(proto),
+                _ => None,
+            },
+            _ => None,
+        };
+        let id = self.alloc_object_with_prototype(prototype);
+        self.install_wrapped_primitive(id, primitive);
+        id
+    }
+
     /// The own property keys, data and accessor.
     pub fn own_keys(&self, object_id: usize) -> Vec<String> {
         let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().cloned().collect()).unwrap_or_default();

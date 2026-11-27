@@ -34,6 +34,21 @@ pub(crate) fn execute_builtin(
     if usize::from(builtin_id) > builtins::MAX_BUILTIN_ID {
         return Err(VmError::InvalidConstIndex(usize::from(builtin_id)));
     }
+    // String and Number (and Boolean) methods work on a wrapper's primitive.
+    if argc > 0
+        && let Some(at) = stack.len().checked_sub(argc)
+        && let Value::Object(receiver) = stack[at]
+        && let Some(primitive) = ctx.heap.wrapped_primitive(receiver)
+        && match builtins::category(builtin_id) {
+            // ToString of a wrapper is its primitive's string.
+            "String" => true,
+            "Number" => matches!(primitive, Value::Int(_) | Value::Number(_) | Value::Bool(_)),
+            _ => false,
+        }
+        && ctx.heap.builtin_takes_receiver(builtin_id)
+    {
+        stack[at] = primitive;
+    }
     let result = if argc <= 16 {
         let mut buf: [Value; 16] = [
             Value::Undefined,
