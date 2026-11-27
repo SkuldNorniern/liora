@@ -2851,6 +2851,18 @@ pub fn interpret_program_with_heap_and_entry(
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
+                    // An accessor without a setter: strict code throws.
+                    if matches!(setter, Value::Undefined) && chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot set property {key_str} of object which has only a getter"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());
                     if !matches!(setter, Value::Undefined)
@@ -2948,6 +2960,18 @@ pub fn interpret_program_with_heap_and_entry(
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
+                    // An accessor without a setter: strict code throws.
+                    if matches!(setter, Value::Undefined) && chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot set property {key_str} of object which has only a getter"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());
                     if !matches!(setter, Value::Undefined)
@@ -3056,6 +3080,18 @@ pub fn interpret_program_with_heap_and_entry(
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
+                    // An accessor without a setter: strict code throws.
+                    if matches!(setter, Value::Undefined) && chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot set property {key_str} of object which has only a getter"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());
                     if !matches!(setter, Value::Undefined)
@@ -3124,10 +3160,16 @@ pub fn interpret_program_with_heap_and_entry(
                         .get(frame.stack_base + frame.num_locals..)
                         .unwrap_or(&[])
                         .to_vec();
+                    // Closures over the frame's variables keep them in cells
+                    // until the generator resumes.
+                    let suspended = state.frames[frame_idx].clone();
+                    let cells = heap.suspend_frame_cells(suspended.id, |slot| locals.get(slot as usize).cloned());
+                    publish_captures(&mut state, heap, &suspended);
                     if let Some(gs) = heap.get_generator_mut(gen_id) {
                         gs.pc = pc;
                         gs.locals = locals;
                         gs.operand_stack = operand;
+                        gs.cells = cells;
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
                     state.frames.truncate(frame_idx);
@@ -3160,10 +3202,14 @@ pub fn interpret_program_with_heap_and_entry(
                         .get(stack_base + num_locals..)
                         .unwrap_or(&[])
                         .to_vec();
+                    let suspended = state.frames[frame_idx].clone();
+                    let cells = heap.suspend_frame_cells(suspended.id, |slot| locals.get(slot as usize).cloned());
+                    publish_captures(&mut state, heap, &suspended);
                     if let Some(gs) = heap.get_generator_mut(gen_id) {
                         gs.pc = pc;
                         gs.locals = locals;
                         gs.operand_stack = operand;
+                        gs.cells = cells;
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
                     let frame_id = state.frames[frame_idx].id;

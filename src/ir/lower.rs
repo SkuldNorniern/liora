@@ -8059,6 +8059,9 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     .ops
                     .push(HirOp::NewObject { span: e.span });
             }
+            // Static keys defined as accessors so far: a later data
+            // property of that name replaces the accessor.
+            let mut accessor_keys: Vec<&str> = Vec::new();
             for property in &e.properties {
                 match property {
                     ObjectPropertyOrSpread::Spread(expr) => {
@@ -8078,12 +8081,22 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     ObjectPropertyOrSpread::Property(property)
                         if property.kind != ObjectPropertyKind::Data =>
                     {
+                        if let ObjectPropertyKey::Static(key) = &property.key {
+                            accessor_keys.push(key);
+                        }
                         compile_literal_accessor(property, ctx, e.span)?;
                     }
                     ObjectPropertyOrSpread::Property(property) => match &property.key {
                         ObjectPropertyKey::Static(key) => {
                             if key == "__proto__" {
                                 continue;
+                            }
+                            if accessor_keys.contains(&key.as_str()) {
+                                let ops = &mut ctx.blocks[ctx.current_block].ops;
+                                ops.push(HirOp::Dup { span: e.span });
+                                ops.push(HirOp::LoadConst { value: HirConst::String(key.clone()), span: e.span });
+                                ops.push(HirOp::Delete { span: e.span });
+                                ops.push(HirOp::Pop { span: e.span });
                             }
                             ctx.blocks[ctx.current_block]
                                 .ops
