@@ -339,6 +339,28 @@ fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (String, b
     (prelude, includes_ok)
 }
 
+/// Early errors of the test as the script it is, before it is wrapped in the
+/// runner's entry function (where e.g. a top-level `return` would be legal).
+fn script_early_error(body: &str, prelude: &str) -> Option<String> {
+    if body.contains("function main(") {
+        return None;
+    }
+    let source = format!("{prelude}
+{body}");
+    let script = crate::frontend::Parser::new(&source).parse().ok()?;
+    crate::frontend::check_early_errors(&script)
+        .err()
+        .and_then(|errors| errors.first().map(|e| e.to_string()))
+}
+
+fn early_outcome(message: String, negative: Option<&crate::test262::metadata::NegativeMeta>) -> RunOutcome {
+    match negative {
+        Some(neg) if error_matches_negative(&message, neg) => RunOutcome::Pass,
+        Some(neg) => RunOutcome::Fail(format!("expected error type '{}', got: {}", neg.error_type, message)),
+        None => RunOutcome::Fail(message),
+    }
+}
+
 fn wrap_test(body: &str, prelude: &str) -> String {
     if body.contains("function main(") {
         format!("{}{}", prelude, body)
@@ -509,12 +531,15 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
     }
 
     let wrapped = wrap_test(body, &prelude);
-    let outcome = run_one(
-        &wrapped,
-        meta.as_ref().and_then(|m| m.negative.as_ref()),
-        test262_root.is_some(),
-        is_async,
-    );
+    let outcome = match script_early_error(body, &prelude) {
+        Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
+        None => run_one(
+            &wrapped,
+            meta.as_ref().and_then(|m| m.negative.as_ref()),
+            test262_root.is_some(),
+            is_async,
+        ),
+    };
 
     if matches!(outcome, RunOutcome::Pass) && needs_strict_rerun(meta.as_ref()) {
         let (base_prelude, strict_includes_ok) = if use_harness {
@@ -531,12 +556,15 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
         }
         let strict_prelude = format!("\"use strict\";\n{}", base_prelude);
         let strict_wrapped = wrap_test(body, &strict_prelude);
-        let strict_outcome = run_one(
-            &strict_wrapped,
-            meta.as_ref().and_then(|m| m.negative.as_ref()),
-            test262_root.is_some(),
-            is_async,
-        );
+        let strict_outcome = match script_early_error(body, &strict_prelude) {
+            Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
+            None => run_one(
+                &strict_wrapped,
+                meta.as_ref().and_then(|m| m.negative.as_ref()),
+                test262_root.is_some(),
+                is_async,
+            ),
+        };
         if !matches!(strict_outcome, RunOutcome::Pass) {
             return TestResult {
                 path: test_path.to_string_lossy().to_string(),
