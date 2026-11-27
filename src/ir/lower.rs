@@ -559,6 +559,7 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
                 None,
                 script_is_strict,
                 func_expr_map.get(&fe.id).copied(),
+                false,
             )?);
         }
     }
@@ -616,6 +617,9 @@ fn compile_init_block(
         function_body: false,
         iteration_bindings: None,
         async_generator: false,
+        static_home: false,
+        next_static_home: false,
+        next_is_arrow: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -775,6 +779,14 @@ struct LowerCtx<'a> {
     iteration_bindings: Option<Vec<u32>>,
     /// Compiling an async generator: `yield` awaits its operand.
     async_generator: bool,
+    /// A static class member (or an arrow inside one): `super` is the parent
+    /// class itself, not its prototype.
+    static_home: bool,
+    /// Set just before compiling a static class member's function.
+    next_static_home: bool,
+    /// Set just before compiling an arrow function, which keeps the home
+    /// of the function around it.
+    next_is_arrow: bool,
     with_object_slots: Vec<u32>,
     next_slot: u32,
     return_span: Span,
@@ -1833,6 +1845,9 @@ fn compile_function(
         function_body: false,
         iteration_bindings: None,
         async_generator: false,
+        static_home: false,
+        next_static_home: false,
+        next_is_arrow: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -3491,6 +3506,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 
         match &member.kind {
             ClassMemberKind::Method(fe) => {
+                ctx.next_static_home = member.is_static;
                 compile_function_expr(fe, ctx)?;
                 let method_slot = alloc_slot(ctx);
                 op(
@@ -3576,6 +3592,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
             }
             ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
                 let is_getter = matches!(&member.kind, ClassMemberKind::Get(_));
+                ctx.next_static_home = member.is_static;
                 compile_function_expr(fe, ctx)?;
                 let accessor_slot = alloc_slot(ctx);
                 op(
@@ -3776,10 +3793,12 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         }
     }
 
-    // Class methods and `constructor` are not enumerable.
-    op(ctx, HirOp::LoadLocal { id: proto_slot, span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
-    op(ctx, HirOp::Pop { span });
+    // Class methods (static ones too) and `constructor` are not enumerable.
+    for slot in [proto_slot, ctor_slot] {
+        op(ctx, HirOp::LoadLocal { id: slot, span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
+        op(ctx, HirOp::Pop { span });
+    }
 
     // The original ctor_fn is still on the stack as the class expression result.
     Ok(())
@@ -3927,6 +3946,8 @@ fn compile_literal_accessor(property: &ObjectProperty, ctx: &mut LowerCtx<'_>, s
 }
 
 fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    let explicit_static = std::mem::take(&mut ctx.next_static_home);
+    let static_home = explicit_static || (std::mem::take(&mut ctx.next_is_arrow) && ctx.static_home);
     let idx = if ctx.functions.is_some() {
         let mut taken_funcs = ctx.functions.take().unwrap();
         let visible_func_index = get_func_index(ctx).clone();
@@ -3944,6 +3965,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             Some(ctx.with_binding_names.clone()),
             ctx.strict,
             Some(own_index),
+            static_home,
         )?;
         let nested_captures: Vec<String> = hir
             .captured_names
@@ -3999,6 +4021,7 @@ fn compile_function_expr_to_hir(
     outer_with_binding_names: Option<Vec<String>>,
     inherited_strict: bool,
     self_index: Option<u32>,
+    static_home: bool,
 ) -> Result<HirFunction, LowerError> {
     let span = fe.span;
     let function_is_strict = inherited_strict
@@ -4021,6 +4044,9 @@ fn compile_function_expr_to_hir(
         function_body: false,
         iteration_bindings: None,
         async_generator: false,
+        static_home: false,
+        next_static_home: false,
+        next_is_arrow: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -4080,6 +4106,7 @@ fn compile_function_expr_to_hir(
     }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
     ctx.async_generator = fe.is_async && fe.is_generator;
+    ctx.static_home = static_home;
     ctx.function_body = true;
     let _ = compile_statement(&fe.body, &mut ctx)?;
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
@@ -4107,6 +4134,7 @@ fn compile_function_expr_to_hir(
 fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = af.span;
     let body_stmt = arrow_body_to_block(&af.body, span);
+    ctx.next_is_arrow = true;
     let as_fe = FunctionExprData {
         id: af.id,
         span,
@@ -6499,13 +6527,15 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                 let super_span = m.object.span();
                 op(ctx, HirOp::LoadThis { span: e.span });
                 load_super(ctx, super_span);
-                op(
-                    ctx,
-                    HirOp::GetProp {
-                        key: "prototype".to_string(),
-                        span: super_span,
-                    },
-                );
+                if !ctx.static_home {
+                    op(
+                        ctx,
+                        HirOp::GetProp {
+                            key: "prototype".to_string(),
+                            span: super_span,
+                        },
+                    );
+                }
                 match &m.property {
                     MemberProperty::Identifier(name) => {
                         op(
@@ -8133,16 +8163,18 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
         Expression::Member(e)
             if matches!(e.object.as_ref(), Expression::Super(_)) && !e.optional =>
         {
-            // super.prop → SuperClass.prototype.prop
+            // super.prop → SuperClass.prototype.prop (SuperClass.prop in static members)
             let super_span = e.object.span();
             load_super(ctx, super_span);
-            op(
-                ctx,
-                HirOp::GetProp {
-                    key: "prototype".to_string(),
-                    span: super_span,
-                },
-            );
+            if !ctx.static_home {
+                op(
+                    ctx,
+                    HirOp::GetProp {
+                        key: "prototype".to_string(),
+                        span: super_span,
+                    },
+                );
+            }
             match &e.property {
                 MemberProperty::Identifier(name) => {
                     op(
