@@ -340,20 +340,16 @@ pub fn slice(args: &[Value], heap: &mut Heap) -> Value {
             .array_elements(*id)
             .map(|s| s.to_vec())
             .unwrap_or_default();
-        let len = elements.len() as i32;
-        let start = start_val.map(|v| to_number(v) as i32).unwrap_or(0);
-        let end = end_val
-            .map(|v| {
-                let n = to_number(v);
-                if n.is_nan() || n.is_infinite() {
-                    len
-                } else {
-                    n as i32
-                }
-            })
-            .unwrap_or(len);
-        let start = start.max(0).min(len) as usize;
-        let end = end.max(0).min(len) as usize;
+        let len = elements.len() as f64;
+        // A relative index: negative counts back from the end.
+        let relative = |v: &Value, default: f64| -> usize {
+            let n = to_number(v);
+            let n = if n.is_nan() { 0.0 } else { n.trunc() };
+            let n = if matches!(v, Value::Undefined) { default } else { n };
+            (if n < 0.0 { (len + n).max(0.0) } else { n.min(len) }) as usize
+        };
+        let start = start_val.map(|v| relative(v, 0.0)).unwrap_or(0);
+        let end = end_val.map(|v| relative(v, len)).unwrap_or(len as usize);
         let end = end.max(start);
         let new_id = heap.alloc_array();
         for i in start..end {
