@@ -2509,6 +2509,42 @@ impl Parser {
         }))
     }
 
+    fn parse_yield(&mut self) -> Result<Expression, ParseError> {
+        let start_span = self.expect(TokenType::Yield)?.span;
+        let next = self.current().map(|t| (t.token_type.clone(), t.span.start.line));
+        let ends = match &next {
+            None => true,
+            Some((tt, line)) => {
+                *line != start_span.end.line
+                    || matches!(
+                        tt,
+                        TokenType::Semicolon
+                            | TokenType::RightBrace
+                            | TokenType::RightParen
+                            | TokenType::RightBracket
+                            | TokenType::Comma
+                            | TokenType::Colon
+                            | TokenType::In
+                            | TokenType::Eof
+                    )
+            }
+        };
+        let (argument, delegate, span) = if ends {
+            (None, false, start_span)
+        } else {
+            let delegate = self.optional(TokenType::Multiply);
+            let arg = self.parse_expression_prec(1)?;
+            let span = start_span.merge(arg.span());
+            (Some(Box::new(arg)), delegate, span)
+        };
+        Ok(Expression::Yield(crate::frontend::ast::YieldExpr {
+            id: self.next_id(),
+            span,
+            argument,
+            delegate,
+        }))
+    }
+
     fn parse_expression(&mut self) -> Result<Expression, ParseError> {
         let mut expr = self.parse_expression_prec(0)?;
         // Assignments end the precedence loop early, so a comma after one
@@ -2566,6 +2602,16 @@ impl Parser {
 
     fn parse_expression_prec(&mut self, min_prec: u8) -> Result<Expression, ParseError> {
         self.check_recursion()?;
+
+        // `yield` is an AssignmentExpression of its own, never an operand.
+        if min_prec <= 2
+            && self.generator_depth > 0
+            && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Yield))
+        {
+            let result = self.parse_yield();
+            self.end_recursion();
+            return result;
+        }
 
         let mut left = self.parse_unary()?;
 
@@ -3474,34 +3520,11 @@ impl Parser {
                         start_span,
                     )
                 } else {
-                    self.advance();
-                    let next_tt = self.current().map(|t| &t.token_type);
-                    let (argument, delegate, span) = if matches!(
-                        next_tt,
-                        Some(TokenType::Semicolon)
-                            | Some(TokenType::RightBrace)
-                            | Some(TokenType::RightParen)
-                            | Some(TokenType::RightBracket)
-                            | Some(TokenType::Comma)
-                            | Some(TokenType::Eof)
-                            | None
-                    ) {
-                        (None, false, start_span)
-                    } else {
-                        let delegate = self.optional(TokenType::Multiply);
-                        let arg = self.parse_expression_prec(1)?;
-                        let span = start_span.merge(arg.span());
-                        (Some(Box::new(arg)), delegate, span)
-                    };
-                    (
-                        Expression::Yield(crate::frontend::ast::YieldExpr {
-                            id: self.next_id(),
-                            span,
-                            argument,
-                            delegate,
-                        }),
-                        span,
-                    )
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "yield expression is not allowed here".to_string(),
+                        span: Some(start_span),
+                    });
                 }
             }
             TokenType::Await => {
