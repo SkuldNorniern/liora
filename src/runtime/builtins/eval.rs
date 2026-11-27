@@ -1,6 +1,7 @@
 //! eval(x) - Execute code string in global scope. Minimal implementation for test262.
 use super::BuiltinContext;
-use crate::frontend::{Parser, check_early_errors};
+use crate::frontend::Parser;
+use crate::frontend::early_errors::{CheckOptions, check_with};
 use crate::frontend::ast::{Statement, ReturnStmt};
 use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
@@ -22,7 +23,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             )));
         }
     };
-    if check_early_errors(&script).is_err() {
+    if check_with(&script, CheckOptions { allow_unknown_private_names: true }).is_err() {
         return Err(super::BuiltinError::Throw(Value::String(
             "SyntaxError: Invalid eval code".to_string(),
         )));
