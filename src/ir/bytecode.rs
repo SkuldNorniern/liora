@@ -113,6 +113,11 @@ pub enum Opcode {
     /// u16 slot: closures keep the slot's old binding.
     RenewBinding = 0x2d,
     JumpIfFalse = 0x30,
+    /// `JumpIfFalse`, `Jump` and `JumpIfNullish` with 32-bit offsets, used
+    /// throughout a function whose code is too long for 16-bit ones.
+    JumpIfFalseWide = 0x64,
+    JumpWide = 0x65,
+    JumpIfNullishWide = 0x66,
     JumpIfNullish = 0x32,
     Jump = 0x31,
     Return = 0x20,

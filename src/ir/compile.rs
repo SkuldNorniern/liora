@@ -34,7 +34,8 @@ fn emit_store_local(code: &mut Vec<u8>, slot: u32) {
     }
 }
 
-fn block_bytecode_size(block: &HirBlock, const_start: usize) -> usize {
+fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usize {
+    let jump = if wide { 5 } else { 3 };
     let mut size = 0;
     let mut idx = const_start;
     for op in &block.ops {
@@ -96,9 +97,9 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize) -> usize {
     }
     size += match &block.terminator {
         HirTerminator::Return { .. } | HirTerminator::Throw { .. } => 1,
-        HirTerminator::Jump { .. } => 3,
+        HirTerminator::Jump { .. } => jump,
         HirTerminator::Branch { cond, .. } | HirTerminator::BranchNullish { cond, .. } => {
-            local_operand_size(*cond) + 3 + 3
+            local_operand_size(*cond) + jump + jump
         }
     };
     size
@@ -140,12 +141,32 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
         }
         block_const_starts.push(block_const_starts.last().copied().unwrap_or(0) + n);
     }
+    // Jumps carry 16-bit offsets unless the function is too long for them.
+    let narrow_size: usize = func
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, block)| block_bytecode_size(block, block_const_starts[i], false))
+        .sum();
+    let wide = narrow_size > i16::MAX as usize - 64;
     let mut block_offsets: Vec<usize> = vec![0];
     for (i, block) in func.blocks.iter().enumerate() {
         let const_start = block_const_starts[i];
-        let size = block_bytecode_size(block, const_start);
+        let size = block_bytecode_size(block, const_start, wide);
         block_offsets.push(block_offsets.last().copied().unwrap_or(0) + size);
     }
+    // A jump to `target`: the opcode, then the offset from after it.
+    let emit_jump = |code: &mut Vec<u8>, narrow: Opcode, wide_op: Opcode, target: usize| {
+        if wide {
+            code.push(wide_op as u8);
+            let rel = target as i64 - (code.len() + 4) as i64;
+            code.extend_from_slice(&(rel as i32).to_le_bytes());
+        } else {
+            code.push(narrow as u8);
+            let rel = target as i32 - (code.len() + 2) as i32;
+            code.extend_from_slice(&(rel as i16).to_le_bytes());
+        }
+    };
 
     let mut code = Vec::new();
     let mut const_idx = 0;
@@ -311,9 +332,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             }
             HirTerminator::Jump { target } => {
                 let target_offset = block_offsets.get(*target as usize).copied().unwrap_or(0);
-                let rel = target_offset as i32 - code.len() as i32 - 3;
-                code.push(Opcode::Jump as u8);
-                code.extend_from_slice(&(rel as i16).to_le_bytes());
+                emit_jump(&mut code, Opcode::Jump, Opcode::JumpWide, target_offset);
             }
             HirTerminator::Branch {
                 cond,
@@ -321,22 +340,16 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 else_block,
             } => {
                 emit_load_local(&mut code, *cond);
-                code.push(Opcode::JumpIfFalse as u8);
                 let else_offset = block_offsets
                     .get(*else_block as usize)
                     .copied()
                     .unwrap_or(0);
-                let pc_after = code.len() + 2;
-                let rel_else = else_offset as i32 - pc_after as i32;
-                code.extend_from_slice(&(rel_else as i16).to_le_bytes());
+                emit_jump(&mut code, Opcode::JumpIfFalse, Opcode::JumpIfFalseWide, else_offset);
                 let then_offset = block_offsets
                     .get(*then_block as usize)
                     .copied()
                     .unwrap_or(0);
-                let pc_after_jump = code.len();
-                let rel_then = then_offset as i32 - pc_after_jump as i32 - 3;
-                code.push(Opcode::Jump as u8);
-                code.extend_from_slice(&(rel_then as i16).to_le_bytes());
+                emit_jump(&mut code, Opcode::Jump, Opcode::JumpWide, then_offset);
             }
             HirTerminator::BranchNullish {
                 cond,
@@ -344,22 +357,16 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 else_block,
             } => {
                 emit_load_local(&mut code, *cond);
-                code.push(Opcode::JumpIfNullish as u8);
                 let then_offset = block_offsets
                     .get(*then_block as usize)
                     .copied()
                     .unwrap_or(0);
-                let pc_after = code.len() + 2;
-                let rel_then = then_offset as i32 - pc_after as i32;
-                code.extend_from_slice(&(rel_then as i16).to_le_bytes());
+                emit_jump(&mut code, Opcode::JumpIfNullish, Opcode::JumpIfNullishWide, then_offset);
                 let else_offset = block_offsets
                     .get(*else_block as usize)
                     .copied()
                     .unwrap_or(0);
-                let pc_after_jump = code.len();
-                let rel_else = else_offset as i32 - pc_after_jump as i32 - 3;
-                code.push(Opcode::Jump as u8);
-                code.extend_from_slice(&(rel_else as i16).to_le_bytes());
+                emit_jump(&mut code, Opcode::Jump, Opcode::JumpWide, else_offset);
             }
         }
     }
