@@ -62,7 +62,7 @@ pub struct Heap {
     host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
     /// Script getters and setters (`get x()`, `defineProperty`): per object
     /// and property, the getter and setter, `Undefined` when absent.
-    js_accessors: HashMap<usize, HashMap<String, (Value, Value)>>,
+    js_accessors: HashMap<usize, property_map::AccessorMap>,
     /// Accessor attributes (enumerable, configurable) where they differ from
     /// an object literal's (both).
     accessor_attrs: HashMap<usize, HashMap<String, u8>>,

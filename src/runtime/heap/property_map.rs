@@ -197,3 +197,41 @@ mod tests {
         assert_eq!(map.len(), 39);
     }
 }
+
+/// An object's accessor properties (getter, setter) in definition order,
+/// which is the order they enumerate in.
+#[derive(Debug, Clone, Default)]
+pub struct AccessorMap {
+    order: Vec<String>,
+    entries: std::collections::HashMap<String, (super::super::Value, super::super::Value)>,
+}
+
+impl AccessorMap {
+    pub fn get(&self, key: &str) -> Option<&(super::super::Value, super::super::Value)> {
+        self.entries.get(key)
+    }
+
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    pub fn remove(&mut self, key: &str) -> Option<(super::super::Value, super::super::Value)> {
+        let removed = self.entries.remove(key)?;
+        self.order.retain(|k| k != key);
+        Some(removed)
+    }
+
+    /// The accessor for `key`, made with no getter or setter if new.
+    pub fn get_or_insert(&mut self, key: &str) -> &mut (super::super::Value, super::super::Value) {
+        if !self.entries.contains_key(key) {
+            self.order.push(key.to_string());
+        }
+        self.entries
+            .entry(key.to_string())
+            .or_insert((super::super::Value::Undefined, super::super::Value::Undefined))
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.order.iter()
+    }
+}

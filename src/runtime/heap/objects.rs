@@ -57,8 +57,7 @@ impl Heap {
             .js_accessors
             .entry(object_id)
             .or_default()
-            .entry(key.to_string())
-            .or_insert((Value::Undefined, Value::Undefined));
+            .get_or_insert(key);
         if let Some(get) = get {
             entry.0 = get;
         }
