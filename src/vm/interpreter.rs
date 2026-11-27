@@ -2819,8 +2819,8 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
-                } else if let Value::Object(id) = &obj
-                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                } else if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((getter, _)) = heap.js_accessor(holder, &key_str)
                 {
                     if matches!(getter, Value::Undefined) {
                         state.stack.push(Value::Undefined);
@@ -2848,8 +2848,8 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
-                if let Value::Object(id) = &obj
-                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());
@@ -2924,8 +2924,8 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
-                } else if let Value::Object(id) = &obj
-                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                } else if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((getter, _)) = heap.js_accessor(holder, &key_str)
                 {
                     if matches!(getter, Value::Undefined) {
                         state.stack.push(Value::Undefined);
@@ -2945,8 +2945,8 @@ pub fn interpret_program_with_heap_and_entry(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
-                if let Value::Object(id) = &obj
-                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());
@@ -3024,8 +3024,8 @@ pub fn interpret_program_with_heap_and_entry(
                             continue;
                         }
                     }
-                } else if let Value::Object(id) = &obj
-                    && let Some((getter, _)) = heap.js_accessor(*id, &key_str)
+                } else if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((getter, _)) = heap.js_accessor(holder, &key_str)
                 {
                     if matches!(getter, Value::Undefined) {
                         state.stack.push(Value::Undefined);
@@ -3053,8 +3053,8 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
-                if let Value::Object(id) = &obj
-                    && let Some((_, setter)) = heap.js_accessor(*id, &key_str)
+                if let Some(holder) = heap.property_holder(&obj)
+                    && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // The assignment's value is what was assigned, whatever the setter returns.
                     state.stack.push(value.clone());

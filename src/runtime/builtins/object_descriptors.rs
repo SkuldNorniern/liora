@@ -172,15 +172,21 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
             let value = heap.get_array_prop(*id, &key);
             create_data_descriptor(value, true, true, true, heap)
         }
-        Value::Function(function_index) => {
-            if !heap.function_has_own_property(*function_index, &key) {
-                return Value::Undefined;
+        Value::Function(index) | Value::DynamicFunction(index) => {
+            let dynamic = matches!(target, Value::DynamicFunction(_));
+            if key == "length" && heap.function_object(dynamic, *index).is_none_or(|id| !heap.object_has_own_property(id, "length")) {
+                let length = crate::vm::props::resolve_get_prop(target, "length", None, heap);
+                return create_data_descriptor(length, false, false, true, heap);
             }
-            let value = heap.get_function_prop(*function_index, &key);
-            if key == "name" {
-                create_data_descriptor(value, false, false, true, heap)
-            } else {
-                create_data_descriptor(value, true, true, true, heap)
+            match heap.function_object(dynamic, *index) {
+                Some(holder) if heap.object_has_own_property(holder, &key) => {
+                    if key == "name" {
+                        let value = heap.get_prop(holder, "name");
+                        return create_data_descriptor(value, false, false, true, heap);
+                    }
+                    get_own_property_descriptor(&[Value::Object(holder), Value::String(key)], heap)
+                }
+                _ => Value::Undefined,
             }
         }
         Value::Builtin(id) => {
@@ -210,6 +216,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
     let names: Vec<String> = match target {
         Value::Object(id) => visible_object_property_names(heap, *id),
         Value::Function(function_index) => heap.function_keys(*function_index),
+        Value::DynamicFunction(index) => heap.dynamic_function_keys(*index),
         Value::Array(id) => {
             let mut keys = Vec::new();
             for index in 0..heap.array_len(*id) {
@@ -409,6 +416,12 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
         Value::Object(id) if ctx.heap.typed_view(id).is_none() => {
             let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
             define_own_property(id, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            Ok(target)
+        }
+        Value::Function(index) | Value::DynamicFunction(index) => {
+            let holder = ctx.heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), index);
+            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
             Ok(target)
         }
         Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => {

@@ -1,7 +1,6 @@
 use super::Heap;
 use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::{DynamicCapture, Value};
-use std::collections::HashMap;
 
 impl Heap {
     pub fn set_eval_scope_bindings(&mut self, bindings: Vec<(String, Value)>) {
@@ -126,19 +125,82 @@ impl Heap {
             .unwrap_or(&[])
     }
 
-    pub fn get_function_prop(&self, func_index: usize, key: &str) -> Value {
-        self.function_props
-            .get(&func_index)
-            .and_then(|properties| properties.get(key).cloned())
+    /// The object holding a function's own properties, if it has any yet.
+    pub fn function_object(&self, dynamic: bool, index: usize) -> Option<usize> {
+        self.function_objects.get(&(dynamic, index)).copied()
+    }
+
+    /// The object holding a function's own properties, made now if needed;
+    /// it inherits from `Function.prototype`.
+    pub fn function_object_mut(&mut self, dynamic: bool, index: usize) -> usize {
+        if let Some(id) = self.function_objects.get(&(dynamic, index)) {
+            return *id;
+        }
+        let id = self.alloc_object();
+        let proto = match self.get_global("Function") {
+            Value::Object(function) => match self.get_prop(function, "prototype") {
+                Value::Object(proto) => Some(proto),
+                _ => None,
+            },
+            _ => None,
+        };
+        if proto.is_some() {
+            self.set_prototype(id, proto);
+        }
+        self.function_objects.insert((dynamic, index), id);
+        id
+    }
+
+    /// Where a value's properties live, for accessor lookups: an object's
+    /// own id, or a function's property object (else `Function.prototype`).
+    pub fn property_holder(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Object(id) => Some(*id),
+            Value::Function(index) | Value::DynamicFunction(index) => {
+                let dynamic = matches!(value, Value::DynamicFunction(_));
+                self.function_object(dynamic, *index).or_else(|| match self.get_global("Function") {
+                    Value::Object(function) => match self.get_prop(function, "prototype") {
+                        Value::Object(proto) => Some(proto),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn own_data(&self, dynamic: bool, index: usize, key: &str) -> Value {
+        self.function_object(dynamic, index)
+            .and_then(|id| self.objects.get(id))
+            .and_then(|object| object.props.get(key).cloned())
             .unwrap_or(Value::Undefined)
     }
 
-    pub fn set_function_prop(&mut self, func_index: usize, key: &str, value: Value) {
-        let properties = self.function_props.entry(func_index).or_default();
-        if key == "name" && properties.contains_key("name") {
+    fn set_own(&mut self, dynamic: bool, index: usize, key: &str, value: Value) {
+        let id = self.function_object_mut(dynamic, index);
+        if key == "name" && self.objects.get(id).is_some_and(|o| o.props.contains_key("name")) {
             return;
         }
-        properties.insert(key.to_string(), value);
+        if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
+            return;
+        }
+        if let Some(object) = self.objects.get_mut(id) {
+            if key == "name" {
+                // `name` is read-only and not enumerable (but configurable).
+                object.props.insert_with_attrs(key.to_string(), value, super::property_map::attr::CONFIGURABLE);
+            } else {
+                object.props.insert(key.to_string(), value);
+            }
+        }
+    }
+
+    pub fn get_function_prop(&self, func_index: usize, key: &str) -> Value {
+        self.own_data(false, func_index, key)
+    }
+
+    pub fn set_function_prop(&mut self, func_index: usize, key: &str, value: Value) {
+        self.set_own(false, func_index, key, value);
     }
 
     pub fn ensure_function_prototype(&mut self, func_index: usize) -> usize {
@@ -147,67 +209,63 @@ impl Heap {
         }
         let prototype_id = self.alloc_object();
         self.set_prop(prototype_id, "constructor", Value::Function(func_index));
+        self.hide_constructor(prototype_id);
         self.set_function_prop(func_index, "prototype", Value::Object(prototype_id));
+        let holder = self.function_object_mut(false, func_index);
+        self.set_own_property_attrs(holder, "prototype", super::property_map::attr::WRITABLE);
         prototype_id
     }
 
     pub fn get_dynamic_function_prop(&self, dynamic_function_index: usize, key: &str) -> Value {
-        self.dynamic_function_props
-            .get(dynamic_function_index)
-            .and_then(|properties| properties.get(key).cloned())
-            .unwrap_or(Value::Undefined)
+        self.own_data(true, dynamic_function_index, key)
     }
 
-    pub fn set_dynamic_function_prop(
-        &mut self,
-        dynamic_function_index: usize,
-        key: &str,
-        value: Value,
-    ) {
-        if dynamic_function_index >= self.dynamic_function_props.len() {
-            self.dynamic_function_props
-                .resize_with(dynamic_function_index + 1, HashMap::new);
-        }
-        self.dynamic_function_props[dynamic_function_index].insert(key.to_string(), value);
+    pub fn set_dynamic_function_prop(&mut self, dynamic_function_index: usize, key: &str, value: Value) {
+        self.set_own(true, dynamic_function_index, key, value);
     }
 
     pub fn ensure_dynamic_function_prototype(&mut self, dynamic_function_index: usize) -> usize {
-        if let Value::Object(prototype_id) =
-            self.get_dynamic_function_prop(dynamic_function_index, "prototype")
-        {
+        if let Value::Object(prototype_id) = self.get_dynamic_function_prop(dynamic_function_index, "prototype") {
             return prototype_id;
         }
         let prototype_id = self.alloc_object();
-        self.set_prop(
-            prototype_id,
-            "constructor",
-            Value::DynamicFunction(dynamic_function_index),
-        );
-        self.set_dynamic_function_prop(
-            dynamic_function_index,
-            "prototype",
-            Value::Object(prototype_id),
-        );
+        self.set_prop(prototype_id, "constructor", Value::DynamicFunction(dynamic_function_index));
+        self.hide_constructor(prototype_id);
+        self.set_dynamic_function_prop(dynamic_function_index, "prototype", Value::Object(prototype_id));
+        let holder = self.function_object_mut(true, dynamic_function_index);
+        self.set_own_property_attrs(holder, "prototype", super::property_map::attr::WRITABLE);
         prototype_id
     }
 
+    fn hide_constructor(&mut self, prototype_id: usize) {
+        self.set_own_property_attrs(prototype_id, "constructor", super::property_map::attr::HIDDEN);
+    }
+
     pub fn function_has_own_property(&self, function_index: usize, key: &str) -> bool {
-        self.function_props
-            .get(&function_index)
-            .map(|properties| properties.contains_key(key))
-            .unwrap_or(false)
+        self.function_object(false, function_index).is_some_and(|id| self.object_has_own_property(id, key))
+    }
+
+    pub fn dynamic_function_has_own_property(&self, index: usize, key: &str) -> bool {
+        self.function_object(true, index).is_some_and(|id| self.object_has_own_property(id, key))
     }
 
     pub fn function_keys(&self, function_index: usize) -> Vec<String> {
-        self.function_props
-            .get(&function_index)
-            .map(|properties| properties.keys().cloned().collect())
-            .unwrap_or_default()
+        self.function_object(false, function_index).map(|id| self.object_property_names(id)).unwrap_or_default()
+    }
+
+    pub fn dynamic_function_keys(&self, index: usize) -> Vec<String> {
+        self.function_object(true, index).map(|id| self.object_property_names(id)).unwrap_or_default()
     }
 
     pub fn delete_function_prop(&mut self, function_index: usize, key: &str) {
-        if let Some(properties) = self.function_props.get_mut(&function_index) {
-            properties.remove(key);
+        if let Some(id) = self.function_object(false, function_index) {
+            self.delete_prop(id, key);
+        }
+    }
+
+    pub fn delete_dynamic_function_prop(&mut self, index: usize, key: &str) {
+        if let Some(id) = self.function_object(true, index) {
+            self.delete_prop(id, key);
         }
     }
 }

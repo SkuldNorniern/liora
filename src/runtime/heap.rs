@@ -86,7 +86,9 @@ pub struct Heap {
     typed_array_constructor_id: Option<usize>,
     typed_array_prototype_id: Option<usize>,
     regexp_prototype_id: Option<usize>,
-    function_props: HashMap<usize, HashMap<String, Value>>,
+    /// The object holding a function's own properties, made on first
+    /// use, by (closure?, index).
+    function_objects: HashMap<(bool, usize), usize>,
     deleted_builtin_props: HashMap<u16, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<BytecodeChunk>,
@@ -98,7 +100,6 @@ pub struct Heap {
     pub(crate) cell_owner: Vec<Option<(usize, usize, u32)>>,
     /// Cells per live frame: `(slot, cell)`.
     pub(crate) cells_by_frame: HashMap<usize, Vec<(u32, usize)>>,
-    dynamic_function_props: Vec<HashMap<String, Value>>,
     pub generator_states: Vec<GeneratorState>,
     pub promises: Vec<PromiseRecord>,
     /// Promise jobs waiting for the next microtask checkpoint.
@@ -142,7 +143,7 @@ impl Default for Heap {
             typed_array_constructor_id: None,
             typed_array_prototype_id: None,
             regexp_prototype_id: None,
-            function_props: HashMap::new(),
+            function_objects: HashMap::new(),
             deleted_builtin_props: HashMap::new(),
             is_html_dda_object_id: None,
             dynamic_chunks: Vec::new(),
@@ -150,7 +151,6 @@ impl Default for Heap {
             capture_cells: Vec::new(),
             cell_owner: Vec::new(),
             cells_by_frame: HashMap::new(),
-            dynamic_function_props: Vec::new(),
             generator_states: Vec::new(),
             promises: Vec::new(),
             jobs: std::collections::VecDeque::new(),

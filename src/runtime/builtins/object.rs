@@ -117,16 +117,9 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
             let len = heap.array_len(*id);
             (0..len).map(|i| i.to_string()).collect()
         }
-        Some(Value::Builtin(id)) => {
-            let mut keys = Vec::new();
-            if !heap.builtin_prop_deleted(*id, "length") {
-                keys.push("length".to_string());
-            }
-            if !heap.builtin_prop_deleted(*id, "name") {
-                keys.push("name".to_string());
-            }
-            keys
-        }
+        // A function's `length` and `name` are not enumerable.
+        Some(Value::Function(index)) => heap.function_object(false, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
+        Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
         _ => Vec::new(),
     };
     for key in keys {
@@ -346,7 +339,13 @@ pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
 /// `constructor`) non-enumerable, as class definitions create them.
 pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
     use crate::runtime::heap::property_map::attr;
-    if let Some(Value::Object(id)) = args.first() {
+    let holder = match args.first() {
+        Some(Value::Object(id)) => Some(*id),
+        Some(Value::Function(index)) => heap.function_object(false, *index),
+        Some(Value::DynamicFunction(index)) => heap.function_object(true, *index),
+        _ => None,
+    };
+    if let Some(id) = holder.as_ref() {
         for key in heap.object_keys(*id) {
             if heap.own_js_accessor(*id, &key).is_none() {
                 heap.set_own_property_attrs(*id, &key, attr::HIDDEN);
