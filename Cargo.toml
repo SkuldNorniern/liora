@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 # Lamina with runtime JIT + nightly optimizations.
-lamina = { git = "https://github.com/SkuldNorniern/lamina", rev = "85eeb63308efa1ff40b505c69d09a1a50a44253c", features = ["encoder", "nightly"] }
+lamina = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395", features = ["encoder"] }
 inksac = "0.5.0"
 # Unicode ID_Start / ID_Continue tables for identifiers.
 unicode-ident = "1"
@@ -18,6 +18,8 @@ opt-level = 3
 
 # Mirror Lamina's own patch so lamina-ras links against the same lamina-mir/platform.
 [patch.crates-io]
-lamina-platform = { git = "https://github.com/SkuldNorniern/lamina", rev = "85eeb63308efa1ff40b505c69d09a1a50a44253c" }
-lamina-mir = { git = "https://github.com/SkuldNorniern/lamina", rev = "85eeb63308efa1ff40b505c69d09a1a50a44253c" }
-lamina-codegen = { git = "https://github.com/SkuldNorniern/lamina", rev = "85eeb63308efa1ff40b505c69d09a1a50a44253c" }
+lamina-platform = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395" }
+lamina-mir = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395" }
+lamina-codegen = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395" }
+# The assembler release matching this Lamina revision's MIR.
+lamina-ras = { git = "https://github.com/Project-Lamina/ras", rev = "c403d903c076b0a2996f9a123a1a8c2514f9b638" }

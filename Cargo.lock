@@ -49,8 +49,7 @@ version = "0.2.3"
 [[package]]
 name = "lamina-ras"
 version = "0.2.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca7d9cd07735aa846b94bbe2c719e786cb8615e4594417c9146fda82d2f0aa0d"
+source = "git+https://github.com/Project-Lamina/ras?rev=c403d903c076b0a2996f9a123a1a8c2514f9b638#c403d903c076b0a2996f9a123a1a8c2514f9b638"
 dependencies = [
  "lamina-codegen",
  "lamina-mir",
