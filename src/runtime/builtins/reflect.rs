@@ -176,8 +176,39 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             ctx.heap,
         ))
     })?;
+    // The new object inherits from `newTarget.prototype` (default: target).
+    let new_target = a.get(2).cloned().unwrap_or_else(|| target.clone());
+    if !is_callable_value(&new_target, ctx.heap) {
+        return Err(BuiltinError::Throw(error::type_error(
+            &[Value::String("Reflect.construct: newTarget is not a constructor".to_string())],
+            ctx.heap,
+        )));
+    }
+    match &new_target {
+        Value::Function(index) => {
+            ctx.heap.ensure_function_prototype(*index);
+        }
+        Value::DynamicFunction(index) => {
+            ctx.heap.ensure_dynamic_function_prototype(*index);
+        }
+        _ => {}
+    }
+    let new_target_proto = match crate::vm::props::resolve_get_prop(&new_target, "prototype", None, ctx.heap) {
+        Value::Object(id) => Some(id),
+        _ => None,
+    };
     let new_object = ctx.heap.alloc_object();
+    if let Some(proto) = new_target_proto {
+        ctx.heap.set_prototype(new_object, Some(proto));
+    }
+    let explicit_target = a.len() > 2;
     let new_obj_value = Value::Object(new_object);
+    let adopt = move |result: Value, heap: &mut crate::runtime::Heap| {
+        if explicit_target && let (Value::Object(id), Some(proto)) = (&result, new_target_proto) {
+            heap.set_prototype(*id, Some(proto));
+        }
+        result
+    };
     match target {
         Value::Object(obj_id) => {
             let ctor = ctx.heap.get_prop(*obj_id, "__call__");
@@ -189,7 +220,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                                 result,
                                 Value::Object(_) | Value::Date(_) | Value::Array(_)
                             );
-                            Ok(if use_result { result } else { new_obj_value })
+                            Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
                         Err(BuiltinError::Invoke { .. }) => {
@@ -227,7 +258,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         Value::Builtin(builtin_id) => match super::dispatch(*builtin_id, &construct_args, ctx) {
             Ok(result) => {
                 let use_result = matches!(result, Value::Object(_) | Value::Date(_));
-                Ok(if use_result { result } else { new_obj_value })
+                Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
             }
             Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
             Err(BuiltinError::Invoke { .. }) => Err(BuiltinError::Throw(Value::String(
