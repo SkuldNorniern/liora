@@ -414,8 +414,11 @@ fn type_error(heap: &mut Heap, message: String) -> crate::runtime::builtins::Bui
 pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
-    let Value::Object(descriptor_id) = descriptor else {
-        return Err(type_error(ctx.heap, "Property description must be an object".into()));
+    let descriptor_id = match descriptor {
+        Value::Object(id) => id,
+        Value::Function(index) => ctx.heap.function_object_mut(false, index),
+        Value::DynamicFunction(index) => ctx.heap.function_object_mut(true, index),
+        _ => return Err(type_error(ctx.heap, "Property description must be an object".into())),
     };
     match target {
         Value::Object(id) if ctx.heap.typed_view(id).is_none() => {
@@ -440,8 +443,13 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
 /// first, then each is applied.
 pub fn define_properties_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    let Some(Value::Object(props_id)) = args.get(1).cloned() else {
-        return Ok(target);
+    let props_id = match args.get(1) {
+        Some(Value::Object(id)) => *id,
+        Some(Value::Undefined | Value::Null) | None => {
+            return Err(type_error(ctx.heap, "Property descriptors must be an object".into()));
+        }
+        // Other primitives have no own enumerable properties.
+        Some(_) => return Ok(target),
     };
     let keys = ctx.heap.object_keys(props_id);
     let descriptors: Vec<(String, Value)> = keys.into_iter().map(|key| {

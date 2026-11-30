@@ -636,7 +636,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "create",
-        entry: BuiltinEntry::Normal(object::create),
+        entry: BuiltinEntry::Throwing(object::create_checked),
     },
     BuiltinDef {
         category: "Object",

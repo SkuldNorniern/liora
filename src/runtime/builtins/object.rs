@@ -120,16 +120,6 @@ pub fn to_object(args: &[Value], heap: &mut Heap) -> Value {
     }
 }
 
-pub fn create(args: &[Value], heap: &mut Heap) -> Value {
-    let prototype = args.first().and_then(|p| match p {
-        Value::Null | Value::Undefined => None,
-        Value::Object(id) => Some(*id),
-        _ => None,
-    });
-    let id = heap.alloc_object_with_prototype(prototype);
-    Value::Object(id)
-}
-
 pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
     let keys: Vec<String> = match args.first() {
@@ -685,4 +675,28 @@ fn collection_prototype(heap: &Heap, constructor: &str) -> Value {
         },
         _ => Value::Null,
     }
+}
+
+/// `Object.create(O, Properties)`: the prototype must be an object or null,
+/// and a `Properties` argument other than undefined defines properties.
+pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
+    let prototype = match args.first() {
+        Some(Value::Object(id)) => Some(*id),
+        Some(Value::Null) => None,
+        // Functions, arrays and other objects without an object id have no
+        // prototype slot here; they read as having no prototype.
+        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)) => None,
+        _ => {
+            return Err(builtins::BuiltinError::Throw(builtins::error::type_error(
+                &[Value::String("Object prototype may only be an Object or null".to_string())],
+                ctx.heap,
+            )));
+        }
+    };
+    let id = ctx.heap.alloc_object_with_prototype(prototype);
+    let properties = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if !matches!(properties, Value::Undefined) {
+        object_descriptors::define_properties_checked(&[Value::Object(id), properties], ctx)?;
+    }
+    Ok(Value::Object(id))
 }
