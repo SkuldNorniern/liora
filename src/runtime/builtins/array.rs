@@ -73,6 +73,17 @@ mod tests {
     use crate::runtime::Heap;
 
     #[test]
+    fn includes_matches_nan_with_same_value_zero() {
+        let mut heap = Heap::new();
+        let arr = heap.alloc_array();
+        heap.array_push(arr, Value::Number(f64::NAN));
+        let args = [Value::Array(arr), Value::Number(f64::NAN)];
+        assert_eq!(includes(&args, &mut heap), Value::Bool(true));
+        let missing = [Value::Array(arr), Value::Int(1)];
+        assert_eq!(includes(&missing, &mut heap), Value::Bool(false));
+    }
+
+    #[test]
     fn at_returns_element_at_index() {
         let mut heap = Heap::new();
         let arr_id = heap.alloc_array();
@@ -398,6 +409,13 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
     }
 }
 
+fn same_value_zero(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) if x.is_nan() && y.is_nan() => true,
+        _ => strict_eq(a, b),
+    }
+}
+
 fn index_of_impl(args: &[Value], heap: &Heap) -> Value {
     let receiver = match args.first() {
         Some(v) => v,
@@ -515,6 +533,21 @@ pub fn last_index_of(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn includes(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(Value::Array(id)) = args.first() {
+        // includes uses SameValueZero, so NaN matches NaN.
+        let elements = heap.array_elements(*id).map(|s| s.to_vec()).unwrap_or_default();
+        let search = args.get(1).cloned().unwrap_or(Value::Undefined);
+        let from = args.get(2).map_or(0, |v| {
+            let n = to_number(v) as i32;
+            if n < 0 {
+                ((elements.len() as i32) + n).max(0) as usize
+            } else {
+                n.min(elements.len() as i32) as usize
+            }
+        });
+        let found = elements.iter().skip(from).any(|v| same_value_zero(v, &search));
+        return Value::Bool(found);
+    }
     let idx_val = index_of_impl(args, heap);
     let found = match idx_val {
         Value::Int(n) => n >= 0,
