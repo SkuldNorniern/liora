@@ -2871,6 +2871,13 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 ops: Vec::new(),
                 terminator: HirTerminator::Jump { target: 0 },
             });
+            // `continue` must advance the key index, so it targets this block.
+            let next_id = ctx.blocks.len() as HirBlockId;
+            ctx.blocks.push(HirBlock {
+                id: next_id,
+                ops: Vec::new(),
+                terminator: HirTerminator::Jump { target: 0 },
+            });
 
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
 
@@ -2902,9 +2909,9 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 else_block: exit_id,
             };
 
-            loop_stack_push(ctx, loop_id, exit_id);
+            loop_stack_push(ctx, next_id, exit_id);
             if let Some(label) = ctx.current_loop_label.take() {
-                ctx.label_map.insert(label, (loop_id, exit_id));
+                ctx.label_map.insert(label, (next_id, exit_id));
             }
             ctx.current_block = body_id as usize;
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -2927,6 +2934,8 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             let body_exits = compile_statement(&f.body, ctx)?;
             loop_stack_pop(ctx);
             if !body_exits {
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: next_id };
+                ctx.current_block = next_id as usize;
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                     id: index_slot,
                     span: f.span,
@@ -9290,6 +9299,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 2, "for-in should iterate over 2 keys");
+    }
+
+    #[test]
+    fn lower_for_in_continue_advances_to_next_key() {
+        let result = crate::driver::Driver::run(
+            "function main() { let o = { a: 1, b: 2, c: 3 }; let n = 0; for (let k in o) { n = n + 1; if (n > 10) return 99; if (k === 'a') continue; } return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 3, "continue in for-in should move to the next key");
     }
 
     #[test]
