@@ -1510,7 +1510,12 @@ pub fn interpret_program_with_heap_and_entry(
                 }
             }
             0x05 => {
-                state.stack.push(state.frames[frame_idx].this_value.clone());
+                // Sloppy code sees the global object for an undefined or null `this`.
+                let this = match &state.frames[frame_idx].this_value {
+                    Value::Undefined | Value::Null if !chunk.is_strict => Value::Object(heap.global_object()),
+                    other => other.clone(),
+                };
+                state.stack.push(this);
             }
             0x06 => {
                 let top = state.stack.last().cloned().ok_or_else(underflow)?;
@@ -2240,10 +2245,9 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                     }
                     Value::DynamicFunction(heap_idx) => {
-                        let this_value = match receiver {
-                            Value::Undefined | Value::Null => Value::Object(heap.global_object()),
-                            other => other,
-                        };
+                        // Sloppy callees see the global object (LoadThis); strict ones
+                        // keep undefined or null.
+                        let this_value = receiver;
                         let callee_chunk = heap
                             .dynamic_chunks
                             .get(heap_idx)
@@ -2304,10 +2308,9 @@ pub fn interpret_program_with_heap_and_entry(
                         });
                     }
                     Value::Function(func_idx) => {
-                        let this_value = match receiver {
-                            Value::Undefined | Value::Null => Value::Object(heap.global_object()),
-                            other => other,
-                        };
+                        // Sloppy callees see the global object (LoadThis); strict ones
+                        // keep undefined or null.
+                        let this_value = receiver;
                         if let Some(callee_chunk) = program.chunks.get(func_idx) {
                             if callee_chunk.is_generator {
                                 let gen_id = create_generator_state_static(
