@@ -2614,8 +2614,19 @@ impl Parser {
                     self.advance();
                     break;
                 }
-                let key_tok = self.expect_property_name()?;
-                let key = key_tok.lexeme.clone();
+                // A string or number key needs a colon: `{"a": x}`, not `{"a"}`.
+                let key_tok = if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String | TokenType::Number)) {
+                    self.advance_take()
+                } else {
+                    self.expect_property_name()?
+                };
+                let key = match key_tok.token_type {
+                    TokenType::String => {
+                        let raw = key_tok.lexeme.as_str();
+                        process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(raw))
+                    }
+                    _ => key_tok.lexeme.clone(),
+                };
                 let (target, shorthand, default_init) = if self.optional(TokenType::Colon) {
                     let (nested, _) = self.parse_binding()?;
                     let default_init = if self.optional(TokenType::Assign) {

@@ -451,6 +451,19 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn object_binding_accepts_string_and_number_keys() {
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let host = CaptureHost(captured.clone());
+        let r = Driver::run_script_with_host(
+            &host,
+            "function f(o){ let {'a-b': x, c: y, 2: z = 5} = o; return x + y + z; } console.log(f({'a-b': 1, c: 2, 2: 3}));",
+            false,
+        );
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.to_string()));
+        assert_eq!(captured.borrow().as_slice(), &["6"]);
+    }
+
+    #[test]
     fn run_with_host_custom_print() {
         let captured = Rc::new(RefCell::new(Vec::new()));
         let host = CaptureHost(captured.clone());
