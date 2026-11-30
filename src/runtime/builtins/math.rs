@@ -72,9 +72,30 @@ pub fn min(args: &[Value], _heap: &mut Heap) -> Value {
     let m = if nums.is_empty() {
         f64::INFINITY
     } else {
-        nums.iter().fold(f64::INFINITY, |a, &b| a.min(b))
+        nums.iter().fold(f64::INFINITY, |a, &b| js_min2(a, b))
     };
     number_to_value(m)
+}
+
+// NaN wins, and -0 is smaller than +0.
+fn js_min2(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        if a.is_sign_negative() { a } else { b }
+    } else {
+        a.min(b)
+    }
+}
+
+fn js_max2(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        if a.is_sign_positive() { a } else { b }
+    } else {
+        a.max(b)
+    }
 }
 
 pub fn max(args: &[Value], _heap: &mut Heap) -> Value {
@@ -82,7 +103,7 @@ pub fn max(args: &[Value], _heap: &mut Heap) -> Value {
     let m = if nums.is_empty() {
         f64::NEG_INFINITY
     } else {
-        nums.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b))
+        nums.iter().fold(f64::NEG_INFINITY, |a, &b| js_max2(a, b))
     };
     number_to_value(m)
 }
@@ -306,6 +327,22 @@ mod tests {
         let args = [Value::Number(0.1), Value::Number(0.2), Value::Number(0.3)];
         let r = sum_precise(&args, &mut heap);
         assert!(matches!(r, Value::Number(n) if (n - 0.6).abs() < 1e-10));
+    }
+
+    #[test]
+    fn min_max_propagate_nan() {
+        let mut heap = Heap::new();
+        let args = [Value::Int(1), Value::Number(f64::NAN)];
+        assert!(matches!(max(&args, &mut heap), Value::Number(n) if n.is_nan()));
+        assert!(matches!(min(&args, &mut heap), Value::Number(n) if n.is_nan()));
+    }
+
+    #[test]
+    fn min_max_order_signed_zero() {
+        let mut heap = Heap::new();
+        let args = [Value::Number(0.0), Value::Number(-0.0)];
+        assert_eq!(max(&args, &mut heap), Value::Int(0));
+        assert!(matches!(min(&args, &mut heap), Value::Number(n) if n == 0.0 && n.is_sign_negative()));
     }
 
     #[test]
