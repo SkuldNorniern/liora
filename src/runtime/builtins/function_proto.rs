@@ -154,7 +154,9 @@ pub fn function_bind(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
         .ok_or_else(|| BuiltinError::Throw(Value::String("Function.call not found".to_string())))?;
     match target {
         Value::Builtin(builtin_id) => {
-            if !bound_args.is_empty() {
+            // A static builtin (`Reflect.construct`, `Math.max`) takes no
+            // receiver: binding one must not shift its arguments.
+            if !bound_args.is_empty() || !ctx.heap.builtin_takes_receiver(*builtin_id) {
                 return Ok(Value::BoundFunction(
                     Box::new(target.clone()),
                     Box::new(bound_this),
