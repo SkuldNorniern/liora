@@ -73,6 +73,8 @@ impl Heap {
         self.set_prop(obj_id, "isFrozen", Value::Builtin(b("Object", "isFrozen")));
         self.set_prop(obj_id, "isSealed", Value::Builtin(b("Object", "isSealed")));
         self.set_prop(obj_id, "hasOwn", Value::Builtin(b("Object", "hasOwn")));
+        self.set_prop(obj_id, "groupBy", Value::Builtin(b("Object", "groupBy")));
+        self.set_prop(obj_id, "getOwnPropertyDescriptors", Value::Builtin(b("Object", "getOwnPropertyDescriptors")));
         self.set_prop(obj_id, "is", Value::Builtin(b("Object", "is")));
         self.set_prop(
             obj_id,
@@ -877,6 +879,9 @@ impl Heap {
             self.set_prop(proto, "constructor", Value::Object(ctor));
             self.set_prop(global_id, name, Value::Object(ctor));
         }
+        if let Value::Object(map_ctor) = self.get_global("Map") {
+            self.set_prop(map_ctor, "groupBy", Value::Builtin(b("Map", "groupBy")));
+        }
 
         let date_id = self.alloc_object();
         let date_proto_id = self.alloc_object();
@@ -1067,6 +1072,8 @@ impl Heap {
             Value::Builtin(b("Reflect", "getOwnPropertyDescriptor")),
         );
         self.set_prop(reflect_id, "has", Value::Builtin(b("Reflect", "has")));
+        self.set_prop(reflect_id, "ownKeys", Value::Builtin(b("Reflect", "ownKeys")));
+        self.set_prop(reflect_id, "setPrototypeOf", Value::Builtin(b("Reflect", "setPrototypeOf")));
         self.set_prop(
             reflect_id,
             "deleteProperty",

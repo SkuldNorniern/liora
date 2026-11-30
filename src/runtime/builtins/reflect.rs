@@ -393,8 +393,47 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
             ctx.heap,
         )));
     }
-    let result = super::object::has_own(a, ctx.heap);
-    Ok(result)
+    let target = a[0].clone();
+    let key = to_prop_key_with_heap(&a[1], ctx.heap);
+    match &target {
+        Value::Object(id) => Ok(Value::Bool(ctx.heap.object_has_property(*id, &key))),
+        Value::Array(id) => Ok(Value::Bool(ctx.heap.array_has_property(*id, &key))),
+        _ => Err(BuiltinError::Throw(error::type_error(
+            &[Value::String("Reflect.has called on non-object".to_string())],
+            ctx.heap,
+        ))),
+    }
+}
+
+/// `Reflect.ownKeys(target)`: the own string keys, as an array.
+pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    require_object(&target, "ownKeys", ctx.heap)?;
+    Ok(super::object::object_descriptors::get_own_property_names(&[target], ctx.heap))
+}
+
+/// `Reflect.setPrototypeOf(target, proto)`: true when the prototype is set.
+pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    require_object(&target, "setPrototypeOf", ctx.heap)?;
+    let proto = match args.get(1) {
+        Some(Value::Object(id)) => Some(*id),
+        Some(Value::Null) => None,
+        _ => {
+            return Err(BuiltinError::Throw(error::type_error(
+                &[Value::String("Reflect.setPrototypeOf: prototype must be an object or null".to_string())],
+                ctx.heap,
+            )));
+        }
+    };
+    let Value::Object(id) = target else {
+        return Ok(Value::Bool(false));
+    };
+    if !ctx.heap.is_extensible(id) && ctx.heap.get_proto(id) != proto {
+        return Ok(Value::Bool(false));
+    }
+    ctx.heap.set_prototype(id, proto);
+    Ok(Value::Bool(true))
 }
 
 pub fn reflect_delete_property(

@@ -453,3 +453,35 @@ pub fn define_properties_checked(args: &[Value], ctx: &mut crate::runtime::built
     }
     Ok(target)
 }
+
+/// `Object.getOwnPropertyDescriptors(O)`: each own string key mapped to its descriptor.
+pub fn get_own_property_descriptors(
+    args: &[Value],
+    ctx: &mut crate::runtime::builtins::BuiltinContext,
+) -> Result<Value, crate::runtime::builtins::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(target, Value::Undefined | Value::Null) {
+        return Err(type_error(ctx.heap, "Object.getOwnPropertyDescriptors called on null or undefined".to_string()));
+    }
+    let Value::Array(names_id) = get_own_property_names(&[target.clone()], ctx.heap) else {
+        return Ok(Value::Undefined);
+    };
+    let names: Vec<String> = ctx
+        .heap
+        .array_elements(names_id)
+        .unwrap_or(&[])
+        .iter()
+        .map(|name| match name {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .collect();
+    let result = ctx.heap.alloc_object();
+    for name in names {
+        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(name.clone())], ctx.heap);
+        if !matches!(descriptor, Value::Undefined) {
+            ctx.heap.set_prop(result, &name, descriptor);
+        }
+    }
+    Ok(Value::Object(result))
+}

@@ -512,7 +512,7 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
 }
 
 /// Runs `step`, then hands its result to `next`.
-fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: native_call::NativeThen) -> native_call::NativeStep {
+pub(super) fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: native_call::NativeThen) -> native_call::NativeStep {
     match step {
         native_call::NativeStep::Done(value) => next(value, heap),
         native_call::NativeStep::Throw(thrown) => native_call::NativeStep::Throw(thrown),

@@ -18,6 +18,7 @@ mod eval;
 mod function_ctor;
 mod function_proto;
 pub(crate) mod generator;
+mod group_by;
 mod host;
 mod html_comments;
 pub mod internal;
@@ -2310,6 +2311,31 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "isDisjointFrom",
         entry: BuiltinEntry::Throwing(set_methods::is_disjoint_from),
     },
+    BuiltinDef {
+        category: "Object",
+        name: "groupBy",
+        entry: BuiltinEntry::Throwing(group_by::object_group_by),
+    },
+    BuiltinDef {
+        category: "Map",
+        name: "groupBy",
+        entry: BuiltinEntry::Throwing(group_by::map_group_by),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "getOwnPropertyDescriptors",
+        entry: BuiltinEntry::Throwing(object::object_descriptors::get_own_property_descriptors),
+    },
+    BuiltinDef {
+        category: "Reflect",
+        name: "ownKeys",
+        entry: BuiltinEntry::Throwing(reflect::reflect_own_keys),
+    },
+    BuiltinDef {
+        category: "Reflect",
+        name: "setPrototypeOf",
+        entry: BuiltinEntry::Throwing(reflect::reflect_set_prototype_of),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
@@ -2366,6 +2392,8 @@ pub fn length(id: u16) -> i32 {
             ("Global", "escape") | ("Global", "unescape") => 1,
             ("Global", "BigInt") | ("Global", "SharedArrayBuffer") => 1,
             ("Iterator", "from") => 1,
+            ("Object", "groupBy") | ("Map", "groupBy") => 2,
+            ("Reflect", "setPrototypeOf") => 2,
             ("Set", "union")
             | ("Set", "intersection")
             | ("Set", "difference")
