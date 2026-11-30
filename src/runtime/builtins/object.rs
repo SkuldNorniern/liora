@@ -313,6 +313,8 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => {
             if heap.is_error_object(*id) {
                 "Error"
+            } else if matches!(heap.get_prop(*id, "__regexp_pattern"), Value::String(_)) {
+                "RegExp"
             } else {
                 "Object"
             }
@@ -502,6 +504,14 @@ mod tests {
         assert_eq!(heap.array_elements(keys).unwrap(), &[Value::String("0".into()), Value::String("1".into())]);
         let Value::Array(names) = super::object_descriptors::get_own_property_names(&[text], &mut heap) else { panic!() };
         assert_eq!(heap.array_elements(names).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn to_string_tags_regexp_objects() {
+        let mut heap = Heap::new();
+        let re = heap.alloc_regexp();
+        heap.set_prop(re, "__regexp_pattern", Value::String("x".to_string()));
+        assert_eq!(to_string(&[Value::Object(re)], &mut heap), Value::String("[object RegExp]".to_string()));
     }
 
     #[test]
