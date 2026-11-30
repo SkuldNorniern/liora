@@ -425,6 +425,19 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn string_split_limit_reaches_builtin() {
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let host = CaptureHost(captured.clone());
+        let r = Driver::run_script_with_host(
+            &host,
+            "console.log(\"abc\".split(\",\", 0).length); console.log(\"a,b,c\".split(\",\", 2).length);",
+            false,
+        );
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.to_string()));
+        assert_eq!(captured.borrow().as_slice(), &["0", "2"]);
+    }
+
+    #[test]
     fn run_with_host_custom_print() {
         let captured = Rc::new(RefCell::new(Vec::new()));
         let host = CaptureHost(captured.clone());

@@ -7291,9 +7291,17 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                                 span: e.span,
                             });
                         }
+                        if let Some(limit) = e.args.get(1) {
+                            compile_call_arg(limit, ctx, e.span)?;
+                        } else {
+                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
+                                value: HirConst::Undefined,
+                                span: e.span,
+                            });
+                        }
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("String", "split"),
-                            argc: 2,
+                            argc: 3,
                             span: e.span,
                         });
                     } else if prop == "trim" {
