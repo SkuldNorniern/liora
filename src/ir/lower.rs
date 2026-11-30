@@ -6187,9 +6187,16 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                     BinaryOp::BitwiseXor => ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::BitwiseXor { span: e.span }),
-                    BinaryOp::Instanceof => ctx.blocks[ctx.current_block]
-                        .ops
-                        .push(HirOp::Instanceof { span: e.span }),
+                    BinaryOp::Instanceof => {
+                        // `instanceofOp` may invoke `Symbol.hasInstance`; its result is coerced to a boolean.
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
+                            builtin: b("Global", "instanceofOp"),
+                            argc: 2,
+                            span: e.span,
+                        });
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::Not { span: e.span });
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::Not { span: e.span });
+                    }
                     BinaryOp::In => ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::In { span: e.span }),

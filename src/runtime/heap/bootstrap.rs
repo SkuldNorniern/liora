@@ -915,6 +915,7 @@ impl Heap {
         let sym_to_string_tag = self.alloc_symbol(Some("Symbol.toStringTag".to_string()));
         let sym_unscopables = self.alloc_symbol(Some("Symbol.unscopables".to_string()));
         let sym_dispose = self.alloc_symbol(Some("Symbol.dispose".to_string()));
+        let sym_has_instance = self.alloc_symbol(Some("Symbol.hasInstance".to_string()));
         let symbol_id = self.alloc_object();
         self.set_prop(symbol_id, "__call__", Value::Builtin(b("Symbol", "create")));
         let symbol_proto_id = self.alloc_object();
@@ -934,6 +935,7 @@ impl Heap {
         self.set_prop(symbol_id, "toStringTag", Value::Symbol(sym_to_string_tag));
         self.set_prop(symbol_id, "unscopables", Value::Symbol(sym_unscopables));
         self.set_prop(symbol_id, "dispose", Value::Symbol(sym_dispose));
+        self.set_prop(symbol_id, "hasInstance", Value::Symbol(sym_has_instance));
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
 
         let console_id = self.alloc_object();
@@ -1091,6 +1093,7 @@ impl Heap {
         );
 
         let iterator_id = self.alloc_object();
+        self.set_prop(iterator_id, "__call__", Value::Builtin(b("Iterator", "constructor")));
         self.set_prop(iterator_id, "from", Value::Builtin(b("Iterator", "from")));
         self.set_prop(iterator_id, "name", Value::String("Iterator".to_string()));
         self.set_prop(iterator_id, "length", Value::Int(0));

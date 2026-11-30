@@ -22,6 +22,7 @@ mod group_by;
 mod host;
 mod html_comments;
 pub mod internal;
+mod instanceof;
 mod iterator;
 mod iterator_helpers;
 mod json;
@@ -1681,6 +1682,16 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Iterator",
         name: "from",
         entry: BuiltinEntry::Throwing(stubs::iterator_from),
+    },
+    BuiltinDef {
+        category: "Global",
+        name: "instanceofOp",
+        entry: BuiltinEntry::Throwing(instanceof::instanceof_op),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "constructor",
+        entry: BuiltinEntry::Throwing(iterator::constructor),
     },
     BuiltinDef {
         category: "Iterator",
