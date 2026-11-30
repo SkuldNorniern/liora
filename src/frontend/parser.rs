@@ -199,6 +199,9 @@ pub struct Parser {
     /// Set while reading a `for (...)` head's first expression, where `in`
     /// starts a for-in loop instead of being an operator.
     no_in: bool,
+    /// For each `(` token, the index of its matching `)`; built on demand and
+    /// dropped when tokens are re-scanned.
+    paren_matches: Option<Vec<u32>>,
 }
 
 impl Parser {
@@ -218,7 +221,34 @@ impl Parser {
             generator_depth: 0,
             async_depth: 0,
             no_in: false,
+            paren_matches: None,
         }
+    }
+
+    /// Whether the `(` at token `open` closes with a `)` followed by `=>`:
+    /// only then can it start arrow parameters. Checking first keeps deeply
+    /// nested parentheses linear instead of re-parsing each level twice.
+    fn parens_precede_arrow(&mut self, open: usize) -> bool {
+        if self.paren_matches.is_none() {
+            let mut matches = vec![u32::MAX; self.tokens.len()];
+            let mut stack = Vec::new();
+            for (i, token) in self.tokens.iter().enumerate() {
+                match token.token_type {
+                    TokenType::LeftParen => stack.push(i),
+                    TokenType::RightParen => {
+                        if let Some(start) = stack.pop() {
+                            matches[start] = i as u32;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            self.paren_matches = Some(matches);
+        }
+        let close = self.paren_matches.as_ref().and_then(|m| m.get(open)).copied().unwrap_or(u32::MAX);
+        // Unknown (unbalanced) parentheses: let the parser try.
+        close == u32::MAX
+            || matches!(self.tokens.get(close as usize + 1).map(|t| &t.token_type), Some(TokenType::Arrow))
     }
 
     fn advance(&mut self) {
@@ -1386,6 +1416,9 @@ impl Parser {
 
     fn try_parse_arrow_function(&mut self) -> Result<Option<(Expression, Span)>, ParseError> {
         let saved_pos = self.pos;
+        if !self.parens_precede_arrow(saved_pos) {
+            return Ok(None);
+        }
         let start_span = self.current().map(|t| t.span)
             .unwrap_or_else(|| Span::point(crate::diagnostics::Position::start()));
         self.advance();
@@ -3542,6 +3575,7 @@ impl Parser {
             // consumed quotes, comments or slash characters inside the regexp.
             self.tokens.truncate(self.pos);
             self.tokens.extend(tail);
+            self.paren_matches = None;
         }
         let token = self
             .current()
