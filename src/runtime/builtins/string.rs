@@ -380,10 +380,11 @@ pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
     } else {
         idx as i32
     };
+    if i < 0 {
+        return Value::Number(f64::NAN);
+    }
     let chars: Vec<char> = s.chars().collect();
-    let len = chars.len() as i32;
-    let pos = if i < 0 { (len + i).max(0) } else { i.min(len) };
-    let code = chars.get(pos as usize).map_or(f64::NAN, |c| {
+    let code = chars.get(i as usize).map_or(f64::NAN, |c| {
         let mut utf16 = [0u16; 2];
         c.encode_utf16(&mut utf16)[0] as f64
     });
@@ -715,6 +716,14 @@ mod tests {
         let args = [Value::String("hello".to_string()), Value::Int(1)];
         let result = char_code_at(&args, &mut heap);
         assert_eq!(result, Value::Number(101.0), "'e' has code 101");
+    }
+
+    #[test]
+    fn char_code_at_negative_index_returns_nan() {
+        let mut heap = Heap::new();
+        let args = [Value::String("abc".to_string()), Value::Int(-1)];
+        let result = char_code_at(&args, &mut heap);
+        assert!(matches!(result, Value::Number(n) if n.is_nan()));
     }
 
     #[test]
