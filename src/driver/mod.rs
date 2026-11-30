@@ -412,6 +412,19 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn array_methods_accept_string_receivers() {
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let host = CaptureHost(captured.clone());
+        let r = Driver::run_script_with_host(
+            &host,
+            "console.log(Array.prototype.slice.call(\"abc\").join(\"|\")); console.log(\"xyz\".indexOf(\"yz\"));",
+            false,
+        );
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.to_string()));
+        assert_eq!(captured.borrow().as_slice(), &["a|b|c", "1"]);
+    }
+
+    #[test]
     fn run_with_host_custom_print() {
         let captured = Rc::new(RefCell::new(Vec::new()));
         let host = CaptureHost(captured.clone());

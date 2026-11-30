@@ -44,6 +44,20 @@ fn kind_of(index: usize) -> Option<Kind> {
 /// Runs builtin `index` on an array-like receiver, when it is one of the
 /// generic array methods; `None` otherwise.
 pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Option<Result<Value, BuiltinError>> {
+    if let Some(Value::String(text)) = args.first() {
+        // Strings are read-only array-likes: only the reading methods apply.
+        // indexOf, lastIndexOf and includes stay on the string path: method
+        // calls on strings are lowered to these builtins and search the text.
+        if kind_of(index)? != Kind::Reads || matches!(BUILTINS[index].name, "indexOf" | "lastIndexOf" | "includes") {
+            return None;
+        }
+        let heap: &mut Heap = ctx.heap;
+        let temp = heap.alloc_array();
+        heap.array_splice(temp, text.chars().map(|c| Value::String(c.to_string())).collect());
+        let mut call_args = args.to_vec();
+        call_args[0] = Value::Array(temp);
+        return Some(BUILTINS[index].entry.call(&call_args, ctx));
+    }
     let Some(Value::Object(object)) = args.first() else { return None };
     let kind = kind_of(index)?;
     let object = *object;
