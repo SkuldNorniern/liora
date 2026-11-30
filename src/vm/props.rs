@@ -119,6 +119,17 @@ pub(crate) fn resolve_get_prop(
     cache: Option<&mut GetPropCache>,
     heap: &Heap,
 ) -> Value {
+    // Map, Set, Date and Promise values created by a subclass: look the key
+    // up on the subclass prototype first (Arrays do this in `get_array_prop`).
+    if key != "size"
+        && !matches!(obj, Value::Array(_) | Value::Object(_))
+        && let Some(proto) = heap.exotic_prototype(obj)
+    {
+        let found = heap.get_prop(proto, key);
+        if !matches!(found, Value::Undefined) {
+            return found;
+        }
+    }
     match obj {
         Value::Object(id) => {
             if let Some(c) = cache {

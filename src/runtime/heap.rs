@@ -20,6 +20,7 @@ pub mod collections;
 mod diagnostics;
 mod execution;
 mod objects;
+mod subclass;
 mod symbols;
 
 #[derive(Debug)]
@@ -77,6 +78,9 @@ pub struct Heap {
     symbol_for_registry: HashMap<String, usize>,
     symbol_key_registry: HashMap<usize, String>,
     error_object_ids: HashSet<usize>,
+    /// Prototypes of Maps, Sets, Dates, Promises and Arrays bound as `this`
+    /// by a derived constructor (see `subclass.rs`).
+    exotic_prototypes: HashMap<subclass::ExoticKey, usize>,
     global_object_id: usize,
     /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
     /// `Array.isArray`): called as values, they get no `this` argument.
@@ -139,6 +143,7 @@ impl Default for Heap {
             symbol_for_registry: HashMap::new(),
             symbol_key_registry: HashMap::new(),
             error_object_ids: HashSet::new(),
+            exotic_prototypes: HashMap::new(),
             global_object_id: 0,
             static_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),

@@ -11,6 +11,7 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::LoadLocal16 as u8 => "LoadLocal16",
         x if x == Opcode::StoreLocal16 as u8 => "StoreLocal16",
         x if x == Opcode::LoadThis as u8 => "LoadThis",
+        x if x == Opcode::BindSuperThis as u8 => "BindSuperThis",
         x if x == Opcode::Add as u8 => "Add",
         x if x == Opcode::Sub as u8 => "Sub",
         x if x == Opcode::Mul as u8 => "Mul",
@@ -129,6 +130,7 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 format!("  {:04}  StoreLocal16  {}", line_start, slot)
             }
             x if x == Opcode::LoadThis as u8 => format!("  {:04}  LoadThis", line_start),
+            x if x == Opcode::BindSuperThis as u8 => format!("  {:04}  BindSuperThis", line_start),
             x if x == Opcode::Add as u8 => format!("  {:04}  Add", line_start),
             x if x == Opcode::Sub as u8 => format!("  {:04}  Sub", line_start),
             x if x == Opcode::Mul as u8 => format!("  {:04}  Mul", line_start),

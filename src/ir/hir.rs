@@ -55,6 +55,10 @@ pub enum HirOp {
     LoadThis {
         span: Span,
     },
+    /// Pops a `super(...)` result and rebinds the frame's `this` to it, pushing the new `this`.
+    BindSuperThis {
+        span: Span,
+    },
     Add {
         span: Span,
     },
@@ -227,6 +231,7 @@ impl HirOp {
             Self::LoadLocal { span, .. } |
             Self::StoreLocal { span, .. } |
             Self::LoadThis { span, .. } |
+            Self::BindSuperThis { span, .. } |
             Self::Add { span, .. } |
             Self::Sub { span, .. } |
             Self::Mul { span, .. } |

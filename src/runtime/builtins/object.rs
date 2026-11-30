@@ -264,6 +264,9 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(proto_id) = args.first().and_then(|value| heap.exotic_prototype(value)) {
+        return Value::Object(proto_id);
+    }
     match args.first() {
         Some(Value::Object(id)) => match heap.get_proto(*id) {
             Some(proto_id) => Value::Object(proto_id),

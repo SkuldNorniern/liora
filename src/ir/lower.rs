@@ -3289,6 +3289,13 @@ fn compile_super_call(
     span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
+    if args_has_spread(args) {
+        let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
+        let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
+        compile_call_with_spread(&super_expr, Some(&this_expr), args, ctx, span)?;
+        op(ctx, HirOp::BindSuperThis { span });
+        return Ok(());
+    }
     // super(...args) compiles to SuperClass.call(this, ...args)
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
     // We need: super as receiver, super.call as callee, then this + user args
@@ -3349,6 +3356,7 @@ fn compile_super_call(
             span,
         },
     );
+    op(ctx, HirOp::BindSuperThis { span });
     Ok(())
 }
 

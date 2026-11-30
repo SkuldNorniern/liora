@@ -32,6 +32,9 @@ impl Heap {
                 return value.clone();
             }
         }
+        if let Some(proto) = self.exotic_prototype(&Value::Array(array_id)) {
+            return self.get_prop(proto, key);
+        }
         if let Some(array_prototype_id) = self.array_prototype_id {
             return self.get_prop(array_prototype_id, key);
         }

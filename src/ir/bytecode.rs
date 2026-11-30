@@ -152,6 +152,8 @@ pub enum Opcode {
     YieldDelegate = 0x61,
     MakeGenerator = 0x62,
     Await = 0x63,
+    /// Rebinds `this` to the result of a `super(...)` call.
+    BindSuperThis = 0x46,
 }
 
 #[cfg(test)]

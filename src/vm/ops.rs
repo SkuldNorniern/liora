@@ -349,6 +349,12 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
 
 #[cold]
 pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) -> bool {
+    if let Some(start) = heap.exotic_prototype(value)
+        && let Some(target) = constructor_prototype_id(constructor, heap)
+        && proto_chain_reaches(start, target, heap)
+    {
+        return true;
+    }
     let constructor_name = get_constructor_name(constructor, heap);
     match (value, constructor_name.as_deref()) {
         (Value::Array(_), Some("Array")) => true,
@@ -411,6 +417,33 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
         }
         _ => false,
     }
+}
+
+/// The `prototype` object of a constructor, when it has one.
+fn constructor_prototype_id(constructor: &Value, heap: &Heap) -> Option<usize> {
+    let prototype = match constructor {
+        Value::Object(cid) => heap.get_prop(*cid, "prototype"),
+        Value::Function(fidx) => heap.get_function_prop(*fidx, "prototype"),
+        Value::DynamicFunction(didx) => heap.get_dynamic_function_prop(*didx, "prototype"),
+        _ => return None,
+    };
+    match prototype {
+        Value::Object(pid) => Some(pid),
+        _ => None,
+    }
+}
+
+/// Whether `target` is `start` or one of its prototypes.
+fn proto_chain_reaches(start: usize, target: usize, heap: &Heap) -> bool {
+    let mut current = Some(start);
+    for _ in 0..=100 {
+        match current {
+            Some(id) if id == target => return true,
+            Some(id) => current = heap.get_proto(id),
+            None => return false,
+        }
+    }
+    false
 }
 
 pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, String> {

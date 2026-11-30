@@ -1911,8 +1911,11 @@ pub fn interpret_program_with_heap_and_entry(
                                 | Value::Promise(_)
                         ) {
                             val
-                        } else {
+                        } else if matches!(f.this_value, Value::Object(id) if id == obj_id) {
                             Value::Object(obj_id)
+                        } else {
+                            // A derived constructor rebound `this` through `super(...)`.
+                            f.this_value.clone()
                         }
                     } else {
                         val
@@ -2580,6 +2583,13 @@ pub fn interpret_program_with_heap_and_entry(
                 }
             }
 
+            0x46 => {
+                let result = state.stack.pop().ok_or_else(underflow)?;
+                let current = state.frames[frame_idx].this_value.clone();
+                let bound = heap.bind_super_result(&current, result);
+                state.frames[frame_idx].this_value = bound.clone();
+                state.stack.push(bound);
+            }
             // ---- NewMethod (dynamic target) ----
             0x44 => {
                 let argc = read_u8(code, pc) as usize;

@@ -1,0 +1,64 @@
+//! Prototypes of builtin-backed values. Maps, Sets, Dates, Promises and
+//! Arrays store no prototype of their own, so a derived constructor that
+//! binds `this` to one of them through `super(...)` records the prototype
+//! here, keyed by the value's kind and id.
+
+use super::Heap;
+use crate::runtime::Value;
+
+/// `(kind, id)` of a value whose prototype is kept in `Heap::exotic_prototypes`.
+pub(crate) type ExoticKey = (u8, usize);
+
+pub(crate) fn exotic_key(value: &Value) -> Option<ExoticKey> {
+    match value {
+        Value::Array(id) => Some((0, *id)),
+        Value::Map(id) => Some((1, *id)),
+        Value::Set(id) => Some((2, *id)),
+        Value::Date(id) => Some((3, *id)),
+        Value::Promise(id) => Some((4, *id)),
+        _ => None,
+    }
+}
+
+impl Heap {
+    /// The prototype recorded for a value without a prototype slot.
+    pub fn exotic_prototype(&self, value: &Value) -> Option<usize> {
+        self.exotic_prototypes.get(&exotic_key(value)?).copied()
+    }
+
+    /// The prototype a value was created with, when it has its own.
+    pub fn explicit_prototype(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Object(id) => self.get_proto(*id),
+            other => self.exotic_prototype(other),
+        }
+    }
+
+    /// The new `this` after `super(...)` returned `result` in a constructor
+    /// whose `this` was `current`. A result that is an object or a
+    /// builtin-backed value takes over the prototype `current` was created
+    /// with, so instances keep `new.target.prototype`.
+    pub(crate) fn bind_super_result(&mut self, current: &Value, result: Value) -> Value {
+        match &result {
+            Value::Object(id) if current.as_object_id() == Some(*id) => return result,
+            Value::Object(_)
+            | Value::Array(_)
+            | Value::Map(_)
+            | Value::Set(_)
+            | Value::Date(_)
+            | Value::Promise(_) => {}
+            _ => return current.clone(),
+        }
+        if let Some(proto) = self.explicit_prototype(current) {
+            match &result {
+                Value::Object(id) => self.set_prototype(*id, Some(proto)),
+                other => {
+                    if let Some(key) = exotic_key(other) {
+                        self.exotic_prototypes.insert(key, proto);
+                    }
+                }
+            }
+        }
+        result
+    }
+}
