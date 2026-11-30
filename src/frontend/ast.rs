@@ -315,6 +315,8 @@ pub enum ObjectPatternTarget {
 #[derive(Debug, Clone)]
 pub struct ObjectPatternProp {
     pub key: String,
+    /// `[expr]: target`: the key is computed at run time and `key` is empty.
+    pub computed: Option<Box<Expression>>,
     pub target: ObjectPatternTarget,
     pub shorthand: bool,
     pub default_init: Option<Box<Expression>>,

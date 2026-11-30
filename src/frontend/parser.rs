@@ -2390,9 +2390,9 @@ impl Parser {
                     if prop.kind != ObjectPropertyKind::Data {
                         return None;
                     }
-                    let key = match &prop.key {
-                        ObjectPropertyKey::Static(k) => k.clone(),
-                        ObjectPropertyKey::Computed(_) => return None,
+                    let (key, computed) = match &prop.key {
+                        ObjectPropertyKey::Static(k) => (k.clone(), None),
+                        ObjectPropertyKey::Computed(expr) => (String::new(), Some(Box::new(expr.clone()))),
                     };
                     let (target, default_init, shorthand) = match &prop.value {
                         Expression::Identifier(ident) => (
@@ -2434,6 +2434,7 @@ impl Parser {
                     };
                     props.push(ObjectPatternProp {
                         key,
+                        computed,
                         target,
                         shorthand,
                         default_init,
@@ -2615,19 +2616,31 @@ impl Parser {
                     break;
                 }
                 // A string or number key needs a colon: `{"a": x}`, not `{"a"}`.
-                let key_tok = if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String | TokenType::Number)) {
-                    self.advance_take()
+                // `[expr]: target` has a computed key, which always takes a colon.
+                let computed = if self.optional(TokenType::LeftBracket) {
+                    let expr = self.parse_assignment_expression_allow_in()?;
+                    self.expect(TokenType::RightBracket)?;
+                    self.expect(TokenType::Colon)?;
+                    Some(Box::new(expr))
                 } else {
-                    self.expect_property_name()?
+                    None
                 };
-                let key = match key_tok.token_type {
-                    TokenType::String => {
-                        let raw = key_tok.lexeme.as_str();
+                let key_tok = if computed.is_some() {
+                    None
+                } else if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String | TokenType::Number)) {
+                    Some(self.advance_take())
+                } else {
+                    Some(self.expect_property_name()?)
+                };
+                let key = match &key_tok {
+                    Some(tok) if tok.token_type == TokenType::String => {
+                        let raw = tok.lexeme.as_str();
                         process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(raw))
                     }
-                    _ => key_tok.lexeme.clone(),
+                    Some(tok) => tok.lexeme.clone(),
+                    None => String::new(),
                 };
-                let (target, shorthand, default_init) = if self.optional(TokenType::Colon) {
+                let (target, shorthand, default_init) = if computed.is_some() || self.optional(TokenType::Colon) {
                     let (nested, _) = self.parse_binding()?;
                     let default_init = if self.optional(TokenType::Assign) {
                         let mut default_expr = self.parse_assignment_expression_allow_in()?;
@@ -2648,6 +2661,11 @@ impl Parser {
                     };
                     (target, false, default_init)
                 } else {
+                    let key_tok = key_tok.ok_or_else(|| ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "object binding property needs a key".to_string(),
+                        span: None,
+                    })?;
                     if !matches!(
                         key_tok.token_type,
                         TokenType::Identifier
@@ -2676,6 +2694,7 @@ impl Parser {
                 };
                 props.push(ObjectPatternProp {
                     key,
+                    computed,
                     target,
                     shorthand,
                     default_init,

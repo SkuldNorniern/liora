@@ -413,6 +413,9 @@ fn collect_function_exprs_binding(binding: &Binding, out: &mut Vec<(NodeId, Func
         Binding::Ident(_) => {}
         Binding::ObjectPattern(props) => {
             for prop in props {
+                if let Some(computed) = &prop.computed {
+                    collect_function_exprs_expr(computed, out);
+                }
                 if let Some(default_init) = &prop.default_init {
                     collect_function_exprs_expr(default_init, out);
                 }
@@ -1252,10 +1255,15 @@ fn compile_binding_from_slot(
                     id: source_slot,
                     span,
                 });
-                ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                    key: prop.key.clone(),
-                    span,
-                });
+                if let Some(computed) = &prop.computed {
+                    compile_expression(computed, ctx)?;
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::GetPropDyn { span });
+                } else {
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
+                        key: prop.key.clone(),
+                        span,
+                    });
+                }
                 ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
                     id: value_slot,
                     span,
@@ -4459,6 +4467,7 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
                 };
                 props.push(ObjectPatternProp {
                     key: key_str,
+                    computed: None,
                     target,
                     shorthand,
                     default_init,
