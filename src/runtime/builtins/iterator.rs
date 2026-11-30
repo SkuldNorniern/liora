@@ -553,3 +553,9 @@ pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     }
     Ok(Value::Object(result_obj))
 }
+
+/// `Iterator` reached through `super()` from a subclass: the subclass
+/// instance is already `this`, so there is nothing to build here.
+pub fn constructor(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    Ok(Value::Undefined)
+}

@@ -129,7 +129,14 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
-    let target = a[0].clone();
+    // Built-in constructors are objects whose `__call__` is the function.
+    let target = match &a[0] {
+        Value::Object(id) => match ctx.heap.get_prop(*id, "__call__") {
+            Value::Builtin(builtin_id) => Value::Builtin(builtin_id),
+            _ => a[0].clone(),
+        },
+        other => other.clone(),
+    };
     let this_arg = a[1].clone();
     let args_array = a[2].clone();
     let is_callable = is_callable_value(&target, ctx.heap);
@@ -223,10 +230,11 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     let explicit_target = a.len() > 2;
     let new_obj_value = Value::Object(new_object);
     let adopt = move |result: Value, heap: &mut crate::runtime::Heap| {
-        if explicit_target && let (Value::Object(id), Some(proto)) = (&result, new_target_proto) {
-            heap.set_prototype(*id, Some(proto));
+        if explicit_target {
+            heap.bind_super_result(&Value::Object(new_object), result)
+        } else {
+            result
         }
-        result
     };
     match target {
         Value::Object(obj_id) => {
