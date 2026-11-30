@@ -104,6 +104,21 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             }
         }
 
+        // Functions made by this code outlive it (stored on objects, globals,
+        // timers): they must name the heap's persistent copies, not this
+        // temporary program's chunk indices.
+        let mut chunks = chunks;
+        let rewrite = |chunk: &mut crate::ir::BytecodeChunk| {
+            for constant in &mut chunk.constants {
+                if let ConstEntry::Function(index) = constant
+                    && let Some(dynamic_index) = eval_function_map.get(index)
+                {
+                    *constant = ConstEntry::DynamicFunction(*dynamic_index);
+                }
+            }
+        };
+        chunks.iter_mut().for_each(rewrite);
+        ctx.heap.dynamic_chunks[dynamic_start..].iter_mut().for_each(rewrite);
         let program = Program {
             chunks,
             entry,
