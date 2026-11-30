@@ -39,8 +39,15 @@ impl Value {
         }
     }
 
+    /// ECMAScript ToInt32: ToNumber, then modulo 2^32 into the signed range
+    /// (NaN and the infinities are 0).
     pub fn to_i32(&self) -> i32 {
-        self.to_i64() as i32
+        match self {
+            Value::Int(n) => *n,
+            Value::Bool(b) => i32::from(*b),
+            Value::Number(n) => f64_to_int32(*n),
+            other => f64_to_int32(crate::runtime::builtins::to_number(other)),
+        }
     }
 
     pub fn is_object(&self) -> bool {
@@ -174,6 +181,49 @@ mod tests {
 /// `Number::toString(10)`: the shortest digits that round-trip, laid out
 /// as the spec says (plain up to 21 digits, exponent form beyond, and for
 /// magnitudes below 1e-6).
+/// The shortest digits that read back as `n` (positive, finite), and the
+/// decimal exponent of the first one. Of several strings that short, the
+/// one closest to `n`, ties going to the even one (ECMAScript Number::toString).
+fn shortest_digits(n: f64) -> (String, i32) {
+    let shortest = format!("{n:e}");
+    let (mantissa, _) = shortest.split_once('e').unwrap_or((&shortest, "0"));
+    let k = mantissa.chars().filter(char::is_ascii_digit).count();
+    // Enough digits to be exact for any decision that matters here.
+    let wide = format!("{n:.80e}");
+    let (mantissa, exponent) = wide.split_once('e').unwrap_or((&wide, "0"));
+    let mut exponent: i32 = exponent.parse().unwrap_or(0);
+    let all: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).map(|b| b - b'0').collect();
+    let (head, rest) = all.split_at(k.min(all.len()));
+    let mut digits = head.to_vec();
+    let round_up = match rest.first() {
+        Some(d) if *d > 5 => true,
+        Some(5) => rest[1..].iter().any(|d| *d != 0) || digits.last().is_some_and(|d| d % 2 == 1),
+        _ => false,
+    };
+    if round_up {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, 1);
+                digits.pop();
+                exponent += 1;
+                break;
+            }
+            i -= 1;
+            if digits[i] == 9 {
+                digits[i] = 0;
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&0) {
+        digits.pop();
+    }
+    (digits.iter().map(|d| char::from(b'0' + d)).collect(), exponent)
+}
+
 pub fn number_to_js_string(n: f64) -> String {
     if n.is_nan() {
         return "NaN".to_string();
@@ -186,10 +236,7 @@ pub fn number_to_js_string(n: f64) -> String {
     }
     let sign = if n < 0.0 { "-" } else { "" };
     // `{:e}` gives the shortest round-trip digits: `d.ddde±x`.
-    let formatted = format!("{:e}", n.abs());
-    let (mantissa, exponent) = formatted.split_once('e').unwrap_or((&formatted, "0"));
-    let digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
-    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let (digits, exponent) = shortest_digits(n.abs());
     let k = digits.len() as i32;
     let point = exponent + 1;
     let body = if k <= point && point <= 21 {
@@ -220,6 +267,9 @@ mod number_string_tests {
         assert_eq!(js(f64::NEG_INFINITY), "-Infinity");
         assert_eq!(js(-0.0), "0");
         assert_eq!(js(1.5), "1.5");
+        assert_eq!(js(524288.00048828125), "524288.0004882812");
+        assert_eq!(js(9007199254740991.0 * 2147483647.0), "1.9342813104826865e+25");
+        assert_eq!(js(0.1 + 0.2), "0.30000000000000004");
         assert_eq!(js(0.1 + 0.2), "0.30000000000000004");
         assert_eq!(js(1e21), "1e+21");
         assert_eq!(js(123456789012345680000.0), "123456789012345680000");
@@ -228,4 +278,13 @@ mod number_string_tests {
         assert_eq!(js(-2.5e-10), "-2.5e-10");
         assert_eq!(js(4294967296.0), "4294967296");
     }
+}
+
+/// ToInt32 of a number.
+pub fn f64_to_int32(n: f64) -> i32 {
+    if !n.is_finite() {
+        return 0;
+    }
+    let wrapped = n.trunc().rem_euclid(4_294_967_296.0);
+    (if wrapped >= 2_147_483_648.0 { wrapped - 4_294_967_296.0 } else { wrapped }) as i32
 }

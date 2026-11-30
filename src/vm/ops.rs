@@ -32,8 +32,11 @@ fn is_object_like(value: &Value) -> bool {
 }
 
 pub(crate) fn loose_eq(a: &Value, b: &Value) -> bool {
+    // null and undefined equal each other and nothing else.
+    if is_nullish(a) || is_nullish(b) {
+        return is_nullish(a) && is_nullish(b);
+    }
     match (a, b) {
-        (Value::Null, Value::Undefined) | (Value::Undefined, Value::Null) => true,
         (Value::Bool(x), other) | (other, Value::Bool(x)) => {
             let n = if *x { 1.0 } else { 0.0 };
             loose_eq(&Value::Number(n), other)
@@ -260,11 +263,7 @@ pub(crate) fn div_values(a: &Value, b: &Value) -> Value {
 pub(crate) fn mod_values(a: &Value, b: &Value) -> Value {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
-            if *y == 0 {
-                Value::Number(f64::NAN)
-            } else {
-                Value::Int(x.wrapping_rem(*y))
-            }
+            int_rem(*x, *y)
         }
         (Value::Number(x), Value::Number(y)) => Value::Number(x % y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 % y),
@@ -276,14 +275,20 @@ pub(crate) fn mod_values(a: &Value, b: &Value) -> Value {
 #[inline(always)]
 pub(crate) fn pow_values(a: &Value, b: &Value) -> Value {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) if *y >= 0 && *y <= 31 => {
-            Value::Int(x.saturating_pow(*y as u32))
-        }
-        (Value::Number(x), Value::Number(y)) => Value::Number(x.powf(*y)),
-        (Value::Int(x), Value::Number(y)) => Value::Number((*x as f64).powf(*y)),
-        (Value::Number(x), Value::Int(y)) => Value::Number(x.powi(*y)),
-        _ => Value::Number(builtins::to_number(a).powf(builtins::to_number(b))),
+        (Value::Int(x), Value::Int(y)) if *y >= 0 && *y <= 31 => match x.checked_pow(*y as u32) {
+            Some(n) => Value::Int(n),
+            None => Value::Number(js_pow(f64::from(*x), f64::from(*y))),
+        },
+        _ => Value::Number(js_pow(builtins::to_number(a), builtins::to_number(b))),
     }
+}
+
+/// `**` on numbers: like `powf`, except that ±1 to an infinite power is NaN.
+pub(crate) fn js_pow(base: f64, exponent: f64) -> f64 {
+    if exponent.is_infinite() && base.abs() == 1.0 || exponent.is_nan() {
+        return f64::NAN;
+    }
+    base.powf(exponent)
 }
 
 #[inline(always)]
@@ -539,6 +544,24 @@ pub(crate) fn int_mul(a: i32, b: i32) -> Value {
     }
 }
 
+/// Int remainder: NaN for a zero divisor, `-0` when a negative dividend
+/// divides evenly.
+#[inline(always)]
+pub(crate) fn int_rem(x: i32, y: i32) -> Value {
+    match x.checked_rem(y) {
+        None if y == 0 => Value::Number(f64::NAN),
+        None => Value::Number(-0.0),
+        Some(0) if x < 0 => Value::Number(-0.0),
+        Some(r) => Value::Int(r),
+    }
+}
+
+/// A `>>>` result: an int when it fits, else a double.
+#[inline(always)]
+pub(crate) fn uint32_value(n: u32) -> Value {
+    i32::try_from(n).map(Value::Int).unwrap_or(Value::Number(f64::from(n)))
+}
+
 /// A numeric, relational or bitwise operator (by opcode) on primitives.
 pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
     match op {
@@ -553,7 +576,7 @@ pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
         0x1b => gte_values(a, b),
         0x1e => Value::Int(a.to_i32().wrapping_shl((b.to_i32() as u32) & 0x1f)),
         0x1f => Value::Int(a.to_i32().wrapping_shr((b.to_i32() as u32) & 0x1f)),
-        0x23 => Value::Int((a.to_i32() as u32).wrapping_shr((b.to_i32() as u32) & 0x1f) as i32),
+        0x23 => uint32_value((a.to_i32() as u32).wrapping_shr((b.to_i32() as u32) & 0x1f)),
         0x24 => Value::Int(a.to_i32() & b.to_i32()),
         0x25 => Value::Int(a.to_i32() | b.to_i32()),
         0x26 => Value::Int(a.to_i32() ^ b.to_i32()),

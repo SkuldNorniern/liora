@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, setup_callee_locals};
-use super::ops::{primitive_binary, 
+use super::ops::{primitive_binary, uint32_value, int_rem, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
     sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
@@ -1612,7 +1612,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 state.stack.push(match (&lhs, &rhs) {
-                    (Value::Int(a), Value::Int(b)) if *b != 0 => Value::Int(a.wrapping_rem(*b)),
+                    (Value::Int(a), Value::Int(b)) => int_rem(*a, *b),
                     _ => mod_values(&lhs, &rhs),
                 });
             }
@@ -1730,7 +1730,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let shift = (rhs.to_i32() as u32) & 0x1f;
                 state
                     .stack
-                    .push(Value::Int((lhs.to_i32() as u32).wrapping_shr(shift) as i32));
+                    .push(uint32_value((lhs.to_i32() as u32).wrapping_shr(shift)));
             }
             0x24 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
