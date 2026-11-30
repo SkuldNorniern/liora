@@ -19,6 +19,12 @@ impl Heap {
             .unwrap_or(Value::Undefined)
     }
 
+    pub fn array_prototype_value(&self) -> Value {
+        self.array_prototype_id
+            .map(Value::Object)
+            .unwrap_or(Value::Undefined)
+    }
+
     pub fn typed_array_prototype_value(&self) -> Value {
         self.typed_array_prototype_id
             .map(Value::Object)

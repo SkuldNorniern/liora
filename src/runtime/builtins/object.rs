@@ -277,6 +277,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             Some(proto_id) => Value::Object(proto_id),
             None => Value::Null,
         },
+        Some(Value::Array(_)) => heap.array_prototype_value(),
         // Maps and Sets are values without an object of their own: their
         // prototype is their constructor's.
         Some(Value::Map(id)) => collection_prototype(heap, if heap.map_table(*id).is_some_and(|t| t.weak) { "WeakMap" } else { "Map" }),
@@ -481,6 +482,15 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
 mod tests {
     use super::*;
     use crate::runtime::Heap;
+
+    #[test]
+    fn get_prototype_of_array_is_array_prototype() {
+        let mut heap = Heap::new();
+        let arr = heap.alloc_array();
+        let proto = get_prototype_of(&[Value::Array(arr)], &mut heap);
+        assert_eq!(proto, heap.array_prototype_value());
+        assert_ne!(proto, Value::Null);
+    }
 
     #[test]
     fn from_entries_basic() {
