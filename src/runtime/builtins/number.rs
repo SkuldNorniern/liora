@@ -11,8 +11,9 @@ fn number_arg_as_f64(value: Option<&Value>) -> Option<f64> {
 }
 
 pub fn number(args: &[Value], _heap: &mut Heap) -> Value {
-    let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    number_to_value(n)
+    // `Number()` with no argument is +0; `Number(undefined)` is NaN.
+    let Some(value) = args.first() else { return Value::Int(0) };
+    number_to_value(to_number(value))
 }
 
 pub fn parse_int(args: &[Value], _heap: &mut Heap) -> Value {
@@ -649,6 +650,13 @@ mod tests {
             number(&[Value::String("0x".to_string())], &mut heap),
             Value::Number(number) if number.is_nan()
         ));
+    }
+
+    #[test]
+    fn number_without_an_argument_is_zero() {
+        let mut heap = Heap::new();
+        assert_eq!(number(&[], &mut heap), Value::Int(0));
+        assert!(matches!(number(&[Value::Undefined], &mut heap), Value::Number(n) if n.is_nan()));
     }
 
     #[test]
