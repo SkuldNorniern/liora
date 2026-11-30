@@ -51,6 +51,28 @@ fn is_keyword_token(tt: &TokenType) -> bool {
     )
 }
 
+/// A high surrogate escape followed by a low surrogate escape is one
+/// character. The low escape is consumed when it pairs; otherwise nothing is.
+fn combine_surrogate_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, high: u32) -> Option<char> {
+    if !(0xD800..=0xDBFF).contains(&high) {
+        return None;
+    }
+    let mut ahead = chars.clone();
+    if ahead.next() != Some('\\') || ahead.next() != Some('u') {
+        return None;
+    }
+    let digits: String = ahead.by_ref().take(4).collect();
+    if digits.len() != 4 {
+        return None;
+    }
+    let low = u32::from_str_radix(&digits, 16).ok()?;
+    if !(0xDC00..=0xDFFF).contains(&low) {
+        return None;
+    }
+    *chars = ahead;
+    char::from_u32(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
+}
+
 fn process_string_escapes(raw: &str) -> String {
     let mut result = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -123,6 +145,8 @@ fn process_string_escapes(raw: &str) -> String {
                     if digits.len() == 4 {
                         if let Ok(code_point) = u32::from_str_radix(&digits, 16) {
                             if let Some(c) = char::from_u32(code_point) {
+                                result.push(c);
+                            } else if let Some(c) = combine_surrogate_escape(&mut chars, code_point) {
                                 result.push(c);
                             } else {
                                 result.push_str("\\u");
@@ -1555,6 +1579,8 @@ impl Parser {
                             if digits.len() == 4 {
                                 if let Ok(cp) = u32::from_str_radix(&digits, 16) {
                                     if let Some(c) = char::from_u32(cp) {
+                                        text_buf.push(c);
+                                    } else if let Some(c) = combine_surrogate_escape(&mut chars, cp) {
                                         text_buf.push(c);
                                     } else {
                                         text_buf.push_str("\\u");
@@ -5937,6 +5963,8 @@ mod tests {
     fn string_escape_hex() {
         assert_eq!(process_string_escapes("\\x00"), "\x00");
         assert_eq!(process_string_escapes("\\x41"), "A");
+        assert_eq!(process_string_escapes("\\ud83d\\ude00"), "\u{1F600}");
+        assert_eq!(process_string_escapes("\\uD83D\\uDE00"), "\u{1F600}");
         assert_eq!(process_string_escapes("\\xFF"), "\u{FF}");
     }
 
