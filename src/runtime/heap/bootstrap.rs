@@ -862,7 +862,7 @@ impl Heap {
         // / `Value::Set`, whose methods `props` also resolves directly.
         for (name, construct, methods) in [
             ("Map", ("Map", "create"), &["get", "set", "has", "delete", "clear", "forEach", "entries", "keys", "values"][..]),
-            ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values"][..]),
+            ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values", "union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"][..]),
             ("WeakMap", ("WeakMap", "create"), &["get", "set", "has", "delete"][..]),
             ("WeakSet", ("WeakSet", "create"), &["add", "has", "delete"][..]),
         ] {

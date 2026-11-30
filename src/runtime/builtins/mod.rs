@@ -30,6 +30,7 @@ mod object;
 pub(crate) mod promise;
 mod proxy;
 mod reflect;
+mod set_methods;
 mod regex_engine;
 mod regexp;
 mod regexp_ops;
@@ -2274,6 +2275,41 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "anyRejectElement",
         entry: BuiltinEntry::Throwing(promise::any_reject_element),
     },
+    BuiltinDef {
+        category: "Set",
+        name: "union",
+        entry: BuiltinEntry::Throwing(set_methods::union),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "intersection",
+        entry: BuiltinEntry::Throwing(set_methods::intersection),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "difference",
+        entry: BuiltinEntry::Throwing(set_methods::difference),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "symmetricDifference",
+        entry: BuiltinEntry::Throwing(set_methods::symmetric_difference),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "isSubsetOf",
+        entry: BuiltinEntry::Throwing(set_methods::is_subset_of),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "isSupersetOf",
+        entry: BuiltinEntry::Throwing(set_methods::is_superset_of),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "isDisjointFrom",
+        entry: BuiltinEntry::Throwing(set_methods::is_disjoint_from),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
@@ -2330,6 +2366,13 @@ pub fn length(id: u16) -> i32 {
             ("Global", "escape") | ("Global", "unescape") => 1,
             ("Global", "BigInt") | ("Global", "SharedArrayBuffer") => 1,
             ("Iterator", "from") => 1,
+            ("Set", "union")
+            | ("Set", "intersection")
+            | ("Set", "difference")
+            | ("Set", "symmetricDifference")
+            | ("Set", "isSubsetOf")
+            | ("Set", "isSupersetOf")
+            | ("Set", "isDisjointFrom") => 1,
             ("Iterator", "prototypeToStringTagSet") => 1,
             ("Error", "ReferenceError")
             | ("Error", "TypeError")
