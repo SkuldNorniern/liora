@@ -2861,7 +2861,7 @@ pub fn interpret_program_with_heap_and_entry(
                     let thrown = create_native_error(
                         heap,
                         "TypeError",
-                        format!("Cannot read properties of {}", obj),
+                        format!("Cannot read properties of {} (reading '{}')", obj, key_str),
                     );
                     if let Some(completion) =
                         propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)?
@@ -2978,7 +2978,7 @@ pub fn interpret_program_with_heap_and_entry(
                     let thrown = create_native_error(
                         heap,
                         "TypeError",
-                        format!("Cannot read properties of {}", obj),
+                        format!("Cannot read properties of {} (reading '{}')", obj, key_str),
                     );
                     if let Some(completion) =
                         propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)?
@@ -3090,7 +3090,7 @@ pub fn interpret_program_with_heap_and_entry(
                     let thrown = create_native_error(
                         heap,
                         "TypeError",
-                        format!("Cannot read properties of {}", obj),
+                        format!("Cannot read properties of {} (reading '{}')", obj, key_str),
                     );
                     if let Some(completion) =
                         propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)?
