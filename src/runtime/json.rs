@@ -425,7 +425,7 @@ fn json_stringify_impl(
         Value::Int(n) => Ok(Some(n.to_string())),
         Value::Number(n) => {
             if n.is_finite() {
-                Ok(Some(n.to_string()))
+                Ok(Some(super::value::number_to_js_string(*n)))
             } else {
                 Ok(Some("null".to_string()))
             }
@@ -514,6 +514,13 @@ mod tests {
             heap.get_prop(object_id, "emoji"),
             Value::String("😀".to_string())
         );
+    }
+
+    #[test]
+    fn json_stringify_uses_js_number_format() {
+        let heap = Heap::new();
+        assert_eq!(json_stringify(&Value::Number(1e21), &heap).unwrap().as_deref(), Some("1e+21"));
+        assert_eq!(json_stringify(&Value::Number(-0.0), &heap).unwrap().as_deref(), Some("0"));
     }
 
     #[test]
