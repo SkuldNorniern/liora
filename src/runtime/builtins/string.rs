@@ -427,7 +427,7 @@ pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
     Value::Number(code_point as f64)
 }
 
-fn split_impl(receiver: &Value, sep_val: Option<&Value>, heap: &mut Heap) -> Value {
+fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
     let s = match receiver {
         Value::String(x) => x.clone(),
         _ => receiver.to_string(),
@@ -446,7 +446,7 @@ fn split_impl(receiver: &Value, sep_val: Option<&Value>, heap: &mut Heap) -> Val
         }
     };
     let new_id = heap.alloc_array();
-    for p in parts {
+    for p in parts.into_iter().take(limit) {
         heap.array_push(new_id, p);
     }
     Value::Array(new_id)
@@ -475,7 +475,19 @@ pub fn split_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
             });
         }
     }
-    Ok(split_impl(&receiver, sep_val, ctx.heap))
+    // The limit is ToUint32 of the second argument; undefined means no limit.
+    let limit = match args.get(2) {
+        None | Some(Value::Undefined) => usize::MAX,
+        Some(v) => {
+            let n = to_number(v);
+            if n.is_finite() {
+                (n.trunc() as i64).rem_euclid(1 << 32) as usize
+            } else {
+                0
+            }
+        }
+    };
+    Ok(split_impl(&receiver, sep_val, limit, ctx.heap))
 }
 
 pub fn anchor(args: &[Value], _heap: &mut Heap) -> Value {
@@ -716,6 +728,19 @@ mod tests {
         let args = [Value::String("hello".to_string()), Value::Int(1)];
         let result = char_code_at(&args, &mut heap);
         assert_eq!(result, Value::Number(101.0), "'e' has code 101");
+    }
+
+    #[test]
+    fn split_honours_limit() {
+        let mut heap = Heap::new();
+        let text = Value::String("a,b,c".to_string());
+        let sep = Value::String(",".to_string());
+        let Value::Array(all) = split_impl(&text, Some(&sep), usize::MAX, &mut heap) else { panic!() };
+        assert_eq!(heap.array_elements(all).unwrap().len(), 3);
+        let Value::Array(two) = split_impl(&text, Some(&sep), 2, &mut heap) else { panic!() };
+        assert_eq!(heap.array_elements(two).unwrap().len(), 2);
+        let Value::Array(none) = split_impl(&text, Some(&sep), 0, &mut heap) else { panic!() };
+        assert_eq!(heap.array_elements(none).unwrap().len(), 0);
     }
 
     #[test]
