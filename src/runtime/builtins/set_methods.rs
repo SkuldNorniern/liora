@@ -159,7 +159,7 @@ fn call_has(record: &SetRecord, value: Value, k: Box<dyn FnOnce(bool, &mut Heap)
 }
 
 /// IteratorClose for an early exit, then `then`.
-fn close_then(iterator: Value, then: Box<dyn FnOnce(&mut Heap) -> NativeStep>, heap: &mut Heap) -> NativeStep {
+pub(super) fn close_then(iterator: Value, then: Box<dyn FnOnce(&mut Heap) -> NativeStep>, heap: &mut Heap) -> NativeStep {
     let ret = resolve_get_prop(&iterator, "return", None, heap);
     if !is_callable_value(&ret, heap) {
         return then(heap);

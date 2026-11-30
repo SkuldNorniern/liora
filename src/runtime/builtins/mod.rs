@@ -23,6 +23,7 @@ mod host;
 mod html_comments;
 pub mod internal;
 mod iterator;
+mod iterator_helpers;
 mod json;
 mod math;
 pub mod native_call;
@@ -2327,6 +2328,71 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(object::object_descriptors::get_own_property_descriptors),
     },
     BuiltinDef {
+        category: "Iterator",
+        name: "map",
+        entry: BuiltinEntry::Throwing(iterator_helpers::map),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "filter",
+        entry: BuiltinEntry::Throwing(iterator_helpers::filter),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "take",
+        entry: BuiltinEntry::Throwing(iterator_helpers::take),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "drop",
+        entry: BuiltinEntry::Throwing(iterator_helpers::drop_elements),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "flatMap",
+        entry: BuiltinEntry::Throwing(iterator_helpers::flat_map),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "reduce",
+        entry: BuiltinEntry::Throwing(iterator_helpers::reduce),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "toArray",
+        entry: BuiltinEntry::Throwing(iterator_helpers::to_array),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "forEach",
+        entry: BuiltinEntry::Throwing(iterator_helpers::for_each),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "some",
+        entry: BuiltinEntry::Throwing(iterator_helpers::some),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "every",
+        entry: BuiltinEntry::Throwing(iterator_helpers::every),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "find",
+        entry: BuiltinEntry::Throwing(iterator_helpers::find),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "helperNext",
+        entry: BuiltinEntry::Throwing(iterator_helpers::helper_next),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "helperReturn",
+        entry: BuiltinEntry::Throwing(iterator_helpers::helper_return),
+    },
+    BuiltinDef {
         category: "Reflect",
         name: "ownKeys",
         entry: BuiltinEntry::Throwing(reflect::reflect_own_keys),
@@ -2393,6 +2459,16 @@ pub fn length(id: u16) -> i32 {
             ("Global", "BigInt") | ("Global", "SharedArrayBuffer") => 1,
             ("Iterator", "from") => 1,
             ("Object", "groupBy") | ("Map", "groupBy") => 2,
+            ("Iterator", "map")
+            | ("Iterator", "filter")
+            | ("Iterator", "take")
+            | ("Iterator", "drop")
+            | ("Iterator", "flatMap")
+            | ("Iterator", "reduce")
+            | ("Iterator", "forEach")
+            | ("Iterator", "some")
+            | ("Iterator", "every")
+            | ("Iterator", "find") => 1,
             ("Reflect", "setPrototypeOf") => 2,
             ("Set", "union")
             | ("Set", "intersection")

@@ -1099,11 +1099,7 @@ impl Heap {
             "map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some",
             "every", "find",
         ] {
-            self.set_prop(
-                iterator_proto_id,
-                helper_name,
-                Value::Builtin(b("Iterator", "from")),
-            );
+            self.set_prop(iterator_proto_id, helper_name, Value::Builtin(b("Iterator", helper_name)));
         }
         self.set_prop(
             iterator_proto_id,
