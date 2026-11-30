@@ -568,6 +568,13 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_new_function_constructor_callable() {
+        let r = Driver::run("function main() { var f = new Function(\"return 42\"); return f(); }");
+        assert!(r.is_ok(), "new Function() should succeed: {:?}", r);
+        assert_eq!(r.unwrap(), 42, "new Function(\"return 42\")() should return 42");
+    }
+
+    #[test]
     fn run_array_constructor_callable() {
         let r = Driver::run(
             "function main() { var a = Array(4); a[0] = 10; return a.length === 4 && a[0] === 10 ? 1 : 0; }",

@@ -2757,6 +2757,11 @@ pub fn interpret_program_with_heap_and_entry(
                                             | Value::Map(_)
                                             | Value::Set(_)
                                             | Value::Date(_)
+                                            | Value::Function(_)
+                                            | Value::DynamicFunction(_)
+                                            | Value::Builtin(_)
+                                            | Value::BoundBuiltin(..)
+                                            | Value::BoundFunction(..)
                                     ) {
                                         v
                                     } else {

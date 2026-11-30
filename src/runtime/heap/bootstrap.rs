@@ -1300,6 +1300,7 @@ impl Heap {
                 ("Type", "String"),
                 ("Type", "Number"),
                 ("Type", "Boolean"),
+                ("Global", "Function"),
                 ("Object", "toObject"),
                 ("RegExp", "create"),
                 ("Date", "create"),
