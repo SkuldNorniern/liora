@@ -864,7 +864,7 @@ impl Heap {
         // / `Value::Set`, whose methods `props` also resolves directly.
         for (name, construct, methods) in [
             ("Map", ("Map", "create"), &["get", "set", "has", "delete", "clear", "forEach", "entries", "keys", "values"][..]),
-            ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values", "union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"][..]),
+            ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values", "keys", "union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"][..]),
             ("WeakMap", ("WeakMap", "create"), &["get", "set", "has", "delete"][..]),
             ("WeakSet", ("WeakSet", "create"), &["add", "has", "delete"][..]),
         ] {
@@ -872,7 +872,9 @@ impl Heap {
             let proto = self.alloc_object();
             let category = if name.ends_with("Map") { "Map" } else { "Set" };
             for method in methods {
-                self.set_prop(proto, method, Value::Builtin(b(category, method)));
+                // Set.prototype.keys is the same function object as values.
+                let implementation = if category == "Set" && *method == "keys" { "values" } else { method };
+                self.set_prop(proto, method, Value::Builtin(b(category, implementation)));
             }
             self.set_prop(ctor, "__call__", Value::Builtin(b(construct.0, construct.1)));
             self.set_prop(ctor, "prototype", Value::Object(proto));
