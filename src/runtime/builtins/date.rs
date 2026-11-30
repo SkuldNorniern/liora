@@ -75,29 +75,34 @@ const WEEKDAY: usize = 7;
 
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let ms = if args.len() >= 2 {
-        let y = super::to_number(args.first().unwrap_or(&Value::Number(0.0))) as i32;
-        let mo = super::to_number(args.get(1).unwrap_or(&Value::Number(0.0))) as i32;
-        let d = args
-            .get(2)
-            .map(|v| super::to_number(v) as i32)
-            .unwrap_or(1)
-            .clamp(1, 31);
-        let h = args.get(3).map(|v| super::to_number(v) as i32).unwrap_or(0);
-        let m = args.get(4).map(|v| super::to_number(v) as i32).unwrap_or(0);
-        let s = args.get(5).map(|v| super::to_number(v) as i32).unwrap_or(0);
-        let ms_arg = args.get(6).map(super::to_number).unwrap_or(0.0);
-        let mo_1_12 = (mo % 12 + 12) % 12 + 1;
-        let days = ymd_to_days(y, mo_1_12, d);
-        (days * 86400 + h as i64 * 3600 + m as i64 * 60 + s as i64) as f64 * 1000.0 + ms_arg
+        // Components are local time; `make_day` rolls out-of-range fields over (e.g. day 0, month 12).
+        let nums: Vec<f64> = args.iter().take(7).map(to_number).collect();
+        let arg = |i: usize, default: f64| nums.get(i).copied().unwrap_or(default);
+        let year = arg(0, f64::NAN);
+        let year = if year.is_finite() && (0.0..=99.0).contains(&year.trunc()) {
+            1900.0 + year.trunc()
+        } else {
+            year
+        };
+        let local = make_date(
+            make_day(year, arg(1, 0.0), arg(2, 1.0)),
+            make_time(arg(3, 0.0), arg(4, 0.0), arg(5, 0.0), arg(6, 0.0)),
+        );
+        time_clip(utc_from_local(local))
     } else {
         match args.first() {
             None => SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as f64)
                 .unwrap_or(0.0),
-            Some(Value::Int(n)) => *n as f64,
-            Some(Value::Number(n)) => *n,
-            Some(v) => to_number(v),
+            Some(Value::String(s)) => {
+                let text = s.trim();
+                time_clip(parse_iso(text).or_else(|| parse_legacy(text)).unwrap_or(f64::NAN))
+            }
+            Some(Value::Date(id)) => heap.date_timestamp(*id),
+            Some(Value::Int(n)) => time_clip(*n as f64),
+            Some(Value::Number(n)) => time_clip(*n),
+            Some(v) => time_clip(to_number(v)),
         }
     };
     let id = heap.alloc_date(ms);
