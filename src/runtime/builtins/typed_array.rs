@@ -596,7 +596,7 @@ mod tests {
     use super::*;
 
     fn ctx_call(heap: &mut Heap, f: fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>, args: &[Value]) -> Value {
-        let mut ctx = BuiltinContext { heap };
+        let mut ctx = BuiltinContext { heap, program: None };
         f(args, &mut ctx).expect("builtin succeeds")
     }
 

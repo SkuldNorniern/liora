@@ -318,6 +318,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let s = disassemble(&chunk);

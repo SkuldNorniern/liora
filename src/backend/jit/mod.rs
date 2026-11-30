@@ -41,6 +41,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -65,6 +66,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -89,6 +91,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -113,6 +116,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -141,6 +145,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -169,6 +174,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -189,6 +195,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit2 = JitSession::new();
@@ -212,6 +219,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -235,6 +243,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -261,6 +270,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -297,6 +307,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let mut jit = JitSession::new();

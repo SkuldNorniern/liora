@@ -52,11 +52,12 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         Some(i) => i,
         None => return Ok(Value::Undefined),
     };
-    let chunks: Vec<_> = funcs
+    let mut chunks: Vec<_> = funcs
         .iter()
         .map(hir_to_bytecode)
         .map(|cf| cf.chunk)
         .collect();
+    crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
     let init_entry = funcs
         .iter()
         .position(|function| function.name.as_deref() == Some("__init__"));

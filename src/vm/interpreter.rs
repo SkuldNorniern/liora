@@ -2121,7 +2121,7 @@ pub fn interpret_program_with_heap_and_entry(
                     let this_arg = state.stack.pop().ok_or_else(underflow)?;
                     Ok(BuiltinResult::Invoke { callee, this_arg, args, new_object: None })
                 } else {
-                    let mut ctx = builtins::BuiltinContext { heap };
+                    let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx)
                 };
                 if let Some(writeback_targets) = &eval_scope_writeback_targets {
@@ -2205,7 +2205,7 @@ pub fn interpret_program_with_heap_and_entry(
                         for a in &args {
                             state.stack.push(a.clone());
                         }
-                        let mut ctx = builtins::BuiltinContext { heap };
+                        let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         let call_argc = argc + usize::from(with_receiver);
                         match execute_builtin(builtin_id, call_argc, &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
@@ -2396,7 +2396,7 @@ pub fn interpret_program_with_heap_and_entry(
                         for v in &call_args {
                             state.stack.push(v.clone());
                         }
-                        let mut ctx = builtins::BuiltinContext { heap };
+                        let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         match execute_builtin(
                             builtin_id,
                             call_args.len(),
@@ -2450,7 +2450,7 @@ pub fn interpret_program_with_heap_and_entry(
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
-                            let mut ctx = builtins::BuiltinContext { heap };
+                            let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             match execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
@@ -2600,7 +2600,7 @@ pub fn interpret_program_with_heap_and_entry(
                         for a in &args {
                             state.stack.push(a.clone());
                         }
-                        let mut ctx = builtins::BuiltinContext { heap };
+                        let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
                                 state.getprop_cache.invalidate_all();
@@ -2745,7 +2745,7 @@ pub fn interpret_program_with_heap_and_entry(
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
-                            let mut ctx = builtins::BuiltinContext { heap };
+                            let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
@@ -3748,7 +3748,7 @@ fn apply_invoke_once(
                 for a in &args {
                     state.stack.push(a.clone());
                 }
-                let mut ctx = builtins::BuiltinContext { heap };
+                let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                 match execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
                         state.getprop_cache.invalidate_all();
@@ -3947,7 +3947,7 @@ fn apply_invoke_once(
                 for v in &call_args {
                     state.stack.push(v.clone());
                 }
-                let mut ctx = builtins::BuiltinContext { heap };
+                let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                 match execute_builtin(*builtin_id, call_args.len(), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
                         state.getprop_cache.invalidate_all();
@@ -4010,7 +4010,7 @@ fn apply_invoke_once(
                     for a in &args {
                         state.stack.push(a.clone());
                     }
-                    let mut ctx = builtins::BuiltinContext { heap };
+                    let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     match execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx) {
                         Ok(BuiltinResult::Push(v)) => {
                             state.getprop_cache.invalidate_all();
@@ -4389,6 +4389,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let program = Program {
@@ -4446,6 +4447,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4479,6 +4481,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4534,6 +4537,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4581,6 +4585,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4622,6 +4627,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4674,6 +4680,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -4701,6 +4708,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
@@ -4724,6 +4732,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");

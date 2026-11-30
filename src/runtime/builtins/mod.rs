@@ -44,6 +44,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub struct BuiltinContext<'a> {
     pub heap: &'a mut Heap,
+    /// The program being run, when a builtin is called from it.
+    pub program: Option<&'a crate::vm::Program>,
 }
 
 #[derive(Debug)]
@@ -2408,7 +2410,7 @@ mod tests {
     #[test]
     fn dispatch_regexp_escape() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [crate::runtime::Value::String(".".to_string())];
         let id = resolve("RegExp", "escape").expect("RegExp.escape");
         let r = dispatch(id, &args, &mut ctx);

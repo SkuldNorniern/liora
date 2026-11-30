@@ -13,6 +13,8 @@ pub struct HirFunction {
     pub name: Option<String>,
     pub params: Vec<String>,
     pub is_strict: bool,
+    /// Byte range of the function in its source text, for `toString`.
+    pub source_span: Option<(u32, u32)>,
     pub has_simple_parameter_list: bool,
     pub num_locals: u32,
     pub named_locals: Vec<(String, u32)>,
@@ -325,6 +327,7 @@ mod tests {
             name: Some("main".to_string()),
             params: vec![],
             is_strict: false,
+            source_span: None,
             has_simple_parameter_list: true,
             num_locals: 0,
             named_locals: vec![],

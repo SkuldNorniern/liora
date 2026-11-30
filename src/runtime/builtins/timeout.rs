@@ -43,7 +43,7 @@ mod tests {
     #[test]
     fn timeout_no_args_returns_number() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let r = timeout(&[], &mut ctx);
         assert!(matches!(r, Ok(Value::Int(0))));
     }
@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn timeout_callable_requests_invoke() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let r = timeout(&[Value::Builtin(0)], &mut ctx);
         assert!(matches!(r, Err(BuiltinError::Invoke { .. })));
     }

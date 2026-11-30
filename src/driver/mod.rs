@@ -236,10 +236,11 @@ impl Driver {
                 )],
                 source: Some(source.to_string()),
             })?;
-        let chunks: Vec<_> = crate::ir::compile_functions(&funcs)
+        let mut chunks: Vec<_> = crate::ir::compile_functions(&funcs)
             .into_iter()
             .map(|compiled| compiled.chunk)
             .collect();
+        crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(source));
         let init_entry = funcs
             .iter()
             .position(|f| f.name.as_deref() == Some("__init__"));

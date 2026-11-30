@@ -212,6 +212,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         }
     }
@@ -270,6 +271,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         assert!(bytecode_to_lamina_binary(&chunk).is_none());

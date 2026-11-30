@@ -29,6 +29,8 @@ pub struct Realm {
     modules: std::collections::HashSet<String>,
     /// `Intl` is installed before the realm's first script.
     intl_installed: bool,
+    /// Running engine-provided code: its functions print as native code.
+    native: bool,
 }
 
 /// ECMA-402 `Intl`, self-hosted.
@@ -53,6 +55,7 @@ impl Realm {
             },
             modules: std::collections::HashSet::new(),
             intl_installed: false,
+            native: false,
         }
     }
 
@@ -109,6 +112,16 @@ impl Realm {
         self.run_script_spliced(host, source, |_| Ok(()))
     }
 
+    /// Like [`Realm::run_script`], for code the embedder provides as part of
+    /// the platform (DOM and web API shims): its functions'
+    /// `toString` shows `[native code]`, as built-ins do.
+    pub fn run_native_script<H: HostHooks + 'static>(&mut self, host: &H, source: &str) -> Result<(), DriverError> {
+        let native = std::mem::replace(&mut self.native, true);
+        let result = self.run_script(host, source);
+        self.native = native;
+        result
+    }
+
     fn install_intl<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
         if self.intl_installed {
             return Ok(());
@@ -116,7 +129,9 @@ impl Realm {
         self.intl_installed = true;
         // Its own budget: it must not eat into a page script's.
         let limit = self.instruction_limit.take();
+        let native = std::mem::replace(&mut self.native, true);
         let result = self.run_script_spliced(host, INTL, |_| Ok(()));
+        self.native = native;
         self.instruction_limit = limit;
         result
     }
@@ -242,8 +257,14 @@ impl Realm {
         let init = position("__init__");
 
         let base = self.program.chunks.len();
+        let text: std::rc::Rc<str> = std::rc::Rc::from(&wrapped[..]);
         for compiled in compile_functions(&functions) {
             let mut chunk = compiled.chunk;
+            if self.native {
+                chunk.source_span = None;
+            } else {
+                crate::ir::bytecode::attach_source(std::iter::once(&mut chunk), &text);
+            }
             for constant in &mut chunk.constants {
                 if let ConstEntry::Function(index) = constant {
                     *index += base;

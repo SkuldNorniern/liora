@@ -97,7 +97,7 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 if let Some(getter_id) = legacy_regexp_getter_id(&key) {
                     let is_regexp_constructor = matches!(heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
                     if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
-                        let mut ctx = BuiltinContext { heap };
+                        let mut ctx = BuiltinContext { heap, program: None };
                         return match super::dispatch(getter_id, &[receiver], &mut ctx) {
                             Ok(value) => NativeStep::Done(value),
                             Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
@@ -268,7 +268,7 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 if let Some(setter_id) = legacy_regexp_setter_id(&key) {
                     let is_regexp_constructor = matches!(heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
                     if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
-                        let mut ctx = BuiltinContext { heap };
+                        let mut ctx = BuiltinContext { heap, program: None };
                         return match super::dispatch(setter_id, &[receiver, value], &mut ctx) {
                             Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
                             _ => NativeStep::Done(Value::Bool(true)),
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn reflect_apply_requires_three_args() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let r = reflect_apply(&[], &mut ctx);
         assert!(r.is_err());
         assert!(matches!(r, Err(BuiltinError::Throw(_))));
@@ -405,7 +405,7 @@ mod tests {
         heap.array_push(args_array, Value::Int(1));
         heap.array_push(args_array, Value::Int(2));
         let args = [target, this_arg, Value::Array(args_array)];
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let r = reflect_apply(&args, &mut ctx);
         assert!(
             r.is_err(),
@@ -432,7 +432,7 @@ mod tests {
         let mut heap = Heap::new();
         let target = Value::Object(heap.alloc_object());
         let args_array = heap.alloc_array();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [target, Value::Undefined, Value::Array(args_array)];
         let result = reflect_apply(&args, &mut ctx);
         assert!(matches!(result, Err(BuiltinError::Throw(_))));
@@ -443,7 +443,7 @@ mod tests {
         let mut heap = Heap::new();
         let builtin_id =
             crate::runtime::builtins::resolve("Array", "isArray").expect("isArray builtin");
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [Value::Builtin(builtin_id), Value::Undefined, Value::Int(1)];
         let result = reflect_apply(&args, &mut ctx);
         assert!(matches!(result, Err(BuiltinError::Throw(_))));
@@ -454,7 +454,7 @@ mod tests {
         let mut heap = Heap::new();
         let obj_id = heap.alloc_object();
         heap.set_prop(obj_id, "x", Value::Int(42));
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [Value::Object(obj_id), Value::String("x".to_string())];
         let r = reflect_get(&args, &mut ctx);
         assert!(r.is_ok(), "reflect_get failed: {:?}", r);
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn reflect_construct_requires_two_args() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let r = reflect_construct(&[], &mut ctx);
         assert!(r.is_err());
         assert!(matches!(r, Err(BuiltinError::Throw(_))));
@@ -477,7 +477,7 @@ mod tests {
         let error_ctor = heap.get_global("Error");
         let args_array = heap.alloc_array();
         heap.array_push(args_array, Value::String("test message".to_string()));
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [error_ctor, Value::Array(args_array)];
         let r = reflect_construct(&args, &mut ctx);
         assert!(r.is_ok(), "reflect_construct failed: {:?}", r);
@@ -493,7 +493,7 @@ mod tests {
     fn reflect_construct_rejects_non_object_arguments_list() {
         let mut heap = Heap::new();
         let error_ctor = heap.get_global("Error");
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [error_ctor, Value::Undefined];
         let result = reflect_construct(&args, &mut ctx);
         assert!(matches!(result, Err(BuiltinError::Throw(_))));

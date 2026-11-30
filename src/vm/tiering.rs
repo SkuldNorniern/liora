@@ -258,6 +258,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let program_chunks = vec![unsupported_chunk.clone()];
@@ -296,6 +297,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let program_chunks = vec![async_chunk.clone()];
@@ -326,6 +328,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let program_chunks = vec![trivial_chunk.clone()];
@@ -390,6 +393,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         let program_chunks = vec![loop_chunk.clone()];
@@ -424,6 +428,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
 

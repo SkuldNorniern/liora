@@ -123,6 +123,15 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
             "TypeError: Function.prototype.toString target must be callable".to_string(),
         )));
     }
+    // Functions from source text show that text; the rest are native.
+    let chunk = match &target {
+        Value::Function(index) => ctx.program.and_then(|program| program.chunks.get(*index)),
+        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index),
+        _ => None,
+    };
+    if let Some(text) = chunk.and_then(|chunk| chunk.source_span.as_ref()).and_then(|source| source.function_text()) {
+        return Ok(Value::String(text.to_string()));
+    }
     let name = callable_name(&target, ctx.heap);
     let source = if name.is_empty() {
         "function () { [native code] }".to_string()
@@ -209,7 +218,7 @@ mod tests {
         let arr_id = heap.alloc_array();
         heap.array_push(arr_id, Value::String("a".to_string()));
         heap.array_push(arr_id, Value::String("b".to_string()));
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let join_builtin = Value::Builtin(join_id);
         let call_builtin = Value::Builtin(call_id);
         let arr = Value::Array(arr_id);
@@ -238,7 +247,7 @@ mod tests {
     #[test]
     fn function_call_accepts_object_with_call_slot() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let object_id = ctx.heap.alloc_object();
         let string_ctor_id = resolve("Type", "String").expect("String constructor builtin");
         ctx.heap
@@ -265,7 +274,7 @@ mod tests {
     #[test]
     fn function_call_rejects_object_without_call_slot() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let object_id = ctx.heap.alloc_object();
 
         let result = function_call(
@@ -293,7 +302,7 @@ mod tests {
     fn bind_accepts_missing_this_argument() {
         let join_id = resolve("Array", "join").expect("join");
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
 
         let bound = function_bind(&[Value::Builtin(join_id)], &mut ctx).expect("bind");
         assert!(matches!(bound, Value::BoundBuiltin(id, _, false) if id == join_id));
@@ -320,7 +329,7 @@ mod tests {
     #[test]
     fn function_apply_rejects_non_object_arguments_list() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let join_id = resolve("Array", "join").expect("join");
         let result = function_apply(
             &[Value::Builtin(join_id), Value::Undefined, Value::Int(1)],
@@ -345,7 +354,7 @@ mod tests {
     #[test]
     fn function_to_string_rejects_non_callable_target() {
         let mut heap = Heap::new();
-        let mut ctx = BuiltinContext { heap: &mut heap };
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let result = function_to_string(&[Value::Int(1)], &mut ctx);
         assert!(matches!(
             result,

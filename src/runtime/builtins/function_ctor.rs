@@ -90,7 +90,8 @@ pub fn function_constructor(
             Some(i) => i,
             None => return Ok(Value::Undefined),
         };
-        let chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
+        let mut chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
+        crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
         let global_funcs: Vec<(String, usize)> = funcs
             .iter()
             .enumerate()
@@ -170,7 +171,8 @@ pub fn function_constructor(
         Some(i) => i,
         None => return Ok(Value::Undefined),
     };
-    let chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
+    let mut chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
+    crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
     let global_funcs: Vec<(String, usize)> = funcs
         .iter()
         .enumerate()

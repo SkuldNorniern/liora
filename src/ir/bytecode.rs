@@ -28,8 +28,35 @@ pub struct BytecodeChunk {
     pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
     /// Strict mode code: failed assignments and deletions throw.
     pub is_strict: bool,
+    /// Byte range of the function in its source text, for `toString`.
+    pub source_span: Option<FunctionSource>,
     /// The function's `length`.
     pub length: u32,
+}
+
+/// Where a function's text is: a byte range of the script it came from.
+#[derive(Debug, Clone)]
+pub struct FunctionSource {
+    pub start: u32,
+    pub end: u32,
+    /// The whole script, shared by its functions; set once compiled.
+    pub text: Option<std::rc::Rc<str>>,
+}
+
+impl FunctionSource {
+    /// The function's own text, when known.
+    pub fn function_text(&self) -> Option<&str> {
+        self.text.as_deref()?.get(self.start as usize..self.end as usize)
+    }
+}
+
+/// Gives the compiled `chunks` their script's text.
+pub fn attach_source<'a>(chunks: impl IntoIterator<Item = &'a mut BytecodeChunk>, text: &std::rc::Rc<str>) {
+    for chunk in chunks {
+        if let Some(source) = chunk.source_span.as_mut() {
+            source.text = Some(std::rc::Rc::clone(text));
+        }
+    }
 }
 
 impl BytecodeChunk {
@@ -148,6 +175,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             is_strict: false,
+            source_span: None,
             length: 0,
         };
         assert_eq!(chunk.constants.len(), 1);
