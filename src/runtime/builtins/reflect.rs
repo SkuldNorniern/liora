@@ -157,6 +157,25 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     })
 }
 
+/// A constructor's result replaces the new object only when it is an object (functions included).
+fn is_object_result(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Object(_)
+            | Value::Array(_)
+            | Value::Map(_)
+            | Value::Set(_)
+            | Value::Date(_)
+            | Value::Function(_)
+            | Value::DynamicFunction(_)
+            | Value::Builtin(_)
+            | Value::BoundBuiltin(..)
+            | Value::BoundFunction(..)
+            | Value::Generator(_)
+            | Value::Promise(_)
+    )
+}
+
 pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let a = args;
     let target = a.first().ok_or_else(|| {
@@ -216,10 +235,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                 Value::Builtin(builtin_id) => {
                     match super::dispatch(builtin_id, &construct_args, ctx) {
                         Ok(result) => {
-                            let use_result = matches!(
-                                result,
-                                Value::Object(_) | Value::Date(_) | Value::Array(_)
-                            );
+                            let use_result = is_object_result(&result);
                             Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
@@ -257,7 +273,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         }),
         Value::Builtin(builtin_id) => match super::dispatch(*builtin_id, &construct_args, ctx) {
             Ok(result) => {
-                let use_result = matches!(result, Value::Object(_) | Value::Date(_));
+                let use_result = is_object_result(&result);
                 Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
             }
             Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
