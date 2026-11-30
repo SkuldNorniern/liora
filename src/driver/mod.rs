@@ -438,6 +438,19 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn builtin_functions_convert_through_to_string() {
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let host = CaptureHost(captured.clone());
+        let r = Driver::run_script_with_host(
+            &host,
+            "console.log(\"\" + Math.max); console.log(`${Math.max}`.slice(0, 13));",
+            false,
+        );
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.to_string()));
+        assert_eq!(captured.borrow().as_slice(), &["function max() { [native code] }", "function max("]);
+    }
+
+    #[test]
     fn run_with_host_custom_print() {
         let captured = Rc::new(RefCell::new(Vec::new()));
         let host = CaptureHost(captured.clone());

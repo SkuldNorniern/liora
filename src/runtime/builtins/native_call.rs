@@ -198,7 +198,15 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
 fn is_object(value: &Value) -> bool {
     matches!(
         value,
-        Value::Object(_) | Value::Array(_) | Value::Map(_) | Value::Set(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..)
+        Value::Object(_)
+            | Value::Array(_)
+            | Value::Map(_)
+            | Value::Set(_)
+            | Value::Function(_)
+            | Value::DynamicFunction(_)
+            | Value::Builtin(_)
+            | Value::BoundBuiltin(..)
+            | Value::BoundFunction(..)
     )
 }
 
