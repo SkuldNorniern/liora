@@ -573,7 +573,7 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
 
 /// `join`: `undefined` and `null` are empty, nested arrays join with
 /// commas, and an array met again inside itself is empty (no cycles).
-fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>) -> String {
+pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>) -> String {
     if open.contains(&id) {
         return String::new();
     }

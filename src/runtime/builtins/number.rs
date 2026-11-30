@@ -10,10 +10,18 @@ fn number_arg_as_f64(value: Option<&Value>) -> Option<f64> {
     }
 }
 
-pub fn number(args: &[Value], _heap: &mut Heap) -> Value {
+pub fn number(args: &[Value], heap: &mut Heap) -> Value {
     // `Number()` with no argument is +0; `Number(undefined)` is NaN.
     let Some(value) = args.first() else { return Value::Int(0) };
-    number_to_value(to_number(value))
+    // Arrays convert through their string form (ToPrimitive).
+    let n = match value {
+        Value::Array(id) => {
+            let text = super::array::join_elements(heap, *id, ",", &mut Vec::new());
+            to_number(&Value::String(text))
+        }
+        _ => to_number(value),
+    };
+    number_to_value(n)
 }
 
 pub fn parse_int(args: &[Value], _heap: &mut Heap) -> Value {
@@ -487,6 +495,16 @@ pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Buil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_of_array_uses_string_form() {
+        let mut heap = Heap::new();
+        let empty = heap.alloc_array();
+        assert_eq!(number(&[Value::Array(empty)], &mut heap), Value::Int(0));
+        let one = heap.alloc_array();
+        heap.array_push(one, Value::Int(5));
+        assert_eq!(number(&[Value::Array(one)], &mut heap), Value::Int(5));
+    }
 
     #[test]
     fn is_integer_returns_true_for_integers() {
