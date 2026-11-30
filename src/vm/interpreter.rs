@@ -1513,6 +1513,19 @@ pub fn interpret_program_with_heap_and_entry(
                 // Sloppy code sees the global object for an undefined or null `this`.
                 let this = match &state.frames[frame_idx].this_value {
                     Value::Undefined | Value::Null if !chunk.is_strict => Value::Object(heap.global_object()),
+                    primitive @ (Value::String(_)
+                    | Value::Number(_)
+                    | Value::Int(_)
+                    | Value::Bool(_)
+                    | Value::Symbol(_)
+                    | Value::BigInt(_))
+                        if !chunk.is_strict =>
+                    {
+                        // Sloppy code sees a wrapper object; keep it in the frame so identity is stable.
+                        let boxed = Value::Object(heap.wrap_primitive(primitive.clone()));
+                        state.frames[frame_idx].this_value = boxed.clone();
+                        boxed
+                    }
                     other => other.clone(),
                 };
                 state.stack.push(this);
