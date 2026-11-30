@@ -217,6 +217,11 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         Value::Object(id) => visible_object_property_names(heap, *id),
         Value::Function(function_index) => heap.function_keys(*function_index),
         Value::DynamicFunction(index) => heap.dynamic_function_keys(*index),
+        Value::String(s) => {
+            let mut keys: Vec<String> = (0..s.chars().count()).map(|i| i.to_string()).collect();
+            keys.push("length".to_string());
+            keys
+        }
         Value::Array(id) => {
             let mut keys = Vec::new();
             for index in 0..heap.array_len(*id) {

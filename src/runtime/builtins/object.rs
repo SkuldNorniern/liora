@@ -138,6 +138,8 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
             let len = heap.array_len(*id);
             (0..len).map(|i| i.to_string()).collect()
         }
+        // String indices are enumerable own keys (`length` is not).
+        Some(Value::String(s)) => (0..s.chars().count()).map(|i| i.to_string()).collect(),
         // A function's `length` and `name` are not enumerable.
         Some(Value::Function(index)) => heap.function_object(false, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
         Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
@@ -490,6 +492,16 @@ mod tests {
         let proto = get_prototype_of(&[Value::Array(arr)], &mut heap);
         assert_eq!(proto, heap.array_prototype_value());
         assert_ne!(proto, Value::Null);
+    }
+
+    #[test]
+    fn keys_and_own_names_of_string_list_indices() {
+        let mut heap = Heap::new();
+        let text = Value::String("ab".to_string());
+        let Value::Array(keys) = keys(&[text.clone()], &mut heap) else { panic!() };
+        assert_eq!(heap.array_elements(keys).unwrap(), &[Value::String("0".into()), Value::String("1".into())]);
+        let Value::Array(names) = super::object_descriptors::get_own_property_names(&[text], &mut heap) else { panic!() };
+        assert_eq!(heap.array_elements(names).unwrap().len(), 3);
     }
 
     #[test]
