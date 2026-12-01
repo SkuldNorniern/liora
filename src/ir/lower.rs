@@ -2,7 +2,8 @@ use crate::diagnostics::Span;
 use crate::frontend::ast::*;
 use crate::ir::hir::*;
 use crate::runtime::builtins;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 fn b(category: &str, name: &str) -> u16 {
     builtins::resolve(category, name).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
@@ -125,7 +126,46 @@ fn arrow_body_to_block(body: &ArrowBody, span: Span) -> Statement {
     }
 }
 
-fn collect_function_exprs(script: &Script) -> Vec<(NodeId, FunctionExprData)> {
+/// A function found in the script. Function expressions are borrowed from the
+/// AST; declarations, arrows and synthetic constructors are converted when compiled.
+enum CollectedFn<'a> {
+    Expr(&'a FunctionExprData),
+    Decl(&'a FunctionDeclStmt),
+    Arrow(&'a ArrowFunctionExpr),
+    Owned(FunctionExprData),
+}
+
+impl CollectedFn<'_> {
+    fn to_fe(&self) -> std::borrow::Cow<'_, FunctionExprData> {
+        use std::borrow::Cow;
+        match self {
+            CollectedFn::Expr(fe) => Cow::Borrowed(fe),
+            CollectedFn::Owned(fe) => Cow::Borrowed(fe),
+            CollectedFn::Decl(f) => Cow::Owned(FunctionExprData {
+                id: f.id,
+                span: f.span,
+                name: Some(f.name.clone()),
+                params: f.params.clone(),
+                body: f.body.clone(),
+                is_generator: f.is_generator,
+                is_async: f.is_async,
+                inferred_name: false,
+            }),
+            CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
+                id: af.id,
+                span: af.span,
+                name: af.name.clone(),
+                params: af.params.clone(),
+                body: Box::new(arrow_body_to_block(&af.body, af.span)),
+                is_generator: false,
+                is_async: af.is_async,
+                inferred_name: false,
+            }),
+        }
+    }
+}
+
+fn collect_function_exprs<'a>(script: &'a Script) -> Vec<(NodeId, CollectedFn<'a>)> {
     let mut out = Vec::new();
     for stmt in &script.body {
         collect_function_exprs_stmt(stmt, &mut out);
@@ -133,7 +173,7 @@ fn collect_function_exprs(script: &Script) -> Vec<(NodeId, FunctionExprData)> {
     out
 }
 
-fn collect_function_exprs_stmt(stmt: &Statement, out: &mut Vec<(NodeId, FunctionExprData)>) {
+fn collect_function_exprs_stmt<'a>(stmt: &'a Statement, out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
     match stmt {
         Statement::Block(b) => {
             for s in &b.body {
@@ -142,19 +182,7 @@ fn collect_function_exprs_stmt(stmt: &Statement, out: &mut Vec<(NodeId, Function
         }
         Statement::Labeled(l) => collect_function_exprs_stmt(&l.body, out),
         Statement::FunctionDecl(f) => {
-            out.push((
-                f.id,
-                FunctionExprData {
-                    id: f.id,
-                    span: f.span,
-                    name: Some(f.name.clone()),
-                    params: f.params.clone(),
-                    body: f.body.clone(),
-                    is_generator: f.is_generator,
-                    is_async: f.is_async,
-                    inferred_name: false,
-                },
-            ));
+            out.push((f.id, CollectedFn::Decl(f)));
             collect_function_exprs_stmt(&f.body, out);
         }
         Statement::If(i) => {
@@ -257,26 +285,18 @@ fn collect_function_exprs_stmt(stmt: &Statement, out: &mut Vec<(NodeId, Function
     }
 }
 
-fn collect_function_exprs_expr(expr: &Expression, out: &mut Vec<(NodeId, FunctionExprData)>) {
+fn collect_function_exprs_expr<'a>(expr: &'a Expression, out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
     match expr {
         Expression::FunctionExpr(fe) => {
-            out.push((fe.id, fe.clone()));
+            out.push((fe.id, CollectedFn::Expr(fe)));
             collect_function_exprs_stmt(&fe.body, out);
         }
         Expression::ArrowFunction(af) => {
-            let body = arrow_body_to_block(&af.body, af.span);
-            let fe_data = FunctionExprData {
-                id: af.id,
-                span: af.span,
-                name: af.name.clone(),
-                params: af.params.clone(),
-                body: Box::new(body),
-                is_generator: false,
-                is_async: af.is_async,
-                inferred_name: false,
-            };
-            out.push((af.id, fe_data.clone()));
-            collect_function_exprs_stmt(&fe_data.body, out);
+            out.push((af.id, CollectedFn::Arrow(af)));
+            match &af.body {
+                ArrowBody::Block(s) => collect_function_exprs_stmt(s, out),
+                ArrowBody::Expression(e) => collect_function_exprs_expr(e, out),
+            }
         }
         Expression::Call(e) => {
             collect_function_exprs_expr(&e.callee, out);
@@ -357,12 +377,12 @@ fn collect_function_exprs_expr(expr: &Expression, out: &mut Vec<(NodeId, Functio
     }
 }
 
-fn collect_class_body_fes(
+fn collect_class_body_fes<'a>(
     class_id: NodeId,
-    body: &ClassBody,
+    body: &'a ClassBody,
     has_superclass: bool,
     span: Span,
-    out: &mut Vec<(NodeId, FunctionExprData)>,
+    out: &mut Vec<(NodeId, CollectedFn<'a>)>,
 ) {
     let has_explicit_ctor = body
         .members
@@ -392,12 +412,12 @@ fn collect_class_body_fes(
             },
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
-        out.push((default_ctor.id, default_ctor));
+        out.push((default_ctor.id, CollectedFn::Owned(default_ctor)));
     }
     for member in &body.members {
         match &member.kind {
             ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
-                out.push((fe.id, fe.clone()));
+                out.push((fe.id, CollectedFn::Expr(fe)));
                 collect_function_exprs_stmt(&fe.body, out);
             }
             ClassMemberKind::Field(Some(init_expr)) => {
@@ -408,7 +428,7 @@ fn collect_class_body_fes(
     }
 }
 
-fn collect_function_exprs_binding(binding: &Binding, out: &mut Vec<(NodeId, FunctionExprData)>) {
+fn collect_function_exprs_binding<'a>(binding: &'a Binding, out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
     match binding {
         Binding::Ident(_) => {}
         Binding::ObjectPattern(props) => {
@@ -434,9 +454,9 @@ fn collect_function_exprs_binding(binding: &Binding, out: &mut Vec<(NodeId, Func
     }
 }
 
-fn collect_function_exprs_for_in_of_left(
-    left: &ForInOfLeft,
-    out: &mut Vec<(NodeId, FunctionExprData)>,
+fn collect_function_exprs_for_in_of_left<'a>(
+    left: &'a ForInOfLeft,
+    out: &mut Vec<(NodeId, CollectedFn<'a>)>,
 ) {
     match left {
         ForInOfLeft::VarBinding(binding)
@@ -501,7 +521,7 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
     }
     // Collect FEs only from the top-level init statements (not from function declaration bodies).
     // FEs inside function declarations are compiled inline during their parent compilation.
-    let init_func_exprs: Vec<(NodeId, FunctionExprData)> = if !top_level_init_stmts.is_empty() {
+    let init_func_exprs: Vec<(NodeId, CollectedFn<'_>)> = if !top_level_init_stmts.is_empty() {
         let mut out = Vec::new();
         for s in &top_level_init_stmts {
             collect_function_exprs_stmt(s, &mut out);
@@ -551,9 +571,10 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
         )?;
         functions.push(init_hir);
         // Compile each init FE separately and append at indices 1..1+n_init_fes.
-        for (_, fe) in &init_func_exprs {
+        for (_, collected) in &init_func_exprs {
+            let fe = collected.to_fe();
             functions.push(compile_function_expr_to_hir(
-                fe,
+                &fe,
                 &func_index_init,
                 &func_expr_map,
                 None,
@@ -638,7 +659,7 @@ fn compile_init_block(
         label_map: HashMap::new(),
         allow_function_captures: false,
         captured_names: Vec::new(),
-        outer_binding_names: Vec::new(),
+        outer_binding_names: OuterNames::default(),
         with_binding_names: Vec::new(),
         inherited_with_slot_count: 0,
         strict,
@@ -679,6 +700,70 @@ struct Locals {
     slots: HashMap<String, u32>,
     /// Innermost last: source name to the slot name it means there.
     scopes: Vec<HashMap<String, String>>,
+    /// Bumped by every change to `slots` or `scopes`; keys `snapshot_cache`.
+    generation: u64,
+    snapshot_cache: std::cell::RefCell<Option<(u64, VisibleSnapshot)>>,
+}
+
+/// The bindings a nested function sees from one function: their names
+/// (aliases' source names included) and the renamed block bindings among them.
+#[derive(Clone, Default)]
+struct VisibleSnapshot {
+    names: Rc<HashSet<String>>,
+    aliases: Rc<HashMap<String, String>>,
+}
+
+/// The names visible to an inner function: one link per enclosing function
+/// that has any, shared by every function nested below it, so making an inner
+/// function costs O(1) instead of a copy of the enclosing names.
+#[derive(Clone, Default)]
+struct OuterNames {
+    link: Option<Rc<OuterLink>>,
+}
+
+struct OuterLink {
+    names: Rc<HashSet<String>>,
+    /// Source name to slot name, over this link and all its parents (innermost wins).
+    aliases: Rc<HashMap<String, String>>,
+    parent: Option<Rc<OuterLink>>,
+}
+
+impl OuterNames {
+    fn contains(&self, name: &str) -> bool {
+        let mut current = self.link.as_deref();
+        while let Some(link) = current {
+            if link.names.contains(name) {
+                return true;
+            }
+            current = link.parent.as_deref();
+        }
+        false
+    }
+
+    fn aliases(&self) -> Rc<HashMap<String, String>> {
+        self.link.as_ref().map(|link| link.aliases.clone()).unwrap_or_default()
+    }
+
+    /// These names plus `snapshot`'s, the innermost bindings taking precedence.
+    fn extended(&self, snapshot: VisibleSnapshot) -> OuterNames {
+        if snapshot.names.is_empty() {
+            return self.clone();
+        }
+        let aliases = if snapshot.aliases.is_empty() {
+            self.aliases()
+        } else {
+            let mut merged = (*self.aliases()).clone();
+            merged.extend(snapshot.aliases.iter().map(|(source, slot)| (source.clone(), slot.clone())));
+            Rc::new(merged)
+        };
+        OuterNames {
+            link: Some(Rc::new(OuterLink {
+                names: snapshot.names,
+                aliases,
+                parent: self.link.clone(),
+            })),
+        }
+    }
 }
 
 static NEXT_SCOPED_NAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -704,12 +789,43 @@ impl Locals {
 
     fn insert(&mut self, name: String, slot: u32) -> Option<u32> {
         let key = self.resolve(&name).to_string();
+        if !self.slots.contains_key(&key) {
+            self.changed();
+        }
         self.slots.insert(key, slot)
     }
 
     fn entry(&mut self, name: String) -> std::collections::hash_map::Entry<'_, String, u32> {
         let key = self.resolve(&name).to_string();
+        if !self.slots.contains_key(&key) {
+            self.changed();
+        }
         self.slots.entry(key)
+    }
+
+    /// Records a change to `slots` or `scopes`, invalidating the snapshot.
+    fn changed(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// The visible bindings as inner functions see them, cached until the next change.
+    fn snapshot(&self) -> VisibleSnapshot {
+        if let Some((generation, snapshot)) = self.snapshot_cache.borrow().as_ref()
+            && *generation == self.generation
+        {
+            return snapshot.clone();
+        }
+        let mut names: HashSet<String> = self.visible_names().into_iter().collect();
+        let mut aliases = HashMap::new();
+        for name in &names {
+            if let Some((source, _)) = name.split_once('@') {
+                aliases.insert(source.to_string(), name.clone());
+            }
+        }
+        names.extend(aliases.keys().cloned());
+        let snapshot = VisibleSnapshot { names: Rc::new(names), aliases: Rc::new(aliases) };
+        *self.snapshot_cache.borrow_mut() = Some((self.generation, snapshot.clone()));
+        snapshot
     }
 
     /// The bindings visible here, by the slot names closures capture.
@@ -727,15 +843,20 @@ impl Locals {
     }
 
     fn push_scope(&mut self) {
+        // An empty scope changes no name's meaning.
         self.scopes.push(HashMap::new());
     }
 
     fn pop_scope(&mut self) {
+        if self.scopes.last().is_some_and(|scope| !scope.is_empty()) {
+            self.changed();
+        }
         self.scopes.pop();
     }
 
     /// Declares `name` in the innermost scope with a new slot.
     fn declare_scoped(&mut self, name: &str, next_slot: &mut u32) -> u32 {
+        self.changed();
         let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scoped = format!("{name}@{serial}");
         let slot = *next_slot;
@@ -749,6 +870,7 @@ impl Locals {
 
     /// Binds `name` in the innermost scope to an existing slot.
     fn bind_scoped(&mut self, name: &str, slot: u32) {
+        self.changed();
         let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scoped = format!("{name}@{serial}");
         self.slots.insert(scoped.clone(), slot);
@@ -807,7 +929,7 @@ struct LowerCtx<'a> {
     label_map: HashMap<String, (HirBlockId, HirBlockId)>,
     allow_function_captures: bool,
     captured_names: Vec<String>,
-    outer_binding_names: Vec<String>,
+    outer_binding_names: OuterNames,
     with_binding_names: Vec<String>,
     inherited_with_slot_count: usize,
     strict: bool,
@@ -870,15 +992,8 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
     named_locals
 }
 
-fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> Vec<String> {
-    let mut binding_names: Vec<String> = ctx.locals.visible_names();
-    let mut seen: std::collections::HashSet<String> = binding_names.iter().cloned().collect();
-    for outer_binding_name in &ctx.outer_binding_names {
-        if seen.insert(outer_binding_name.clone()) {
-            binding_names.push(outer_binding_name.clone());
-        }
-    }
-    binding_names
+fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> OuterNames {
+    ctx.outer_binding_names.extended(ctx.locals.snapshot())
 }
 
 fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> {
@@ -901,22 +1016,12 @@ fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> 
 /// An inner function sees the renamed block bindings of where it is made
 /// (`x@3` among the outer names) under their source names.
 fn inherit_outer_aliases(ctx: &mut LowerCtx<'_>) {
-    let mut aliases = HashMap::new();
-    for outer in &ctx.outer_binding_names {
-        if let Some((source, _)) = outer.split_once('@') {
-            aliases.insert(source.to_string(), outer.clone());
-        }
-    }
-    for source in aliases.keys() {
-        if !ctx.outer_binding_names.contains(source) {
-            ctx.outer_binding_names.push(source.clone());
-        }
-    }
+    let aliases = ctx.outer_binding_names.aliases();
     if !aliases.is_empty() {
-        ctx.locals.scopes.push(aliases);
+        ctx.locals.scopes.push((*aliases).clone());
+        ctx.locals.changed();
     }
 }
-
 /// Names a statement list declares lexically (`let`, `const`, `class`).
 fn lexical_names_of(statements: &[Statement]) -> Vec<String> {
     let mut names = Vec::new();
@@ -1829,7 +1934,7 @@ fn compile_function(
     func_expr_map: &HashMap<NodeId, u32>,
     functions: Option<&mut Vec<HirFunction>>,
     functions_base: u32,
-    outer_binding_names: Option<Vec<String>>,
+    outer_binding_names: Option<OuterNames>,
     outer_with_binding_names: Option<Vec<String>>,
     inherited_strict: bool,
 ) -> Result<HirFunction, LowerError> {
@@ -4052,7 +4157,7 @@ fn compile_function_expr_to_hir(
     func_expr_map: &HashMap<NodeId, u32>,
     functions: Option<&mut Vec<HirFunction>>,
     functions_base: u32,
-    outer_binding_names: Option<Vec<String>>,
+    outer_binding_names: Option<OuterNames>,
     outer_with_binding_names: Option<Vec<String>>,
     inherited_strict: bool,
     self_index: Option<u32>,
@@ -4595,9 +4700,7 @@ fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
         && !GLOBAL_NAMES.contains(&e.name.as_str())
         && !(ctx.allow_function_captures
             && ctx
-                .outer_binding_names
-                .iter()
-                .any(|binding_name| binding_name == &e.name))
+                .outer_binding_names.contains(&e.name))
         && !get_func_index(ctx).contains_key(&e.name)
 }
 
@@ -4674,9 +4777,7 @@ fn compile_identifier_default(
         );
     } else if ctx.allow_function_captures
         && ctx
-            .outer_binding_names
-            .iter()
-            .any(|binding_name| binding_name == &e.name)
+            .outer_binding_names.contains(&e.name)
     {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
             compile_load_local_with_global_fallback(slot, &e.name, e.span, ctx);
@@ -4936,9 +5037,7 @@ fn compile_identifier_without_capture_alloc(
         );
     } else if ctx.allow_function_captures
         && ctx
-            .outer_binding_names
-            .iter()
-            .any(|binding_name| binding_name == &e.name)
+            .outer_binding_names.contains(&e.name)
     {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
             op(
@@ -5326,9 +5425,7 @@ fn store_identifier_from_slot_default(
         op(ctx, HirOp::Pop { span });
     } else if ctx.allow_function_captures
         && ctx
-            .outer_binding_names
-            .iter()
-            .any(|binding_name| binding_name == &id.name)
+            .outer_binding_names.contains(&id.name)
     {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
             op(
@@ -9750,3 +9847,4 @@ if (result !== true) { throw new Test262Error("fail"); }
         );
     }
 }
+
