@@ -15,6 +15,8 @@ pub struct HirFunction {
     pub is_strict: bool,
     /// Byte range of the function in its source text, for `toString`.
     pub source_span: Option<(u32, u32)>,
+    /// The text of the source file the function came from (`source_span` indexes it).
+    pub source_text: Option<std::rc::Rc<str>>,
     pub has_simple_parameter_list: bool,
     pub num_locals: u32,
     pub named_locals: Vec<(String, u32)>,
@@ -333,6 +335,7 @@ mod tests {
             params: vec![],
             is_strict: false,
             source_span: None,
+            source_text: None,
             has_simple_parameter_list: true,
             num_locals: 0,
             named_locals: vec![],

@@ -143,6 +143,7 @@ impl CollectedFn<'_> {
             CollectedFn::Owned(fe) => Cow::Borrowed(fe),
             CollectedFn::Decl(f) => Cow::Owned(FunctionExprData {
                 id: f.id,
+                source: f.source.clone(),
                 span: f.span,
                 name: Some(f.name.clone()),
                 params: f.params.clone(),
@@ -153,6 +154,7 @@ impl CollectedFn<'_> {
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
                 id: af.id,
+                source: af.source.clone(),
                 span: af.span,
                 name: af.name.clone(),
                 params: af.params.clone(),
@@ -683,6 +685,7 @@ fn compile_init_block(
         params: Vec::new(),
         is_strict: strict,
         source_span: None,
+        source_text: None,
         has_simple_parameter_list: true,
         num_locals: ctx.next_slot,
         named_locals: named_locals_from_map(&ctx.locals.slots),
@@ -957,6 +960,7 @@ fn hir_placeholder() -> HirFunction {
         params: vec![],
         is_strict: false,
         source_span: None,
+        source_text: None,
         has_simple_parameter_list: true,
         num_locals: 0,
         named_locals: vec![],
@@ -2057,6 +2061,7 @@ fn compile_function(
         params: param_names,
         is_strict: function_is_strict,
         source_span: Some((span.start.byte_offset as u32, span.end.byte_offset as u32)),
+        source_text: f.source.clone(),
         has_simple_parameter_list,
         num_locals: ctx.next_slot,
         named_locals: named_locals_from_map(&ctx.locals.slots),
@@ -4031,6 +4036,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
         // Default constructor with super: constructor(...args) { super(...args); }
         FunctionExprData {
             id: synthetic_id,
+            source: None,
             span,
             name: ce.name.clone(),
             params: vec![Param::Rest("args".to_string())],
@@ -4059,6 +4065,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
     } else {
         FunctionExprData {
             id: synthetic_id,
+            source: None,
             span,
             name: ce.name.clone(),
             params: vec![],
@@ -4276,6 +4283,7 @@ fn compile_function_expr_to_hir(
         params: param_names,
         is_strict: function_is_strict,
         source_span: Some((span.start.byte_offset as u32, span.end.byte_offset as u32)),
+        source_text: fe.source.clone(),
         has_simple_parameter_list,
         num_locals: ctx.next_slot,
         named_locals: named_locals_from_map(&ctx.locals.slots),
@@ -4296,6 +4304,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
     ctx.next_is_arrow = true;
     let as_fe = FunctionExprData {
         id: af.id,
+        source: af.source.clone(),
         span,
         name: af.name.clone(),
         params: af.params.clone(),

@@ -950,6 +950,7 @@ impl Parser {
             body,
             is_generator,
             is_async,
+            source: Some(self.source.clone()),
         }))
     }
 
@@ -1082,6 +1083,7 @@ impl Parser {
             is_async,
             // A method's name is not a binding inside it.
             inferred_name: true,
+            source: Some(self.source.clone()),
         }))
     }
 
@@ -1147,6 +1149,7 @@ impl Parser {
             is_generator,
             is_async,
             inferred_name: false,
+            source: Some(self.source.clone()),
         })
     }
 
@@ -1271,6 +1274,7 @@ impl Parser {
                     is_generator: method_is_generator,
                     is_async: method_is_async,
                     inferred_name: false,
+                    source: Some(self.source.clone()),
                 };
                 let kind = if is_get {
                     ClassMemberKind::Get(fe)
@@ -1503,6 +1507,7 @@ impl Parser {
                 body,
                 is_async,
                 name: None,
+                source: Some(self.source.clone()),
             }),
             span,
         ))
@@ -3940,6 +3945,7 @@ impl Parser {
                             body,
                             is_async: true,
                             name: None,
+                            source: Some(self.source.clone()),
                         }),
                         span,
                     )

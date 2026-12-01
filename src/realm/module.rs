@@ -160,6 +160,7 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     Ok((
         FunctionExprData {
             id: function.id,
+            source: None,
             span: function.span,
             name: None,
             params: function.params,

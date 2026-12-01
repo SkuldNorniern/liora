@@ -363,6 +363,8 @@ pub struct FunctionDeclStmt {
     pub body: Box<Statement>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// The text of the source file this declaration came from (its spans index it).
+    pub source: Option<std::rc::Rc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -523,6 +525,8 @@ pub struct FunctionExprData {
     /// `name` came from what the function was assigned to, not from the
     /// source; such a name is not bound inside the function.
     pub inferred_name: bool,
+    /// The text of the source file this function came from (its spans index it).
+    pub source: Option<std::rc::Rc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -533,6 +537,8 @@ pub struct ArrowFunctionExpr {
     pub body: ArrowBody,
     pub is_async: bool,
     pub name: Option<String>,
+    /// The text of the source file this arrow came from (its spans index it).
+    pub source: Option<std::rc::Rc<str>>,
 }
 
 /// Gives an anonymous function, arrow or class expression the name it is

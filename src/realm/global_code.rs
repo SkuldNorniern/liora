@@ -101,6 +101,7 @@ impl GlobalCode {
         let name = function.name.clone();
         let value = Expression::FunctionExpr(FunctionExprData {
             id: function.id,
+            source: None,
             span,
             name: Some(function.name),
             params: function.params,

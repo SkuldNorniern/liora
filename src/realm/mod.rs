@@ -211,7 +211,7 @@ impl Realm {
         for module in &order {
             self.modules.insert(module.url.clone());
         }
-        self.run_script_spliced(host, &script, |body| {
+        self.run_script_spliced_at(host, &script, 0, |body| {
             module::splice(body, &mut functions);
             Ok(())
         })
@@ -221,6 +221,18 @@ impl Realm {
         &mut self,
         host: &H,
         source: &str,
+        splice: impl FnOnce(&mut Vec<Statement>) -> Result<(), DriverError>,
+    ) -> Result<(), DriverError> {
+        self.run_script_spliced_at(host, source, crate::driver::CLASSIC_SCRIPT_LINES_BEFORE, splice)
+    }
+
+    /// Runs a spliced script; `line_offset` is the lines the wrapper adds before
+    /// the script text (0 when the functions carry their own module text).
+    fn run_script_spliced_at<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        source: &str,
+        line_offset: u32,
         splice: impl FnOnce(&mut Vec<Statement>) -> Result<(), DriverError>,
     ) -> Result<(), DriverError> {
         let wrapped = wrap_classic_script(source);
@@ -288,7 +300,7 @@ impl Realm {
             interpret_program_with_heap(program, heap, false, None, false, false, None)
         });
         match result? {
-            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped, crate::driver::CLASSIC_SCRIPT_LINES_BEFORE)),
+            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped, line_offset)),
             Completion::Return(_) | Completion::Normal(_) => Ok(()),
         }
     }
@@ -817,6 +829,25 @@ mod tests {
             .collect();
         realm.run_modules(&host, entry, &sources).expect("modules run");
         lines.take()
+    }
+
+    #[test]
+    fn module_throws_report_positions_in_the_module_source() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.run_script(&host, "var warmup = 1;\nvar other = 2;").unwrap();
+        let sources = vec![ModuleSource {
+            url: "entry".to_string(),
+            source: "import './inner';\nconsole.log('ran');".to_string(),
+            resolved: [("./inner".to_string(), "inner".to_string())].into_iter().collect(),
+        }, ModuleSource {
+            url: "inner".to_string(),
+            source: "export const a = 1;\nfunction boom() {\n  throw new TypeError('in module');\n}\nboom();".to_string(),
+            resolved: Default::default(),
+        }];
+        let error = realm.run_modules(&host, "entry", &sources).unwrap_err().to_string();
+        assert!(error.contains("(at 3:"), "{error}");
+        assert!(error.contains("TypeError('in module');"), "{error}");
     }
 
     #[test]

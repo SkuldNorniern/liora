@@ -54,7 +54,9 @@ impl FunctionSource {
 pub fn attach_source<'a>(chunks: impl IntoIterator<Item = &'a mut BytecodeChunk>, text: &std::rc::Rc<str>) {
     for chunk in chunks {
         if let Some(source) = chunk.source_span.as_mut() {
-            source.text = Some(std::rc::Rc::clone(text));
+            if source.text.is_none() {
+                source.text = Some(std::rc::Rc::clone(text));
+            }
         }
     }
 }

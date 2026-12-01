@@ -3879,7 +3879,7 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         return;
     }
     heap.last_throw_site = Some((line, column, snippet.clone()));
-    heap.set_prop(*id, "sourceSnippet", Value::String(snippet));
+    heap.set_prop(*id, "sourceSnippet", Value::String(snippet.clone()));
     heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
     heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
     if !heap.object_has_own_property(*id, "stack") {
@@ -3890,8 +3890,12 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
             (Value::String(name), _) => name,
             _ => "Error".to_string(),
         };
-        heap.set_prop(*id, "stack", Value::String(format!("{head}
-    at {line}:{column}")));
+        let location = if snippet.is_empty() {
+            format!("{head}\n    at {line}:{column}")
+        } else {
+            format!("{head}\n    at {line}:{column}\n    near `{snippet}`")
+        };
+        heap.set_prop(*id, "stack", Value::String(location));
     }
 }
 
