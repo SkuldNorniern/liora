@@ -212,7 +212,7 @@ fn binary_op_precedence(op: BinaryOp) -> u8 {
 }
 
 pub struct Parser {
-    source: String,
+    source: std::rc::Rc<str>,
     tokens: Vec<Token>,
     pos: usize,
     next_id: u32,
@@ -237,7 +237,7 @@ impl Parser {
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
         }
         Self {
-            source: source.to_string(),
+            source: std::rc::Rc::from(source),
             tokens,
             pos: 0,
             next_id: 0,
@@ -341,6 +341,28 @@ impl Parser {
 
     fn end_recursion(&mut self) {
         self.recursion_depth = self.recursion_depth.saturating_sub(1);
+    }
+
+    /// `expect` for callers that need only the token's span: no lexeme copy.
+    fn expect_span(&mut self, tt: TokenType) -> Result<Span, ParseError> {
+        let Some(token) = self.current() else {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedEofExpected,
+                message: format!("unexpected end of input, expected {:?}", tt),
+                span: None,
+            });
+        };
+        let span = token.span;
+        let contextual_of = tt == TokenType::Of && token.token_type == TokenType::Identifier && token.lexeme == "of";
+        if !contextual_of && std::mem::discriminant(&token.token_type) != std::mem::discriminant(&tt) {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: format!("unexpected token {:?}, expected {:?}", token.token_type, tt),
+                span: Some(span),
+            });
+        }
+        self.advance();
+        Ok(span)
     }
 
     fn expect(&mut self, tt: TokenType) -> Result<Token, ParseError> {
@@ -620,7 +642,7 @@ impl Parser {
     }
 
     fn parse_import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
-        let start = self.expect(TokenType::Import)?.span;
+        let start = self.expect_span(TokenType::Import)?;
         let mut decl = ImportDecl { span: start, specifier: String::new(), default: None, namespace: None, named: Vec::new() };
         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
             decl.specifier = self.parse_module_specifier()?;
@@ -800,7 +822,7 @@ impl Parser {
             TokenType::Switch => self.parse_switch(),
             TokenType::LeftBrace => self.parse_block(),
             TokenType::Semicolon => {
-                let span = self.expect(TokenType::Semicolon)?.span;
+                let span = self.expect_span(TokenType::Semicolon)?;
                 Ok(Statement::Empty(crate::frontend::ast::EmptyStmt {
                     id: self.next_id(),
                     span,
@@ -857,7 +879,7 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::LeftBrace)?.span;
+        let start_span = self.expect_span(TokenType::LeftBrace)?;
         let id = self.next_id();
 
         let mut body = Vec::new();
@@ -879,7 +901,7 @@ impl Parser {
     }
 
     fn parse_function_decl_with_async(&mut self, is_async: bool) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Function)?.span;
+        let start_span = self.expect_span(TokenType::Function)?;
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
 
@@ -1073,7 +1095,7 @@ impl Parser {
         &mut self,
         is_async: bool,
     ) -> Result<crate::frontend::ast::FunctionExprData, ParseError> {
-        let start_span = self.expect(TokenType::Function)?.span;
+        let start_span = self.expect_span(TokenType::Function)?;
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
         let name = if matches!(
@@ -1130,7 +1152,7 @@ impl Parser {
 
     fn parse_class_body(&mut self) -> Result<ClassBody, ParseError> {
         use crate::frontend::ast::{ClassBody, ClassMember, ClassMemberKey, ClassMemberKind};
-        let start_span = self.expect(TokenType::LeftBrace)?.span;
+        let start_span = self.expect_span(TokenType::LeftBrace)?;
         let mut members = Vec::new();
         while !matches!(
             self.current().map(|t| &t.token_type),
@@ -1288,7 +1310,7 @@ impl Parser {
                 });
             }
         }
-        let end_span = self.expect(TokenType::RightBrace)?.span;
+        let end_span = self.expect_span(TokenType::RightBrace)?;
         let body_span = start_span.merge(end_span);
         Ok(ClassBody {
             span: body_span,
@@ -1374,7 +1396,7 @@ impl Parser {
         &mut self,
         require_name: bool,
     ) -> Result<(Option<String>, Option<Box<Expression>>, ClassBody, Span), ParseError> {
-        let start_span = self.expect(TokenType::Class)?.span;
+        let start_span = self.expect_span(TokenType::Class)?;
         let name = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
@@ -1676,7 +1698,7 @@ impl Parser {
     }
 
     fn parse_return(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Return)?.span;
+        let start_span = self.expect_span(TokenType::Return)?;
         let id = self.next_id();
 
         let argument = if matches!(
@@ -1698,7 +1720,7 @@ impl Parser {
     }
 
     fn parse_throw(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Throw)?.span;
+        let start_span = self.expect_span(TokenType::Throw)?;
         let id = self.next_id();
         let argument = Box::new(self.parse_expression()?);
         self.end_statement()?;
@@ -1707,7 +1729,7 @@ impl Parser {
     }
 
     fn parse_try(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Try)?.span;
+        let start_span = self.expect_span(TokenType::Try)?;
         let id = self.next_id();
         let body = Box::new(self.parse_block()?);
         let (catch_param, catch_body) = if self.optional(TokenType::Catch) {
@@ -1787,7 +1809,7 @@ impl Parser {
     }
 
     fn parse_switch(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Switch)?.span;
+        let start_span = self.expect_span(TokenType::Switch)?;
         let id = self.next_id();
         self.expect(TokenType::LeftParen)?;
         let discriminant = Box::new(self.parse_expression()?);
@@ -1859,7 +1881,7 @@ impl Parser {
     }
 
     fn parse_break(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Break)?.span;
+        let start_span = self.expect_span(TokenType::Break)?;
         let id = self.next_id();
         let label = if matches!(
             self.current().map(|t| &t.token_type),
@@ -1876,7 +1898,7 @@ impl Parser {
     }
 
     fn parse_continue(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Continue)?.span;
+        let start_span = self.expect_span(TokenType::Continue)?;
         let id = self.next_id();
         let label = if matches!(
             self.current().map(|t| &t.token_type),
@@ -1893,7 +1915,7 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::If)?.span;
+        let start_span = self.expect_span(TokenType::If)?;
         let id = self.next_id();
 
         self.expect(TokenType::LeftParen)?;
@@ -1924,7 +1946,7 @@ impl Parser {
     }
 
     fn parse_with(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::With)?.span;
+        let start_span = self.expect_span(TokenType::With)?;
         let id = self.next_id();
         self.expect(TokenType::LeftParen)?;
         let object = Box::new(self.parse_expression()?);
@@ -2006,7 +2028,7 @@ impl Parser {
     }
 
     fn parse_while(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::While)?.span;
+        let start_span = self.expect_span(TokenType::While)?;
         let id = self.next_id();
 
         self.expect(TokenType::LeftParen)?;
@@ -2025,7 +2047,7 @@ impl Parser {
     }
 
     fn parse_do_while(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Do)?.span;
+        let start_span = self.expect_span(TokenType::Do)?;
         let id = self.next_id();
 
         let body = Box::new(self.parse_statement()?);
@@ -2047,7 +2069,7 @@ impl Parser {
     }
 
     fn parse_for(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::For)?.span;
+        let start_span = self.expect_span(TokenType::For)?;
         let id = self.next_id();
 
         let is_await = if self.optional(TokenType::Await) {
@@ -2489,7 +2511,7 @@ impl Parser {
     }
 
     fn parse_var_decl(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Var)?.span;
+        let start_span = self.expect_span(TokenType::Var)?;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
         self.end_statement()?;
@@ -2505,7 +2527,7 @@ impl Parser {
     }
 
     fn parse_let_decl(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Let)?.span;
+        let start_span = self.expect_span(TokenType::Let)?;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
         self.end_statement()?;
@@ -2521,7 +2543,7 @@ impl Parser {
     }
 
     fn parse_const_decl(&mut self) -> Result<Statement, ParseError> {
-        let start_span = self.expect(TokenType::Const)?.span;
+        let start_span = self.expect_span(TokenType::Const)?;
         let id = self.next_id();
         let declarations = self.parse_declarators_with_options(true)?;
         if let Some(missing) = declarations.iter().find(|d| d.init.is_none()) {
@@ -2798,7 +2820,7 @@ impl Parser {
     }
 
     fn parse_yield(&mut self) -> Result<Expression, ParseError> {
-        let start_span = self.expect(TokenType::Yield)?.span;
+        let start_span = self.expect_span(TokenType::Yield)?;
         let next = self.current().map(|t| (t.token_type.clone(), t.span.start.line));
         let ends = match &next {
             None => true,
@@ -3619,19 +3641,42 @@ impl Parser {
         Ok(expr)
     }
 
+    /// Called at a `/` that starts a regular expression. Re-lexes the regexp
+    /// and resumes the old token stream at the first token boundary where the
+    /// lexer's state matches, so only the regexp itself is scanned again.
+    fn rescan_regex_at_current(&mut self) {
+        let slash = self.tokens[self.pos].span.start;
+        let (first, mut lexer) = Lexer::regex_at(self.source.clone(), slash);
+        let mut fresh = vec![first];
+        let synced = loop {
+            let last = fresh.last().expect("fresh tokens are never empty");
+            if last.token_type == TokenType::Eof {
+                // Nothing resynchronised: the new prefix runs to the old end of input.
+                break self.tokens.len().saturating_sub(1);
+            }
+            let end = last.span.end.byte_offset;
+            let k = self.tokens.partition_point(|t| t.span.end.byte_offset < end);
+            if let Some(old) = self.tokens.get(k)
+                && old.span.end.byte_offset == end
+                && std::mem::discriminant(&old.token_type) == std::mem::discriminant(&last.token_type)
+            {
+                break k;
+            }
+            let mut token = lexer.next_in_context();
+            if token.token_type == TokenType::Of {
+                token.token_type = TokenType::Identifier;
+            }
+            fresh.push(token);
+        };
+        self.tokens.splice(self.pos..=synced, fresh);
+        self.paren_matches = None;
+    }
+
     fn parse_primary(&mut self) -> Result<Expression, ParseError> {
         if let Some(token) = self.current()
             && matches!(token.token_type, TokenType::Divide | TokenType::DivideAssign)
         {
-            let mut tail = Lexer::regex_tail(&self.source, token.span.start);
-            for token in &mut tail {
-                if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
-            }
-            // Re-scan the suffix too: the earlier division goal may have
-            // consumed quotes, comments or slash characters inside the regexp.
-            self.tokens.truncate(self.pos);
-            self.tokens.extend(tail);
-            self.paren_matches = None;
+            self.rescan_regex_at_current();
         }
         let token = self
             .current()
@@ -4011,7 +4056,7 @@ impl Parser {
                             self.current().map(|t| &t.token_type),
                             Some(TokenType::LeftBracket)
                         ) {
-                            let key_span = self.expect(TokenType::LeftBracket)?.span;
+                            let key_span = self.expect_span(TokenType::LeftBracket)?;
                             let computed_key = self.parse_expression_prec(1)?;
                             self.expect(TokenType::RightBracket)?;
                             (ObjectPropertyKey::Computed(computed_key), key_span, None)

@@ -1,10 +1,12 @@
+use std::rc::Rc;
+
 use super::html_comments;
 use super::token_type::{Token, TokenType};
 use super::trie::Trie;
 use crate::diagnostics::{Position, Span};
 
 pub struct Lexer<'a> {
-    source: String,
+    source: Rc<str>,
     position: Position,
     current_char: Option<char>,
     keywords_trie: &'a Trie,
@@ -13,6 +15,10 @@ pub struct Lexer<'a> {
 
 impl Lexer<'_> {
     pub fn new(source: String) -> Self {
+        Self::from_shared(source.into())
+    }
+
+    pub(crate) fn from_shared(source: Rc<str>) -> Self {
         let position = Position::start();
         let first_char = source.chars().next();
 
@@ -572,15 +578,22 @@ impl Lexer<'_> {
 
     /// Re-scan with the regexp lexical goal selected by the parser. A closing
     /// brace/paren alone cannot distinguish a statement from an expression.
-    pub(crate) fn regex_tail(source: &str, start: Position) -> Vec<Token> {
-        let mut lexer = Self::new(source.to_string());
+    /// Re-lexes from a `/` the parser found to start a regular expression:
+    /// returns the regex token and the lexer, ready for the tokens after it.
+    pub(crate) fn regex_at(source: Rc<str>, start: Position) -> (Token, Self) {
+        let mut lexer = Self::from_shared(source);
         lexer.position = start;
-        lexer.current_char = source[start.byte_offset..].chars().next();
+        lexer.current_char = lexer.source[start.byte_offset..].chars().next();
         let first = lexer.scan_regex_literal();
         lexer.prev_token_type = Some(first.token_type.clone());
-        let mut tokens = vec![first];
-        tokens.extend(lexer.tokenize());
-        tokens
+        (first, lexer)
+    }
+
+    /// The next token, recording its type as the context for the one after.
+    pub(crate) fn next_in_context(&mut self) -> Token {
+        let token = self.next_token();
+        self.prev_token_type = Some(token.token_type.clone());
+        token
     }
 
     fn scan_regex_literal(&mut self) -> Token {
