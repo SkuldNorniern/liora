@@ -2150,6 +2150,27 @@ pub fn interpret_program_with_heap_and_entry(
                 let argc = read_u8(code, pc) as usize;
                 pc += 1;
                 let call_pc = trace_pc;
+                // A method compiled to a builtin by name (`x.get(k)` as `Map.get`) on a
+                // nullish receiver throws what the property read would have thrown.
+                if argc >= 1
+                    && matches!(state.stack.get(state.stack.len().wrapping_sub(argc)), Some(Value::Undefined | Value::Null))
+                    && heap.builtin_takes_receiver(builtin_id)
+                    && builtins::category(builtin_id) != "Proxy"
+                {
+                    let receiver = state.stack[state.stack.len() - argc].clone();
+                    state.stack.truncate(state.stack.len() - argc);
+                    let thrown = create_native_error(
+                        heap,
+                        "TypeError",
+                        format!("Cannot read properties of {} (reading '{}')", receiver, builtins::name(builtin_id)),
+                    );
+                    if let Some(completion) =
+                        propagate_call_throw(program, heap, &mut state, &chunk, call_pc, thrown)?
+                    {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 let mut eval_scope_writeback_targets: Option<HashMap<String, usize>> = None;
                 let is_direct_eval_call = builtins::category(builtin_id) == "Global"
                     && builtins::name(builtin_id) == "eval";
