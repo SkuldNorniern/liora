@@ -1560,6 +1560,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Error",
+        name: "toString",
+        entry: BuiltinEntry::Normal(error::error_to_string),
+    },
+    BuiltinDef {
+        category: "Error",
         name: "ReferenceError",
         entry: BuiltinEntry::Normal(error::reference_error),
     },

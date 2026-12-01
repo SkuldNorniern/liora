@@ -613,6 +613,9 @@ impl Heap {
 
         let error_proto_id = self.alloc_object();
         self.set_prop(err_id, "prototype", Value::Object(error_proto_id));
+        self.set_prop(error_proto_id, "toString", Value::Builtin(b("Error", "toString")));
+        self.set_prop(error_proto_id, "name", Value::String("Error".to_string()));
+        self.set_prop(error_proto_id, "message", Value::String(String::new()));
 
         let reference_error_proto_id = self.alloc_object();
         self.set_prototype(reference_error_proto_id, Some(error_proto_id));

@@ -1,7 +1,14 @@
 use crate::runtime::{Heap, Value};
 
 fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
-    let obj_id = heap.alloc_object();
+    let prototype = match heap.get_global(constructor_name) {
+        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+            Value::Object(proto) => Some(proto),
+            _ => None,
+        },
+        _ => None,
+    };
+    let obj_id = heap.alloc_object_with_prototype(prototype);
     heap.record_error_object(obj_id);
     heap.set_prop(obj_id, "message", Value::String(msg));
     heap.set_prop(obj_id, "name", Value::String(constructor_name.to_string()));
@@ -126,4 +133,27 @@ pub fn aggregate_error_value(heap: &mut Heap, errors: Value, message: &str) -> V
         heap.set_prop(id, "errors", errors);
     }
     error
+}
+
+/// `Error.prototype.toString()`: `name: message`, with a missing name read
+/// as "Error" and a missing message as the empty string.
+pub fn error_to_string(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(Value::Object(id)) = args.first() else {
+        return Value::String("[object Error]".to_string());
+    };
+    let text = |v: Value, default: &str| match v {
+        Value::Undefined => default.to_string(),
+        Value::String(s) => s,
+        other => crate::runtime::builtins::to_prop_key_with_heap(&other, heap),
+    };
+    let name = text(heap.get_prop(*id, "name"), "Error");
+    let message = text(heap.get_prop(*id, "message"), "");
+    let out = if name.is_empty() {
+        message
+    } else if message.is_empty() {
+        name
+    } else {
+        format!("{name}: {message}")
+    };
+    Value::String(out)
 }
