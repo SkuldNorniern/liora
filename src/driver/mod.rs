@@ -571,6 +571,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_proxy_traps_for_member_operators() {
+        let r = Driver::run(
+            "function main() { var n = 0; var p = new Proxy({a: 1}, { get: function(t, k) { n = n + 1; return 40; }, set: function(t, k, v) { n = n + 10; return true; }, has: function(t, k) { return true; }, deleteProperty: function(t, k) { n = n + 100; return true; } }); var v = p.a; p.b = 1; var h = 'zz' in p; delete p.c; return n + v + (h ? 1000 : 0); }",
+        );
+        assert_eq!(r.unwrap(), 1000 + 40 + 111);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);

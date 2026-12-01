@@ -648,7 +648,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "keys",
-        entry: BuiltinEntry::Normal(object::keys),
+        entry: BuiltinEntry::Throwing(proxy::object_keys),
     },
     BuiltinDef {
         category: "Object",
@@ -673,7 +673,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "preventExtensions",
-        entry: BuiltinEntry::Normal(object::prevent_extensions),
+        entry: BuiltinEntry::Throwing(proxy::object_prevent_extensions),
     },
     BuiltinDef {
         category: "Object",
@@ -683,7 +683,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "setPrototypeOf",
-        entry: BuiltinEntry::Normal(object::set_prototype_of),
+        entry: BuiltinEntry::Throwing(proxy::object_set_prototype_of),
     },
     BuiltinDef {
         category: "Object",
@@ -693,7 +693,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "getPrototypeOf",
-        entry: BuiltinEntry::Normal(object::get_prototype_of),
+        entry: BuiltinEntry::Throwing(proxy::object_get_prototype_of),
     },
     BuiltinDef {
         category: "Object",
@@ -718,7 +718,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "isExtensible",
-        entry: BuiltinEntry::Normal(object::is_extensible),
+        entry: BuiltinEntry::Throwing(proxy::object_is_extensible),
     },
     BuiltinDef {
         category: "Object",
@@ -1779,7 +1779,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Reflect",
         name: "deleteProperty",
-        entry: BuiltinEntry::Throwing(reflect::reflect_delete_property),
+        entry: BuiltinEntry::Throwing(proxy::reflect_delete_property),
     },
     BuiltinDef {
         category: "Object",
@@ -1794,7 +1794,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "getOwnPropertyNames",
-        entry: BuiltinEntry::Normal(object::get_own_property_names),
+        entry: BuiltinEntry::Throwing(proxy::object_get_own_property_names),
     },
     BuiltinDef {
         category: "Object",
@@ -2425,12 +2425,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Reflect",
         name: "ownKeys",
-        entry: BuiltinEntry::Throwing(reflect::reflect_own_keys),
+        entry: BuiltinEntry::Throwing(proxy::reflect_own_keys),
     },
     BuiltinDef {
         category: "Reflect",
         name: "setPrototypeOf",
-        entry: BuiltinEntry::Throwing(reflect::reflect_set_prototype_of),
+        entry: BuiltinEntry::Throwing(proxy::reflect_set_prototype_of),
     },
 ];
 

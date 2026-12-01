@@ -674,7 +674,14 @@ fn receiver_note(receiver: &Value) -> String {
 }
 
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
-    let object_id = heap.alloc_object();
+    let prototype = match heap.get_global(constructor_name) {
+        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+            Value::Object(proto) => Some(proto),
+            _ => None,
+        },
+        _ => None,
+    };
+    let object_id = heap.alloc_object_with_prototype(prototype);
     heap.record_error_object(object_id);
     heap.set_prop(
         object_id,
@@ -1786,6 +1793,13 @@ pub fn interpret_program_with_heap_and_entry(
             0x2c => {
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key = state.stack.pop().ok_or_else(underflow)?;
+                let key_text = value_to_prop_key_with_heap(&key, heap);
+                state.frames[frame_idx].pc = pc;
+                match proxy_has(program, heap, &mut state, &chunk, trace_pc, &obj, &key_text)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 match in_check(&key, &obj, heap) {
                     Ok(result) => state.stack.push(Value::Bool(result)),
                     Err(msg) => {
@@ -1798,6 +1812,12 @@ pub fn interpret_program_with_heap_and_entry(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj_val = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
+                state.frames[frame_idx].pc = pc;
+                match proxy_delete(program, heap, &mut state, &chunk, trace_pc, &obj_val, &key_str)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 let result = match &obj_val {
                     Value::Object(id) => {
                         state.getprop_cache.invalidate(*id, false, &key_str);
@@ -2766,6 +2786,13 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                     }
                     Value::Object(obj_id_callee) => {
+                        if heap.is_proxy_object(obj_id_callee) {
+                            state.frames[frame_idx].pc = pc;
+                            match proxy_construct(program, heap, &mut state, &chunk, trace_pc, obj_id_callee, &args)? {
+                                ProxyOutcome::Finished(completion) => return Ok(completion),
+                                _ => continue,
+                            }
+                        }
                         if heap.host_function_binding(obj_id_callee).is_some() {
                             let thrown = create_native_error(heap, "TypeError", "host function is not a constructor".into());
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
@@ -2899,6 +2926,12 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
+                state.frames[frame_idx].pc = pc;
+                match proxy_get(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if matches!(obj, Value::Undefined | Value::Null) {
                     let thrown = create_native_error(
                         heap,
@@ -2959,6 +2992,12 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
+                state.frames[frame_idx].pc = pc;
+                match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
@@ -3016,6 +3055,12 @@ pub fn interpret_program_with_heap_and_entry(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
+                state.frames[frame_idx].pc = pc;
+                match proxy_get(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if matches!(obj, Value::Undefined | Value::Null) {
                     let thrown = create_native_error(
                         heap,
@@ -3068,6 +3113,12 @@ pub fn interpret_program_with_heap_and_entry(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
+                state.frames[frame_idx].pc = pc;
+                match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
@@ -3135,6 +3186,12 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
+                state.frames[frame_idx].pc = pc;
+                match proxy_get(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if matches!(obj, Value::Undefined | Value::Null) {
                     let thrown = create_native_error(
                         heap,
@@ -3202,6 +3259,12 @@ pub fn interpret_program_with_heap_and_entry(
                     ConstEntry::Int(n) => n.to_string(),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
+                state.frames[frame_idx].pc = pc;
+                match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
+                    ProxyOutcome::NotProxy => {}
+                    ProxyOutcome::Handled => continue,
+                    ProxyOutcome::Finished(completion) => return Ok(completion),
+                }
                 if let Some(holder) = heap.property_holder(&obj)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
@@ -4866,5 +4929,269 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 2);
+    }
+}
+
+/// What a property operation on a proxy does.
+enum ProxyRoute {
+    /// Call the handler's trap with `target` first.
+    Trap { callee: Value, this_arg: Value, target: Value },
+    /// No trap: act on the target.
+    Forward(Value),
+    /// The proxy was revoked.
+    Revoked,
+}
+
+/// How a proxy operation finished in the interpreter loop.
+enum ProxyOutcome {
+    /// The object is not a proxy: the ordinary path runs.
+    NotProxy,
+    /// A value was pushed (or a call frame was set up to push it).
+    Handled,
+    /// The operation ended the run.
+    Finished(Completion),
+}
+
+fn proxy_route(heap: &Heap, proxy_id: usize, trap: &str) -> ProxyRoute {
+    let target = heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
+    match heap.proxy_handler_value(proxy_id) {
+        Some(Value::Null) => ProxyRoute::Revoked,
+        Some(handler @ Value::Object(handler_id)) => {
+            let callee = heap.get_prop(handler_id, trap);
+            if builtins::is_callable_value(&callee, heap) {
+                ProxyRoute::Trap { callee, this_arg: handler, target }
+            } else {
+                ProxyRoute::Forward(target)
+            }
+        }
+        _ => ProxyRoute::Forward(target),
+    }
+}
+
+/// Runs a proxy's trap (or forwards to its target) for one property operation.
+/// `args` follow the target in the trap's arguments; `discard` drops the trap's result.
+#[allow(clippy::too_many_arguments)]
+fn proxy_operation(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    trap: &str,
+    args: Vec<Value>,
+    discard: bool,
+    forward: impl FnOnce(&mut Heap, &Value) -> Option<Value>,
+) -> Result<ProxyOutcome, VmError> {
+    let Value::Object(proxy_id) = object else {
+        return Ok(ProxyOutcome::NotProxy);
+    };
+    if !heap.is_proxy_object(*proxy_id) {
+        return Ok(ProxyOutcome::NotProxy);
+    }
+    match proxy_route(heap, *proxy_id, trap) {
+        ProxyRoute::Revoked => {
+            let message = format!("Cannot perform '{trap}' on a proxy that has been revoked");
+            let thrown = create_native_error(heap, "TypeError", message);
+            Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
+                Some(completion) => ProxyOutcome::Finished(completion),
+                None => ProxyOutcome::Handled,
+            })
+        }
+        ProxyRoute::Trap { callee, this_arg, target } => {
+            let mut trap_args = vec![target];
+            trap_args.extend(args);
+            match invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, trap_args, discard)? {
+                Some(completion) => Ok(ProxyOutcome::Finished(completion)),
+                None => Ok(ProxyOutcome::Handled),
+            }
+        }
+        ProxyRoute::Forward(target) => {
+            let result = forward(heap, &target);
+            if let Some(value) = result {
+                state.stack.push(value);
+            }
+            Ok(ProxyOutcome::Handled)
+        }
+    }
+}
+
+/// `proxy[key]` read: the `get` trap, else the target's property.
+fn proxy_get(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    key: &str,
+) -> Result<ProxyOutcome, VmError> {
+    let key_value = Value::String(key.to_string());
+    proxy_operation(
+        program,
+        heap,
+        state,
+        chunk,
+        trace_pc,
+        object,
+        "get",
+        vec![key_value, object.clone()],
+        false,
+        |heap, target| Some(resolve_get_prop(target, key, None, heap)),
+    )
+}
+
+/// `proxy[key] = value` write: the `set` trap, else the target's property.
+fn proxy_set(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    key: &str,
+    value: &Value,
+) -> Result<ProxyOutcome, VmError> {
+    let key_value = Value::String(key.to_string());
+    let written = value.clone();
+    // An assignment is an expression: its value stays on the stack, as for accessors.
+    if let Value::Object(proxy_id) = object {
+        if !heap.is_proxy_object(*proxy_id) {
+            return Ok(ProxyOutcome::NotProxy);
+        }
+        state.stack.push(written.clone());
+    }
+    proxy_operation(
+        program,
+        heap,
+        state,
+        chunk,
+        trace_pc,
+        object,
+        "set",
+        vec![key_value, written.clone(), object.clone()],
+        true,
+        |heap, target| {
+            if let Value::Object(target_id) = target {
+                heap.set_prop(*target_id, key, written);
+            }
+            None
+        },
+    )
+}
+
+/// `key in proxy`: the `has` trap, else whether the target has the key.
+fn proxy_has(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    key: &str,
+) -> Result<ProxyOutcome, VmError> {
+    let key_value = Value::String(key.to_string());
+    proxy_operation(
+        program,
+        heap,
+        state,
+        chunk,
+        trace_pc,
+        object,
+        "has",
+        vec![key_value],
+        false,
+        |heap, target| {
+            let found = match target {
+                Value::Object(target_id) => heap.object_has_property(*target_id, key),
+                _ => false,
+            };
+            Some(Value::Bool(found))
+        },
+    )
+}
+
+/// `delete proxy[key]`: the `deleteProperty` trap, else deletes from the target.
+fn proxy_delete(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    key: &str,
+) -> Result<ProxyOutcome, VmError> {
+    let key_value = Value::String(key.to_string());
+    proxy_operation(
+        program,
+        heap,
+        state,
+        chunk,
+        trace_pc,
+        object,
+        "deleteProperty",
+        vec![key_value],
+        false,
+        |heap, target| {
+            let deleted = match target {
+                Value::Object(target_id) => heap.delete_prop(*target_id, key),
+                _ => true,
+            };
+            Some(Value::Bool(deleted))
+        },
+    )
+}
+
+/// `new proxy(...args)`: the `construct` trap, else `Reflect.construct` on the target.
+fn proxy_construct(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    proxy_id: usize,
+    args: &[Value],
+) -> Result<ProxyOutcome, VmError> {
+    let proxy = Value::Object(proxy_id);
+    let array = heap.alloc_array();
+    for value in args {
+        heap.array_push(array, value.clone());
+    }
+    let args_array = Value::Array(array);
+    match proxy_route(heap, proxy_id, "construct") {
+        ProxyRoute::Revoked => {
+            let thrown = create_native_error(
+                heap,
+                "TypeError",
+                "Cannot perform 'construct' on a proxy that has been revoked".to_string(),
+            );
+            Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
+                Some(completion) => ProxyOutcome::Finished(completion),
+                None => ProxyOutcome::Handled,
+            })
+        }
+        ProxyRoute::Trap { callee, this_arg, target } => {
+            match invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, vec![target, args_array, proxy], false)? {
+                Some(completion) => Ok(ProxyOutcome::Finished(completion)),
+                None => Ok(ProxyOutcome::Handled),
+            }
+        }
+        ProxyRoute::Forward(target) => {
+            let reflect_construct = builtins::resolve("Reflect", "construct").expect("Reflect.construct builtin");
+            match invoke_accessor(
+                program,
+                heap,
+                state,
+                chunk,
+                trace_pc,
+                Value::Builtin(reflect_construct),
+                Value::Undefined,
+                vec![target, args_array],
+                false,
+            )? {
+                Some(completion) => Ok(ProxyOutcome::Finished(completion)),
+                None => Ok(ProxyOutcome::Handled),
+            }
+        }
     }
 }

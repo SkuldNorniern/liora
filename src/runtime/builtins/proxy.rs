@@ -312,3 +312,91 @@ pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
         new_object: None,
     })
 }
+
+/// Runs an object operation on `args[0]`, routing through the proxy trap `trap`
+/// when `args[0]` is a proxy: the trap gets the target and the other arguments;
+/// without a trap the operation runs on the target.
+pub(crate) fn trapped_call(
+    args: &[Value],
+    ctx: &mut BuiltinContext,
+    trap: &str,
+    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
+) -> Result<Value, BuiltinError> {
+    let Some(Value::Object(proxy_id)) = args.first() else {
+        return operation(args, ctx);
+    };
+    let proxy_id = *proxy_id;
+    if !ctx.heap.is_proxy_object(proxy_id) {
+        return operation(args, ctx);
+    }
+    let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
+    match ctx.heap.proxy_handler_value(proxy_id) {
+        Some(Value::Null) => {
+            let message = format!("Cannot perform '{trap}' on a proxy that has been revoked");
+            Err(BuiltinError::Throw(super::error::type_error(&[Value::String(message)], ctx.heap)))
+        }
+        Some(handler @ Value::Object(handler_id)) => {
+            let callee = ctx.heap.get_prop(handler_id, trap);
+            if is_callable(&callee) {
+                let mut trap_args = vec![target];
+                trap_args.extend(args[1..].iter().cloned());
+                return Err(BuiltinError::Invoke { callee, this_arg: handler, args: trap_args, new_object: None });
+            }
+            forward_to_target(args, target, ctx, trap, operation)
+        }
+        _ => forward_to_target(args, target, ctx, trap, operation),
+    }
+}
+
+fn forward_to_target(
+    args: &[Value],
+    target: Value,
+    ctx: &mut BuiltinContext,
+    trap: &str,
+    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
+) -> Result<Value, BuiltinError> {
+    let mut forwarded = args.to_vec();
+    forwarded[0] = target;
+    trapped_call(&forwarded, ctx, trap, operation)
+}
+
+/// `Object.keys` / `Object.getOwnPropertyNames` / `Reflect.ownKeys` on a proxy.
+pub fn own_keys_trapped(args: &[Value], ctx: &mut BuiltinContext, operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "ownKeys", operation)
+}
+
+pub fn object_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "ownKeys", &|a, c| Ok(super::object::keys(a, c.heap)))
+}
+
+pub fn object_get_own_property_names(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "ownKeys", &|a, c| Ok(super::object::get_own_property_names(a, c.heap)))
+}
+
+pub fn object_get_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "getPrototypeOf", &|a, c| Ok(super::object::get_prototype_of(a, c.heap)))
+}
+
+pub fn object_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "setPrototypeOf", &|a, c| Ok(super::object::set_prototype_of(a, c.heap)))
+}
+
+pub fn object_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "isExtensible", &|a, c| Ok(super::object::is_extensible(a, c.heap)))
+}
+
+pub fn object_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "preventExtensions", &|a, c| Ok(super::object::prevent_extensions(a, c.heap)))
+}
+
+pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "ownKeys", &|a, c| super::reflect::reflect_own_keys(a, c))
+}
+
+pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "setPrototypeOf", &|a, c| super::reflect::reflect_set_prototype_of(a, c))
+}
+
+pub fn reflect_delete_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "deleteProperty", &|a, c| super::reflect::reflect_delete_property(a, c))
+}
