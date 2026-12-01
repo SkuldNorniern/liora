@@ -500,6 +500,36 @@ mod tests {
     }
 
     #[test]
+    fn uncaught_position_comes_from_the_defining_script() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "function boom() {\n  throw undefined;\n}")
+            .unwrap();
+        let error = realm
+            .run_script(&host, "var pad = 1;\nvar more = 2;\nboom();")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("(at 2:9, near `undefined;`)"), "{error}");
+    }
+
+    #[test]
+    fn rethrown_error_keeps_the_position_of_its_own_script() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "var saved;\ntry { null.x; } catch (e) { saved = e; }")
+            .unwrap();
+        realm.run_script(&host, "var pad = 1;\nthrow saved;").unwrap_err();
+        let error = realm
+            .run_script(&host, "var other = 1;\nvar more = 2;\nthrow saved;")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("(at 2:"), "{error}");
+        assert!(error.contains("near `null.x;"), "{error}");
+    }
+
+    #[test]
     fn uncaught_reports_name_the_script_that_threw() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

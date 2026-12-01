@@ -317,28 +317,29 @@ pub(crate) fn uncaught(
     line_offset: u32,
 ) -> DriverError {
     let mut msg = heap.format_thrown_value(value);
-    // Where it was thrown, from the chunk that threw, whatever the value is.
-    if let Some((line, column, near)) = heap.last_throw_site.clone() {
+    // Where it was thrown: an error object carries its own position (set by
+    // its first throw, in the script that threw it); other values use the
+    // site of the most recent throw.
+    let own = match value {
+        Value::Object(id) => match (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber")) {
+            (Value::Int(line), Value::Int(column)) => {
+                let near = match heap.get_prop(*id, "sourceSnippet") {
+                    Value::String(text) => text,
+                    _ => String::new(),
+                };
+                Some((line.max(0) as u32, column.max(0) as u32, near))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let site = own.or_else(|| heap.last_throw_site.clone());
+    if let Some((line, column, near)) = site {
         let line = line.saturating_sub(line_offset);
         msg = if near.is_empty() {
             format!("{msg} (at {line}:{column})")
         } else {
             format!("{msg} (at {line}:{column}, near `{near}`)")
-        };
-    } else if let Value::Object(id) = value
-        && let (Value::Int(line), Value::Int(column)) = (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber"))
-    {
-        // The code there, so a minified one-line script still shows what failed.
-        let near = source
-            .lines()
-            .nth((line as usize).saturating_sub(1))
-            .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(48).collect::<String>())
-            .map(|text| text.trim_end().to_string())
-            .filter(|text| !text.is_empty());
-        let line = (line as u32).saturating_sub(line_offset);
-        msg = match near {
-            Some(near) => format!("{msg} (at {line}:{column}, near `{near}`)"),
-            None => format!("{msg} (at {line}:{column})"),
         };
     }
     let diag = if msg.contains("callee is not a function") {
