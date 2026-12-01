@@ -60,7 +60,10 @@ pub fn function_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     let mut call_args = vec![this_arg.clone()];
     call_args.extend(actual_args.iter().cloned());
     match target {
-        Value::Builtin(builtin_id) => super::dispatch(*builtin_id, &call_args, ctx),
+        Value::Builtin(builtin_id) => {
+            let dispatch_args = if ctx.heap.builtin_takes_receiver(*builtin_id) { call_args } else { actual_args };
+            super::dispatch(*builtin_id, &dispatch_args, ctx)
+        }
         Value::Function(_)
         | Value::DynamicFunction(_)
         | Value::BoundFunction(_, _, _)
