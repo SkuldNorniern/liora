@@ -320,6 +320,8 @@ pub struct ObjectPatternProp {
     pub target: ObjectPatternTarget,
     pub shorthand: bool,
     pub default_init: Option<Box<Expression>>,
+    /// `...target`: the object of the properties not listed before it.
+    pub rest: bool,
 }
 
 #[derive(Debug, Clone)]

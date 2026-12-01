@@ -2412,7 +2412,18 @@ impl Parser {
                 let mut props = Vec::new();
                 for prop in &obj.properties {
                     let ObjectPropertyOrSpread::Property(prop) = prop else {
-                        continue;
+                        if let ObjectPropertyOrSpread::Spread(Expression::Identifier(ident)) = prop {
+                            props.push(ObjectPatternProp {
+                                key: String::new(),
+                                computed: None,
+                                target: crate::frontend::ast::ObjectPatternTarget::Ident(ident.name.clone()),
+                                shorthand: false,
+                                default_init: None,
+                                rest: true,
+                            });
+                            continue;
+                        }
+                        return None;
                     };
                     if prop.kind != ObjectPropertyKind::Data {
                         return None;
@@ -2465,6 +2476,7 @@ impl Parser {
                         target,
                         shorthand,
                         default_init,
+                        rest: false,
                     });
                 }
                 Some(Binding::ObjectPattern(props))
@@ -2642,6 +2654,20 @@ impl Parser {
                     self.advance();
                     break;
                 }
+                if self.optional(TokenType::Spread) {
+                    // `...rest` takes the remaining properties and comes last.
+                    let name = self.expect_property_name()?;
+                    props.push(ObjectPatternProp {
+                        key: String::new(),
+                        computed: None,
+                        target: crate::frontend::ast::ObjectPatternTarget::Ident(name.lexeme.clone()),
+                        shorthand: false,
+                        default_init: None,
+                        rest: true,
+                    });
+                    self.expect(TokenType::RightBrace)?;
+                    break;
+                }
                 // A string or number key needs a colon: `{"a": x}`, not `{"a"}`.
                 // `[expr]: target` has a computed key, which always takes a colon.
                 let computed = if self.optional(TokenType::LeftBracket) {
@@ -2725,6 +2751,7 @@ impl Parser {
                     target,
                     shorthand,
                     default_init,
+                    rest: false,
                 });
                 if !self.optional(TokenType::Comma) {
                     self.expect(TokenType::RightBrace)?;
@@ -4326,6 +4353,20 @@ mod tests {
         assert_eq!(crate::driver::Driver::run(
             "function main() { if (true) {} /a/.test('a'); return 42 / 2; }"
         ).unwrap(), 21);
+    }
+
+    #[test]
+    fn object_rest_in_patterns_takes_the_remaining_own_properties() {
+        for source in [
+            "var {a, ...r} = {a: 1};",
+            "function f({k, ...rest}) { return rest; }",
+            "var g = ({p, ...s}) => s;",
+            "var t, r; ({b: t, ...r} = {b: 1});",
+            "var {...all} = {u: 1};",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { var {a, ...r} = {a: 1, b: 2, c: 3}; var {x = 9, ...q} = {x: undefined, y: 5}; var g = ({p, ...s}) => s.z; return (a === 1 && Object.keys(r).join() === 'b,c' ? 1 : 0) + (x === 9 && q.y === 5 && !('x' in q) ? 10 : 0) + g({p: 0, z: 7}); }"
+        ).unwrap(), 18);
     }
 
     #[test]

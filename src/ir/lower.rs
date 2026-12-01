@@ -1374,7 +1374,57 @@ fn compile_binding_from_slot(
         }
         Binding::ObjectPattern(props) => {
             use crate::frontend::ast::ObjectPatternTarget;
-            for prop in props {
+            for (index, prop) in props.iter().enumerate() {
+                if prop.rest {
+                    // The source's own properties except the keys listed before:
+                    // Object.assign into a new object, then delete those keys.
+                    let excluded: Vec<String> = props[..index]
+                        .iter()
+                        .filter(|p| !p.rest && p.computed.is_none())
+                        .map(|p| p.key.clone())
+                        .collect();
+                    let rest_slot = ctx.next_slot;
+                    ctx.next_slot += 1;
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::NewObject { span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: rest_slot, span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: rest_slot, span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: source_slot, span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
+                        builtin: b("Object", "assign"),
+                        argc: 2,
+                        span,
+                    });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
+                    for key in excluded {
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: rest_slot, span });
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
+                            value: HirConst::String(key),
+                            span,
+                        });
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
+                            builtin: b("Reflect", "deleteProperty"),
+                            argc: 2,
+                            span,
+                        });
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
+                    }
+                    match &prop.target {
+                        ObjectPatternTarget::Ident(name) => {
+                            let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
+                            store_binding_value(target_slot, rest_slot, None, span, ctx)?;
+                        }
+                        ObjectPatternTarget::Expr(expr) => {
+                            store_value_to_expression(expr, rest_slot, None, span, ctx)?;
+                        }
+                        ObjectPatternTarget::Pattern(_) => {
+                            return Err(LowerError::Unsupported(
+                                "nested object rest pattern".to_string(),
+                                None,
+                            ));
+                        }
+                    }
+                    continue;
+                }
                 let value_slot = ctx.next_slot;
                 ctx.next_slot += 1;
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -4604,6 +4654,17 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
             let mut props = Vec::new();
             for po in &obj.properties {
                 let ObjectPropertyOrSpread::Property(p) = po else {
+                    if let ObjectPropertyOrSpread::Spread(Expression::Identifier(ident)) = po {
+                        props.push(ObjectPatternProp {
+                            key: String::new(),
+                            computed: None,
+                            target: ObjectPatternTarget::Ident(ident.name.clone()),
+                            shorthand: false,
+                            default_init: None,
+                            rest: true,
+                        });
+                        continue;
+                    }
                     return None;
                 };
                 if p.kind != ObjectPropertyKind::Data {
@@ -4627,6 +4688,7 @@ fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
                     target,
                     shorthand,
                     default_init,
+                    rest: false,
                 });
             }
             Some(Binding::ObjectPattern(props))
