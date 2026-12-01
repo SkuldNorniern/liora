@@ -18,6 +18,10 @@ pub(crate) fn read_i16(code: &[u8], pc: usize) -> i16 {
 }
 
 #[inline(always)]
+pub(crate) fn read_u32(code: &[u8], pc: usize) -> u32 {
+    u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]])
+}
+
 pub(crate) fn read_u16(code: &[u8], pc: usize) -> u16 {
     debug_assert!(pc + 1 < code.len());
     // SAFETY: Callers ensure pc+1 valid; each opcode consumes correct operand bytes.

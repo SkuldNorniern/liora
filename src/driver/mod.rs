@@ -561,6 +561,16 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_function_with_more_than_65536_constants() {
+        let mut src = String::from("function main() { var o = {}; ");
+        for i in 0..70000 {
+            src.push_str(&format!("o.p{i} = \"v{i}\"; "));
+        }
+        src.push_str("return o.p69999.length; }");
+        assert_eq!(Driver::run(&src).unwrap(), 6);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);

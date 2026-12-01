@@ -154,6 +154,10 @@ pub enum Opcode {
     Await = 0x63,
     /// Rebinds `this` to the result of a `super(...)` call.
     BindSuperThis = 0x46,
+    /// Constant index as a 32-bit operand, for pools past 65535 entries.
+    PushConst32 = 0x47,
+    GetProp32 = 0x48,
+    SetProp32 = 0x49,
 }
 
 #[cfg(test)]

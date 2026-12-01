@@ -364,6 +364,16 @@ mod tests {
     }
 
     #[test]
+    fn closures_and_generators_survive_later_scripts_in_the_realm() {
+        let out = run(&[
+            "var keep = (function() { var x = 5; return function() { return x + 1; }; })(); var n = 0; function* gen() { yield 1; yield 2; } var it = gen(); console.log(it.next().value); function sum(a) { return [1, 2, 3].map(function (v) { return v + a; }); } console.log(sum(1).join());",
+            "console.log(keep()); console.log(it.next().value, it.next().done); console.log(sum(10).join()); console.log([4, 5].map(function (v) { return v * 2; }).join());",
+            "console.log(keep() + it.next().done + sum(0).length);",
+        ]);
+        assert_eq!(out, ["1", "2,3,4", "6", "2 true", "11,12,13", "8,10", "10"].iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn native_functions_preserve_receivers_arguments_and_exceptions() {
         struct Native;
         impl HostHooks for Native {

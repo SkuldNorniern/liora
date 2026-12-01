@@ -41,7 +41,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
     for op in &block.ops {
         size += match op {
             HirOp::LoadConst { .. } => {
-                let n = if idx < 256 { 2 } else { 3 };
+                let n = const_operand_size(idx);
                 idx += 1;
                 n
             }
@@ -78,7 +78,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
                 1
             }
             HirOp::GetProp { .. } | HirOp::SetProp { .. } => {
-                let n = if idx < 256 { 2 } else { 3 };
+                let n = const_operand_size(idx);
                 idx += 1;
                 n
             }
@@ -184,14 +184,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::LoadConst { .. } => {
                     let idx = const_idx;
                     const_idx += 1;
-                    if idx < 256 {
-                        code.push(Opcode::PushConst as u8);
-                        code.push(idx as u8);
-                    } else {
-                        code.push(Opcode::PushConst16 as u8);
-                        code.push((idx & 0xFF) as u8);
-                        code.push((idx >> 8) as u8);
-                    }
+                    emit_const_op(&mut code, idx, Opcode::PushConst, Opcode::PushConst16, Opcode::PushConst32);
                 }
                 HirOp::Pop { .. } => {
                     code.push(Opcode::Pop as u8);
@@ -246,26 +239,12 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::GetProp { .. } => {
                     let idx = const_idx;
                     const_idx += 1;
-                    if idx < 256 {
-                        code.push(Opcode::GetProp as u8);
-                        code.push(idx as u8);
-                    } else {
-                        code.push(Opcode::GetProp16 as u8);
-                        code.push((idx & 0xFF) as u8);
-                        code.push((idx >> 8) as u8);
-                    }
+                    emit_const_op(&mut code, idx, Opcode::GetProp, Opcode::GetProp16, Opcode::GetProp32);
                 }
                 HirOp::SetProp { .. } => {
                     let idx = const_idx;
                     const_idx += 1;
-                    if idx < 256 {
-                        code.push(Opcode::SetProp as u8);
-                        code.push(idx as u8);
-                    } else {
-                        code.push(Opcode::SetProp16 as u8);
-                        code.push((idx & 0xFF) as u8);
-                        code.push((idx >> 8) as u8);
-                    }
+                    emit_const_op(&mut code, idx, Opcode::SetProp, Opcode::SetProp16, Opcode::SetProp32);
                 }
                 HirOp::GetPropDyn { .. } => code.push(Opcode::GetPropDyn as u8),
                 HirOp::SetPropDyn { .. } => code.push(Opcode::SetPropDyn as u8),
@@ -588,5 +567,31 @@ mod tests {
         assert_eq!(cf.chunk.code[0], Opcode::LoadLocal16 as u8);
         assert_eq!(cf.chunk.code[1], 44);
         assert_eq!(cf.chunk.code[2], 1);
+    }
+}
+
+/// Bytes an instruction spends on a constant index: the opcode plus a
+/// one-, two- or four-byte operand, by the index's size.
+fn const_operand_size(idx: usize) -> usize {
+    if idx < 256 {
+        2
+    } else if idx < 65536 {
+        3
+    } else {
+        5
+    }
+}
+
+/// Emits a constant-index instruction in the narrowest form that fits `idx`.
+fn emit_const_op(code: &mut Vec<u8>, idx: usize, short: Opcode, medium: Opcode, wide: Opcode) {
+    if idx < 256 {
+        code.push(short as u8);
+        code.push(idx as u8);
+    } else if idx < 65536 {
+        code.push(medium as u8);
+        code.extend_from_slice(&(idx as u16).to_le_bytes());
+    } else {
+        code.push(wide as u8);
+        code.extend_from_slice(&(idx as u32).to_le_bytes());
     }
 }

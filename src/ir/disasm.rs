@@ -90,6 +90,19 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                     .unwrap_or_else(|| "?".to_string());
                 format!("  {:04}  PushConst  {}  ; {}", line_start, idx, const_val)
             }
+            x if x == Opcode::PushConst32 as u8 => {
+                let idx = code.get(pc..pc + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).unwrap_or(0);
+                pc += 4;
+                let const_val = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
+                format!("  {:04}  PushConst32  {}  ; {}", line_start, idx, const_val)
+            }
+            x if x == Opcode::GetProp32 as u8 || x == Opcode::SetProp32 as u8 => {
+                let idx = code.get(pc..pc + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).unwrap_or(0);
+                pc += 4;
+                let key = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
+                let name = if code[pc - 5] == Opcode::GetProp32 as u8 { "GetProp32" } else { "SetProp32" };
+                format!("  {:04}  {}  {}  ; {}", line_start, name, idx, key)
+            }
             x if x == Opcode::PushConst16 as u8 => {
                 let lo = code.get(pc).copied().unwrap_or(0) as usize;
                 let hi = code.get(pc + 1).copied().unwrap_or(0) as usize;

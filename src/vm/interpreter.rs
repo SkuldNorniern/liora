@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, setup_callee_locals};
+use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, read_u32, setup_callee_locals};
 use super::ops::{primitive_binary, uint32_value, int_rem, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
@@ -1370,9 +1370,16 @@ pub fn interpret_program_with_heap_and_entry(
                 };
                 state.stack.push(val);
             }
-            0x0F => {
-                let idx = read_u16(code, pc) as usize;
-                pc += 2;
+            0x0F | 0x47 => {
+                let idx = if op == 0x47 {
+                    let v = read_u32(code, pc) as usize;
+                    pc += 4;
+                    v
+                } else {
+                    let v = read_u16(code, pc) as usize;
+                    pc += 2;
+                    v
+                };
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.get_global(name),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
@@ -3109,9 +3116,16 @@ pub fn interpret_program_with_heap_and_entry(
                     state.stack.push(value);
                 }
             }
-            0x57 => {
-                let key_idx = read_u16(code, pc) as usize;
-                pc += 2;
+            0x57 | 0x48 => {
+                let key_idx = if op == 0x48 {
+                    let v = read_u32(code, pc) as usize;
+                    pc += 4;
+                    v
+                } else {
+                    let v = read_u16(code, pc) as usize;
+                    pc += 2;
+                    v
+                };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = match constants
                     .get(key_idx)
@@ -3168,9 +3182,16 @@ pub fn interpret_program_with_heap_and_entry(
                     state.stack.push(result);
                 }
             }
-            0x58 => {
-                let key_idx = read_u16(code, pc) as usize;
-                pc += 2;
+            0x58 | 0x49 => {
+                let key_idx = if op == 0x49 {
+                    let v = read_u32(code, pc) as usize;
+                    pc += 4;
+                    v
+                } else {
+                    let v = read_u16(code, pc) as usize;
+                    pc += 2;
+                    v
+                };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let value = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = match constants
