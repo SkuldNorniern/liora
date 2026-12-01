@@ -659,6 +659,8 @@ fn compile_init_block(
         next_static_home: false,
         next_is_arrow: false,
         is_arrow: false,
+        chain_spine: None,
+        chain_end_now: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -932,6 +934,10 @@ struct LowerCtx<'a> {
     next_is_arrow: bool,
     /// The function being compiled is an arrow: `this` comes from `%this`.
     is_arrow: bool,
+    /// The member or call whose object is compiled next, and its chain end.
+    chain_spine: Option<(NodeId, HirBlockId)>,
+    /// The chain end for the member or call compiled next.
+    chain_end_now: Option<HirBlockId>,
     with_object_slots: Vec<u32>,
     next_slot: u32,
     return_span: Span,
@@ -2040,6 +2046,8 @@ fn compile_function(
         next_static_home: false,
         next_is_arrow: false,
         is_arrow: false,
+        chain_spine: None,
+        chain_end_now: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -4274,6 +4282,8 @@ fn compile_function_expr_to_hir(
         next_static_home: false,
         next_is_arrow: false,
         is_arrow: fe.is_arrow,
+        chain_spine: None,
+        chain_end_now: None,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -6187,7 +6197,109 @@ fn compile_identifier_delete_with(id: &IdentifierExpr, span: Span, ctx: &mut Low
     );
 }
 
+/// Lowers an expression. An optional chain (`a?.b.c()`) gets one end block:
+/// a link that finds `null` or `undefined` jumps there with `undefined`, so
+/// the rest of the chain is skipped, not evaluated on `undefined`.
 fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    let spine = ctx.chain_spine.take();
+    let inherited = match (spine, chain_node_id(expr)) {
+        (Some((id, end)), Some(node)) if id == node => Some(end),
+        _ => None,
+    };
+    let owned = inherited.is_none() && chain_node_id(expr).is_some() && has_optional_link(expr);
+    let end = match inherited {
+        Some(end) => Some(end),
+        None if owned => Some(new_chain_block(ctx)),
+        None => None,
+    };
+    ctx.chain_end_now = end;
+    compile_expression_inner(expr, ctx)?;
+    ctx.chain_end_now = None;
+    if owned {
+        let end = end.unwrap_or_default();
+        ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: end };
+        ctx.current_block = end as usize;
+    }
+    Ok(())
+}
+
+/// The node id of a member or call, the expressions that can form a chain.
+fn chain_node_id(expr: &Expression) -> Option<NodeId> {
+    match expr {
+        Expression::Member(e) => Some(e.id),
+        Expression::Call(e) => Some(e.id),
+        _ => None,
+    }
+}
+
+/// Whether a member/call chain has an optional link along its object or callee spine.
+fn has_optional_link(expr: &Expression) -> bool {
+    match expr {
+        Expression::Member(e) => e.optional || has_optional_link(&e.object),
+        Expression::Call(e) => has_optional_link(&e.callee),
+        _ => false,
+    }
+}
+
+/// A fresh block for the end of an optional chain.
+fn new_chain_block(ctx: &mut LowerCtx<'_>) -> HirBlockId {
+    let id = ctx.blocks.len() as HirBlockId;
+    ctx.blocks.push(HirBlock {
+        id,
+        ops: Vec::new(),
+        terminator: HirTerminator::Jump { target: 0 },
+    });
+    id
+}
+
+/// Compiles the object of a member or call. Within an optional chain the
+/// object links to the chain's end; an optional link tests it for nullish.
+fn compile_chain_object(
+    object: &Expression,
+    optional: bool,
+    chain_end: Option<HirBlockId>,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
+    if let (Some(end), Some(node)) = (chain_end, chain_node_id(object)) {
+        ctx.chain_spine = Some((node, end));
+    }
+    compile_expression(object, ctx)?;
+    if optional {
+        let end = chain_end.unwrap_or_default();
+        emit_optional_guard(ctx, object.span(), end);
+    }
+    Ok(())
+}
+
+/// With the object on the stack, an optional link: nullish jumps to the chain's
+/// end with `undefined`; otherwise the object stays on the stack for the access.
+fn emit_optional_guard(ctx: &mut LowerCtx<'_>, span: Span, end: HirBlockId) {
+    let obj_slot = ctx.next_slot;
+    ctx.next_slot += 1;
+    ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: obj_slot, span });
+    let nullish_block = ctx.blocks.len() as HirBlockId;
+    ctx.blocks.push(HirBlock {
+        id: nullish_block,
+        ops: vec![HirOp::LoadConst { value: HirConst::Undefined, span }],
+        terminator: HirTerminator::Jump { target: end },
+    });
+    let prop_block = ctx.blocks.len() as HirBlockId;
+    ctx.blocks.push(HirBlock {
+        id: prop_block,
+        ops: Vec::new(),
+        terminator: HirTerminator::Jump { target: 0 },
+    });
+    ctx.blocks[ctx.current_block].terminator = HirTerminator::BranchNullish {
+        cond: obj_slot,
+        then_block: nullish_block,
+        else_block: prop_block,
+    };
+    ctx.current_block = prop_block as usize;
+    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: obj_slot, span });
+}
+
+fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    let chain_end = ctx.chain_end_now.take();
     let func_index = get_func_index(ctx);
     match expr {
         Expression::Literal(e) => match &e.value {
@@ -6888,7 +7000,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             e.span,
                         )?;
                     } else {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Dup { span: e.span });
@@ -7365,7 +7477,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "set" && e.args.len() == 2 {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         compile_call_arg(&e.args[0], ctx, e.span)?;
                         compile_call_arg(&e.args[1], ctx, e.span)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
@@ -7374,7 +7486,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "get" && e.args.len() == 1 {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         compile_call_arg(&e.args[0], ctx, e.span)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Map", "get"),
@@ -7382,7 +7494,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "has" && e.args.len() == 1 {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         compile_call_arg(&e.args[0], ctx, e.span)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Collection", "has"),
@@ -7390,7 +7502,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "add" && e.args.len() == 1 {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         compile_call_arg(&e.args[0], ctx, e.span)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Set", "add"),
@@ -7398,28 +7510,28 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "getTime" && e.args.is_empty() {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Date", "getTime"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "toString" && e.args.is_empty() {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Date", "toString"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "toISOString" && e.args.is_empty() {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Date", "toISOString"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "slice" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let start = e.args.first();
                         let end = e.args.get(1);
                         if let Some(s) = start {
@@ -7444,7 +7556,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "concat" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         for arg in &e.args {
                             compile_call_arg(arg, ctx, e.span)?;
                         }
@@ -7454,7 +7566,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "indexOf" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let search = e.args.first();
                         let from = e.args.get(1);
                         if let Some(s) = search {
@@ -7479,7 +7591,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "includes" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let search = e.args.first();
                         let from = e.args.get(1);
                         if let Some(s) = search {
@@ -7504,7 +7616,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "join" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let sep = e.args.first();
                         if let Some(s) = sep {
                             compile_call_arg(s, ctx, e.span)?;
@@ -7520,14 +7632,14 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "shift" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Array", "shift"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "unshift" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         for arg in &e.args {
                             compile_call_arg(arg, ctx, e.span)?;
                         }
@@ -7537,14 +7649,14 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "reverse" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Array", "reverse"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "fill" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let value = e.args.first();
                         if let Some(v) = value {
                             compile_call_arg(v, ctx, e.span)?;
@@ -7578,7 +7690,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "split" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let sep = e.args.first();
                         if let Some(s) = sep {
                             compile_call_arg(s, ctx, e.span)?;
@@ -7602,28 +7714,28 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "trim" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("String", "trim"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "toLowerCase" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("String", "toLowerCase"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "toUpperCase" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("String", "toUpperCase"),
                             argc: 1,
                             span: e.span,
                         });
                     } else if prop == "charAt" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let idx = e.args.first();
                         if let Some(a) = idx {
                             compile_call_arg(a, ctx, e.span)?;
@@ -7639,7 +7751,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "repeat" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let cnt = e.args.first();
                         if let Some(a) = cnt {
                             compile_call_arg(a, ctx, e.span)?;
@@ -7655,7 +7767,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "hasOwnProperty" {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         let key = e.args.first();
                         if let Some(k) = key {
                             compile_call_arg(k, ctx, e.span)?;
@@ -7671,7 +7783,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             span: e.span,
                         });
                     } else if prop == "propertyIsEnumerable" && e.args.len() == 1 {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         compile_call_arg(&e.args[0], ctx, e.span)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                             builtin: b("Object", "propertyIsEnumerable"),
@@ -7687,7 +7799,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                             e.span,
                         )?;
                     } else {
-                        compile_expression(&m.object, ctx)?;
+                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Dup { span: e.span });
@@ -8120,7 +8232,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                 let only_spread = e.args.len() == 1 && matches!(&e.args[0], CallArg::Spread(_));
                 if only_spread {
                     if let CallArg::Spread(spread_expr) = &e.args[0] {
-                        compile_expression(e.callee.as_ref(), ctx)?;
+                        compile_chain_object(e.callee.as_ref(), false, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Dup { span: e.span });
@@ -8145,7 +8257,7 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
                         value: HirConst::Undefined,
                         span: e.span,
                     });
-                    compile_expression(e.callee.as_ref(), ctx)?;
+                    compile_chain_object(e.callee.as_ref(), false, chain_end, ctx)?;
                     for arg in &e.args {
                         compile_call_arg(arg, ctx, e.span)?;
                     }
@@ -8526,80 +8638,19 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
             }
         }
         Expression::Member(e) => {
-            compile_expression(&e.object, ctx)?;
-            if e.optional {
-                let obj_slot = ctx.next_slot;
-                ctx.next_slot += 1;
-                ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
-                    id: obj_slot,
-                    span: e.span,
-                });
-                let nullish_block_id = ctx.blocks.len() as HirBlockId;
-                ctx.blocks.push(HirBlock {
-                    id: nullish_block_id,
-                    ops: vec![HirOp::LoadConst {
-                        value: HirConst::Undefined,
+            compile_chain_object(&e.object, e.optional, chain_end, ctx)?;
+            match &e.property {
+                MemberProperty::Identifier(key) => {
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
+                        key: key.clone(),
                         span: e.span,
-                    }],
-                    terminator: HirTerminator::Jump { target: 0 },
-                });
-                let prop_block_id = ctx.blocks.len() as HirBlockId;
-                ctx.blocks.push(HirBlock {
-                    id: prop_block_id,
-                    ops: Vec::new(),
-                    terminator: HirTerminator::Jump { target: 0 },
-                });
-                let merge_block_id = ctx.blocks.len() as HirBlockId;
-                ctx.blocks.push(HirBlock {
-                    id: merge_block_id,
-                    ops: Vec::new(),
-                    terminator: HirTerminator::Jump { target: 0 },
-                });
-                ctx.blocks[ctx.current_block].terminator = HirTerminator::BranchNullish {
-                    cond: obj_slot,
-                    then_block: nullish_block_id,
-                    else_block: prop_block_id,
-                };
-                ctx.blocks[nullish_block_id as usize].terminator = HirTerminator::Jump {
-                    target: merge_block_id,
-                };
-                ctx.current_block = prop_block_id as usize;
-                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
-                    id: obj_slot,
-                    span: e.span,
-                });
-                match &e.property {
-                    MemberProperty::Identifier(key) => {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                            key: key.clone(),
-                            span: e.span,
-                        });
-                    }
-                    MemberProperty::Expression(key_expr) => {
-                        compile_expression(key_expr, ctx)?;
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::GetPropDyn { span: e.span });
-                    }
+                    });
                 }
-                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
-                    target: merge_block_id,
-                };
-                ctx.current_block = merge_block_id as usize;
-            } else {
-                match &e.property {
-                    MemberProperty::Identifier(key) => {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                            key: key.clone(),
-                            span: e.span,
-                        });
-                    }
-                    MemberProperty::Expression(key_expr) => {
-                        compile_expression(key_expr, ctx)?;
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::GetPropDyn { span: e.span });
-                    }
+                MemberProperty::Expression(key_expr) => {
+                    compile_expression(key_expr, ctx)?;
+                    ctx.blocks[ctx.current_block]
+                        .ops
+                        .push(HirOp::GetPropDyn { span: e.span });
                 }
             }
         }

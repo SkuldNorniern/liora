@@ -491,6 +491,25 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn optional_chains_skip_the_rest_of_the_chain() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var a = null, b = { c: { d: 1 }, f: function() { return this; } }, s = 0;
+  if (a?.b.c() === undefined) s += 1;
+  if (a?.[0].q === undefined) s += 2;
+  if (b?.x?.y.z === undefined) s += 4;
+  if (b?.f().c.d === 1) s += 8;
+  if (b.x?.y.z.w() === undefined) s += 16;
+  return s;
+}"
+            )
+            .ok(),
+            Some(31)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(
