@@ -23,6 +23,7 @@ fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -
     match target {
         Some(Value::Object(id)) => heap.object_has_own_property(*id, key),
         Some(Value::Array(id)) => heap.array_has_own_property(*id, key),
+        Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).is_some_and(|id| heap.object_has_own_property(id, key)),
         Some(Value::Function(function_index)) => {
             heap.function_has_own_property(*function_index, key)
         }

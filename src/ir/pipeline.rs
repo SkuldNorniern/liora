@@ -27,3 +27,11 @@ pub fn disassemble_compiled(functions: &[CompiledFunction]) -> String {
     }
     out
 }
+
+/// `lower_script`, also returning the top-level function declarations as
+/// `(name, function index)`.
+pub fn lower_script_with_globals(
+    script: &Script,
+) -> Result<(Vec<HirFunction>, Vec<(String, usize)>), LowerError> {
+    super::lower::script_to_hir_with_globals(script)
+}

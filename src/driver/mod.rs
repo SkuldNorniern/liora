@@ -5,7 +5,7 @@ use crate::diagnostics::Diagnostic;
 use crate::diagnostics::ErrorCode;
 use crate::frontend::{Lexer, Parser, check_early_errors};
 use crate::host::{CliHost, HostHooks, with_host};
-use crate::ir::{disassemble_compiled, lower_script};
+use crate::ir::{disassemble_compiled, lower_script_with_globals};
 use crate::runtime::Value;
 use crate::vm::{Completion, Program};
 use std::sync::atomic::AtomicBool;
@@ -224,7 +224,7 @@ impl Driver {
         step_limit: Option<u64>,
     ) -> Result<Value, DriverError> {
         let script = Self::ast(source)?;
-        let funcs = lower_script(&script)?;
+        let (funcs, global_funcs) = lower_script_with_globals(&script)?;
         let entry = funcs
             .iter()
             .position(|f| f.name.as_deref() == Some("main"))
@@ -265,22 +265,12 @@ impl Driver {
             }
         }
 
-        let global_funcs: Vec<(String, usize)> = funcs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, f)| {
-                f.name
-                    .as_ref()
-                    .filter(|n| *n != "__init__")
-                    .map(|n| (n.clone(), i))
-            })
-            .collect();
         let program = Program {
             chunks,
             entry,
             init_entry,
             global_funcs,
-        };
+            shared_chunks: Default::default(),        };
         let (result, heap, jit_stats) =
             crate::vm::interpret_program_with_limit_and_cancel_and_stats(
                 &program,
@@ -600,6 +590,14 @@ console.log(xs.join(','), main());",
             "function main() { var u; var n = 0; if ((u instanceof Object) === false) n = n + 1; if ((null instanceof Function) === false) n = n + 2; if ((void 0 instanceof Object) === false) n = n + 4; return n; }",
         );
         assert_eq!(r.unwrap(), 7);
+    }
+
+    #[test]
+    fn run_closures_have_distinct_identity_and_shared_nested_calls() {
+        let r = Driver::run(
+            "function main() { var mk = function() { return function() {}; }; var a = mk(); var b = mk(); var n = 0; if (a !== b) n = n + 1; var wm = new WeakMap(); wm.set(a, 'A'); if (wm.get(b) === undefined) n = n + 2; a.x = 1; if (b.x === undefined) n = n + 4; var k = new Function('return 4;'); if (k() === 4) n = n + 8; return n; }",
+        );
+        assert_eq!(r.unwrap(), 15);
     }
 
     #[test]

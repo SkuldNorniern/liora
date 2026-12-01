@@ -129,7 +129,7 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     // Functions from source text show that text; the rest are native.
     let chunk = match &target {
         Value::Function(index) => ctx.program.and_then(|program| program.chunks.get(*index)),
-        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index),
+        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index).map(|c| &**c),
         _ => None,
     };
     if let Some(text) = chunk.and_then(|chunk| chunk.source_span.as_ref()).and_then(|source| source.function_text()) {

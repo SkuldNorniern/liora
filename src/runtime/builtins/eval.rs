@@ -82,7 +82,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
                 continue;
             }
             let dynamic_index = ctx.heap.dynamic_chunks.len();
-            ctx.heap.dynamic_chunks.push(chunks[index].clone());
+            ctx.heap.dynamic_chunks.push(std::rc::Rc::new(chunks[index].clone()));
             if ctx.heap.dynamic_captures.len() <= dynamic_index {
                 ctx.heap
                     .dynamic_captures
@@ -119,13 +119,13 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             }
         };
         chunks.iter_mut().for_each(rewrite);
-        ctx.heap.dynamic_chunks[dynamic_start..].iter_mut().for_each(rewrite);
+        ctx.heap.dynamic_chunks[dynamic_start..].iter_mut().for_each(|chunk| rewrite(std::rc::Rc::make_mut(chunk)));
         let program = Program {
             chunks,
             entry,
             init_entry,
             global_funcs: Vec::new(),
-        };
+            shared_chunks: Default::default(),        };
         match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
             Ok(Completion::Return(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
             Ok(Completion::Throw(v)) => Err(super::BuiltinError::Throw(v)),
@@ -137,6 +137,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     // Escaped functions execute after this eval program has gone away.
     // Their constants must refer to the heap's persistent function table.
     for chunk in &mut ctx.heap.dynamic_chunks[dynamic_start..] {
+        let chunk = std::rc::Rc::make_mut(chunk);
         for constant in &mut chunk.constants {
             if let ConstEntry::Function(index) = constant
                 && let Some(dynamic_index) = eval_function_map.get(index)

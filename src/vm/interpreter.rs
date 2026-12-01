@@ -571,7 +571,7 @@ pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
         entry: 0,
         init_entry: None,
         global_funcs: Vec::new(),
-    };
+        shared_chunks: Default::default(),    };
     interpret_program(&program)
 }
 
@@ -1304,17 +1304,20 @@ pub fn interpret_program_with_heap_and_entry(
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
                         let callee_chunk = if dynamic {
-                            heap.dynamic_chunks.get(*func_idx)
+                            heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
                         } else {
                             resolve_static_function_chunk(program, heap, *func_idx)
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            if dynamic {
-                                Value::DynamicFunction(*func_idx)
+                            // Each evaluation makes its own function value, so closures have
+                            // distinct identity, properties and prototypes; the code is shared.
+                            let shared = if dynamic {
+                                heap.dynamic_chunks[*func_idx].clone()
                             } else {
-                                Value::Function(*func_idx)
-                            }
+                                program.shared_chunk_or_copy(*func_idx, callee_chunk)
+                            };
+                            Value::DynamicFunction(heap.alloc_shared_dynamic_function(shared))
                         } else {
                             let callee_chunk = callee_chunk.clone();
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
@@ -1393,17 +1396,20 @@ pub fn interpret_program_with_heap_and_entry(
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
                         let callee_chunk = if dynamic {
-                            heap.dynamic_chunks.get(*func_idx)
+                            heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
                         } else {
                             resolve_static_function_chunk(program, heap, *func_idx)
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
-                            if dynamic {
-                                Value::DynamicFunction(*func_idx)
+                            // Each evaluation makes its own function value, so closures have
+                            // distinct identity, properties and prototypes; the code is shared.
+                            let shared = if dynamic {
+                                heap.dynamic_chunks[*func_idx].clone()
                             } else {
-                                Value::Function(*func_idx)
-                            }
+                                program.shared_chunk_or_copy(*func_idx, callee_chunk)
+                            };
+                            Value::DynamicFunction(heap.alloc_shared_dynamic_function(shared))
                         } else {
                             let callee_chunk = callee_chunk.clone();
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
@@ -1874,6 +1880,13 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     Value::Function(function_index) => {
                         heap.delete_function_prop(*function_index, &key_str);
+                        true
+                    }
+                    Value::DynamicFunction(dynamic_index) => {
+                        heap.delete_dynamic_function_prop(*dynamic_index, &key_str);
+                        if let Some(id) = heap.function_object(true, *dynamic_index) {
+                            heap.delete_js_accessor(id, &key_str);
+                        }
                         true
                     }
                     Value::Builtin(id) => {
@@ -2377,7 +2390,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 capture_current(&state, heap, capture),
                             );
                         }
-                        state.chunks_stack.push(Rc::new(callee_chunk));
+                        state.chunks_stack.push(callee_chunk);
                         let frame_id = state.allocate_frame_id();
                         state.frames.push(Frame {
                             id: frame_id,
@@ -2758,7 +2771,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 capture_current(&state, heap, capture),
                             );
                         }
-                        state.chunks_stack.push(Rc::new(callee_chunk));
+                        state.chunks_stack.push(callee_chunk);
                         let frame_id = state.allocate_frame_id();
                         state.frames.push(Frame {
                             id: frame_id,
@@ -4006,7 +4019,7 @@ fn apply_invoke_once(
                         capture_current(&state, heap, capture),
                     );
                 }
-                state.chunks_stack.push(Rc::new(callee_chunk));
+                state.chunks_stack.push(callee_chunk);
                 let frame_id = state.allocate_frame_id();
                 state.frames.push(Frame {
                     id: frame_id,
@@ -4566,7 +4579,7 @@ mod tests {
             entry: 0,
             init_entry: Some(0),
             global_funcs: vec![],
-        };
+            shared_chunks: Default::default(),        };
         assert!(matches!(
             interpret_program_with_limit(&program, false, Some(3)),
             Err(VmError::StepLimitExceeded)

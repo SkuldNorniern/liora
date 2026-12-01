@@ -33,7 +33,7 @@ impl Heap {
         captures: Vec<DynamicCapture>,
     ) -> usize {
         let dynamic_function_index = self.dynamic_chunks.len();
-        self.dynamic_chunks.push(chunk);
+        self.dynamic_chunks.push(std::rc::Rc::new(chunk));
         if dynamic_function_index < self.dynamic_captures.len() {
             self.dynamic_captures[dynamic_function_index] = captures;
         } else {
@@ -267,5 +267,19 @@ impl Heap {
         if let Some(id) = self.function_object(true, index) {
             self.delete_prop(id, key);
         }
+    }
+}
+
+impl Heap {
+    /// A new function value that runs the shared chunk `chunk`, with no captures.
+    pub fn alloc_shared_dynamic_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>) -> usize {
+        let index = self.dynamic_chunks.len();
+        self.dynamic_chunks.push(chunk);
+        if index < self.dynamic_captures.len() {
+            self.dynamic_captures[index] = Vec::new();
+        } else {
+            self.dynamic_captures.push(Vec::new());
+        }
+        index
     }
 }

@@ -107,16 +107,20 @@ pub fn function_constructor(
             entry,
             init_entry: None,
             global_funcs,
-        };
+            shared_chunks: Default::default(),        };
         let parameter_count = 0usize;
         return match interpret_program_with_heap(
             &program, ctx.heap, false, None, false, false, None,
         ) {
             Ok(Completion::Return(v)) => {
-                if let Value::Function(inner_idx) = v
+                if let Value::DynamicFunction(fresh) = v {
+                    init_dynamic_function_metadata(fresh, parameter_count, ctx);
+                    return Ok(v);
+                }
+            if let Value::Function(inner_idx) = v
                     && let Some(inner_chunk) = program.chunks.get(inner_idx)
                 {
-                    ctx.heap.dynamic_chunks.push(inner_chunk.clone());
+                    ctx.heap.dynamic_chunks.push(std::rc::Rc::new(inner_chunk.clone()));
                     ctx.heap.dynamic_captures.push(Vec::new());
                     let dynamic_index = ctx.heap.dynamic_chunks.len() - 1;
                     init_dynamic_function_metadata(dynamic_index, parameter_count, ctx);
@@ -188,14 +192,18 @@ pub fn function_constructor(
         entry,
         init_entry: None,
         global_funcs,
-    };
+        shared_chunks: Default::default(),    };
     let parameter_count = params.len();
     match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
         Ok(Completion::Return(v)) => {
+            if let Value::DynamicFunction(fresh) = v {
+                init_dynamic_function_metadata(fresh, parameter_count, ctx);
+                return Ok(v);
+            }
             if let Value::Function(inner_idx) = v
                 && let Some(inner_chunk) = program.chunks.get(inner_idx)
             {
-                ctx.heap.dynamic_chunks.push(inner_chunk.clone());
+                ctx.heap.dynamic_chunks.push(std::rc::Rc::new(inner_chunk.clone()));
                 ctx.heap.dynamic_captures.push(Vec::new());
                 let dynamic_index = ctx.heap.dynamic_chunks.len() - 1;
                 init_dynamic_function_metadata(dynamic_index, parameter_count, ctx);

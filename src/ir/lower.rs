@@ -485,6 +485,15 @@ fn block_is_strict_body(body: &[Statement]) -> bool {
 }
 
 pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
+    Ok(script_to_hir_with_globals(script)?.0)
+}
+
+/// Lowers a script, also returning its top-level function declarations as
+/// `(name, function index)`: the only functions bound to the global object.
+pub fn script_to_hir_with_globals(
+    script: &Script,
+) -> Result<(Vec<HirFunction>, Vec<(String, usize)>), LowerError> {
+    let mut top_level_globals: Vec<(String, usize)> = Vec::new();
     let script_is_strict = block_is_strict_body(&script.body);
     let mut func_index: HashMap<String, u32> = HashMap::new();
     let mut func_decls: Vec<&FunctionDeclStmt> = Vec::new();
@@ -598,6 +607,7 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
         // Pre-allocate a slot for `f` so it gets a stable index that inner FEs can
         // reference (inner FEs are pushed at `base + 1`, `base + 2`, etc.).
         let base = functions.len() as u32;
+        top_level_globals.push((f.name.clone(), base as usize));
         functions.push(hir_placeholder());
         let mut nested_funcs = Vec::new();
         let hir = compile_function(
@@ -619,7 +629,7 @@ pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
     // With the new pre-allocated ordering, top-level function declarations land
     // exactly at their func_index_comp positions, so no remap is needed.
 
-    Ok(functions)
+    Ok((functions, top_level_globals))
 }
 
 fn compile_init_block(
@@ -1570,7 +1580,7 @@ fn compile_declarator(
                         id: slot,
                         span: decl.span,
                     });
-                    if !ctx.allow_function_captures || GLOBAL_NAMES.contains(&name.as_str()) {
+                    if !ctx.allow_function_captures {
                         ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
                             value: HirConst::Global("globalThis".to_string()),
                             span: decl.span,
@@ -1663,7 +1673,7 @@ fn compile_declarator(
                             span: decl.span,
                         },
                     );
-                    if !ctx.allow_function_captures || GLOBAL_NAMES.contains(&name.as_str()) {
+                    if !ctx.allow_function_captures {
                         op(
                             ctx,
                             HirOp::LoadConst {
@@ -4767,6 +4777,16 @@ fn compile_identifier_default(
                 span: e.span,
             },
         );
+    } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&e.name) {
+        // An enclosing function's binding wins over the built-in names list.
+        if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
+            compile_load_local_with_global_fallback(slot, &e.name, e.span, ctx);
+        } else {
+            return Err(LowerError::Unsupported(
+                format!("undefined variable '{}'", e.name),
+                Some(e.span),
+            ));
+        }
     } else if GLOBAL_NAMES.contains(&e.name.as_str()) {
         op(
             ctx,
@@ -8669,7 +8689,7 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs,
-        };
+            shared_chunks: Default::default(),        };
         let completion = crate::vm::interpret_program(&program).expect("interpret");
         if let crate::vm::Completion::Return(v) = completion {
             assert_eq!(v.to_i64(), 3);
@@ -8721,7 +8741,7 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs: Vec::new(),
-        };
+            shared_chunks: Default::default(),        };
         let completion = crate::vm::interpret_program(&program).expect("interpret");
         if let crate::vm::Completion::Return(v) = completion {
             assert_eq!(v.to_i64(), 10, "parseInt(\"10\") should be 10");

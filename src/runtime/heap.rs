@@ -101,7 +101,7 @@ pub struct Heap {
     function_objects: HashMap<(bool, usize), usize>,
     deleted_builtin_props: HashMap<u16, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
-    pub dynamic_chunks: Vec<BytecodeChunk>,
+    pub dynamic_chunks: Vec<std::rc::Rc<BytecodeChunk>>,
     pub dynamic_captures: Vec<Vec<DynamicCapture>>,
     /// Captured variables shared between a frame and its closures.
     pub(crate) capture_cells: Vec<Value>,

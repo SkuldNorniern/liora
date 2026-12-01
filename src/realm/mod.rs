@@ -52,7 +52,7 @@ impl Realm {
                 entry: 0,
                 init_entry: None,
                 global_funcs: Vec::new(),
-            },
+                shared_chunks: Default::default(),            },
             modules: std::collections::HashSet::new(),
             intl_installed: false,
             native: false,
