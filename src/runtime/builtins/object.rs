@@ -304,7 +304,13 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
             _ => "Object",
         },
         Some(Value::Object(id)) => {
-            if heap.is_error_object(*id) {
+            if let Some(view) = heap.typed_view(*id) {
+                view.kind.name()
+            } else if heap.is_array_buffer(*id) {
+                "ArrayBuffer"
+            } else if heap.data_view(*id).is_some() {
+                "DataView"
+            } else if heap.is_error_object(*id) {
                 "Error"
             } else if matches!(heap.get_prop(*id, "__regexp_pattern"), Value::String(_)) {
                 "RegExp"
