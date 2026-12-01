@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value};
 use crate::runtime::{Heap, Value};
@@ -113,18 +115,269 @@ fn holder_delete(heap: &mut Heap, holder: &Value, key: &str) {
     }
 }
 
+/// What `JSON.stringify` filters with: a replacer function, or a property
+/// list from an array replacer.
+struct Filter {
+    replacer: Option<Value>,
+    allow: Option<Vec<String>>,
+}
+
+/// One item of the serialization walk. A `Prop` is a value waiting to be
+/// serialized under `key` of `holder`; an `Obj` is a container whose children
+/// are being serialized into `out`, in `keys` order.
+enum Ser {
+    Prop {
+        holder: Value,
+        key: String,
+        value: Value,
+        stage: u8,
+    },
+    Obj {
+        source: Value,
+        out: Value,
+        keys: Vec<String>,
+        next: usize,
+    },
+}
+
 pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let arg = args.first().unwrap_or(&Value::Undefined);
-    match crate::runtime::json_stringify(arg, ctx.heap) {
-        Ok(Some(s)) => Ok(Value::String(s)),
-        Ok(None) => Ok(Value::Undefined),
-        Err(e) if e.circular => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(
-                "Converting circular structure to JSON".to_string(),
-            )],
-            ctx.heap,
-        ))),
-        Err(_) => Ok(Value::Undefined),
+    let arg = args.first().cloned().unwrap_or(Value::Undefined);
+    let filter = match args.get(1) {
+        Some(replacer) if is_callable_value(replacer, ctx.heap) => Filter {
+            replacer: Some(replacer.clone()),
+            allow: None,
+        },
+        Some(Value::Array(id)) => Filter {
+            replacer: None,
+            allow: Some(property_list(ctx.heap, *id)),
+        },
+        _ => Filter {
+            replacer: None,
+            allow: None,
+        },
+    };
+    let root_id = ctx.heap.alloc_object();
+    let root = Value::Object(root_id);
+    ctx.heap.set_prop(root_id, "", arg.clone());
+    let stack = vec![Ser::Prop {
+        holder: root,
+        key: String::new(),
+        value: arg,
+        stage: 0,
+    }];
+    native_call::run(ser_step(stack, Rc::new(filter), ctx.heap), ctx.heap)
+}
+
+/// The names an array replacer lists: strings and numbers, each once.
+fn property_list(heap: &Heap, array_id: usize) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for value in heap.array_elements(array_id).unwrap_or(&[]) {
+        let name = match value {
+            Value::String(s) => s.clone(),
+            Value::Int(n) => n.to_string(),
+            Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
+            _ => continue,
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// Runs the serialization until the replacer or `toJSON` must be called, then
+/// parks the rest of the walk in the continuation.
+fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeStep {
+    loop {
+        let Some(top) = stack.last_mut() else {
+            return NativeStep::Done(Value::Undefined);
+        };
+        match top {
+            Ser::Prop {
+                holder,
+                key,
+                value,
+                stage,
+            } => match *stage {
+                0 => {
+                    *stage = 1;
+                    let to_json = to_json_method(heap, value);
+                    if is_callable_value(&to_json, heap) {
+                        let this_arg = value.clone();
+                        let args = vec![Value::String(key.clone())];
+                        return NativeStep::Call {
+                            callee: to_json,
+                            this_arg,
+                            args,
+                            then: Box::new(move |result, heap| {
+                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
+                                    *value = result;
+                                }
+                                ser_step(stack, filter, heap)
+                            }),
+                        };
+                    }
+                }
+                1 => {
+                    *stage = 2;
+                    if let Some(replacer) = filter.replacer.clone() {
+                        let this_arg = holder.clone();
+                        let args = vec![Value::String(key.clone()), value.clone()];
+                        return NativeStep::Call {
+                            callee: replacer,
+                            this_arg,
+                            args,
+                            then: Box::new(move |result, heap| {
+                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
+                                    *value = result;
+                                }
+                                ser_step(stack, filter, heap)
+                            }),
+                        };
+                    }
+                }
+                _ => {
+                    let value = value.clone();
+                    stack.pop();
+                    match normalize(heap, value, &stack, &filter) {
+                        Norm::Container(frame) => stack.push(frame),
+                        Norm::Circular => {
+                            return NativeStep::Throw(error::type_error(
+                                &[Value::String(
+                                    "Converting circular structure to JSON".to_string(),
+                                )],
+                                heap,
+                            ));
+                        }
+                        Norm::Done(result) => {
+                            if let Some(root) = complete(&mut stack, result, heap) {
+                                return finish(root, heap);
+                            }
+                        }
+                    }
+                }
+            },
+            Ser::Obj {
+                source,
+                keys,
+                next,
+                out,
+            } => {
+                if *next < keys.len() {
+                    let key = keys[*next].clone();
+                    let child = holder_get(heap, source, &key);
+                    let holder = source.clone();
+                    stack.push(Ser::Prop {
+                        holder,
+                        key,
+                        value: child,
+                        stage: 0,
+                    });
+                } else {
+                    let out = out.clone();
+                    stack.pop();
+                    if let Some(root) = complete(&mut stack, Some(out), heap) {
+                        return finish(root, heap);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Hands a finished value to the container below it. With no container left
+/// the root finished, and its value is returned.
+fn complete(stack: &mut [Ser], result: Option<Value>, heap: &mut Heap) -> Option<Option<Value>> {
+    let Some(Ser::Obj { out, keys, next, .. }) = stack.last_mut() else {
+        return Some(result);
+    };
+    let key = keys[*next].clone();
+    *next += 1;
+    match out {
+        Value::Array(id) => heap.array_push(*id, result.unwrap_or(Value::Null)),
+        Value::Object(id) => {
+            if let Some(value) = result {
+                heap.set_prop(*id, &key, value);
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
+/// The text of the finished root, or undefined when it serializes to nothing.
+fn finish(root: Option<Value>, heap: &mut Heap) -> NativeStep {
+    let text = match root {
+        Some(value) => match crate::runtime::json_stringify(&value, heap) {
+            Ok(Some(s)) => Value::String(s),
+            _ => Value::Undefined,
+        },
+        None => Value::Undefined,
+    };
+    NativeStep::Done(text)
+}
+
+/// What a value serializes as, once `toJSON` and the replacer ran.
+enum Norm {
+    /// Its JSON value, or nothing (undefined) when it is skipped.
+    Done(Option<Value>),
+    /// A container to fill in, its children still to serialize.
+    Container(Ser),
+    /// A container already being serialized: a cycle.
+    Circular,
+}
+
+fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
+    let value = match &value {
+        Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(value),
+        _ => value,
+    };
+    if matches!(value, Value::Undefined | Value::Symbol(_)) || is_callable_value(&value, heap) {
+        return Norm::Done(None);
+    }
+    let (source_id, is_array) = match &value {
+        Value::Object(id) => (*id, false),
+        Value::Array(id) => (*id, true),
+        _ => return Norm::Done(Some(value)),
+    };
+    let cyclic = stack.iter().any(|frame| match (frame, &value) {
+        (Ser::Obj { source: Value::Object(a), .. }, Value::Object(b)) => a == b,
+        (Ser::Obj { source: Value::Array(a), .. }, Value::Array(b)) => a == b,
+        _ => false,
+    });
+    if cyclic {
+        return Norm::Circular;
+    }
+    let (out, keys) = if is_array {
+        let len = heap.array_len(source_id);
+        (Value::Array(heap.alloc_array()), (0..len).map(|i| i.to_string()).collect())
+    } else {
+        let keys = match &filter.allow {
+            Some(list) => list.clone(),
+            None => super::object::visible_object_property_names(heap, source_id),
+        };
+        (Value::Object(heap.alloc_object()), keys)
+    };
+    Norm::Container(Ser::Obj {
+        source: value,
+        out,
+        keys,
+        next: 0,
+    })
+}
+
+/// The `toJSON` method a value inherits, if it has one.
+fn to_json_method(heap: &Heap, value: &Value) -> Value {
+    match value {
+        Value::Object(id) => heap.get_prop(*id, "toJSON"),
+        Value::Date(_) => match heap.get_global("Date") {
+            Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+                Value::Object(proto) => heap.get_prop(proto, "toJSON"),
+                _ => Value::Undefined,
+            },
+            _ => Value::Undefined,
+        },
+        _ => Value::Undefined,
     }
 }
 
@@ -152,5 +405,26 @@ mod tests {
 }",
         );
         assert_eq!(r.ok(), Some(31));
+    }
+
+    #[test]
+    fn json_stringify_replacer_shapes_the_output() {
+        let r = Driver::run(
+            "function main() {
+  var s = 0;
+  if (JSON.stringify({a: 1}, function(k, v) { return k === '' ? {x: 1} : v; }) === '{\"x\":1}') s += 1;
+  if (JSON.stringify({a: 1, b: 2, c: 3}, ['c', 'a']) === '{\"c\":3,\"a\":1}') s += 2;
+  var t = { toJSON: function(k) { return 'J' + k; } };
+  if (JSON.stringify({p: t}, function(k, v) { return v === 'Jp' ? 'R' : v; }) === '{\"p\":\"R\"}') s += 4;
+  var holder = null;
+  JSON.stringify({q: 1}, function(k, v) { if (k === 'q') holder = this; return v; });
+  if (holder && holder.q === 1) s += 8;
+  if (JSON.stringify([1, 2], function(k, v) { return k === '0' ? undefined : v; }) === '[null,2]') s += 16;
+  if (JSON.stringify({a: 1, b: 2}, function(k, v) { return k === 'a' ? undefined : v; }) === '{\"b\":2}') s += 32;
+  if (JSON.stringify(new Date(0)) === '\"1970-01-01T00:00:00.000Z\"') s += 64;
+  return s;
+}",
+        );
+        assert_eq!(r.ok(), Some(127));
     }
 }
