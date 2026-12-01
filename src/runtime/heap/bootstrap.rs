@@ -1090,7 +1090,17 @@ impl Heap {
         let proxy_id = self.alloc_object();
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
 
-        self.set_prop(global_id, "BigInt", Value::Builtin(b("Global", "BigInt")));
+        let bigint_id = self.alloc_object();
+        let bigint_proto_id = self.alloc_object();
+        self.set_prop(bigint_id, "__call__", Value::Builtin(b("Global", "BigInt")));
+        self.set_prop(bigint_id, "prototype", Value::Object(bigint_proto_id));
+        self.set_prop(bigint_proto_id, "constructor", Value::Object(bigint_id));
+        self.set_prop(bigint_id, "asIntN", Value::Builtin(b("BigInt", "asIntN")));
+        self.set_prop(bigint_id, "asUintN", Value::Builtin(b("BigInt", "asUintN")));
+        self.set_prop(bigint_proto_id, "toString", Value::Builtin(b("BigInt", "toString")));
+        self.set_prop(bigint_proto_id, "toLocaleString", Value::Builtin(b("BigInt", "toLocaleString")));
+        self.set_prop(bigint_proto_id, "valueOf", Value::Builtin(b("BigInt", "valueOf")));
+        self.set_prop(global_id, "BigInt", Value::Object(bigint_id));
         self.set_prop(
             global_id,
             "SharedArrayBuffer",

@@ -202,6 +202,9 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
 
 #[inline(always)]
 pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("+", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::String(x), Value::String(y)) => Value::String(format!("{}{}", x, y)),
         (Value::String(x), y) => Value::String(format!("{}{}", x, y)),
@@ -216,6 +219,9 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
 
 #[inline(always)]
 pub(crate) fn sub_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("-", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => int_sub(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x - y),
@@ -227,6 +233,9 @@ pub(crate) fn sub_values(a: &Value, b: &Value) -> Value {
 
 #[inline(always)]
 pub(crate) fn mul_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("*", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => int_mul(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x * y),
@@ -238,6 +247,9 @@ pub(crate) fn mul_values(a: &Value, b: &Value) -> Value {
 
 #[inline(always)]
 pub(crate) fn div_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("/", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if *y == 0 {
@@ -261,6 +273,9 @@ pub(crate) fn div_values(a: &Value, b: &Value) -> Value {
 
 #[inline(always)]
 pub(crate) fn mod_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("%", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             int_rem(*x, *y)
@@ -274,6 +289,9 @@ pub(crate) fn mod_values(a: &Value, b: &Value) -> Value {
 
 #[inline(always)]
 pub(crate) fn pow_values(a: &Value, b: &Value) -> Value {
+    if let Some(v) = bigint_binary("**", a, b) {
+        return v;
+    }
     match (a, b) {
         (Value::Int(x), Value::Int(y)) if *y >= 0 && *y <= 31 => match x.checked_pow(*y as u32) {
             Some(n) => Value::Int(n),
@@ -597,6 +615,17 @@ pub(crate) fn uint32_value(n: u32) -> Value {
 
 /// A numeric, relational or bitwise operator (by opcode) on primitives.
 pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
+    let bigint_op = match op {
+        0x24 => Some("&"),
+        0x25 => Some("|"),
+        0x26 => Some("^"),
+        0x1e => Some("<<"),
+        0x1f => Some(">>"),
+        _ => None,
+    };
+    if let Some(v) = bigint_op.and_then(|o| bigint_binary(o, a, b)) {
+        return v;
+    }
     match op {
         0x11 => sub_values(a, b),
         0x12 => mul_values(a, b),
@@ -615,4 +644,35 @@ pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
         0x26 => Value::Int(a.to_i32() ^ b.to_i32()),
         _ => Value::Undefined,
     }
+}
+
+/// Arithmetic on two BigInts (`None` when either operand is not a BigInt).
+pub(crate) fn bigint_binary(op: &str, a: &Value, b: &Value) -> Option<Value> {
+    use crate::runtime::bigint::BigInt;
+    let (Value::BigInt(x), Value::BigInt(y)) = (a, b) else {
+        return None;
+    };
+    let x = BigInt::parse_radix(x, 10)?;
+    let y = BigInt::parse_radix(y, 10)?;
+    let shift_amount = |n: &BigInt| i64::try_from(n.to_u64_wrapping() as i64).unwrap_or(0);
+    let out = match op {
+        "+" => x.add(&y),
+        "-" => x.sub(&y),
+        "*" => x.mul(&y),
+        "/" => x.divrem(&y)?.0,
+        "%" => x.divrem(&y)?.1,
+        "**" => {
+            if y.is_negative() {
+                return None;
+            }
+            x.pow(y.to_u64_wrapping())
+        }
+        "&" => x.and(&y),
+        "|" => x.or(&y),
+        "^" => x.xor(&y),
+        "<<" => x.shift(shift_amount(&y)),
+        ">>" => x.shift(-shift_amount(&y)),
+        _ => return None,
+    };
+    Some(Value::BigInt(out.to_decimal()))
 }

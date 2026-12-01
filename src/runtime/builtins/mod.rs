@@ -1668,6 +1668,11 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "BigInt",
         entry: BuiltinEntry::Throwing(stubs::bigint_constructor),
     },
+    BuiltinDef { category: "BigInt", name: "asIntN", entry: BuiltinEntry::Throwing(stubs::bigint_as_int_n) },
+    BuiltinDef { category: "BigInt", name: "asUintN", entry: BuiltinEntry::Throwing(stubs::bigint_as_uint_n) },
+    BuiltinDef { category: "BigInt", name: "toString", entry: BuiltinEntry::Throwing(stubs::bigint_to_string) },
+    BuiltinDef { category: "BigInt", name: "toLocaleString", entry: BuiltinEntry::Throwing(stubs::bigint_to_string) },
+    BuiltinDef { category: "BigInt", name: "valueOf", entry: BuiltinEntry::Throwing(stubs::bigint_value_of) },
     BuiltinDef {
         category: "Global",
         name: "SharedArrayBuffer",

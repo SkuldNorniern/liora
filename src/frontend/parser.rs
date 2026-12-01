@@ -3663,7 +3663,7 @@ impl Parser {
                     Expression::Literal(LiteralExpr {
                         id: self.next_id(),
                         span,
-                        value: LiteralValue::BigInt(token.lexeme.clone()),
+                        value: LiteralValue::BigInt(bigint_literal_decimal(&token.lexeme)),
                     }),
                     span,
                 )
@@ -6037,4 +6037,18 @@ pub(crate) fn numeric_literal(lexeme: &str) -> LiteralValue {
     } else {
         LiteralValue::Number(value)
     }
+}
+
+/// The decimal text of a BigInt literal (`0x1fn`, `0o7n`, `0b1n` and decimal forms).
+fn bigint_literal_decimal(lexeme: &str) -> String {
+    let digits = lexeme.trim_end_matches(['n', 'N']).replace('_', "");
+    let lower = digits.to_ascii_lowercase();
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            return crate::runtime::bigint::BigInt::parse_radix(rest, radix)
+                .map(|b| b.to_decimal())
+                .unwrap_or(digits);
+        }
+    }
+    digits
 }

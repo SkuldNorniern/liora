@@ -189,6 +189,14 @@ pub(crate) fn resolve_get_prop(
         Value::Builtin(id) => or_prototype(builtin_prop(*id, key, heap), "Function", key, heap),
         Value::Generator(gen_id) => or_prototype(generator_prop(*gen_id, key), "Object", key, heap),
         Value::Promise(promise_id) => or_prototype(promise_prop(*promise_id, key), "Promise", key, heap),
+        Value::BigInt(_) => {
+            let found = match key {
+                "toString" | "toLocaleString" => Value::Builtin(b("BigInt", if key == "toString" { "toString" } else { "toLocaleString" })),
+                "valueOf" => Value::Builtin(b("BigInt", "valueOf")),
+                _ => Value::Undefined,
+            };
+            or_prototype(found, "BigInt", key, heap)
+        }
         Value::Symbol(id) => match key {
             "toString" => Value::Builtin(b("Symbol", "toString")),
             "valueOf" => Value::Builtin(b("Symbol", "valueOf")),

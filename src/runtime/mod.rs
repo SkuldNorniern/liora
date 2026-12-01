@@ -1,3 +1,4 @@
+pub mod bigint;
 pub mod builtins;
 pub mod heap;
 pub mod json;

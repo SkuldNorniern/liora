@@ -559,6 +559,7 @@ impl Lexer<'_> {
                 | Some(Identifier)
                 | Some(Of)
                 | Some(Number)
+                | Some(BigInt)
                 | Some(String)
                 | Some(RegExpLiteral { .. })
                 | Some(True)
