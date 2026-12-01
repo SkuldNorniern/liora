@@ -3808,6 +3808,8 @@ fn continue_chain(
     mut chain: Vec<Link>,
     mut next: Next,
 ) -> Result<Option<Completion>, VmError> {
+    // Native continuations may write properties through the heap directly.
+    state.getprop_cache.invalidate_all();
     loop {
         let step = match next {
             Next::Step(step) => step,
