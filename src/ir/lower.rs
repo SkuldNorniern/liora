@@ -151,6 +151,7 @@ impl CollectedFn<'_> {
                 is_generator: f.is_generator,
                 is_async: f.is_async,
                 inferred_name: false,
+                is_arrow: false,
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
                 id: af.id,
@@ -162,6 +163,7 @@ impl CollectedFn<'_> {
                 is_generator: false,
                 is_async: af.is_async,
                 inferred_name: false,
+                is_arrow: true,
             }),
         }
     }
@@ -656,6 +658,7 @@ fn compile_init_block(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        is_arrow: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -927,6 +930,8 @@ struct LowerCtx<'a> {
     /// Set just before compiling an arrow function, which keeps the home
     /// of the function around it.
     next_is_arrow: bool,
+    /// The function being compiled is an arrow: `this` comes from `%this`.
+    is_arrow: bool,
     with_object_slots: Vec<u32>,
     next_slot: u32,
     return_span: Span,
@@ -2034,6 +2039,7 @@ fn compile_function(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        is_arrow: false,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -2083,6 +2089,7 @@ fn compile_function(
             span,
         });
     }
+    bind_this_for_arrows(&mut ctx, span, f.body.as_ref());
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -3479,6 +3486,7 @@ fn compile_super_call(
         let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
         compile_call_with_spread(&super_expr, Some(&this_expr), args, ctx, span)?;
         op(ctx, HirOp::BindSuperThis { span });
+        refresh_arrow_this(ctx, span);
         return Ok(());
     }
     // super(...args) compiles to SuperClass.call(this, ...args)
@@ -3542,6 +3550,7 @@ fn compile_super_call(
         },
     );
     op(ctx, HirOp::BindSuperThis { span });
+    refresh_arrow_this(ctx, span);
     Ok(())
 }
 
@@ -4111,6 +4120,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_generator: false,
             is_async: false,
             inferred_name: false,
+            is_arrow: false,
         }
     } else {
         FunctionExprData {
@@ -4127,6 +4137,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_generator: false,
             is_async: false,
             inferred_name: false,
+            is_arrow: false,
         }
     }
 }
@@ -4262,6 +4273,7 @@ fn compile_function_expr_to_hir(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        is_arrow: fe.is_arrow,
         with_object_slots: Vec::new(),
         next_slot: 0,
         return_span: span,
@@ -4293,6 +4305,7 @@ fn compile_function_expr_to_hir(
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
+    bind_this_for_arrows(&mut ctx, span, fe.body.as_ref());
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -4348,6 +4361,41 @@ fn compile_function_expr_to_hir(
     })
 }
 
+/// The hidden binding that carries `this` into arrow functions.
+const ARROW_THIS_NAME: &str = "%this";
+
+/// Whether a function body contains an arrow function anywhere in it.
+fn body_has_arrow(body: &Statement) -> bool {
+    let mut out = Vec::new();
+    collect_function_exprs_stmt(body, &mut out);
+    out.iter().any(|(_, function)| matches!(function, CollectedFn::Arrow(_)))
+}
+
+/// After `super(...)` binds `this`, the `%this` binding that arrows read
+/// must hold the new `this` too.
+fn refresh_arrow_this(ctx: &mut LowerCtx<'_>, span: Span) {
+    if ctx.is_arrow {
+        return;
+    }
+    if let Some(&slot) = ctx.locals.get(ARROW_THIS_NAME) {
+        op(ctx, HirOp::LoadThis { span });
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+    }
+}
+
+/// Gives a non-arrow function a `%this` binding holding its `this`, so the
+/// arrow functions inside it see that same `this` (arrows have none of their own).
+fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, body: &Statement) {
+    if ctx.is_arrow || !body_has_arrow(body) {
+        return;
+    }
+    let slot = ctx.next_slot;
+    ctx.next_slot += 1;
+    ctx.locals.insert(ARROW_THIS_NAME.to_string(), slot);
+    op(ctx, HirOp::LoadThis { span });
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+}
+
 fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = af.span;
     let body_stmt = arrow_body_to_block(&af.body, span);
@@ -4362,6 +4410,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         is_generator: false,
         is_async: af.is_async,
         inferred_name: false,
+        is_arrow: true,
     };
     compile_function_expr(&as_fe, ctx)
 }
@@ -6175,9 +6224,21 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
             }
         },
         Expression::This(e) => {
-            ctx.blocks[ctx.current_block]
-                .ops
-                .push(HirOp::LoadThis { span: e.span });
+            let lexical = ctx.is_arrow
+                && (ctx.locals.contains_key(ARROW_THIS_NAME)
+                    || ctx.outer_binding_names.contains(ARROW_THIS_NAME));
+            if lexical {
+                let this_name = IdentifierExpr {
+                    id: e.id,
+                    span: e.span,
+                    name: ARROW_THIS_NAME.to_string(),
+                };
+                compile_identifier_default(&this_name, ctx)?;
+            } else {
+                ctx.blocks[ctx.current_block]
+                    .ops
+                    .push(HirOp::LoadThis { span: e.span });
+            }
         }
         Expression::Identifier(e) => {
             if ctx.with_object_slots.is_empty() {

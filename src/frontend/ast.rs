@@ -527,6 +527,8 @@ pub struct FunctionExprData {
     /// `name` came from what the function was assigned to, not from the
     /// source; such a name is not bound inside the function.
     pub inferred_name: bool,
+    /// An arrow function: `this` is the enclosing function's.
+    pub is_arrow: bool,
     /// The text of the source file this function came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
 }

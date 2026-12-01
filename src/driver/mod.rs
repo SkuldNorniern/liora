@@ -491,6 +491,28 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn arrow_functions_use_the_enclosing_this() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var o = { tag: 'O', m: function() { return [1].map(() => (() => this.tag)())[0]; } };
+  var s = 0;
+  if (o.m() === 'O') s += 1;
+  var C = function() { this.v = 5; this.get = () => this.v; };
+  if (new C().get() === 5) s += 2;
+  var Sub = class extends Object { constructor() { super(); var f = () => this; this.same = f() === this; } };
+  if (new Sub().same) s += 4;
+  var g = function() { return (() => { 'use strict'; return this && this.tag; })(); };
+  if (g.call({ tag: 'G' }) === 'G') s += 8;
+  return s;
+}"
+            )
+            .ok(),
+            Some(15)
+        );
+    }
+
+    #[test]
     fn run_declarators_take_one_initializer_each() {
         let r = Driver::run(
             "function main() { var a = 1, b = 2; for (var i = 0, j = 10; i < 3; i++, j--) {} return a * 1000 + b * 100 + i * 10 + (j - 7); }",

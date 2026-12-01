@@ -1083,6 +1083,7 @@ impl Parser {
             is_async,
             // A method's name is not a binding inside it.
             inferred_name: true,
+            is_arrow: false,
             source: Some(self.source.clone()),
         }))
     }
@@ -1149,6 +1150,7 @@ impl Parser {
             is_generator,
             is_async,
             inferred_name: false,
+            is_arrow: false,
             source: Some(self.source.clone()),
         })
     }
@@ -1274,6 +1276,7 @@ impl Parser {
                     is_generator: method_is_generator,
                     is_async: method_is_async,
                     inferred_name: false,
+                    is_arrow: false,
                     source: Some(self.source.clone()),
                 };
                 let kind = if is_get {

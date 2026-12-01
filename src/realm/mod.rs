@@ -500,6 +500,22 @@ mod tests {
     }
 
     #[test]
+    fn arrow_this_in_script_is_the_global_object() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.run_script(&host, "(()=>{\"use strict\";console.log(typeof this, this === globalThis);})();\n(()=>{(this.probeY = this.probeY || []).push(1); console.log('ok');})();").unwrap();
+        assert_eq!(host.0.borrow().as_slice(), ["object true", "ok"]);
+    }
+
+    #[test]
+    fn top_level_this_is_the_global_object() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.run_script(&host, "console.log(typeof this, this === globalThis);\n(this.probeX = this.probeX || []).push(1);").unwrap();
+        assert_eq!(host.0.borrow().as_slice(), ["object true"]);
+    }
+
+    #[test]
     fn uncaught_position_comes_from_the_defining_script() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();
