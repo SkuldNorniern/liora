@@ -10,7 +10,7 @@ pub(crate) mod global_code;
 pub mod module;
 
 use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
-use crate::frontend::ast::Statement;
+use crate::frontend::ast::{Expression, LiteralExpr, LiteralValue, Statement};
 use crate::host::{HostHooks, with_host};
 use crate::ir::hir::HirOp;
 use crate::ir::{ConstEntry, LowerError, compile_functions, lower_script};
@@ -81,6 +81,13 @@ impl Realm {
     /// The global object, for hosts that add their own names to it.
     pub fn global(&self) -> Value {
         Value::Object(self.heap.global_object())
+    }
+
+    /// Installs the test262 host hooks (`$262`) and the runaway-value limit,
+    /// as the test262 runner needs them.
+    pub fn enable_test262(&mut self) {
+        self.heap.init_test262_globals();
+        self.heap.max_values = Some(crate::vm::interpreter::TEST262_MAX_VALUES);
     }
 
     pub fn set_global(&mut self, name: &str, value: Value) {
@@ -240,6 +247,12 @@ impl Realm {
         if let Some(body) = script_body(&mut script.body) {
             splice(body)?;
         }
+        // A script that starts with "use strict" is strict throughout, but its
+        // directive is spliced away with the wrapper: restate it for the whole.
+        if script_body(&mut script.body).is_some_and(|body| body.first().is_some_and(is_use_strict_directive)) {
+            let directive = Driver::ast("\"use strict\";")?;
+            script.body.splice(0..0, directive.body);
+        }
         let names = script_body(&mut script.body)
             .map(|body| GlobalCode::rewrite(body).names)
             .unwrap_or_default();
@@ -304,6 +317,19 @@ impl Realm {
             Completion::Return(_) | Completion::Normal(_) => Ok(()),
         }
     }
+}
+
+/// A `"use strict"` directive statement.
+fn is_use_strict_directive(statement: &Statement) -> bool {
+    matches!(
+        statement,
+        Statement::Expression(expression)
+            if matches!(
+                expression.expression.as_ref(),
+                Expression::Literal(LiteralExpr { value: LiteralValue::String(text), .. })
+                    if text == "use strict"
+            )
+    )
 }
 
 /// The statements of the wrapped script itself: the body of
@@ -505,6 +531,16 @@ mod tests {
         let mut realm = Realm::new();
         realm.run_script(&host, "(()=>{\"use strict\";console.log(typeof this, this === globalThis);})();\n(()=>{(this.probeY = this.probeY || []).push(1); console.log('ok');})();").unwrap();
         assert_eq!(host.0.borrow().as_slice(), ["object true", "ok"]);
+    }
+
+    #[test]
+    fn strict_directive_applies_to_top_level_functions() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "\"use strict\";\nfunction fun() { return typeof this; }\nconsole.log(fun.call('x'));")
+            .unwrap();
+        assert_eq!(host.0.borrow().as_slice(), ["string"]);
     }
 
     #[test]

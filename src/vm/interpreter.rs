@@ -563,7 +563,7 @@ const CHECK_INTERVAL_MASK: u32 = CHECK_INTERVAL - 1;
 /// Nested calls a script may make before `RangeError`.
 const MAX_CALL_DEPTH: usize = 10_000;
 /// Heap values one test262 test may allocate.
-const TEST262_MAX_VALUES: usize = 1_000_000;
+pub(crate) const TEST262_MAX_VALUES: usize = 1_000_000;
 
 pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
     let program = Program {

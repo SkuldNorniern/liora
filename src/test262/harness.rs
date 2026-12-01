@@ -1,4 +1,3 @@
-use crate::driver::Driver;
 use crate::test262::TestStatus;
 use crate::test262::metadata::{TestMetadata, parse_frontmatter};
 use std::path::Path;
@@ -361,15 +360,10 @@ fn early_outcome(message: String, negative: Option<&crate::test262::metadata::Ne
     }
 }
 
+/// The source of a test: the harness and the test body, run as one classic
+/// script, so its declarations are global as in other engines.
 fn wrap_test(body: &str, prelude: &str) -> String {
-    if body.contains("function main(") {
-        format!("{}{}", prelude, body)
-    } else {
-        format!(
-            "function main() {{\nfunction __test__() {{\n{}\n{}\n}}\n__test__.call(globalThis);\nreturn 0;\n}}\n",
-            prelude, body
-        )
-    }
+    format!("{}{}", prelude, body)
 }
 
 const TEST262_TIMEOUT: Duration = Duration::from_secs(10);
@@ -434,15 +428,17 @@ fn run_one(
         .stack_size(TEST_THREAD_STACK_SIZE)
         .spawn(move || {
             let host = CaptureHost::default();
-            let result = Driver::run_with_host_timeout_and_cancel(
-                &host,
-                &wrapped,
-                Some(&cancel_clone),
-                false,
-                test262_mode,
-            );
+            let mut realm = crate::realm::Realm::new();
+            if test262_mode {
+                realm.enable_test262();
+            }
+            realm.set_interrupt_flag(Some(Arc::clone(&cancel_clone)));
+            let result = realm
+                .run_script(&host, &wrapped)
+                .map(|()| 0i64)
+                .map_err(|e| e.to_string());
             let lines = host.lines.take();
-            let result = result.map_err(|e| e.to_string()).and_then(|value| {
+            let result = result.and_then(|value| {
                 if is_async { async_outcome(&lines).map(|_| value) } else { Ok(value) }
             });
             let _ = tx.send(result);
