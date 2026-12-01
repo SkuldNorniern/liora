@@ -48,3 +48,24 @@ mod tests {
         assert_eq!(heap.symbol_key_for(symbol_id), None);
     }
 }
+
+impl Heap {
+    /// A symbol made by `Symbol()`: its property key is unique to it, so two
+    /// symbols with one description never share a property.
+    pub fn alloc_user_symbol(&mut self, description: Option<String>) -> usize {
+        let id = self.alloc_symbol(description);
+        self.user_symbols.insert(id);
+        id
+    }
+
+    /// The property key a symbol stands for. Well-known and registered symbols
+    /// keep their description (the engine looks them up by it); user symbols
+    /// use a key that no string can collide with and that enumeration hides.
+    pub fn symbol_property_key(&self, id: usize) -> String {
+        if self.user_symbols.contains(&id) {
+            format!("\u{1}sym{id}")
+        } else {
+            self.symbol_description(id).map(str::to_string).unwrap_or_else(|| format!("Symbol.{id}"))
+        }
+    }
+}

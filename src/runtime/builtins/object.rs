@@ -16,7 +16,7 @@ pub(super) fn visible_object_keys(heap: &Heap, object_id: usize) -> Vec<String> 
 pub(super) fn visible_object_property_names(heap: &Heap, object_id: usize) -> Vec<String> {
     heap.object_property_names(object_id)
         .into_iter()
-        .filter(|key| !internal::is_internal_property_name(key))
+        .filter(|key| !internal::is_internal_property_name(key) && !internal::is_symbol_property_key(key))
         .collect()
 }
 fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -> bool {

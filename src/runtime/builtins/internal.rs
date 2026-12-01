@@ -21,10 +21,16 @@ pub fn is_arguments_non_enumerable_property(name: &str) -> bool {
 }
 
 pub fn should_hide_from_object_keys(heap: &Heap, object_id: usize, key: &str) -> bool {
-    is_internal_property_name(key)
+    is_internal_property_name(key) || is_symbol_property_key(key)
         || (is_arguments_object(heap, object_id) && is_arguments_non_enumerable_property(key))
 }
 
 pub fn is_proxy_object(heap: &Heap, object_id: usize) -> bool {
     heap.object_has_own_property(object_id, PROXY_OBJECT_MARKER)
+}
+
+/// Keys of symbols made by `Symbol()` (see `Heap::symbol_property_key`): they
+/// are properties but never appear among a string-keyed listing.
+pub fn is_symbol_property_key(name: &str) -> bool {
+    name.starts_with('\u{1}')
 }

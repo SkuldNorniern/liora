@@ -183,10 +183,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
         Value::BigInt(s) => s.clone(),
         Value::Null => "null".to_string(),
         Value::Undefined => "undefined".to_string(),
-        Value::Symbol(id) => heap
-            .and_then(|h| h.symbol_description(*id))
-            .map(|d| d.to_string())
-            .unwrap_or_else(|| format!("Symbol.{}", id)),
+        Value::Symbol(id) => heap.map(|h| h.symbol_property_key(*id)).unwrap_or_else(|| format!("Symbol.{}", id)),
         Value::Object(_) | Value::Array(_) | Value::Map(_) | Value::Set(_) | Value::Date(_) => {
             "[object Object]".to_string()
         }
@@ -465,7 +462,7 @@ fn proto_chain_reaches(start: usize, target: usize, heap: &Heap) -> bool {
 }
 
 pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, String> {
-    let key_str = value_to_prop_key(key);
+    let key_str = value_to_prop_key_with_heap(key, heap);
     match obj {
         Value::Object(id) => Ok(heap.object_has_property(*id, &key_str)),
         Value::Array(id) => Ok(heap.array_has_property(*id, &key_str)),

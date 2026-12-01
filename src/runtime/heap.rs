@@ -85,6 +85,8 @@ pub struct Heap {
     /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
     /// `Array.isArray`): called as values, they get no `this` argument.
     static_builtins: std::collections::HashSet<u16>,
+    /// Symbols made by `Symbol()` (see `symbol_property_key`).
+    user_symbols: std::collections::HashSet<usize>,
     /// Builtins reachable as a property of a non-global object: the methods whose
     /// receiver must not be nullish.
     method_builtins: std::collections::HashSet<u16>,
@@ -149,6 +151,7 @@ impl Default for Heap {
             exotic_prototypes: HashMap::new(),
             global_object_id: 0,
             static_builtins: std::collections::HashSet::new(),
+            user_symbols: std::collections::HashSet::new(),
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),
             array_prototype_id: None,

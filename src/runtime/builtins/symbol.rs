@@ -10,7 +10,7 @@ pub fn symbol(args: &[Value], heap: &mut Heap) -> Value {
             Some(super::to_prop_key(v))
         }
     });
-    let id = heap.alloc_symbol(desc);
+    let id = heap.alloc_user_symbol(desc);
     Value::Symbol(id)
 }
 

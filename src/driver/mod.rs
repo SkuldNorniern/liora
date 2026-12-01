@@ -609,6 +609,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_symbols_with_one_description_have_distinct_keys() {
+        let r = Driver::run(
+            "function main() { var s1 = Symbol('k'); var s2 = Symbol('k'); var o = {}; o[s1] = 'A'; o[s2] = 'B'; var f = function() {}; f[s1] = 'F'; var n = 0; if (o[s1] === 'A') n = n + 1; if (o[s2] === 'B') n = n + 2; if (f[s1] === 'F') n = n + 4; if (s1 !== s2) n = n + 8; if (Object.keys(o).length === 0) n = n + 16; return n; }",
+        );
+        assert_eq!(r.unwrap(), 31);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
