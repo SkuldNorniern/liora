@@ -43,8 +43,5 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             new_object: None,
         });
     }
-    if !is_callable_value(&target, ctx.heap) {
-        return Err(type_error(ctx, "Right-hand side of 'instanceof' is not callable"));
-    }
     Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, ctx.heap)))
 }

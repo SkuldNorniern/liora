@@ -561,6 +561,12 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_instanceof_non_callable_object_is_false() {
+        let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
+        assert_eq!(r.unwrap(), 0);
+    }
+
+    #[test]
     fn run_function_constructor_callable() {
         let r = Driver::run("function main() { var f = Function(\"return 42\"); return f(); }");
         assert!(r.is_ok(), "Function() should succeed: {:?}", r);
