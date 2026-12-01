@@ -2504,6 +2504,13 @@ pub fn interpret_program_with_heap_and_entry(
                                 }
                                 Err(e) => return Err(e),
                             }
+                        } else if matches!(heap.get_prop(obj_id, "__call__"), Value::BoundBuiltin(_, _, _)) {
+                            let call = heap.get_prop(obj_id, "__call__");
+                            if let Some(c) = handle_apply_invoke(
+                                program, heap, &mut state, chunk, call_pc, call, receiver, args, None,
+                            )? {
+                                return Ok(c);
+                            }
                         } else if heap.is_html_dda_object(obj_id) {
                             state.stack.push(Value::Null);
                         } else {

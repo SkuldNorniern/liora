@@ -1088,6 +1088,7 @@ impl Heap {
         );
         self.set_prop(global_id, "Reflect", Value::Object(reflect_id));
         let proxy_id = self.alloc_object();
+        self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
 
         let bigint_id = self.alloc_object();

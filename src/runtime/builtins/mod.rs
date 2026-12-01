@@ -1150,6 +1150,9 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "create",
         entry: BuiltinEntry::Throwing(collections::weak_map_construct),
     },
+    BuiltinDef { category: "Proxy", name: "revocable", entry: BuiltinEntry::Throwing(proxy::revocable) },
+    BuiltinDef { category: "Proxy", name: "revoke", entry: BuiltinEntry::Throwing(proxy::revoke) },
+    BuiltinDef { category: "Proxy", name: "applyCall", entry: BuiltinEntry::Throwing(proxy::apply_call) },
     BuiltinDef {
         category: "Proxy",
         name: "create",

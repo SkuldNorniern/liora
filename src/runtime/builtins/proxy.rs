@@ -96,12 +96,22 @@ fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut Heap) -> boo
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     let handler = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let callable = is_callable(&target);
     let proxy_object_id = heap.alloc_proxy_object(target, handler);
+    if callable {
+        let call = Value::BoundBuiltin(
+            crate::runtime::builtins::resolve("Proxy", "applyCall").expect("Proxy.applyCall builtin"),
+            Box::new(Value::Object(proxy_object_id)),
+            false,
+        );
+        heap.set_prop(proxy_object_id, "__call__", call);
+    }
     Value::Object(proxy_object_id)
 }
 
 pub fn has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
+    ensure_live(&target, ctx, "has")?;
     let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
     let key = to_prop_key_with_heap(&key_value, ctx.heap);
     if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
@@ -122,6 +132,7 @@ pub fn has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
 
 pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
+    ensure_live(&target, ctx, "get")?;
     let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
     let key = to_prop_key_with_heap(&key_value, ctx.heap);
     let receiver = args.get(2).cloned().unwrap_or_else(|| target.clone());
@@ -143,6 +154,7 @@ pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
 
 pub fn set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
+    ensure_live(&target, ctx, "set")?;
     let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
     let key = to_prop_key_with_heap(&key_value, ctx.heap);
     let value = args.get(2).cloned().unwrap_or(Value::Undefined);
@@ -225,4 +237,78 @@ pub fn is_proxy(args: &[Value], heap: &mut Heap) -> Value {
         args.first()
             .is_some_and(|value| is_proxy_object(value, heap)),
     )
+}
+
+/// Whether the proxy has been revoked (its handler is null).
+fn is_revoked(target: &Value, heap: &Heap) -> bool {
+    matches!(target, Value::Object(id) if heap.is_proxy_object(*id) && matches!(heap.proxy_handler_value(*id), Some(Value::Null)))
+}
+
+/// A TypeError when `target` is a revoked proxy and `operation` runs on it.
+fn ensure_live(target: &Value, ctx: &mut BuiltinContext, operation: &str) -> Result<(), BuiltinError> {
+    if is_revoked(target, ctx.heap) {
+        let message = format!("Cannot perform '{operation}' on a proxy that has been revoked");
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(message)], ctx.heap)));
+    }
+    Ok(())
+}
+
+/// `Proxy.revocable(target, handler)`: `{ proxy, revoke }`.
+pub fn revocable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let proxy = create(args, ctx.heap);
+    let Value::Object(proxy_id) = proxy else {
+        return Ok(Value::Undefined);
+    };
+    let revoke = Value::BoundBuiltin(
+        crate::runtime::builtins::resolve("Proxy", "revoke").expect("Proxy.revoke builtin"),
+        Box::new(Value::Object(proxy_id)),
+        false,
+    );
+    let out = ctx.heap.alloc_object();
+    ctx.heap.set_prop(out, "proxy", Value::Object(proxy_id));
+    ctx.heap.set_prop(out, "revoke", revoke);
+    Ok(Value::Object(out))
+}
+
+/// The function a revocable proxy's `revoke` runs: drops the handler and target.
+pub fn revoke(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if let Some(Value::Object(proxy_id)) = args.first() {
+        ctx.heap.set_prop(*proxy_id, internal::PROXY_HANDLER_VALUE, Value::Null);
+        ctx.heap.set_prop(*proxy_id, internal::PROXY_TARGET_VALUE, Value::Null);
+    }
+    Ok(Value::Undefined)
+}
+
+/// Calling a proxy whose target is a function: the `apply` trap, else the target.
+pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(Value::Object(proxy_id)) = args.first() else {
+        return Ok(Value::Undefined);
+    };
+    let proxy = Value::Object(*proxy_id);
+    ensure_live(&proxy, ctx, "apply")?;
+    let (proxy_target, proxy_handler) = proxy_parts(&proxy, ctx.heap).unwrap_or((Value::Undefined, Value::Undefined));
+    // A bound `__call__` gets the proxy, then the call arguments.
+    let this_arg = Value::Undefined;
+    let call_args: Vec<Value> = args.iter().skip(1).cloned().collect();
+    if let Value::Object(handler_id) = proxy_handler.clone() {
+        let trap = ctx.heap.get_prop(handler_id, "apply");
+        if is_callable(&trap) {
+            let array = ctx.heap.alloc_array();
+            for value in &call_args {
+                ctx.heap.array_push(array, value.clone());
+            }
+            return Err(BuiltinError::Invoke {
+                callee: trap,
+                this_arg: proxy_handler,
+                args: vec![proxy_target, this_arg, Value::Array(array)],
+                new_object: None,
+            });
+        }
+    }
+    Err(BuiltinError::Invoke {
+        callee: proxy_target,
+        this_arg,
+        args: call_args,
+        new_object: None,
+    })
 }
