@@ -2523,6 +2523,7 @@ impl Parser {
                 }
                 Some(Binding::ArrayPattern(elems))
             }
+            Expression::Identifier(ident) => Some(Binding::Ident(ident.name.clone())),
             _ => None,
         }
     }
@@ -3996,16 +3997,18 @@ impl Parser {
                 ) {
                     let name_tok = self.expect(TokenType::Identifier)?;
                     let _arrow_tok = self.expect(TokenType::Arrow)?;
+                    // The body of an async arrow is an async context: `await` is an operator there.
+                    self.async_depth += 1;
                     let body = if matches!(
                         self.current().map(|t| &t.token_type),
                         Some(TokenType::LeftBrace)
                     ) {
-                        crate::frontend::ast::ArrowBody::Block(Box::new(self.parse_block()?))
+                        self.parse_block().map(|block| crate::frontend::ast::ArrowBody::Block(Box::new(block)))
                     } else {
-                        crate::frontend::ast::ArrowBody::Expression(Box::new(
-                            self.parse_expression_prec(1)?,
-                        ))
+                        self.parse_expression_prec(1).map(|e| crate::frontend::ast::ArrowBody::Expression(Box::new(e)))
                     };
+                    self.async_depth -= 1;
+                    let body = body?;
                     let span = start_span.merge(match &body {
                         crate::frontend::ast::ArrowBody::Expression(e) => e.span(),
                         crate::frontend::ast::ArrowBody::Block(s) => s.span(),
@@ -4367,6 +4370,18 @@ mod tests {
         assert_eq!(crate::driver::Driver::run(
             "function main() { var {a, ...r} = {a: 1, b: 2, c: 3}; var {x = 9, ...q} = {x: undefined, y: 5}; var g = ({p, ...s}) => s.z; return (a === 1 && Object.keys(r).join() === 'b,c' ? 1 : 0) + (x === 9 && q.y === 5 && !('x' in q) ? 10 : 0) + g({p: 0, z: 7}); }"
         ).unwrap(), 18);
+    }
+
+    #[test]
+    fn async_identifier_arrow_awaits_and_array_for_of_patterns_parse() {
+        for source in [
+            "var f = async e => { return await e; };",
+            "var f = async e => { return {r: await e}; };",
+            "var a, b; for ([a, b] of [[1, 2]]) {}",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { var o, a, s = 0; for ([o, a] of [[1, 2], [3, 4]]) s += o * 10 + a; return s; }"
+        ).unwrap(), 46);
     }
 
     #[test]
