@@ -1110,7 +1110,15 @@ fn renew_bindings(slots: &[u32], span: Span, ctx: &mut LowerCtx<'_>) {
 fn compile_catch_body(body: &Statement, param: Option<&str>, slot: u32, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     ctx.locals.push_scope();
     if let Some(param) = param {
-        ctx.locals.bind_scoped(param, slot);
+        // The parameter gets a slot of its own: renewing it first keeps the
+        // previous catch's value for the closures that captured it, and only
+        // then is this catch's exception copied in.
+        let param_slot = ctx.next_slot;
+        ctx.next_slot += 1;
+        renew_bindings(&[param_slot], body.span(), ctx);
+        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: slot, span: body.span() });
+        ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: param_slot, span: body.span() });
+        ctx.locals.bind_scoped(param, param_slot);
     }
     let result = compile_statement(body, ctx);
     ctx.locals.pop_scope();

@@ -601,6 +601,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_catch_parameter_is_fresh_per_catch() {
+        let r = Driver::run(
+            "function main() { var fs = []; for (var k = 0; k < 2; k++) { try { throw 'a' + k; } catch (d) { fs.push(function () { return d; }); } } return (fs[0]() + fs[1]()) === 'a0a1' ? 1 : 0; }",
+        );
+        assert_eq!(r.unwrap(), 1);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
