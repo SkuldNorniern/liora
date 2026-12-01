@@ -587,6 +587,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_method_on_nullish_receiver_throws_type_error() {
+        let r = Driver::run(
+            "function main() { var n = 0; var z; var nl = null; try { z.get('k'); } catch (e) { if (e.name === 'TypeError' && e.message === \"Cannot read properties of undefined (reading 'get')\") n = n + 1; } try { nl.set('k', 1); } catch (e) { if (e.message === \"Cannot read properties of null (reading 'set')\") n = n + 1; } try { z.has('k'); } catch (e) { n = n + 1; } try { z.push(1); } catch (e) { n = n + 1; } try { z.call(null); } catch (e) { n = n + 1; } return n; }",
+        );
+        assert_eq!(r.unwrap(), 5);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
