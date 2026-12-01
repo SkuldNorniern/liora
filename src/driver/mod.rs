@@ -317,8 +317,15 @@ pub(crate) fn uncaught(
     line_offset: u32,
 ) -> DriverError {
     let mut msg = heap.format_thrown_value(value);
-    // Where it was thrown, in the caller's own line numbers.
-    if let Value::Object(id) = value
+    // Where it was thrown, from the chunk that threw, whatever the value is.
+    if let Some((line, column, near)) = heap.last_throw_site.clone() {
+        let line = line.saturating_sub(line_offset);
+        msg = if near.is_empty() {
+            format!("{msg} (at {line}:{column})")
+        } else {
+            format!("{msg} (at {line}:{column}, near `{near}`)")
+        };
+    } else if let Value::Object(id) = value
         && let (Value::Int(line), Value::Int(column)) = (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber"))
     {
         // The code there, so a minified one-line script still shows what failed.

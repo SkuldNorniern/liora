@@ -488,6 +488,20 @@ mod tests {
     }
 
     #[test]
+    fn uncaught_reports_name_the_script_that_threw() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.run_script(&host, "var first = 1;\nfunction ok() { return 1; }").unwrap();
+        let error = realm
+            .run_script(&host, "function boom() {\n  throw new TypeError('second');\n}\nboom();")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("(at 2:13, near `TypeError('second');`)"), "{error}");
+        let thrown = realm.run_script(&host, "var v = 0;\nthrow 42;").unwrap_err().to_string();
+        assert!(thrown.contains("(at 2:7, near `42;`)"), "{thrown}");
+    }
+
+    #[test]
     fn closures_share_the_variables_they_capture() {
         let lines = run(&[
             r#"

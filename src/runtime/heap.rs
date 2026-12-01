@@ -87,6 +87,9 @@ pub struct Heap {
     static_builtins: std::collections::HashSet<u16>,
     /// Symbols made by `Symbol()` (see `symbol_property_key`).
     user_symbols: std::collections::HashSet<usize>,
+    /// Where the last throw happened: (line, column, the source there), from the
+    /// chunk that threw (see `interpreter::annotate_error`).
+    pub(crate) last_throw_site: Option<(u32, u32, String)>,
     /// Builtins reachable as a property of a non-global object: the methods whose
     /// receiver must not be nullish.
     method_builtins: std::collections::HashSet<u16>,
@@ -152,6 +155,7 @@ impl Default for Heap {
             global_object_id: 0,
             static_builtins: std::collections::HashSet::new(),
             user_symbols: std::collections::HashSet::new(),
+            last_throw_site: None,
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),
             array_prototype_id: None,

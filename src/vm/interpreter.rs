@@ -3860,11 +3860,26 @@ fn continue_chain(
 /// Gives an error object the source position it was thrown from, as
 /// `lineNumber`/`columnNumber` and a `stack` line, unless it has one.
 fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: usize) {
-    let Value::Object(id) = thrown else { return };
+    // The position and the text are both the throwing chunk's own: a chunk and
+    // the source of another script would give a position that names nothing.
+    let Some((line, column)) = chunk.position_at(pc) else { return };
+    let snippet = chunk
+        .source_span
+        .as_ref()
+        .and_then(|source| source.text.as_deref())
+        .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
+        .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(80).collect::<String>())
+        .unwrap_or_default();
+    let Value::Object(id) = thrown else {
+        heap.last_throw_site = Some((line, column, snippet));
+        return;
+    };
     if heap.object_has_own_property(*id, "lineNumber") {
+        // A rethrow keeps the first throw's position.
         return;
     }
-    let Some((line, column)) = chunk.position_at(pc) else { return };
+    heap.last_throw_site = Some((line, column, snippet.clone()));
+    heap.set_prop(*id, "sourceSnippet", Value::String(snippet));
     heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
     heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
     if !heap.object_has_own_property(*id, "stack") {
