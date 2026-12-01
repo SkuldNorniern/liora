@@ -1087,6 +1087,17 @@ impl Heap {
             Value::Builtin(b("Reflect", "deleteProperty")),
         );
         self.set_prop(global_id, "Reflect", Value::Object(reflect_id));
+        for (name, method_names) in [("WeakRef", &["deref"][..]), ("FinalizationRegistry", &["register", "unregister"][..])] {
+            let ctor_id = self.alloc_object();
+            let proto_id = self.alloc_object();
+            self.set_prop(ctor_id, "__call__", Value::Builtin(b(name, "constructor")));
+            self.set_prop(ctor_id, "prototype", Value::Object(proto_id));
+            self.set_prop(proto_id, "constructor", Value::Object(ctor_id));
+            for method in method_names {
+                self.set_prop(proto_id, method, Value::Builtin(b(name, method)));
+            }
+            self.set_prop(global_id, name, Value::Object(ctor_id));
+        }
         let proxy_id = self.alloc_object();
         self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
@@ -1329,6 +1340,8 @@ impl Heap {
                 ("Symbol", "create"),
                 ("Promise", "constructor"),
                 ("Map", "create"),
+                ("WeakRef", "constructor"),
+                ("FinalizationRegistry", "constructor"),
                 ("Set", "create"),
                 ("WeakMap", "create"),
                 ("WeakSet", "create"),

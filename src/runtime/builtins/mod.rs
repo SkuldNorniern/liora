@@ -32,6 +32,7 @@ mod number;
 mod object;
 pub(crate) mod promise;
 mod proxy;
+mod weakref;
 mod reflect;
 mod set_methods;
 mod regex_engine;
@@ -1153,6 +1154,11 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Proxy", name: "revocable", entry: BuiltinEntry::Throwing(proxy::revocable) },
     BuiltinDef { category: "Proxy", name: "revoke", entry: BuiltinEntry::Throwing(proxy::revoke) },
     BuiltinDef { category: "Proxy", name: "applyCall", entry: BuiltinEntry::Throwing(proxy::apply_call) },
+    BuiltinDef { category: "WeakRef", name: "constructor", entry: BuiltinEntry::Throwing(weakref::weak_ref_constructor) },
+    BuiltinDef { category: "WeakRef", name: "deref", entry: BuiltinEntry::Throwing(weakref::weak_ref_deref) },
+    BuiltinDef { category: "FinalizationRegistry", name: "constructor", entry: BuiltinEntry::Throwing(weakref::finalization_registry_constructor) },
+    BuiltinDef { category: "FinalizationRegistry", name: "register", entry: BuiltinEntry::Throwing(weakref::finalization_registry_register) },
+    BuiltinDef { category: "FinalizationRegistry", name: "unregister", entry: BuiltinEntry::Throwing(weakref::finalization_registry_unregister) },
     BuiltinDef {
         category: "Proxy",
         name: "create",

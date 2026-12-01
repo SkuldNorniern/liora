@@ -579,6 +579,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_weakref_and_finalization_registry() {
+        let r = Driver::run(
+            "function main() { var t = {}; var w = new WeakRef(t); var fr = new FinalizationRegistry(function() {}); var tok = {}; fr.register(t, 1, tok); var ok = w.deref() === t && fr.unregister(tok) === true && fr.unregister(tok) === false; return ok ? 1 : 0; }",
+        );
+        assert_eq!(r.unwrap(), 1);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
