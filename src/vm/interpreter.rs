@@ -1630,6 +1630,13 @@ pub fn interpret_program_with_heap_and_entry(
             0x13 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
+                if let Some(message) = bigint_range_error(0x13, &lhs, &rhs) {
+                    let thrown = create_native_error(heap, "RangeError", message.to_string());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 state.stack.push(div_values(&lhs, &rhs));
             }
             0x14 => {
@@ -1645,12 +1652,28 @@ pub fn interpret_program_with_heap_and_entry(
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 state.stack.push(match (&lhs, &rhs) {
                     (Value::Int(a), Value::Int(b)) => int_rem(*a, *b),
-                    _ => mod_values(&lhs, &rhs),
+                    _ => {
+                        if let Some(message) = bigint_range_error(0x15, &lhs, &rhs) {
+                            let thrown = create_native_error(heap, "RangeError", message.to_string());
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                        mod_values(&lhs, &rhs)
+                    }
                 });
             }
             0x16 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
+                if let Some(message) = bigint_range_error(0x16, &lhs, &rhs) {
+                    let thrown = create_native_error(heap, "RangeError", message.to_string());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 state.stack.push(pow_values(&lhs, &rhs));
             }
 
@@ -5193,5 +5216,19 @@ fn proxy_construct(
                 None => Ok(ProxyOutcome::Handled),
             }
         }
+    }
+}
+
+/// A BigInt operation that the spec makes a RangeError: division or remainder
+/// by zero, or a negative BigInt exponent. Returns the RangeError message.
+fn bigint_range_error(op: u8, lhs: &Value, rhs: &Value) -> Option<&'static str> {
+    let (Value::BigInt(_), Value::BigInt(b)) = (lhs, rhs) else {
+        return None;
+    };
+    let b = crate::runtime::bigint::BigInt::parse_radix(b, 10)?;
+    match op {
+        0x13 | 0x15 if b.is_zero() => Some("Division by zero"),
+        0x16 if b.is_negative() => Some("Exponent must be non-negative"),
+        _ => None,
     }
 }
