@@ -715,10 +715,11 @@ impl Locals {
     /// The bindings visible here, by the slot names closures capture.
     fn visible_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for key in self.slots.keys() {
             let source = key.split('@').next().unwrap_or(key);
             let visible = self.resolve(source);
-            if self.slots.contains_key(visible) && !names.iter().any(|n| n == visible) {
+            if self.slots.contains_key(visible) && seen.insert(visible) {
                 names.push(visible.to_string());
             }
         }
@@ -871,11 +872,9 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
 
 fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> Vec<String> {
     let mut binding_names: Vec<String> = ctx.locals.visible_names();
+    let mut seen: std::collections::HashSet<String> = binding_names.iter().cloned().collect();
     for outer_binding_name in &ctx.outer_binding_names {
-        if !binding_names
-            .iter()
-            .any(|existing_binding_name| existing_binding_name == outer_binding_name)
-        {
+        if seen.insert(outer_binding_name.clone()) {
             binding_names.push(outer_binding_name.clone());
         }
     }
@@ -2067,7 +2066,10 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
 fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     {
         {
-            let mut block_func_index = get_func_index(ctx).clone();
+            // Only a block that declares functions needs its own name map; others use the enclosing one.
+            let has_fn_decls = b.body.iter().any(|s| matches!(s, Statement::FunctionDecl(_)));
+            let mut block_func_index: HashMap<String, u32> =
+                if has_fn_decls { get_func_index(ctx).clone() } else { HashMap::new() };
             let mut hit_return = false;
             let mut taken_functions = ctx.functions.take();
             let mut preallocated_block_functions: Vec<(&FunctionDeclStmt, u32, Option<usize>)> =
@@ -2174,21 +2176,26 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                 });
             }
 
+            let prev_block_index = if has_fn_decls {
+                Some(std::mem::replace(&mut ctx.block_func_index, Some(block_func_index.clone())))
+            } else {
+                None
+            };
             for s in &b.body {
                 if let Statement::FunctionDecl(_) = s {
                     continue;
                 }
-                let prev = ctx.block_func_index.take();
                 let previous_functions = ctx.functions.take();
                 ctx.functions = taken_functions;
-                ctx.block_func_index = Some(block_func_index.clone());
                 hit_return = compile_statement(s, ctx)? || hit_return;
                 taken_functions = ctx.functions.take();
                 ctx.functions = previous_functions;
-                ctx.block_func_index = prev;
                 if hit_return {
                     break;
                 }
+            }
+            if let Some(prev) = prev_block_index {
+                ctx.block_func_index = prev;
             }
             ctx.functions = taken_functions;
             Ok(hit_return)
@@ -3978,7 +3985,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
     let static_home = explicit_static || (std::mem::take(&mut ctx.next_is_arrow) && ctx.static_home);
     let idx = if ctx.functions.is_some() {
         let mut taken_funcs = ctx.functions.take().unwrap();
-        let visible_func_index = get_func_index(ctx).clone();
+        let visible_func_index = get_func_index(ctx);
         // Its own slot comes first, so a named expression can refer to itself.
         let own = taken_funcs.len();
         taken_funcs.push(hir_placeholder());
