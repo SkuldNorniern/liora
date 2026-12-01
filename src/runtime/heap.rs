@@ -174,6 +174,7 @@ impl Default for Heap {
             eval_outer_chunks: Vec::new(),
         };
         heap.init_globals();
+        heap.name_global_constructors();
         heap.classify_builtins();
         heap
     }

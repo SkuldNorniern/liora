@@ -1455,3 +1455,28 @@ impl Heap {
         self.set_prop(global_id, "testResult", Value::Undefined);
     }
 }
+
+impl Heap {
+    /// Gives each global constructor object its `name` (`Map`, `Promise`, ...):
+    /// they are objects with a `__call__` builtin, so nothing else names them.
+    pub(super) fn name_global_constructors(&mut self) {
+        let global = self.global_object_id;
+        let names: Vec<(String, usize)> = match self.objects.get(global) {
+            Some(object) => object
+                .props
+                .iter()
+                .filter_map(|(key, value)| match value {
+                    Value::Object(id) if key.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => Some((key.clone(), *id)),
+                    _ => None,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        for (name, id) in names {
+            if !self.object_has_own_property(id, "__call__") || self.object_has_own_property(id, "name") {
+                continue;
+            }
+            self.set_prop(id, "name", Value::String(name));
+        }
+    }
+}
