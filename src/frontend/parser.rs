@@ -3517,6 +3517,52 @@ impl Parser {
         loop {
             if matches!(
                 self.current().map(|t| &t.token_type),
+                Some(TokenType::OptionalChaining)
+            ) && matches!(self.peek(), Some(TokenType::LeftParen))
+            {
+                // f?.(args) is `f == null ? undefined : f(args)`.
+                let start_span = expr.span();
+                self.advance();
+                self.advance();
+                let args = self.parse_call_args()?;
+                let end_token = self.expect(TokenType::RightParen)?;
+                let span = start_span.merge(end_token.span);
+                let nullish = Expression::Binary(BinaryExpr {
+                    id: self.next_id(),
+                    span,
+                    op: BinaryOp::Eq,
+                    left: Box::new(expr.clone()),
+                    right: Box::new(Expression::Literal(LiteralExpr {
+                        id: self.next_id(),
+                        span,
+                        value: LiteralValue::Null,
+                    })),
+                });
+                let undefined = Expression::Unary(UnaryExpr {
+                    id: self.next_id(),
+                    span,
+                    op: UnaryOp::Void,
+                    argument: Box::new(Expression::Literal(LiteralExpr {
+                        id: self.next_id(),
+                        span,
+                        value: LiteralValue::Int(0),
+                    })),
+                });
+                let call = Expression::Call(CallExpr {
+                    id: self.next_id(),
+                    span,
+                    callee: Box::new(expr),
+                    args,
+                });
+                expr = Expression::Conditional(ConditionalExpr {
+                    id: self.next_id(),
+                    span,
+                    condition: Box::new(nullish),
+                    then_expr: Box::new(undefined),
+                    else_expr: Box::new(call),
+                });
+            } else if matches!(
+                self.current().map(|t| &t.token_type),
                 Some(TokenType::LeftParen)
             ) {
                 let start_span = expr.span();
@@ -4280,6 +4326,19 @@ mod tests {
         assert_eq!(crate::driver::Driver::run(
             "function main() { if (true) {} /a/.test('a'); return 42 / 2; }"
         ).unwrap(), 21);
+    }
+
+    #[test]
+    fn optional_call_parses_and_calls_only_when_present() {
+        for source in [
+            "d?.(1);",
+            "this.t?.(e);",
+            "a.b?.(c, ...d);",
+            "f?.(x)?.y;",
+        ] { parse_ok(source); }
+        assert_eq!(crate::driver::Driver::run(
+            "function main() { var f = null, g = function (x) { return x + 1; }; return (f?.(1) === undefined ? 10 : 0) + g?.(2); }"
+        ).unwrap(), 13);
     }
 
     #[test]
