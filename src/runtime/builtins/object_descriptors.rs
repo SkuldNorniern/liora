@@ -114,6 +114,11 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
             if internal::is_internal_property_name(&key) {
                 return Value::Undefined;
             }
+            if let Some(host) = heap.own_host_accessor(*id, &key) {
+                let getter = host.get.map(|binding| heap.alloc_host_function(binding, &format!("get {key}"), 0)).unwrap_or(Value::Undefined);
+                let setter = host.set.map(|binding| heap.alloc_host_function(binding, &format!("set {key}"), 1)).unwrap_or(Value::Undefined);
+                return create_accessor_descriptor(getter, setter, true, true, heap);
+            }
             if let Some((getter, setter)) = heap.own_js_accessor(*id, &key) {
                 let attrs = heap.own_property_attrs(*id, &key).unwrap_or(0);
                 return create_accessor_descriptor(

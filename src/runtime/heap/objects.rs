@@ -190,7 +190,13 @@ impl Heap {
 
     /// The own property keys, data and accessor.
     pub fn own_keys(&self, object_id: usize) -> Vec<String> {
+        let host_keys: Vec<String> = self.host_accessors.get(&object_id).map(|keys| keys.keys().cloned().collect()).unwrap_or_default();
         let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().cloned().collect()).unwrap_or_default();
+        for key in host_keys {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
         if let Some(accessors) = self.js_accessors.get(&object_id) {
             for key in accessors.keys() {
                 if !keys.contains(key) {
@@ -353,6 +359,7 @@ impl Heap {
             .map(|object| object.props.contains_key(key))
             .unwrap_or(false)
             || self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key))
+            || self.host_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key))
     }
 
     pub fn object_has_property(&self, object_id: usize, key: &str) -> bool {
@@ -361,6 +368,7 @@ impl Heap {
             if let Some(object) = self.objects.get(id) {
                 if object.props.contains_key(key)
                     || self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))
+                    || self.host_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))
                 {
                     return true;
                 }
@@ -432,5 +440,12 @@ impl Heap {
     /// Every own string key, enumerable or not (`getOwnPropertyNames`).
     pub fn object_property_names(&self, object_id: usize) -> Vec<String> {
         self.own_keys(object_id).into_iter().filter(|key| !key.starts_with("__")).collect()
+    }
+}
+
+impl Heap {
+    /// The host accessor defined directly on `object_id` for `key` (not inherited).
+    pub fn own_host_accessor(&self, object_id: usize, key: &str) -> Option<HostAccessor> {
+        self.host_accessors.get(&object_id).and_then(|keys| keys.get(key)).copied()
     }
 }
