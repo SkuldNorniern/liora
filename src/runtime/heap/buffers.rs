@@ -20,10 +20,12 @@ pub enum ElementKind {
     Uint32,
     Float32,
     Float64,
+    BigInt64,
+    BigUint64,
 }
 
 impl ElementKind {
-    pub const ALL: [ElementKind; 9] = [
+    pub const ALL: [ElementKind; 11] = [
         ElementKind::Int8,
         ElementKind::Uint8,
         ElementKind::Uint8Clamped,
@@ -33,6 +35,8 @@ impl ElementKind {
         ElementKind::Uint32,
         ElementKind::Float32,
         ElementKind::Float64,
+        ElementKind::BigInt64,
+        ElementKind::BigUint64,
     ];
 
     pub fn size(self) -> usize {
@@ -40,7 +44,7 @@ impl ElementKind {
             Self::Int8 | Self::Uint8 | Self::Uint8Clamped => 1,
             Self::Int16 | Self::Uint16 => 2,
             Self::Int32 | Self::Uint32 | Self::Float32 => 4,
-            Self::Float64 => 8,
+            Self::Float64 | Self::BigInt64 | Self::BigUint64 => 8,
         }
     }
 
@@ -55,6 +59,8 @@ impl ElementKind {
             Self::Uint32 => "Uint32Array",
             Self::Float32 => "Float32Array",
             Self::Float64 => "Float64Array",
+            Self::BigInt64 => "BigInt64Array",
+            Self::BigUint64 => "BigUint64Array",
         }
     }
 
@@ -77,6 +83,20 @@ impl ElementKind {
             }
             Self::Float32 => Value::Number(f64::from(f32::from_le_bytes([n(0), n(1), n(2), n(3)]))),
             Self::Float64 => Value::Number(f64::from_le_bytes([n(0), n(1), n(2), n(3), n(4), n(5), n(6), n(7)])),
+            Self::BigInt64 => {
+                let mut b = [0u8; 8];
+                for (i, slot) in b.iter_mut().enumerate() {
+                    *slot = n(i);
+                }
+                Value::BigInt(crate::runtime::bigint::BigInt::from_i64(i64::from_le_bytes(b)).to_decimal())
+            }
+            Self::BigUint64 => {
+                let mut b = [0u8; 8];
+                for (i, slot) in b.iter_mut().enumerate() {
+                    *slot = n(i);
+                }
+                Value::BigInt(crate::runtime::bigint::BigInt::from_u64(u64::from_le_bytes(b)).to_decimal())
+            }
         }
     }
 
@@ -90,6 +110,7 @@ impl ElementKind {
             Self::Int32 | Self::Uint32 => to_uint32(number).to_le_bytes().to_vec(),
             Self::Float32 => (number as f32).to_le_bytes().to_vec(),
             Self::Float64 => number.to_le_bytes().to_vec(),
+            Self::BigInt64 | Self::BigUint64 => vec![0; 8],
         }
     }
 }
@@ -198,6 +219,26 @@ impl Heap {
     }
 
     /// Writes element `index` (ignored out of range).
+    /// Writes a value as the element kind expects: BigInt kinds take BigInts, others numbers.
+    pub fn typed_set_value(&mut self, view: TypedView, index: usize, value: &Value) {
+        match view.kind {
+            ElementKind::BigInt64 | ElementKind::BigUint64 => {
+                if index >= view.length {
+                    return;
+                }
+                let word = match value {
+                    Value::BigInt(s) => crate::runtime::bigint::BigInt::parse_radix(s, 10).map(|b| b.to_u64_wrapping()).unwrap_or(0),
+                    _ => 0,
+                };
+                let start = view.offset + index * 8;
+                if let Some(target) = self.array_buffers.get_mut(&view.buffer).and_then(|b| b.get_mut(start..start + 8)) {
+                    target.copy_from_slice(&word.to_le_bytes());
+                }
+            }
+            _ => self.typed_set_number(view, index, crate::runtime::builtins::to_number(value)),
+        }
+    }
+
     pub fn typed_set_number(&mut self, view: TypedView, index: usize, number: f64) {
         if index >= view.length {
             return;

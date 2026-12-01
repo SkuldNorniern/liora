@@ -1993,6 +1993,12 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "Float64Array",
         entry: BuiltinEntry::Throwing(typed_array::float64_array),
     },
+    BuiltinDef { category: "TypedArray", name: "BigInt64Array", entry: BuiltinEntry::Throwing(typed_array::bigint64_array) },
+    BuiltinDef { category: "TypedArray", name: "BigUint64Array", entry: BuiltinEntry::Throwing(typed_array::biguint64_array) },
+    BuiltinDef { category: "TypedArray", name: "getBigInt64", entry: BuiltinEntry::Throwing(typed_array::get_big_int64) },
+    BuiltinDef { category: "TypedArray", name: "setBigInt64", entry: BuiltinEntry::Throwing(typed_array::set_big_int64) },
+    BuiltinDef { category: "TypedArray", name: "getBigUint64", entry: BuiltinEntry::Throwing(typed_array::get_big_uint64) },
+    BuiltinDef { category: "TypedArray", name: "setBigUint64", entry: BuiltinEntry::Throwing(typed_array::set_big_uint64) },
     BuiltinDef {
         category: "TypedArray",
         name: "ArrayBuffer",

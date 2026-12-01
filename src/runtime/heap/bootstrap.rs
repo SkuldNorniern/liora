@@ -1255,7 +1255,7 @@ impl Heap {
         self.set_prop(buffer_proto, "constructor", Value::Object(buffer_ctor));
         self.set_prop(global_id, "ArrayBuffer", Value::Object(buffer_ctor));
         let view_proto = self.alloc_object();
-        for kind in ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64"] {
+        for kind in ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64", "BigInt64", "BigUint64"] {
             self.set_prop(view_proto, &format!("get{kind}"), Value::Builtin(b("TypedArray", &format!("get{kind}"))));
             self.set_prop(view_proto, &format!("set{kind}"), Value::Builtin(b("TypedArray", &format!("set{kind}"))));
         }
@@ -1340,6 +1340,8 @@ impl Heap {
                 ("TypedArray", "Uint32Array"),
                 ("TypedArray", "Float32Array"),
                 ("TypedArray", "Float64Array"),
+                ("TypedArray", "BigInt64Array"),
+                ("TypedArray", "BigUint64Array"),
                 ("TypedArray", "ArrayBuffer"),
                 ("TypedArray", "DataView"),
             ]

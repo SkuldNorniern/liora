@@ -53,7 +53,7 @@ pub struct Heap {
     typed_views: HashMap<usize, buffers::TypedView>,
     data_views: HashMap<usize, buffers::DataViewRecord>,
     /// Each element kind's prototype, in `ElementKind::ALL` order.
-    typed_prototypes: [Option<usize>; 9],
+    typed_prototypes: [Option<usize>; 11],
     data_view_prototype_id: Option<usize>,
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
@@ -128,7 +128,7 @@ impl Default for Heap {
             array_buffers: HashMap::new(),
             typed_views: HashMap::new(),
             data_views: HashMap::new(),
-            typed_prototypes: [None; 9],
+            typed_prototypes: [None; 11],
             data_view_prototype_id: None,
             object_prototype_id: None,
             js_accessors: HashMap::new(),

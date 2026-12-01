@@ -21,6 +21,7 @@ fn string_html_receiver(args: &[Value]) -> String {
 
 pub fn string(args: &[Value], heap: &mut Heap) -> Value {
     let arg = match args.first() {
+        Some(Value::BigInt(digits)) => digits.clone(),
         Some(Value::Symbol(id)) => match heap.symbol_description(*id) {
             Some(description) => format!("Symbol({})", description),
             None => "Symbol()".to_string(),

@@ -68,7 +68,7 @@ fn from_values(kind: ElementKind, values: &[Value], heap: &mut Heap) -> usize {
     let id = allocate(kind, values.len(), heap);
     if let Some(view) = heap.typed_view(id) {
         for (i, value) in values.iter().enumerate() {
-            heap.typed_set_number(view, i, to_number(value));
+            heap.typed_set_value(view, i, value);
         }
     }
     id
@@ -102,12 +102,12 @@ fn from_source(kind: ElementKind, source: &Value, heap: &mut Heap) -> usize {
         Value::Object(object) if heap.typed_view(*object).is_none() => {
             for i in 0..length {
                 let value = heap.get_prop(*object, &i.to_string());
-                heap.typed_set_number(view, i, to_number(&value));
+                heap.typed_set_value(view, i, &value);
             }
         }
         _ => {
             for (i, value) in source_values(source, heap).iter().enumerate() {
-                heap.typed_set_number(view, i, to_number(value));
+                heap.typed_set_value(view, i, value);
             }
         }
     }
@@ -286,9 +286,14 @@ fn data_view_access(args: &[Value], ctx: &mut BuiltinContext, kind: ElementKind,
     }
     let start = record.offset + index;
     if write {
-        let value = to_number(args.get(2).unwrap_or(&Value::Undefined));
         let little = args.get(3).is_some_and(is_truthy);
-        let mut bytes = kind.encode(value);
+        let mut bytes = match (kind, args.get(2)) {
+            (ElementKind::BigInt64 | ElementKind::BigUint64, Some(Value::BigInt(text))) => {
+                crate::runtime::bigint::BigInt::parse_radix(text, 10).map(|b| b.to_u64_wrapping()).unwrap_or(0).to_le_bytes().to_vec()
+            }
+            (ElementKind::BigInt64 | ElementKind::BigUint64, _) => vec![0; 8],
+            (_, value) => kind.encode(to_number(value.unwrap_or(&Value::Undefined))),
+        };
         if !little {
             bytes.reverse();
         }
@@ -402,18 +407,18 @@ pub fn set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
         return Err(range_error(ctx.heap, "offset is out of bounds"));
     }
     for (i, value) in values.iter().enumerate() {
-        ctx.heap.typed_set_number(view, offset + i, to_number(value));
+        ctx.heap.typed_set_value(view, offset + i, value);
     }
     Ok(Value::Undefined)
 }
 
 pub fn fill(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (id, view) = this_view(args, ctx.heap, "fill")?;
-    let value = to_number(args.get(1).unwrap_or(&Value::Undefined));
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
     let start = relative(args.get(2), view.length, 0);
     let end = relative(args.get(3), view.length, view.length);
     for i in start..end {
-        ctx.heap.typed_set_number(view, i, value);
+        ctx.heap.typed_set_value(view, i, &value);
     }
     Ok(Value::Object(id))
 }
@@ -476,7 +481,7 @@ pub fn reverse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
     let (id, view) = this_view(args, ctx.heap, "reverse")?;
     let values = elements(ctx.heap, view);
     for (i, value) in values.iter().rev().enumerate() {
-        ctx.heap.typed_set_number(view, i, to_number(value));
+        ctx.heap.typed_set_value(view, i, value);
     }
     Ok(Value::Object(id))
 }
@@ -496,7 +501,7 @@ pub fn copy_within(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     let end = relative(args.get(3), view.length, view.length);
     let values: Vec<Value> = (start..end.max(start)).map(|i| ctx.heap.typed_get(view, i)).collect();
     for (i, value) in values.iter().enumerate() {
-        ctx.heap.typed_set_number(view, target + i, to_number(value));
+        ctx.heap.typed_set_value(view, target + i, value);
     }
     Ok(Value::Object(id))
 }
@@ -631,4 +636,28 @@ mod tests {
         ctx_call(&mut heap, set_float32, &[view.clone(), Value::Int(0), Value::Number(1.5), Value::Bool(true)]);
         assert_eq!(ctx_call(&mut heap, get_float32, &[view, Value::Int(0), Value::Bool(true)]), Value::Number(1.5));
     }
+}
+
+pub fn bigint64_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct(ElementKind::BigInt64, args, ctx)
+}
+
+pub fn biguint64_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct(ElementKind::BigUint64, args, ctx)
+}
+
+pub fn get_big_int64(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    data_view_access(args, ctx, ElementKind::BigInt64, false)
+}
+
+pub fn set_big_int64(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    data_view_access(args, ctx, ElementKind::BigInt64, true)
+}
+
+pub fn get_big_uint64(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    data_view_access(args, ctx, ElementKind::BigUint64, false)
+}
+
+pub fn set_big_uint64(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    data_view_access(args, ctx, ElementKind::BigUint64, true)
 }

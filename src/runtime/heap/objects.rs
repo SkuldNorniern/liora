@@ -325,7 +325,7 @@ impl Heap {
             && let Some(view) = self.typed_views.get(&object_id).copied()
             && let Some(index) = super::buffers::index_key(key)
         {
-            self.typed_set_number(view, index, crate::runtime::builtins::to_number(&value));
+            self.typed_set_value(view, index, &value);
             return;
         }
         if let Some(object) = self.objects.get_mut(object_id) {
