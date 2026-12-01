@@ -120,6 +120,8 @@ fn holder_delete(heap: &mut Heap, holder: &Value, key: &str) {
 struct Filter {
     replacer: Option<Value>,
     allow: Option<Vec<String>>,
+    /// The indentation unit from the `space` argument; empty for compact text.
+    gap: String,
 }
 
 /// One item of the serialization walk. A `Prop` is a value waiting to be
@@ -146,14 +148,17 @@ pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         Some(replacer) if is_callable_value(replacer, ctx.heap) => Filter {
             replacer: Some(replacer.clone()),
             allow: None,
+            gap: String::new(),
         },
         Some(Value::Array(id)) => Filter {
             replacer: None,
             allow: Some(property_list(ctx.heap, *id)),
+            gap: String::new(),
         },
         _ => Filter {
             replacer: None,
             allow: None,
+            gap: String::new(),
         },
     };
     let root_id = ctx.heap.alloc_object();
@@ -165,7 +170,85 @@ pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         value: arg,
         stage: 0,
     }];
+    let filter = Filter {
+        gap: gap_from_space(args.get(2)),
+        ..filter
+    };
     native_call::run(ser_step(stack, Rc::new(filter), ctx.heap), ctx.heap)
+}
+
+/// The indentation unit a `space` argument asks for: a number of spaces
+/// (at most 10) or the first 10 characters of a string.
+fn gap_from_space(space: Option<&Value>) -> String {
+    match space {
+        Some(Value::Int(n)) if *n >= 1 => " ".repeat((*n).min(10) as usize),
+        Some(Value::Number(n)) if *n >= 1.0 => " ".repeat((n.floor() as usize).min(10)),
+        Some(Value::String(s)) => s.chars().take(10).collect(),
+        _ => String::new(),
+    }
+}
+
+/// Re-lays compact JSON text with one member or element per line, each
+/// indented by `gap` per level. Only structural characters outside strings
+/// are rewritten.
+fn indent_json(compact: &str, gap: &str) -> String {
+    let chars: Vec<char> = compact.chars().collect();
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let newline = |out: &mut String, depth: usize| {
+        out.push('\n');
+        for _ in 0..depth {
+            out.push_str(gap);
+        }
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                let close = if c == '{' { '}' } else { ']' };
+                out.push(c);
+                if chars.get(i + 1) == Some(&close) {
+                    out.push(close);
+                    i += 2;
+                    continue;
+                }
+                depth += 1;
+                newline(&mut out, depth);
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                newline(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(',');
+                newline(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            _ => out.push(c),
+        }
+        i += 1;
+    }
+    out
 }
 
 /// The names an array replacer lists: strings and numbers, each once.
@@ -251,7 +334,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                         }
                         Norm::Done(result) => {
                             if let Some(root) = complete(&mut stack, result, heap) {
-                                return finish(root, heap);
+                                return finish(root, heap, &filter.gap);
                             }
                         }
                     }
@@ -277,7 +360,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     let out = out.clone();
                     stack.pop();
                     if let Some(root) = complete(&mut stack, Some(out), heap) {
-                        return finish(root, heap);
+                        return finish(root, heap, &filter.gap);
                     }
                 }
             }
@@ -306,10 +389,10 @@ fn complete(stack: &mut [Ser], result: Option<Value>, heap: &mut Heap) -> Option
 }
 
 /// The text of the finished root, or undefined when it serializes to nothing.
-fn finish(root: Option<Value>, heap: &mut Heap) -> NativeStep {
+fn finish(root: Option<Value>, heap: &mut Heap, gap: &str) -> NativeStep {
     let text = match root {
         Some(value) => match crate::runtime::json_stringify(&value, heap) {
-            Ok(Some(s)) => Value::String(s),
+            Ok(Some(s)) => Value::String(if gap.is_empty() { s } else { indent_json(&s, gap) }),
             _ => Value::Undefined,
         },
         None => Value::Undefined,
@@ -405,6 +488,20 @@ mod tests {
 }",
         );
         assert_eq!(r.ok(), Some(31));
+    }
+
+    #[test]
+    fn json_stringify_space_indents_members_and_elements() {
+        let source = concat!(
+            "function main() {\n",
+            "  var a = JSON.stringify({a: [1, {}]}, null, 2) === '{\\n  \"a\": [\\n    1,\\n    {}\\n  ]\\n}' ? 1 : 0;\n",
+            "  var b = JSON.stringify([1], null, '--') === '[\\n--1\\n]' ? 2 : 0;\n",
+            "  var c = JSON.stringify({x: 1}, null, 20) === '{\\n          \"x\": 1\\n}' ? 4 : 0;\n",
+            "  var d = JSON.stringify({x: 1}, null, 0) === '{\"x\":1}' ? 8 : 0;\n",
+            "  return a + b + c + d;\n",
+            "}"
+        );
+        assert_eq!(Driver::run(source).ok(), Some(15));
     }
 
     #[test]
