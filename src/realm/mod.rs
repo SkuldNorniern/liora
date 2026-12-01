@@ -6,7 +6,7 @@
 //! called from the next. Top-level declarations become global properties
 //! (see [`global_code`]).
 
-mod global_code;
+pub(crate) mod global_code;
 pub mod module;
 
 use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};

@@ -2209,6 +2209,7 @@ pub fn interpret_program_with_heap_and_entry(
                         );
                     }
                     heap.set_eval_scope_bindings(eval_scope_bindings);
+                    heap.direct_eval = true;
                     prepare_eval_callable_globals(program, heap, &mut promoted_functions);
                     heap.set_eval_outer_chunks(&program.chunks);
                     eval_scope_writeback_targets = Some(writeback_targets);
@@ -2232,6 +2233,7 @@ pub fn interpret_program_with_heap_and_entry(
                         updated_eval_bindings,
                     );
                     heap.clear_eval_scope_bindings();
+                    heap.direct_eval = false;
                 }
                 if is_direct_eval_call {
                     heap.clear_eval_outer_chunks();

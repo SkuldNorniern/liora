@@ -90,6 +90,8 @@ pub struct Heap {
     /// Where the last throw happened: (line, column, the source there), from the
     /// chunk that threw (see `interpreter::annotate_error`).
     pub(crate) last_throw_site: Option<(u32, u32, String)>,
+    /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
+    pub(crate) direct_eval: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
     /// receiver must not be nullish.
     method_builtins: std::collections::HashSet<u16>,
@@ -156,6 +158,7 @@ impl Default for Heap {
             static_builtins: std::collections::HashSet::new(),
             user_symbols: std::collections::HashSet::new(),
             last_throw_site: None,
+            direct_eval: false,
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),
             array_prototype_id: None,

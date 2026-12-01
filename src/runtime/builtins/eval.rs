@@ -28,6 +28,21 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             "SyntaxError: Invalid eval code".to_string(),
         )));
     }
+    // An indirect eval's declarations belong to the global object; a direct
+    // eval's belong to the calling function (the interpreter sets the flag).
+    let direct = std::mem::take(&mut ctx.heap.direct_eval);
+    if !direct
+        && let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
+        && let Statement::Block(block) = main.body.as_mut()
+    {
+        let names = crate::realm::global_code::GlobalCode::rewrite(&mut block.body).names;
+        let global = ctx.heap.global_object();
+        for name in names {
+            if !ctx.heap.object_has_property(global, &name) {
+                ctx.heap.set_prop(global, &name, crate::runtime::Value::Undefined);
+            }
+        }
+    }
     if let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
         && let Statement::Block(body) = main.body.as_mut()
         && let Some(last) = body.body.last_mut()

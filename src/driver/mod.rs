@@ -624,6 +624,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_indirect_eval_declares_globals() {
+        let r = Driver::run(
+            "function main() { var ev = eval; ev('var zz1 = 3'); var a = typeof zz1 === 'number' ? 1 : 0; (0, eval)('var zz2 = 4'); return a + (typeof zz2 === 'number' ? 2 : 0); }",
+        );
+        assert_eq!(r.unwrap(), 3);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
