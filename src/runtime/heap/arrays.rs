@@ -63,7 +63,7 @@ impl Heap {
                     && length_value >= 0
                 {
                     let next_length = length_value as usize;
-                    elements.truncate(next_length.min(MAX_ARRAY_LENGTH));
+                    elements.resize(next_length.min(MAX_ARRAY_LENGTH), Value::Undefined);
                 }
                 return;
             }

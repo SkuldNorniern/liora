@@ -4650,6 +4650,15 @@ mod tests {
     }
 
     #[test]
+    fn length_assignment_grows_and_shrinks_arrays() {
+        let result = crate::driver::Driver::run(
+            "function main() { var u = [1]; u.length = 3; var grown = u.length; u.length = 2; return grown * 10 + u.length; }",
+        )
+        .expect("run");
+        assert_eq!(result, 32);
+    }
+
+    #[test]
     fn interpret_strict_eq_int_number() {
         let result = crate::driver::Driver::run("function main() { return (1 === 1.0) ? 1 : 0; }")
             .expect("run");
