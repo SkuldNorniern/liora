@@ -2154,7 +2154,7 @@ pub fn interpret_program_with_heap_and_entry(
                 // nullish receiver throws what the property read would have thrown.
                 if argc >= 1
                     && matches!(state.stack.get(state.stack.len().wrapping_sub(argc)), Some(Value::Undefined | Value::Null))
-                    && heap.builtin_takes_receiver(builtin_id)
+                    && heap.builtin_is_method(builtin_id)
                     && builtins::category(builtin_id) != "Proxy"
                 {
                     let receiver = state.stack[state.stack.len() - argc].clone();

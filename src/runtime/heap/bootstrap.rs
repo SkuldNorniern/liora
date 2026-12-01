@@ -1373,6 +1373,24 @@ impl Heap {
         }
         self.static_builtins = statics.difference(&methods).copied().collect();
         self.static_builtins.extend(receiverless_hooks);
+        let global = self.global_object_id;
+        let mut method_builtins = HashSet::new();
+        for (id, object) in self.objects.iter().enumerate() {
+            if id == global || namespaces.contains(&id) {
+                continue;
+            }
+            for value in object.props.values() {
+                if let Value::Builtin(builtin) = value {
+                    method_builtins.insert(*builtin);
+                }
+            }
+        }
+        self.method_builtins = method_builtins;
+    }
+
+    /// Whether `id` is a method of some object: a nullish receiver for it is a TypeError.
+    pub fn builtin_is_method(&self, id: u16) -> bool {
+        self.method_builtins.contains(&id)
     }
 
     /// Whether a call of this builtin as a value passes `this` first.

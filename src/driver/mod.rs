@@ -595,6 +595,14 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn run_instanceof_with_nullish_left_operand_is_false() {
+        let r = Driver::run(
+            "function main() { var u; var n = 0; if ((u instanceof Object) === false) n = n + 1; if ((null instanceof Function) === false) n = n + 2; if ((void 0 instanceof Object) === false) n = n + 4; return n; }",
+        );
+        assert_eq!(r.unwrap(), 7);
+    }
+
+    #[test]
     fn run_instanceof_non_callable_object_is_false() {
         let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
         assert_eq!(r.unwrap(), 0);
