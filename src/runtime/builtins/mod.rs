@@ -1003,6 +1003,56 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "RegExp",
+        name: "get_global",
+        entry: BuiltinEntry::Throwing(regexp::get_global),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_ignoreCase",
+        entry: BuiltinEntry::Throwing(regexp::get_ignore_case),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_multiline",
+        entry: BuiltinEntry::Throwing(regexp::get_multiline),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_dotAll",
+        entry: BuiltinEntry::Throwing(regexp::get_dot_all),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_unicode",
+        entry: BuiltinEntry::Throwing(regexp::get_unicode),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_unicodeSets",
+        entry: BuiltinEntry::Throwing(regexp::get_unicode_sets),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_sticky",
+        entry: BuiltinEntry::Throwing(regexp::get_sticky),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_hasIndices",
+        entry: BuiltinEntry::Throwing(regexp::get_has_indices),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_source",
+        entry: BuiltinEntry::Throwing(regexp::get_source),
+    },
+    BuiltinDef {
+        category: "RegExp",
+        name: "get_flags",
+        entry: BuiltinEntry::Throwing(regexp::get_flags),
+    },
+    BuiltinDef {
+        category: "RegExp",
         name: "legacy_get_paren1",
         entry: BuiltinEntry::Throwing(regexp::legacy_get_paren1),
     },

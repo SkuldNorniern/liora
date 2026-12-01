@@ -57,6 +57,92 @@ fn legacy_set_slot(args: &[Value], slot_key: &str, heap: &mut Heap) -> Result<Va
     Ok(Value::Undefined)
 }
 
+/// The receiver of a RegExp accessor: a RegExp instance, or RegExp.prototype
+/// itself, which has no pattern. Anything else is a TypeError.
+enum AccessorReceiver {
+    Instance(usize),
+    Prototype,
+}
+
+fn accessor_receiver(args: &[Value], name: &str, heap: &mut Heap) -> Result<AccessorReceiver, BuiltinError> {
+    if let Some(Value::Object(id)) = args.first() {
+        if heap.object_has_own_property(*id, "__regexp_pattern") {
+            return Ok(AccessorReceiver::Instance(*id));
+        }
+        if heap.regexp_prototype_id() == Some(*id) {
+            return Ok(AccessorReceiver::Prototype);
+        }
+    }
+    Err(BuiltinError::Throw(error::type_error(
+        &[Value::String(format!("RegExp.prototype.{name} getter called on a non-RegExp receiver"))],
+        heap,
+    )))
+}
+
+/// `RegExp.prototype.<flag>`: whether the instance has the flag; undefined on
+/// the prototype itself.
+fn flag_accessor(args: &[Value], heap: &mut Heap, letter: char, name: &str) -> Result<Value, BuiltinError> {
+    match accessor_receiver(args, name, heap)? {
+        AccessorReceiver::Instance(id) => {
+            let stored = regexp_ops::stored_flags(id, heap);
+            Ok(Value::Bool(stored.contains(letter)))
+        }
+        AccessorReceiver::Prototype => Ok(Value::Undefined),
+    }
+}
+
+pub fn get_global(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'g', "global")
+}
+
+pub fn get_ignore_case(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'i', "ignoreCase")
+}
+
+pub fn get_multiline(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'm', "multiline")
+}
+
+pub fn get_dot_all(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 's', "dotAll")
+}
+
+pub fn get_unicode(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'u', "unicode")
+}
+
+pub fn get_unicode_sets(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'v', "unicodeSets")
+}
+
+pub fn get_sticky(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'y', "sticky")
+}
+
+pub fn get_has_indices(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    flag_accessor(args, ctx.heap, 'd', "hasIndices")
+}
+
+pub fn get_source(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    match accessor_receiver(args, "source", ctx.heap)? {
+        AccessorReceiver::Instance(id) => {
+            let pattern = regexp_ops::stored_pattern(id, ctx.heap);
+            Ok(Value::String(regexp_ops::source_of_pattern(&pattern)))
+        }
+        AccessorReceiver::Prototype => Ok(Value::String("(?:)".to_string())),
+    }
+}
+
+pub fn get_flags(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    match accessor_receiver(args, "flags", ctx.heap)? {
+        AccessorReceiver::Instance(id) => {
+            let stored = regexp_ops::stored_flags(id, ctx.heap);
+            Ok(Value::String(regexp_ops::canonical_flags(&stored)))
+        }
+        AccessorReceiver::Prototype => Ok(Value::String(String::new())),
+    }
+}
+
 pub fn legacy_get_paren1(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     legacy_get_slot(args, LEGACY_PAREN_1_KEY, ctx.heap)
 }

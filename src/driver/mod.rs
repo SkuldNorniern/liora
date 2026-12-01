@@ -510,6 +510,25 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn regexp_flags_and_source_are_prototype_accessors() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = /a(b)/gi, s = 0;
+  if (r.global && r.ignoreCase && !r.sticky && r.flags === 'gi' && r.source === 'a(b)') s += 1;
+  if (!r.hasOwnProperty('global') && !('flags' in Object.getOwnPropertyNames(r))) s += 2;
+  if (Object.keys(r).length === 0) s += 4;
+  if (RegExp.prototype.global === undefined && RegExp.prototype.source === '(?:)') s += 8;
+  if (/x/dsuy.hasIndices && /x/y.sticky) s += 16;
+  return s;
+}"
+            )
+            .ok(),
+            Some(31)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(

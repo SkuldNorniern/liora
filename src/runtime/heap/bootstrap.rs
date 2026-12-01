@@ -666,6 +666,21 @@ impl Heap {
         self.set_prop(regexp_proto_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(regexp_proto_id, "toString", Value::Builtin(b("RegExp", "toString")));
         self.set_prop(regexp_proto_id, "test", Value::Builtin(b("RegExp", "test")));
+        // Flags and source are accessors on the prototype, not per-instance data.
+        for (name, getter) in [
+            ("source", "get_source"),
+            ("flags", "get_flags"),
+            ("global", "get_global"),
+            ("ignoreCase", "get_ignoreCase"),
+            ("multiline", "get_multiline"),
+            ("dotAll", "get_dotAll"),
+            ("unicode", "get_unicode"),
+            ("unicodeSets", "get_unicodeSets"),
+            ("sticky", "get_sticky"),
+            ("hasIndices", "get_hasIndices"),
+        ] {
+            self.define_js_accessor(regexp_proto_id, name, Some(Value::Builtin(b("RegExp", getter))), Some(Value::Undefined));
+        }
         self.set_prop(
             regexp_proto_id,
             "compile",
@@ -1391,6 +1406,11 @@ impl Heap {
     /// Whether `id` is a method of some object: a nullish receiver for it is a TypeError.
     pub fn builtin_is_method(&self, id: u16) -> bool {
         self.method_builtins.contains(&id)
+    }
+
+    /// The RegExp prototype, once bootstrapped.
+    pub fn regexp_prototype_id(&self) -> Option<usize> {
+        self.regexp_prototype_id
     }
 
     /// Whether a call of this builtin as a value passes `this` first.

@@ -73,35 +73,33 @@ fn escape_source(pattern: &str) -> String {
 }
 
 /// Initializes `id` as a RegExp with this pattern and flags.
-fn install(id: usize, pattern: String, flags: String, regex: &Regex, heap: &mut Heap) {
-    let f = regex.flags;
-    let source = escape_source(&pattern);
-    heap.set_prop(id, "source", Value::String(source));
-    // `flags` lists them in the spec's canonical order.
-    let canonical: String = [('d', f.has_indices), ('g', f.global), ('i', f.ignore_case), ('m', f.multiline), ('s', f.dot_all), ('u', f.unicode && !flags.contains('v')), ('v', flags.contains('v')), ('y', f.sticky)]
-        .iter()
-        .filter(|(_, on)| *on)
-        .map(|(c, _)| *c)
-        .collect();
-    heap.set_prop(id, "flags", Value::String(canonical));
-    for (name, on) in [
-        ("global", f.global),
-        ("ignoreCase", f.ignore_case),
-        ("multiline", f.multiline),
-        ("dotAll", f.dot_all),
-        ("unicode", f.unicode && !flags.contains('v')),
-        ("unicodeSets", flags.contains('v')),
-        ("sticky", f.sticky),
-        ("hasIndices", f.has_indices),
-    ] {
-        heap.set_prop(id, name, Value::Bool(on));
-    }
-    heap.set_prop(id, "lastIndex", Value::Int(0));
+fn install(id: usize, pattern: String, flags: String, heap: &mut Heap) {
+    // Source, flags and the flag booleans are accessors on RegExp.prototype;
+    // an instance keeps only what those read.
+    // `lastIndex` is writable only: not enumerable, not configurable.
+    heap.define_own_data(id, "lastIndex", Value::Int(0), crate::runtime::heap::property_map::attr::WRITABLE);
     heap.set_prop(id, "__regexp_pattern", Value::String(pattern));
     heap.set_prop(id, "__regexp_flags", Value::String(flags));
-    if let Some(test) = super::resolve("RegExp", "test") {
-        heap.set_prop(id, "test", Value::Builtin(test));
-    }
+}
+
+/// The pattern an instance was made from.
+pub(crate) fn stored_pattern(id: usize, heap: &Heap) -> String {
+    text_of(&heap.get_prop(id, "__regexp_pattern"))
+}
+
+/// The flags an instance was made with, as written.
+pub(crate) fn stored_flags(id: usize, heap: &Heap) -> String {
+    text_of(&heap.get_prop(id, "__regexp_flags"))
+}
+
+/// The `source` a RegExp instance reports: its pattern, escaped.
+pub(crate) fn source_of_pattern(pattern: &str) -> String {
+    escape_source(pattern)
+}
+
+/// The `flags` a RegExp instance reports: its flags in the spec's order.
+pub(crate) fn canonical_flags(stored: &str) -> String {
+    "dgimsuvy".chars().filter(|c| stored.contains(*c)).collect()
 }
 
 /// `RegExp(pattern, flags)` and `/pattern/flags`.
@@ -117,9 +115,9 @@ pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
             flags_arg.map(text_of).unwrap_or_default(),
         ),
     };
-    let regex = compiled(&pattern, &flags, ctx.heap)?;
+    compiled(&pattern, &flags, ctx.heap)?;
     let id = ctx.heap.alloc_regexp();
-    install(id, pattern, flags, &regex, ctx.heap);
+    install(id, pattern, flags, ctx.heap);
     Ok(Value::Object(id))
 }
 
@@ -136,8 +134,8 @@ pub fn recompile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
             args.get(2).filter(|v| !matches!(v, Value::Undefined)).map(text_of).unwrap_or_default(),
         ),
     };
-    let regex = compiled(&pattern, &flags, ctx.heap)?;
-    install(id, pattern, flags, &regex, ctx.heap);
+    compiled(&pattern, &flags, ctx.heap)?;
+    install(id, pattern, flags, ctx.heap);
     Ok(Value::Object(id))
 }
 
@@ -272,7 +270,7 @@ fn pattern_regex(pattern: &Value, extra_flags: &str, heap: &mut Heap) -> Result<
     };
     let regex = compiled(&source, extra_flags, heap)?;
     let id = heap.alloc_regexp();
-    install(id, source, extra_flags.to_string(), &regex, heap);
+    install(id, source, extra_flags.to_string(), heap);
     Ok((id, regex))
 }
 
@@ -486,7 +484,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     let Some(Value::Object(id)) = args.first() else {
         return Value::String("/(?:)/".to_string());
     };
-    let source = text_of(&heap.get_prop(*id, "source"));
-    let flags = text_of(&heap.get_prop(*id, "flags"));
-    Value::String(format!("/{source}/{flags}"))
+    let pattern = text_of(&heap.get_prop(*id, "__regexp_pattern"));
+    let stored = text_of(&heap.get_prop(*id, "__regexp_flags"));
+    Value::String(format!("/{}/{}", source_of_pattern(&pattern), canonical_flags(&stored)))
 }
