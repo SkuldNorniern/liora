@@ -125,10 +125,12 @@ fn reaction(kind: ReactionKind, handler: Value, capability: Option<usize>, heap:
 /// `then(onFulfilled, onRejected)` on promise `id`: a new derived promise.
 fn then_on(heap: &mut Heap, id: usize, on_fulfilled: Value, on_rejected: Value) -> Value {
     let derived = heap.alloc_promise(PromiseState::Pending);
+    let derived_value = Value::Promise(derived);
+    heap.inherit_exotic_prototype(&Value::Promise(id), &derived_value);
     let fulfilled = reaction(ReactionKind::Fulfill, on_fulfilled, Some(derived), heap);
     let rejected = reaction(ReactionKind::Reject, on_rejected, Some(derived), heap);
     heap.subscribe(id, fulfilled, rejected);
-    Value::Promise(derived)
+    derived_value
 }
 
 pub fn promise_then(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
