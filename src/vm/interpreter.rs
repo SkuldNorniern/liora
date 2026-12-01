@@ -3062,6 +3062,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         Value::Array(id) => {
                             state.getprop_cache.invalidate(*id, true, &key_str);
+                            state.getprop_cache.invalidate(*id, true, "length");
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
                         Value::Map(_) => {}
@@ -3181,7 +3182,11 @@ pub fn interpret_program_with_heap_and_entry(
                                 continue;
                             }
                         }
-                        Value::Array(id) => heap.set_array_prop(*id, &key_str, value.clone()),
+                        Value::Array(id) => {
+                            state.getprop_cache.invalidate(*id, true, &key_str);
+                            state.getprop_cache.invalidate(*id, true, "length");
+                            heap.set_array_prop(*id, &key_str, value.clone());
+                        }
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
@@ -3329,6 +3334,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         Value::Array(id) => {
                             state.getprop_cache.invalidate(*id, true, &key_str);
+                            state.getprop_cache.invalidate(*id, true, "length");
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
                         Value::Map(_) => {}
@@ -4632,6 +4638,15 @@ mod tests {
         } else {
             panic!("expected Return(3), got {:?}", result);
         }
+    }
+
+    #[test]
+    fn index_write_after_length_read_updates_length() {
+        let result = crate::driver::Driver::run(
+            "function main() { var a = ['x']; var n = a.length; a[1] = 'y'; a[a.length] = 'z'; return a.length * 10 + n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 31);
     }
 
     #[test]
