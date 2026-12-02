@@ -3321,8 +3321,13 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-in", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
             loop_stack_pop(ctx);
+            // Falling through the body reaches the increment; a body that
+            // always exits (a return, throw, or jump) leaves its own jump in
+            // place. The increment block is still filled: `continue` lands there.
             if !body_exits {
                 ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: next_id };
+            }
+            {
                 ctx.current_block = next_id as usize;
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                     id: index_slot,
@@ -3340,8 +3345,6 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     span: f.span,
                 });
                 ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
-            } else {
-                ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
             }
 
             if let Some(label) = ctx.current_loop_label.take() {

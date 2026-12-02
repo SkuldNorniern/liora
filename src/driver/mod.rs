@@ -752,6 +752,21 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn for_in_continue_from_a_finally_advances_the_loop() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var mycars = ['a', 'b', 'c'], x, n = 0, fin = 0;
+  for (x in mycars) { try { n += 1; throw 'e'; } finally { fin = 1; continue; } }
+  return n * 10 + fin;
+}"
+            )
+            .ok(),
+            Some(31)
+        );
+    }
+
+    #[test]
     fn object_keys_and_values_see_static_fields_and_string_units() {
         assert_eq!(
             Driver::run(
