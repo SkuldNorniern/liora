@@ -509,7 +509,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module> {
                         locals.extend(std::iter::repeat_n(ty, count as usize));
                     }
                     s.pos = body_end;
-                    Ok(Code { locals, body: body_start..body_end })
+                    Ok(Code { locals, body: b.pos()..body_end })
                 })?;
                 func_count_declared = Some(codes.len());
                 module.codes = codes;
@@ -609,7 +609,7 @@ mod tests {
         assert_eq!(module.exports, vec![Export { name: "add".into(), kind: ExportKind::Func, index: 0 }]);
         assert_eq!(module.codes.len(), 1);
         assert!(module.codes[0].locals.is_empty());
-        assert_eq!(&module.bytes[module.codes[0].body.clone()], &[0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b]);
+        assert_eq!(&module.bytes[module.codes[0].body.clone()], &[0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b]);
     }
 
     #[test]
