@@ -99,7 +99,8 @@ pub struct FuncEnv<'a> {
     pub module: &'a Module,
     /// The type index of every function, imports first.
     pub func_types: &'a [u32],
-    pub table_count: usize,
+    /// The element type of every table, imports first.
+    pub table_types: &'a [ValType],
     pub memory_count: usize,
     /// Type and mutability of every global, imports first.
     pub globals: &'a [(ValType, bool)],
@@ -587,7 +588,7 @@ impl<'a> Validator<'a> {
             0x11 => {
                 let type_index = self.u32()?;
                 let table = self.u32()?;
-                if table as usize >= self.env.table_count {
+                if table as usize >= self.env.table_types.len() {
                     return self.fail("unknown table");
                 }
                 let ty = match self.env.module.types.get(type_index as usize) {
@@ -664,13 +665,15 @@ impl<'a> Validator<'a> {
             }
             0x25 => {
                 let t = self.u32()?;
+                let elem = self.table_elem(t)?;
                 self.pop_val(ValType::I32)?;
                 self.ops.push(Op::TableGet(t));
-                self.push_val(ValType::FuncRef);
+                self.push_val(elem);
             }
             0x26 => {
                 let t = self.u32()?;
-                self.pop_val(ValType::FuncRef)?;
+                let elem = self.table_elem(t)?;
+                self.pop_val(elem)?;
                 self.pop_val(ValType::I32)?;
                 self.ops.push(Op::TableSet(t));
             }
@@ -772,6 +775,13 @@ impl<'a> Validator<'a> {
         }
     }
 
+    fn table_elem(&self, table: u32) -> Result<ValType> {
+        match self.env.table_types.get(table as usize) {
+            Some(&t) => Ok(t),
+            None => self.fail("unknown table"),
+        }
+    }
+
     fn require_memory(&self) -> Result<()> {
         if self.env.memory_count == 0 {
             return self.fail("unknown memory 0");
@@ -827,7 +837,7 @@ impl<'a> Validator<'a> {
             12 => {
                 let elem = self.u32()?;
                 let table = self.u32()?;
-                if elem as usize >= self.env.elem_count || table as usize >= self.env.table_count {
+                if elem as usize >= self.env.elem_count || table as usize >= self.env.table_types.len() {
                     return self.fail("unknown element or table");
                 }
                 self.pop_vals(&i32s)?;
@@ -843,7 +853,7 @@ impl<'a> Validator<'a> {
             14 => {
                 let dst = self.u32()?;
                 let src = self.u32()?;
-                if dst as usize >= self.env.table_count || src as usize >= self.env.table_count {
+                if dst as usize >= self.env.table_types.len() || src as usize >= self.env.table_types.len() {
                     return self.fail("unknown table");
                 }
                 self.pop_vals(&i32s)?;
@@ -851,8 +861,9 @@ impl<'a> Validator<'a> {
             }
             15 => {
                 let t = self.u32()?;
+                let elem = self.table_elem(t)?;
                 self.pop_val(ValType::I32)?;
-                self.pop_val(ValType::FuncRef)?;
+                self.pop_val(elem)?;
                 self.ops.push(Op::TableGrow(t));
                 self.push_val(ValType::I32);
             }
@@ -863,8 +874,9 @@ impl<'a> Validator<'a> {
             }
             17 => {
                 let t = self.u32()?;
+                let elem = self.table_elem(t)?;
                 self.pop_val(ValType::I32)?;
-                self.pop_val(ValType::FuncRef)?;
+                self.pop_val(elem)?;
                 self.pop_val(ValType::I32)?;
                 self.ops.push(Op::TableFill(t));
             }
@@ -941,12 +953,12 @@ mod tests {
             })
             .chain(m.globals.iter().map(|g| (g.ty.ty, g.ty.mutable)))
             .collect();
-        let table_count = m.tables.len() + m.imports.iter().filter(|i| matches!(i.desc, ImportDesc::Table(_))).count();
+        let table_types: Vec<ValType> = m.imports.iter().filter_map(|i| match i.desc { ImportDesc::Table(t) => Some(t.elem), _ => None }).chain(m.tables.iter().map(|t| t.elem)).collect();
         let memory_count = m.memories.len() + m.imports.iter().filter(|i| matches!(i.desc, ImportDesc::Memory(_))).count();
         let env = FuncEnv {
             module: m,
             func_types: &func_types,
-            table_count,
+            table_types: &table_types,
             memory_count,
             globals: &globals,
             elem_count: m.elems.len(),
