@@ -691,6 +691,61 @@ mod tests {
     }
 
     #[test]
+    fn webassembly_api_memory_table_global_and_errors() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                "var ADD = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+                 var LINK = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,2,9,1,3,101,110,118,1,102,0,0]);
+                 var BOOM = new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,8,1,4,98,111,111,109,0,0,10,5,1,3,0,0,11]);
+                 var mem = new WebAssembly.Memory({ initial: 1, maximum: 3 });
+                 var old = mem.buffer;
+                 var prev = mem.grow(1);
+                 console.log('memory', prev, old.byteLength, mem.buffer.byteLength);
+                 var t = new WebAssembly.Table({ element: 'anyfunc', initial: 2 });
+                 var before = t.length;
+                 var got = t.get(0);
+                 var grown = t.grow(1);
+                 t.set(1, null);
+                 console.log('table', before, got, grown, t.length);
+                 var g = new WebAssembly.Global({ value: 'i32', mutable: true }, 5);
+                 g.value = 7;
+                 var ig = new WebAssembly.Global({ value: 'i32' }, 1);
+                 var refused = false;
+                 try { ig.value = 2; } catch (e) { refused = e instanceof TypeError; }
+                 console.log('global', g.value, refused);
+                 WebAssembly.instantiate(ADD, {}).then(function (r) {
+                   console.log('instantiate', r.instance.exports.add(2, 3), r.module instanceof WebAssembly.Module);
+                 });
+                 var resp = { arrayBuffer: function () { return Promise.resolve(ADD.buffer); } };
+                 WebAssembly.instantiateStreaming(resp, {}).then(function (r) {
+                   console.log('streaming', r.instance.exports.add(4, 5));
+                 });
+                 console.log('classes', new WebAssembly.CompileError('x') instanceof Error, new WebAssembly.LinkError('x').name, new WebAssembly.RuntimeError('x').name);
+                 try { new WebAssembly.Module(new Uint8Array([0, 1, 2, 3])); } catch (e) { console.log('compile', e instanceof WebAssembly.CompileError); }
+                 try { new WebAssembly.Instance(new WebAssembly.Module(LINK), { env: { f: 1 } }); } catch (e) { console.log('link', e instanceof WebAssembly.LinkError); }
+                 try { new WebAssembly.Instance(new WebAssembly.Module(BOOM)).exports.boom(); } catch (e) { console.log('runtime', e instanceof WebAssembly.RuntimeError); }",
+            )
+            .expect("webassembly api");
+        assert_eq!(
+            host.0.borrow().as_slice(),
+            [
+                "memory 1 0 131072",
+                "table 2 null 2 3",
+                "global 7 true",
+                "classes true LinkError RuntimeError",
+                "compile true",
+                "link true",
+                "runtime true",
+                "instantiate 5 true",
+                "streaming 9",
+            ]
+        );
+    }
+
+    #[test]
     fn webassembly_api_compiles_and_runs_an_exported_function() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

@@ -5,7 +5,7 @@
   var N = liora_wasm;
 
   function tagOf(type) {
-    var tags = { i32: 0, i64: 1, f32: 2, f64: 3, funcref: 4, externref: 4 };
+    var tags = { i32: 0, i64: 1, f32: 2, f64: 3, funcref: 4, anyfunc: 4, externref: 4 };
     if (!(type in tags)) throw new TypeError("invalid value type " + type);
     return tags[type];
   }
