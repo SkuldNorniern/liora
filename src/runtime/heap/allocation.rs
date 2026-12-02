@@ -1,4 +1,4 @@
-use super::Heap;
+use super::{Heap, b};
 use crate::runtime::Value;
 use crate::runtime::builtins::internal;
 
@@ -60,7 +60,7 @@ impl Heap {
         self.alloc_object_with_prototype(None)
     }
 
-    pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>) -> usize {
+    pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>, strict: bool) -> usize {
         let prototype = match self.get_global("Object") {
             Value::Object(object_constructor_id) => {
                 match self.get_prop(object_constructor_id, "prototype") {
@@ -79,18 +79,26 @@ impl Heap {
             internal::ARGUMENTS_LENGTH_PROPERTY,
             Value::Int(args.len() as i32),
         );
-        if let Some(callee_value) = callee {
+        if strict {
+            // A strict function's `arguments.callee` throws on access.
+            let thrower = Value::Builtin(b("Arguments", "throwTypeError"));
+            self.define_js_accessor(arguments_object_id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
+        } else if let Some(callee_value) = callee {
             self.set_prop(
                 arguments_object_id,
                 internal::ARGUMENTS_CALLEE_PROPERTY,
                 callee_value,
             );
+            self.set_own_property_attrs(arguments_object_id, internal::ARGUMENTS_CALLEE_PROPERTY, super::property_map::attr::HIDDEN);
         }
         self.set_prop(
             arguments_object_id,
             internal::ARGUMENTS_OBJECT_MARKER,
             Value::Bool(true),
         );
+        // `arguments[Symbol.iterator]` is `Array.prototype.values`, own and not enumerable.
+        self.set_prop(arguments_object_id, "Symbol.iterator", Value::Builtin(b("Array", "values")));
+        self.set_own_property_attrs(arguments_object_id, "Symbol.iterator", super::property_map::attr::HIDDEN);
         arguments_object_id
     }
 

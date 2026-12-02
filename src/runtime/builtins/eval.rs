@@ -141,6 +141,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             init_entry,
             global_funcs: Vec::new(),
             shared_chunks: Default::default(),        };
+        ctx.heap.indirect_eval_this = !direct;
         match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
             Ok(Completion::Return(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
             Ok(Completion::Throw(v)) => Err(super::BuiltinError::Throw(v)),

@@ -716,6 +716,42 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn arguments_are_iterable_and_strict_callee_throws() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var n = 0;
+  function f() { if (typeof arguments[Symbol.iterator] === 'function') n += 1; return [...arguments].length; }
+  n += f(1, 2, 3) * 10;
+  function s() { 'use strict'; try { arguments.callee; return 0; } catch (e) { return 100; } }
+  n += s();
+  function g() { var t = 0; for (var v of arguments) t += v; return t; }
+  n += g(4, 5) * 1000;
+  return n;
+}"
+            )
+            .ok(),
+            // n += f() * 10 keeps the old n (0): 30; then 100; then 9000 (the +1 is overwritten).
+            Some(9130)
+        );
+    }
+
+    #[test]
+    fn indirect_eval_this_is_the_global_object_even_when_strict() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var a = (0, eval)(\"'use strict'; this === globalThis\");
+  var b = (0, eval)('this === globalThis');
+  return (a ? 1 : 0) + (b ? 10 : 0);
+}"
+            )
+            .ok(),
+            Some(11)
+        );
+    }
+
+    #[test]
     fn object_keys_and_values_see_static_fields_and_string_units() {
         assert_eq!(
             Driver::run(

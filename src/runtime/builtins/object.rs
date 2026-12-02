@@ -741,3 +741,17 @@ pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Res
     }
     Ok(Value::Object(id))
 }
+
+/// `%ThrowTypeError%`: the getter and setter of `callee` on strict
+/// `arguments` objects.
+pub fn throw_type_error(
+    _args: &[Value],
+    ctx: &mut super::BuiltinContext,
+) -> Result<Value, super::BuiltinError> {
+    Err(super::BuiltinError::Throw(super::error::type_error(
+        &[Value::String(
+            "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them".to_string(),
+        )],
+        ctx.heap,
+    )))
+}

@@ -99,6 +99,8 @@ pub struct Heap {
     pub(crate) last_throw_script: Option<usize>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
+    /// The next program entry is an indirect eval: its `this` is the global object.
+    pub(crate) indirect_eval_this: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
     /// receiver must not be nullish.
     method_builtins: std::collections::HashSet<u16>,
@@ -172,6 +174,7 @@ impl Default for Heap {
             last_interrupt: None,
             last_throw_script: None,
             direct_eval: false,
+            indirect_eval_this: false,
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),
             array_prototype_id: None,

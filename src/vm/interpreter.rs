@@ -1142,6 +1142,12 @@ pub fn interpret_program_with_heap_and_entry(
         }
     }
     heap.static_function_lengths = program.chunks.iter().map(|chunk| chunk.length).collect();
+    // An indirect eval runs its code with `this` as the global object, even when strict.
+    let entry_this = if std::mem::take(&mut heap.indirect_eval_this) {
+        Value::Object(heap.global_object())
+    } else {
+        Value::Undefined
+    };
     let mut state = RunState {
         stack,
         frames: vec![Frame {
@@ -1151,7 +1157,7 @@ pub fn interpret_program_with_heap_and_entry(
             pc: 0,
             stack_base: 0,
             num_locals,
-            this_value: Value::Undefined,
+            this_value: entry_this,
             rethrow_after_finally: false,
             new_object: None,
             dynamic_function_id: None,

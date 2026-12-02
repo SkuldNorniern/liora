@@ -635,6 +635,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     // Object 0..7
     BuiltinDef {
+        category: "Arguments",
+        name: "throwTypeError",
+        entry: BuiltinEntry::Throwing(object::throw_type_error),
+    },
+    BuiltinDef {
         category: "Object",
         name: "create",
         entry: BuiltinEntry::Throwing(object::create_checked),

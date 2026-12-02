@@ -685,6 +685,17 @@ pub fn to_locale_string(args: &[Value], heap: &mut Heap) -> Value {
 pub fn values(args: &[Value], heap: &mut Heap) -> Value {
     let receiver = match args.first() {
         Some(Value::Array(id)) => *id,
+        // An array-like (such as `arguments`): iterate a copy of its elements.
+        Some(Value::Object(object_id)) => {
+            let length = crate::runtime::builtins::to_number(&heap.get_prop(*object_id, "length"));
+            let length = if length.is_finite() && length > 0.0 { length as usize } else { 0 };
+            let copy = heap.alloc_array();
+            for index in 0..length {
+                let element = heap.get_prop(*object_id, &index.to_string());
+                heap.array_push(copy, element);
+            }
+            copy
+        }
         _ => return Value::Undefined,
     };
     let iterator_instance_prototype = match heap.get_global("Iterator") {
