@@ -5121,7 +5121,7 @@ fn compile_identifier_default(
     } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&e.name) {
         // An enclosing function's binding wins over the built-in names list.
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
-            compile_load_local_with_global_fallback(slot, &e.name, e.span, ctx);
+            compile_load_captured(slot, e.span, ctx);
         } else {
             return Err(LowerError::Unsupported(
                 format!("undefined variable '{}'", e.name),
@@ -5141,7 +5141,7 @@ fn compile_identifier_default(
             .outer_binding_names.contains(&e.name)
     {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
-            compile_load_local_with_global_fallback(slot, &e.name, e.span, ctx);
+            compile_load_captured(slot, e.span, ctx);
         } else {
             return Err(LowerError::Unsupported(
                 format!("undefined variable '{}'", e.name),
@@ -5167,93 +5167,11 @@ fn compile_identifier_default(
     Ok(())
 }
 
-fn compile_load_local_with_global_fallback(
-    slot: u32,
-    name: &str,
-    span: Span,
-    ctx: &mut LowerCtx<'_>,
-) {
-    let result_slot = alloc_slot(ctx);
-    let cond_slot = alloc_slot(ctx);
+/// Loads a binding captured from an enclosing function. An enclosing
+/// function's binding always wins over a global of the same name, even when
+/// its value is `undefined`: the captured slot is the binding.
+fn compile_load_captured(slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
     op(ctx, HirOp::LoadLocal { id: slot, span });
-    op(
-        ctx,
-        HirOp::StoreLocal {
-            id: result_slot,
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::LoadLocal {
-            id: result_slot,
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Undefined,
-            span,
-        },
-    );
-    op(ctx, HirOp::StrictEq { span });
-    op(
-        ctx,
-        HirOp::StoreLocal {
-            id: cond_slot,
-            span,
-        },
-    );
-
-    let fallback_block = new_block(ctx, span);
-    let merge_block = new_block(ctx, span);
-    set_term(
-        ctx,
-        HirTerminator::Branch {
-            cond: cond_slot,
-            then_block: fallback_block,
-            else_block: merge_block,
-        },
-    );
-
-    ctx.current_block = fallback_block as usize;
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Global("globalThis".to_string()),
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::GetProp {
-            key: name.to_string(),
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::StoreLocal {
-            id: result_slot,
-            span,
-        },
-    );
-    set_term(
-        ctx,
-        HirTerminator::Jump {
-            target: merge_block,
-        },
-    );
-
-    ctx.current_block = merge_block as usize;
-    op(
-        ctx,
-        HirOp::LoadLocal {
-            id: result_slot,
-            span,
-        },
-    );
 }
 
 fn compile_load_global_identifier(
@@ -5378,7 +5296,7 @@ fn compile_identifier_without_capture_alloc(
             .iter()
             .any(|captured| captured == &e.name)
         {
-            compile_load_local_with_global_fallback(slot, &e.name, e.span, ctx);
+            compile_load_captured(slot, e.span, ctx);
         } else {
             op(
                 ctx,

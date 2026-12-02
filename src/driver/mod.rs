@@ -654,6 +654,27 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn captured_bindings_win_over_same_named_globals() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  globalThis.document = {};
+  globalThis.window = {};
+  var r = 0;
+  (function () { var document; (function () { function b() { return typeof document; } if (b() === 'undefined') r += 1; })(); })();
+  (function () { var document; (function () { (function () { if (document === undefined) r += 10; })(); })(); })();
+  (function () { let window; (function () { if (typeof window === 'undefined') r += 100; })(); })();
+  (function (document) { (function () { if (typeof document === 'undefined') r += 1000; })(); })(undefined);
+  (function () { var document = 5; (function () { if (typeof document === 'number') r += 10000; })(); })();
+  return r;
+}"
+            )
+            .ok(),
+            Some(11111)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(
