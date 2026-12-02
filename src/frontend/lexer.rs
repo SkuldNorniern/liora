@@ -38,7 +38,7 @@ impl Lexer<'_> {
 
     fn peek(&self) -> Option<char> {
         self.source
-            .get(self.position.byte_offset + 1..)
+            .get(self.position.byte_offset as usize + 1..)
             .and_then(|s| s.chars().next())
     }
 
@@ -47,7 +47,7 @@ impl Lexer<'_> {
             self.position.advance(ch);
             self.current_char = self
                 .source
-                .get(self.position.byte_offset..)
+                .get(self.position.byte_offset as usize..)
                 .and_then(|s| s.chars().next());
         }
     }
@@ -63,7 +63,7 @@ impl Lexer<'_> {
     }
 
     fn scan_html_open_comment(&mut self) -> bool {
-        if !html_comments::starts_html_open_comment(&self.source, self.position.byte_offset) {
+        if !html_comments::starts_html_open_comment(&self.source, self.position.byte_offset as usize) {
             return false;
         }
 
@@ -82,11 +82,11 @@ impl Lexer<'_> {
     }
 
     fn scan_html_close_comment(&mut self) -> bool {
-        if !html_comments::starts_html_close_comment(&self.source, self.position.byte_offset) {
+        if !html_comments::starts_html_close_comment(&self.source, self.position.byte_offset as usize) {
             return false;
         }
 
-        if !html_comments::html_close_comment_allowed(&self.source, self.position.byte_offset) {
+        if !html_comments::html_close_comment_allowed(&self.source, self.position.byte_offset as usize) {
             return false;
         }
 
@@ -129,7 +129,7 @@ impl Lexer<'_> {
     }
 
     fn consume_identifier_escape(&mut self) -> Option<char> {
-        let tail = self.source.get(self.position.byte_offset..)?;
+        let tail = self.source.get(self.position.byte_offset as usize..)?;
         let bytes = tail.as_bytes();
         if bytes.len() < 2 || bytes[0] != b'\\' || bytes[1] != b'u' {
             return None;
@@ -166,7 +166,7 @@ impl Lexer<'_> {
 
     fn scan_identifier(&mut self) -> Token {
         let start_pos = self.position;
-        let start_byte = self.position.byte_offset;
+        let start_byte = self.position.byte_offset as usize;
         // The identifier's text is the source itself unless an escape decodes:
         // only then is it built as an owned string.
         let mut owned: Option<String> = None;
@@ -174,7 +174,7 @@ impl Lexer<'_> {
 
         while let Some(ch) = self.current_char {
             if ch == '\\' {
-                let before = self.position.byte_offset;
+                let before = self.position.byte_offset as usize;
                 if let Some(decoded) = self.consume_identifier_escape() {
                     let text = owned.get_or_insert_with(|| self.source[start_byte..before].to_string());
                     text.push(decoded);
@@ -193,7 +193,7 @@ impl Lexer<'_> {
             }
         }
 
-        let end_byte = self.position.byte_offset;
+        let end_byte = self.position.byte_offset as usize;
         if end_byte == start_byte && !had_escape {
             // A backslash that starts no valid escape is an error; consume it so
             // scanning moves on instead of re-reading the same position forever.
@@ -611,7 +611,7 @@ impl Lexer<'_> {
     pub(crate) fn regex_at(source: Rc<str>, start: Position) -> (Token, Self) {
         let mut lexer = Self::from_shared(source);
         lexer.position = start;
-        lexer.current_char = lexer.source[start.byte_offset..].chars().next();
+        lexer.current_char = lexer.source[start.byte_offset as usize..].chars().next();
         let first = lexer.scan_regex_literal();
         lexer.prev_token_type = Some(first.token_type.clone());
         (first, lexer)
@@ -789,7 +789,7 @@ impl Lexer<'_> {
                 if self.peek() == Some('.')
                     && self
                         .source
-                        .get(self.position.byte_offset + 2..)
+                        .get(self.position.byte_offset as usize + 2..)
                         .and_then(|s| s.chars().next())
                         == Some('.')
                 {
@@ -812,8 +812,8 @@ impl Lexer<'_> {
                     )
                 }
             }
-            '?' if self.source.as_bytes().get(self.position.byte_offset + 1) == Some(&b'.')
-                && self.source.as_bytes().get(self.position.byte_offset + 2).is_some_and(u8::is_ascii_digit) => {
+            '?' if self.source.as_bytes().get(self.position.byte_offset as usize + 1) == Some(&b'.')
+                && self.source.as_bytes().get(self.position.byte_offset as usize + 2).is_some_and(u8::is_ascii_digit) => {
                 // ?. followed by a digit is a conditional and decimal literal.
                 self.advance();
                 Token::new(TokenType::Question, "?", Span::from_text(start_pos, "?"))
@@ -840,11 +840,11 @@ impl Lexer<'_> {
             '/' => {
                 if let Some((token_type, length)) = self
                     .keywords_trie
-                    .find_longest_match(&self.source, self.position.byte_offset)
+                    .find_longest_match(&self.source, self.position.byte_offset as usize)
                 {
                     if matches!(token_type, TokenType::DivideAssign) {
                         let lexeme = self.source
-                            [self.position.byte_offset..self.position.byte_offset + length]
+                            [self.position.byte_offset as usize..self.position.byte_offset as usize + length]
                             .to_string();
                         let mut end_pos = start_pos;
                         end_pos.advance_by(&lexeme);
@@ -879,10 +879,10 @@ impl Lexer<'_> {
             _ => {
                 if let Some((token_type, length)) = self
                     .keywords_trie
-                    .find_longest_match(&self.source, self.position.byte_offset)
+                    .find_longest_match(&self.source, self.position.byte_offset as usize)
                 {
                     let lexeme = self.source
-                        [self.position.byte_offset..self.position.byte_offset + length]
+                        [self.position.byte_offset as usize..self.position.byte_offset as usize + length]
                         .to_string();
                     let mut end_pos = start_pos;
                     end_pos.advance_by(&lexeme);

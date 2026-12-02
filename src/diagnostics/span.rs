@@ -1,13 +1,13 @@
 /// Source position and span tracking for error reporting and debugging
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Position {
-    pub line: usize,
-    pub column: usize,
-    pub byte_offset: usize,
+    pub line: u32,
+    pub column: u32,
+    pub byte_offset: u32,
 }
 
 impl Position {
-    pub fn new(line: usize, column: usize, byte_offset: usize) -> Self {
+    pub fn new(line: u32, column: u32, byte_offset: u32) -> Self {
         Self {
             line,
             column,
@@ -24,9 +24,9 @@ impl Position {
             self.line += 1;
             self.column = 1;
         } else {
-            self.column += ch.len_utf16();
+            self.column += ch.len_utf16() as u32;
         }
-        self.byte_offset += ch.len_utf8();
+        self.byte_offset += ch.len_utf8() as u32;
     }
 
     pub fn advance_by(&mut self, text: &str) {
@@ -64,7 +64,7 @@ impl Span {
     }
 
     pub fn length(&self) -> usize {
-        self.end.byte_offset.saturating_sub(self.start.byte_offset)
+        (self.end.byte_offset.saturating_sub(self.start.byte_offset)) as usize
     }
 
     pub fn is_point(&self) -> bool {
@@ -76,7 +76,7 @@ impl Span {
     }
 
     pub fn contains_byte_offset(&self, byte_offset: usize) -> bool {
-        self.start.byte_offset <= byte_offset && byte_offset <= self.end.byte_offset
+        self.start.byte_offset as usize <= byte_offset && byte_offset <= self.end.byte_offset as usize
     }
 
     pub fn merge(self, other: Span) -> Span {

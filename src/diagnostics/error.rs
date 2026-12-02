@@ -181,7 +181,7 @@ impl Diagnostic {
     fn extract_snippet(&self, source: &str, span: Span) -> Option<String> {
         const CONTEXT_WINDOW_LINES: usize = 2;
 
-        if span.start.line == 0 || span.end.line == 0 {
+        if (span.start.line as usize) == 0 || (span.end.line as usize) == 0 {
             return None;
         }
 
@@ -191,8 +191,8 @@ impl Diagnostic {
         }
 
         let total_lines = lines.len();
-        let start_line = span.start.line.min(total_lines);
-        let end_line = span.end.line.max(start_line).min(total_lines);
+        let start_line = (span.start.line as usize).min(total_lines);
+        let end_line = (span.end.line as usize).max(start_line).min(total_lines);
         let first_line = start_line.saturating_sub(CONTEXT_WINDOW_LINES).max(1);
         let last_line = (end_line + CONTEXT_WINDOW_LINES).min(total_lines);
         let gutter_width = last_line.to_string().len();
@@ -201,7 +201,7 @@ impl Diagnostic {
         let red_style = Style::builder().foreground(Color::Red).bold().build();
 
         let mut out = String::new();
-        let loc_line = format!("  --> {}:{}\n", span.start.line, span.start.column);
+        let loc_line = format!("  --> {}:{}\n", (span.start.line as usize), (span.start.column as usize));
         out.push_str(&loc_line.style(cyan_style).to_string());
         out.push_str(&format!("  {} |\n", " ".repeat(gutter_width)));
 
@@ -239,14 +239,14 @@ impl Diagnostic {
         let line_len = line.chars().count();
 
         let mut start_col = if line_number == start_line {
-            span.start.column.saturating_sub(1)
+            (span.start.column as usize).saturating_sub(1)
         } else {
             0
         }
         .min(line_len);
 
         let mut end_col = if line_number == end_line {
-            span.end.column.saturating_sub(1)
+            (span.end.column as usize).saturating_sub(1)
         } else {
             line_len
         }
