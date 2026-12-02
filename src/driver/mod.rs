@@ -565,6 +565,25 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn finally_runs_when_an_exception_leaves_a_loop() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var out = '';
+  function inner() { throw 1; }
+  try { try { inner(); } finally { out += 'a'; } } catch (e) { out += 'b'; }
+  try { try { for (var i = 0; i < 3; i++) { if (i === 1) inner(); } } finally { out += 'c'; } } catch (e) { out += 'd'; }
+  try { try { while (true) { inner(); } } finally { out += 'e'; } } catch (e) { out += 'f'; }
+  try { try { for (var j of [1, 2]) { inner(); } } finally { out += 'g'; } } catch (e) { out += 'h'; }
+  return out.length * 1000 + out.charCodeAt(0) * 10 + (out.indexOf('a') === 0 ? 1 : 0);
+}"
+            )
+            .ok(),
+            Some(8971)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(

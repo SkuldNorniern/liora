@@ -2436,6 +2436,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let catch_body = t.catch_body.as_ref().expect("catch body");
                 let finally_body = t.finally_body.as_ref().expect("finally body");
 
+                // Each handler block is created after the code it guards, so a
+                // region covers exactly its guarded blocks in code order.
+                ctx.current_block = try_entry_id as usize;
+                let try_exits = compile_statement(&t.body, ctx)?;
+                let try_end_block = ctx.current_block;
+
                 let catch_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
                     id: catch_id,
@@ -2448,6 +2454,10 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     catch_slot: exception_slot,
                     is_finally: false,
                 });
+
+                ctx.current_block = catch_id as usize;
+                let catch_exits = compile_catch_body(catch_body, t.catch_param.as_deref(), exception_slot, ctx)?;
+                let catch_end_block = ctx.current_block;
 
                 let finally_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
@@ -2462,22 +2472,18 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     is_finally: true,
                 });
 
-                ctx.current_block = try_entry_id as usize;
-                let try_exits = compile_statement(&t.body, ctx)?;
+                // Normal ends of the try and the catch run the finally block.
                 if !try_exits {
-                    ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
                 } else {
-                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                    ctx.current_block = try_end_block;
+                    ctx.blocks[try_end_block].terminator = terminator_for_exit(ctx);
                 }
-
-                ctx.current_block = catch_id as usize;
-                let catch_exits = compile_catch_body(catch_body, t.catch_param.as_deref(), exception_slot, ctx)?;
                 if !catch_exits {
-                    ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[catch_end_block].terminator = HirTerminator::Jump { target: finally_id };
                 } else {
-                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                    ctx.current_block = catch_end_block;
+                    ctx.blocks[catch_end_block].terminator = terminator_for_exit(ctx);
                 }
 
                 ctx.current_block = finally_id as usize;
@@ -2534,6 +2540,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 try_exits && catch_exits
             } else {
                 let finally_body = t.finally_body.as_ref().expect("finally body");
+                // The body is lowered before its finally block exists, so the
+                // region covers exactly the body's blocks in code order.
+                ctx.current_block = try_entry_id as usize;
+                let try_exits = compile_statement(&t.body, ctx)?;
+                let try_end_block = ctx.current_block;
+
                 let finally_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
                     id: finally_id,
@@ -2547,14 +2559,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     is_finally: true,
                 });
 
-                ctx.current_block = try_entry_id as usize;
-                let try_exits = compile_statement(&t.body, ctx)?;
                 if !try_exits {
                     // Normal completion runs the finally block too.
-                    ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
                 } else {
-                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                    ctx.current_block = try_end_block;
+                    ctx.blocks[try_end_block].terminator = terminator_for_exit(ctx);
                 }
 
                 ctx.current_block = finally_id as usize;
