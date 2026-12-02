@@ -4391,6 +4391,14 @@ mod tests {
     }
 
     #[test]
+    fn invalid_identifier_escape_is_a_parse_error_not_a_loop() {
+        for source in [r"var \u{00_76} = 1;", r"var a\u{_};", r"var \u{110000} = 1;"] {
+            let mut parser = Parser::new(source);
+            assert!(parser.parse().is_err(), "{source}");
+        }
+    }
+
+    #[test]
     fn optional_call_parses_and_calls_only_when_present() {
         for source in [
             "d?.(1);",

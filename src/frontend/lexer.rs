@@ -185,6 +185,17 @@ impl Lexer<'_> {
             }
         }
 
+        if lexeme.is_empty() && !had_escape {
+            // A backslash that starts no valid escape is an error; consume it so
+            // scanning moves on instead of re-reading the same position forever.
+            let bad = self.current_char.unwrap_or('\\');
+            self.advance();
+            return Token::new(
+                TokenType::Error(format!("Unexpected character: {}", bad)),
+                bad.to_string(),
+                Span::from_text(start_pos, &bad.to_string()),
+            );
+        }
         let span = Span::from_text(start_pos, &lexeme);
         let token_type = if !had_escape && self.keywords_trie.is_keyword(&lexeme) {
             match lexeme.as_str() {
