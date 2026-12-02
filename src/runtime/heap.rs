@@ -127,6 +127,8 @@ pub struct Heap {
     /// Promise jobs waiting for the next microtask checkpoint.
     pub(crate) jobs: std::collections::VecDeque<crate::runtime::Job>,
     pub(crate) rejection_events: Vec<crate::runtime::RejectionEvent>,
+    /// WebAssembly instances, memories, tables, and globals of this realm.
+    pub(crate) wasm: crate::wasm::exec::Store,
     eval_scope_bindings: Vec<(String, Value)>,
     eval_outer_chunks: Vec<BytecodeChunk>,
 }
@@ -186,6 +188,7 @@ impl Default for Heap {
             promises: Vec::new(),
             jobs: std::collections::VecDeque::new(),
             rejection_events: Vec::new(),
+            wasm: Default::default(),
             eval_scope_bindings: Vec::new(),
             eval_outer_chunks: Vec::new(),
         };

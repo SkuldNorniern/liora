@@ -33,6 +33,7 @@ mod object;
 pub(crate) mod promise;
 mod proxy;
 mod weakref;
+pub mod wasm_native;
 mod reflect;
 mod set_methods;
 mod regex_engine;
@@ -1668,6 +1669,106 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "$262",
         name: "detachArrayBuffer",
         entry: BuiltinEntry::Throwing(dollar262::detach_array_buffer),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "compile",
+        entry: BuiltinEntry::Throwing(wasm_native::compile),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "moduleInfo",
+        entry: BuiltinEntry::Throwing(wasm_native::module_info),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "instantiate",
+        entry: BuiltinEntry::Throwing(wasm_native::instantiate),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "exports",
+        entry: BuiltinEntry::Throwing(wasm_native::exports),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "funcType",
+        entry: BuiltinEntry::Throwing(wasm_native::func_type),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "hostFunction",
+        entry: BuiltinEntry::Throwing(wasm_native::host_function),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "start",
+        entry: BuiltinEntry::Throwing(wasm_native::start),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "run",
+        entry: BuiltinEntry::Throwing(wasm_native::run),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "resume",
+        entry: BuiltinEntry::Throwing(wasm_native::resume),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "memoryNew",
+        entry: BuiltinEntry::Throwing(wasm_native::memory_new),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "memoryBuffer",
+        entry: BuiltinEntry::Throwing(wasm_native::memory_buffer),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "memoryGrow",
+        entry: BuiltinEntry::Throwing(wasm_native::memory_grow),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "tableNew",
+        entry: BuiltinEntry::Throwing(wasm_native::table_new),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "tableLength",
+        entry: BuiltinEntry::Throwing(wasm_native::table_length),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "tableGet",
+        entry: BuiltinEntry::Throwing(wasm_native::table_get),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "tableSet",
+        entry: BuiltinEntry::Throwing(wasm_native::table_set),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "tableGrow",
+        entry: BuiltinEntry::Throwing(wasm_native::table_grow),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "globalNew",
+        entry: BuiltinEntry::Throwing(wasm_native::global_new),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "globalGet",
+        entry: BuiltinEntry::Throwing(wasm_native::global_get),
+    },
+    BuiltinDef {
+        category: "WasmNative",
+        name: "globalSet",
+        entry: BuiltinEntry::Throwing(wasm_native::global_set),
     },
     BuiltinDef {
         category: "Global",
