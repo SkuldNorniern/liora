@@ -169,6 +169,7 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
             is_async,
             inferred_name: false,
             is_arrow: false,
+            contains_arrow: false,
         },
         is_async,
     ))
