@@ -1040,6 +1040,34 @@ fn loop_stack_pop(ctx: &mut LowerCtx<'_>) {
     ctx.construct_exits.pop();
 }
 
+
+/// The entries into a `finally` block, and the local that records whether
+/// the block was entered by an exception: `(normal, exception, pending)`.
+/// Each `try` has its own local, so a nested `finally` cannot change it.
+fn finally_entries(ctx: &mut LowerCtx<'_>, span: Span) -> (HirBlockId, HirBlockId, u32) {
+    let pending = alloc_slot(ctx);
+    let normal = new_block(ctx, span);
+    ctx.blocks[normal as usize].ops.push(HirOp::LoadConst { value: HirConst::Bool(false), span });
+    ctx.blocks[normal as usize].ops.push(HirOp::StoreLocal { id: pending, span });
+    let exception = new_block(ctx, span);
+    ctx.blocks[exception as usize].ops.push(HirOp::LoadConst { value: HirConst::Bool(true), span });
+    ctx.blocks[exception as usize].ops.push(HirOp::StoreLocal { id: pending, span });
+    (normal, exception, pending)
+}
+
+/// Points the entries of a `finally` at its block (made after them).
+fn point_entries_at(ctx: &mut LowerCtx<'_>, normal: HirBlockId, exception: HirBlockId, finally_id: HirBlockId) {
+    ctx.blocks[normal as usize].terminator = HirTerminator::Jump { target: finally_id };
+    ctx.blocks[exception as usize].terminator = HirTerminator::Jump { target: finally_id };
+}
+
+/// The block that rethrows the exception a `finally` was entered with.
+fn finally_rethrow_block(ctx: &mut LowerCtx<'_>, exception_slot: u32, span: Span) -> HirBlockId {
+    let block = new_block(ctx, span);
+    ctx.blocks[block as usize].ops.push(HirOp::LoadLocal { id: exception_slot, span });
+    ctx.blocks[block as usize].terminator = HirTerminator::Throw { span };
+    block
+}
 /// The slot a return that leaves a `finally` keeps its value in.
 fn finally_return_slot(ctx: &mut LowerCtx<'_>) -> u32 {
     if let Some(slot) = ctx.return_slot {
@@ -2613,39 +2641,41 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let frame = ctx.finally_frames.pop().expect("the try's finally frame");
                 let catch_end_block = ctx.current_block;
 
+                let (normal_entry, exception_entry, pending) = finally_entries(ctx, t.span);
                 let finally_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
                     id: finally_id,
                     ops: Vec::new(),
                     terminator: HirTerminator::Jump { target: 0 },
                 });
+                point_entries_at(ctx, normal_entry, exception_entry, finally_id);
                 ctx.exception_regions.push(ExceptionRegion {
                     try_entry_block: catch_id,
-                    handler_block: finally_id,
+                    handler_block: exception_entry,
                     catch_slot: exception_slot,
                     is_finally: true,
                 });
 
                 // Normal ends of the try and the catch run the finally block.
                 if !try_exits {
-                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: normal_entry };
                 }
                 if !catch_exits {
-                    ctx.blocks[catch_end_block].terminator = HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[catch_end_block].terminator = HirTerminator::Jump { target: normal_entry };
                 }
 
                 ctx.current_block = finally_id as usize;
                 let finally_exits = compile_statement(finally_body, ctx)?;
                 let finally_end = ctx.current_block;
-                let next = dispatch_finally_exits(ctx, frame, finally_id, after_id, t.span);
+                let next = dispatch_finally_exits(ctx, frame, normal_entry, after_id, t.span);
                 ctx.current_block = finally_end;
                 if !finally_exits {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Rethrow {
-                        slot: exception_slot,
-                        span: t.span,
-                    });
-                    ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: next };
+                    let rethrow = finally_rethrow_block(ctx, exception_slot, t.span);
+                    ctx.blocks[ctx.current_block].terminator = HirTerminator::Branch {
+                        cond: pending,
+                        then_block: rethrow,
+                        else_block: next,
+                    };
                 }
 
                 // Code after the statement runs unless finally always
@@ -2694,36 +2724,38 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let try_end_block = ctx.current_block;
                 let frame = ctx.finally_frames.pop().expect("the try's finally frame");
 
+                let (normal_entry, exception_entry, pending) = finally_entries(ctx, t.span);
                 let finally_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
                     id: finally_id,
                     ops: Vec::new(),
                     terminator: HirTerminator::Jump { target: 0 },
                 });
+                point_entries_at(ctx, normal_entry, exception_entry, finally_id);
                 ctx.exception_regions.push(ExceptionRegion {
                     try_entry_block: try_entry_id,
-                    handler_block: finally_id,
+                    handler_block: exception_entry,
                     catch_slot: exception_slot,
                     is_finally: true,
                 });
 
                 if !try_exits {
                     // Normal completion runs the finally block too.
-                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
+                    ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: normal_entry };
                 }
 
                 ctx.current_block = finally_id as usize;
                 let finally_exits = compile_statement(finally_body, ctx)?;
                 let finally_end = ctx.current_block;
-                let next = dispatch_finally_exits(ctx, frame, finally_id, after_id, t.span);
+                let next = dispatch_finally_exits(ctx, frame, normal_entry, after_id, t.span);
                 ctx.current_block = finally_end;
                 if !finally_exits {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Rethrow {
-                        slot: exception_slot,
-                        span: t.span,
-                    });
-                    ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: next };
+                    let rethrow = finally_rethrow_block(ctx, exception_slot, t.span);
+                    ctx.blocks[ctx.current_block].terminator = HirTerminator::Branch {
+                        cond: pending,
+                        then_block: rethrow,
+                        else_block: next,
+                    };
                 }
 
                 try_exits || finally_exits

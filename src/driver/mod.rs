@@ -697,6 +697,25 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn finally_keeps_each_try_own_pending_exception() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var n = 0;
+  function a() { try { try { throw 5; } finally { n += 1; } } catch (e) { return e; } }
+  function b() { for (;;) { try { throw 1; } finally { break; } } try { n += 10; } finally { n += 100; } return 0; }
+  function c() { try { try { return 1; } finally { throw 2; } } catch (e) { return e + 20; } }
+  var x = a() + b() + c();
+  return x + n;
+}"
+            )
+            .ok(),
+            // a: 5 (n += 1); b: 0 (n += 110); c: 22. x = 27; n = 111.
+            Some(138)
+        );
+    }
+
+    #[test]
     fn object_keys_and_values_see_static_fields_and_string_units() {
         assert_eq!(
             Driver::run(
