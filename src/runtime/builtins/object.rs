@@ -38,6 +38,15 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
             .enumerate()
             .map(|(index, unit)| (index.to_string(), Value::String(String::from_utf16_lossy(&[unit]))))
             .collect(),
+        // A function's own enumerable properties (`length` and `name` are not).
+        Value::Function(index) => heap
+            .function_object(false, *index)
+            .map(|id| own_enumerable_entries(heap, &Value::Object(id)))
+            .unwrap_or_default(),
+        Value::DynamicFunction(index) => heap
+            .function_object(true, *index)
+            .map(|id| own_enumerable_entries(heap, &Value::Object(id)))
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -168,7 +177,7 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn values(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
-    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_))) = args.first() {
+    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_) | Value::Function(_) | Value::DynamicFunction(_))) = args.first() {
         for (_, v) in own_enumerable_entries(heap, value) {
             heap.array_push(arr_id, v);
         }
@@ -178,7 +187,7 @@ pub fn values(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn entries(args: &[Value], heap: &mut Heap) -> Value {
     let outer_id = heap.alloc_array();
-    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_))) = args.first() {
+    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_) | Value::Function(_) | Value::DynamicFunction(_))) = args.first() {
         for (k, v) in own_enumerable_entries(heap, value) {
             let pair_id = heap.alloc_array();
             heap.array_push(pair_id, Value::String(k));
@@ -395,7 +404,12 @@ pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
         _ => None,
     };
     if let Some(id) = holder.as_ref() {
+        // With names after the target, only those keys are hidden.
+        let named: Option<Vec<String>> = (args.len() > 1).then(|| args[1..].iter().map(|v| v.to_string()).collect());
         for key in heap.object_keys(*id) {
+            if named.as_ref().is_some_and(|names| !names.contains(&key)) {
+                continue;
+            }
             if heap.own_js_accessor(*id, &key).is_none() {
                 heap.set_own_property_attrs(*id, &key, attr::HIDDEN);
             }

@@ -697,6 +697,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn object_keys_and_values_see_static_fields_and_string_units() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class K { static s = 1; static m() {} static t = 2; }
+  var n = Object.keys(K).length + Object.values(K)[1];
+  n += Object.keys('ab').length * 10 + (Object.values('ab')[1] === 'b' ? 100 : 0);
+  return n;
+}"
+            )
+            .ok(),
+            Some(124)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(

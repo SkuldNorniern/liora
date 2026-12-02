@@ -4216,11 +4216,26 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     }
 
     // Class methods (static ones too) and `constructor` are not enumerable.
-    for slot in [proto_slot, ctor_slot] {
-        op(ctx, HirOp::LoadLocal { id: slot, span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
-        op(ctx, HirOp::Pop { span });
+    // A class's static fields stay enumerable, so only its static methods are named.
+    op(ctx, HirOp::LoadLocal { id: proto_slot, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
+    op(ctx, HirOp::Pop { span });
+    let mut static_methods: Vec<String> = vec!["prototype".to_string()];
+    static_methods.extend(ce
+        .body
+        .members
+        .iter()
+        .filter_map(|m| match (&m.key, &m.kind) {
+            (ClassMemberKey::Ident(name), ClassMemberKind::Method(_)) if m.is_static => Some(name.clone()),
+            _ => None,
+        })
+        .collect::<Vec<String>>());
+    op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
+    for name in &static_methods {
+        op(ctx, HirOp::LoadConst { value: HirConst::String(name.clone()), span });
     }
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1 + static_methods.len() as u32, span });
+    op(ctx, HirOp::Pop { span });
 
     if super_scope {
         ctx.locals.pop_scope();
