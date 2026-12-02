@@ -816,6 +816,59 @@ mod tests {
         assert_eq!(host.0.borrow().as_slice(), ["true true true s"]);
     }
 
+    /// Timing harness for big bundles: runs `LIORA_PERF_FILE` (after the
+    /// optional DOM-stub prelude `LIORA_PERF_PRELUDE`) and prints the phases.
+    #[test]
+    #[ignore]
+    fn perf_run_bundle() {
+        let Ok(path) = std::env::var("LIORA_PERF_FILE") else { return };
+        let source = std::fs::read_to_string(path).expect("read bundle");
+        let prelude = std::env::var("LIORA_PERF_PRELUDE")
+            .ok()
+            .map(|p| std::fs::read_to_string(p).expect("read prelude"))
+            .unwrap_or_default();
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        let t = std::time::Instant::now();
+        let parse = {
+            let s = std::time::Instant::now();
+            let _ = crate::frontend::Parser::new(&source).parse();
+            s.elapsed()
+        };
+        let (lower_time, compile_time) = {
+            let mut parser = crate::frontend::Parser::new(&source);
+            match parser.parse() {
+                Ok(script) => {
+                    let s = std::time::Instant::now();
+                    let lowered = crate::ir::lower_script_with_globals(&script);
+                    let lower = s.elapsed();
+                    let c = std::time::Instant::now();
+                    if let Err(e) = &lowered { eprintln!("LOWER-ERR {:?}", e); }
+                    if let Ok((funcs, _)) = &lowered { eprintln!("FUNCS {}", funcs.len()); }
+                    if let Ok((funcs, _)) = lowered {
+                        let _ = crate::ir::compile_functions(&funcs);
+                    }
+                    (lower, c.elapsed())
+                }
+                Err(_) => (std::time::Duration::ZERO, std::time::Duration::ZERO),
+            }
+        };
+        eprintln!("PHASE lower={:?} compile={:?}", lower_time, compile_time);
+        let prelude_result = realm.run_script(&host, &prelude);
+        let t_prelude = t.elapsed();
+        let t_run = std::time::Instant::now();
+        let result = realm.run_script(&host, &source);
+        let run = t_run.elapsed();
+        eprintln!(
+            "PERF parse={:?} prelude={:?} run_total={:?} result={:?} prelude_ok={}",
+            parse,
+            t_prelude,
+            run,
+            result.as_ref().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("{e:?}").chars().take(300).collect()),
+            prelude_result.is_ok()
+        );
+    }
+
     #[test]
     fn webassembly_api_compiles_and_runs_an_exported_function() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
