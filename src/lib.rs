@@ -10,3 +10,4 @@ pub mod runtime;
 pub mod serve;
 pub mod test262;
 pub mod vm;
+pub mod wasm;
