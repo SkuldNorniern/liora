@@ -328,7 +328,11 @@ impl Realm {
         for compiled in compile_functions(&functions) {
             let mut chunk = compiled.chunk;
             if self.native {
-                chunk.source_span = None;
+                // Engine code keeps its text for diagnostics; `toString` still shows native code.
+                if let Some(source) = chunk.source_span.as_mut() {
+                    source.text = Some(std::rc::Rc::clone(&text));
+                    source.native = true;
+                }
             } else {
                 crate::ir::bytecode::attach_source(std::iter::once(&mut chunk), &text);
             }
@@ -583,6 +587,56 @@ mod tests {
             .run_script(&host, "\"use strict\";\nfunction fun() { return typeof this; }\nconsole.log(fun.call('x'));")
             .unwrap();
         assert_eq!(host.0.borrow().as_slice(), ["string"]);
+    }
+
+    fn cancel_after_delay(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::thread::JoinHandle<()> {
+        let flag = std::sync::Arc::clone(flag);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    }
+
+    #[test]
+    fn interrupt_in_a_script_callback_reports_line_column_and_snippet() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let setter = cancel_after_delay(&flag);
+        let mut realm = Realm::new();
+        realm.set_interrupt_flag(Some(std::sync::Arc::clone(&flag)));
+        let error = realm
+            .run_script(&host, "function cb() {\n  while (true) {}\n}\ncb();")
+            .unwrap_err()
+            .to_string();
+        setter.join().unwrap();
+        assert!(error.contains("cancel"), "{error}");
+        let point = realm.last_interrupt().expect("an interrupt point");
+        assert_eq!(point.line, 2, "{point:?}");
+        assert!(point.column >= 1, "{point:?}");
+        assert!(point.snippet.contains("while (true)"), "{point:?}");
+        assert!(point.function_head.starts_with("function cb()"), "{point:?}");
+    }
+
+    #[test]
+    fn interrupt_in_an_engine_callback_still_reports_its_position() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let setter = cancel_after_delay(&flag);
+        let mut realm = Realm::new();
+        realm.set_interrupt_flag(Some(std::sync::Arc::clone(&flag)));
+        let error = realm
+            .run_native_script(
+                &host,
+                "console.log((function probe() {}).toString());\nvar spin = function () {\n  while (true) {}\n};\nspin();",
+            )
+            .unwrap_err()
+            .to_string();
+        setter.join().unwrap();
+        assert!(error.contains("cancel"), "{error}");
+        assert_eq!(host.0.borrow().first().map(String::as_str), Some("function probe() { [native code] }"));
+        let point = realm.last_interrupt().expect("an interrupt point");
+        assert_eq!(point.line, 3, "{point:?}");
+        assert!(point.snippet.contains("while (true)"), "{point:?}");
     }
 
     #[test]

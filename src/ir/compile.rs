@@ -396,7 +396,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             positions,
             eval_scopes,
             is_strict: func.is_strict,
-            source_span: func.source_span.map(|(start, end)| crate::ir::bytecode::FunctionSource { start, end, text: func.source_text.clone() }),
+            source_span: func.source_span.map(|(start, end)| crate::ir::bytecode::FunctionSource { start, end, text: func.source_text.clone(), native: false }),
             length: func.length,
         },
     }

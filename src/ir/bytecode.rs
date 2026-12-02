@@ -41,6 +41,9 @@ pub struct FunctionSource {
     pub end: u32,
     /// The whole script, shared by its functions; set once compiled.
     pub text: Option<std::rc::Rc<str>>,
+    /// Engine-provided code: its text is kept for diagnostics, but `toString`
+    /// shows it as native code.
+    pub native: bool,
 }
 
 impl FunctionSource {

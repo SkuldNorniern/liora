@@ -132,7 +132,8 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
         Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index).map(|c| &**c),
         _ => None,
     };
-    if let Some(text) = chunk.and_then(|chunk| chunk.source_span.as_ref()).and_then(|source| source.function_text()) {
+    let shown = chunk.and_then(|chunk| chunk.source_span.as_ref()).filter(|source| !source.native);
+    if let Some(text) = shown.and_then(|source| source.function_text()) {
         return Ok(Value::String(text.to_string()));
     }
     // A bound function's name ("bound f") is not an identifier: it prints anonymously.

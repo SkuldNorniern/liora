@@ -1243,9 +1243,16 @@ pub fn interpret_program_with_heap_and_entry(
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
                 || heap.interrupt.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed))
             {
-                heap.last_interrupt = resolve_active_chunk(program, &state, chunk_index, is_dynamic)
-                    .ok()
-                    .and_then(|active| execution_point(active.as_chunk(), pc, state.frames.len()));
+                heap.last_interrupt = Some(match resolve_active_chunk(program, &state, chunk_index, is_dynamic) {
+                    Ok(active) => execution_point(active.as_chunk(), pc, state.frames.len()),
+                    Err(_) => ExecutionPoint {
+                        line: 0,
+                        column: 0,
+                        depth: state.frames.len(),
+                        function_head: String::new(),
+                        snippet: String::new(),
+                    },
+                });
                 return Err(VmError::Cancelled);
             }
             if heap.over_limit() {
@@ -5333,20 +5340,22 @@ pub struct ExecutionPoint {
     pub snippet: String,
 }
 
-fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> Option<ExecutionPoint> {
-    let (line, column) = chunk.position_at(pc)?;
-    let source = chunk.source_span.as_ref()?;
-    let text = source.text.as_deref()?;
+/// Where a run is, for a host that stopped it. Always recorded: a chunk
+/// without positions or source text (engine-provided code) gives zeros or
+/// empty text, but the depth is still known.
+fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> ExecutionPoint {
+    let (line, column) = chunk.position_at(pc).unwrap_or((0, 0));
+    let source = chunk.source_span.as_ref();
     let function_head = source
-        .function_text()
+        .and_then(|source| source.function_text())
         .and_then(|body| body.lines().next())
         .unwrap_or_default()
         .trim()
         .to_string();
-    let snippet = text
-        .lines()
-        .nth((line as usize).saturating_sub(1))
+    let snippet = source
+        .and_then(|source| source.text.as_deref())
+        .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
         .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(80).collect::<String>())
         .unwrap_or_default();
-    Some(ExecutionPoint { line, column, depth, function_head, snippet })
+    ExecutionPoint { line, column, depth, function_head, snippet }
 }
