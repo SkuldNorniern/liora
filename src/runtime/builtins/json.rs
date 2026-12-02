@@ -348,6 +348,24 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
             } => {
                 if *next < keys.len() {
                     let key = keys[*next].clone();
+                    // An accessor member is read by calling its getter; the
+                    // serializer resumes with the value it returns.
+                    if let Value::Object(id) = source
+                        && let Some(getter) = heap.accessor_getter(*id, &key).filter(|g| !matches!(g, Value::Undefined))
+                    {
+                        let holder = source.clone();
+                        let resume_key = key.clone();
+                        let this_arg = source.clone();
+                        return NativeStep::Call {
+                            callee: getter,
+                            this_arg,
+                            args: Vec::new(),
+                            then: Box::new(move |value, heap| {
+                                stack.push(Ser::Prop { holder, key: resume_key, value, stage: 0 });
+                                ser_step(stack, filter, heap)
+                            }),
+                        };
+                    }
                     let child = holder_get(heap, source, &key);
                     let holder = source.clone();
                     stack.push(Ser::Prop {

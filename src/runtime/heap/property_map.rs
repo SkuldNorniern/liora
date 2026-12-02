@@ -202,7 +202,8 @@ mod tests {
 /// which is the order they enumerate in.
 #[derive(Debug, Clone, Default)]
 pub struct AccessorMap {
-    order: Vec<String>,
+    /// Each key with how many data properties existed when it was defined.
+    order: Vec<(String, usize)>,
     entries: std::collections::HashMap<String, (super::super::Value, super::super::Value)>,
 }
 
@@ -217,14 +218,14 @@ impl AccessorMap {
 
     pub fn remove(&mut self, key: &str) -> Option<(super::super::Value, super::super::Value)> {
         let removed = self.entries.remove(key)?;
-        self.order.retain(|k| k != key);
+        self.order.retain(|(k, _)| k != key);
         Some(removed)
     }
 
     /// The accessor for `key`, made with no getter or setter if new.
-    pub fn get_or_insert(&mut self, key: &str) -> &mut (super::super::Value, super::super::Value) {
+    pub fn get_or_insert(&mut self, key: &str, position: usize) -> &mut (super::super::Value, super::super::Value) {
         if !self.entries.contains_key(key) {
-            self.order.push(key.to_string());
+            self.order.push((key.to_string(), position));
         }
         self.entries
             .entry(key.to_string())
@@ -232,6 +233,11 @@ impl AccessorMap {
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &String> {
-        self.order.iter()
+        self.order.iter().map(|(k, _)| k)
+    }
+
+    /// Each key with its data-property position, in definition order.
+    pub fn positioned(&self) -> impl Iterator<Item = (&String, usize)> {
+        self.order.iter().map(|(k, p)| (k, *p))
     }
 }

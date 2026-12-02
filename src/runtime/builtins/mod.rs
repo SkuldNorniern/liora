@@ -657,17 +657,17 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "values",
-        entry: BuiltinEntry::Normal(object::values),
+        entry: BuiltinEntry::Throwing(object::values),
     },
     BuiltinDef {
         category: "Object",
         name: "entries",
-        entry: BuiltinEntry::Normal(object::entries),
+        entry: BuiltinEntry::Throwing(object::entries),
     },
     BuiltinDef {
         category: "Object",
         name: "assign",
-        entry: BuiltinEntry::Normal(object::assign),
+        entry: BuiltinEntry::Throwing(object::assign),
     },
     BuiltinDef {
         category: "Object",

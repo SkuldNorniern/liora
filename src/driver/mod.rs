@@ -767,6 +767,26 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn accessors_are_read_by_values_assign_spread_and_key_order() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var q = {};
+  Object.defineProperty(q, 'x', { enumerable: true, get: function () { return 2; } });
+  var r = {};
+  Object.defineProperty(r, 'a', { enumerable: true, get: function () { return 5; } });
+  r.b = 1;
+  var n = Object.values(q)[0] + Object.values(r)[0] + Object.assign({}, r).a + ({ ...r }).a;
+  if (Object.keys(r)[0] === 'a') n += 100;
+  return n;
+}"
+            )
+            .ok(),
+            Some(117)
+        );
+    }
+
+    #[test]
     fn object_keys_and_values_see_static_fields_and_string_units() {
         assert_eq!(
             Driver::run(

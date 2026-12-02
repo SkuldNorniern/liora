@@ -53,11 +53,12 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
         }
+        let position = self.objects.get(object_id).map_or(0, |object| object.props.len());
         let entry = self
             .js_accessors
             .entry(object_id)
             .or_default()
-            .get_or_insert(key);
+            .get_or_insert(key, position);
         if let Some(get) = get {
             entry.0 = get;
         }
@@ -90,6 +91,27 @@ impl Heap {
     /// The accessor defined on `object_id` itself.
     pub fn own_js_accessor(&self, object_id: usize, key: &str) -> Option<(Value, Value)> {
         self.js_accessors.get(&object_id).and_then(|keys| keys.get(key)).cloned()
+    }
+
+    /// The getter of the accessor a read of `key` on `object_id` finds along
+    /// its prototype chain, if the first property found is an accessor.
+    pub fn accessor_getter(&self, object_id: usize, key: &str) -> Option<Value> {
+        let mut current = Some(object_id);
+        let mut steps = 0usize;
+        while let Some(id) = current {
+            if let Some((getter, _)) = self.own_js_accessor(id, key) {
+                return Some(getter);
+            }
+            if self.objects.get(id).is_some_and(|object| object.props.contains_key(key)) {
+                return None;
+            }
+            steps += 1;
+            if steps > self.objects.len() {
+                return None;
+            }
+            current = self.get_proto(id);
+        }
+        None
     }
 
     /// Removes an own accessor; true if there was one.
@@ -198,9 +220,12 @@ impl Heap {
             }
         }
         if let Some(accessors) = self.js_accessors.get(&object_id) {
-            for key in accessors.keys() {
+            let mut inserted = 0usize;
+            for (key, position) in accessors.positioned() {
                 if !keys.contains(key) {
-                    keys.push(key.clone());
+                    let index = (position + inserted).min(keys.len());
+                    keys.insert(index, key.clone());
+                    inserted += 1;
                 }
             }
         }
@@ -425,12 +450,16 @@ impl Heap {
             })
             .unwrap_or_default();
         if let Some(accessors) = self.js_accessors.get(&object_id) {
-            for key in accessors.keys() {
+            // Each accessor goes back where it was defined among the data keys.
+            let mut inserted = 0usize;
+            for (key, position) in accessors.positioned() {
                 if !key.starts_with("__")
                     && self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::ENUMERABLE != 0)
                     && !keys.contains(key)
                 {
-                    keys.push(key.clone());
+                    let index = (position + inserted).min(keys.len());
+                    keys.insert(index, key.clone());
+                    inserted += 1;
                 }
             }
         }
