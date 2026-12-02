@@ -365,6 +365,8 @@ pub struct FunctionDeclStmt {
     pub body: std::rc::Rc<Statement>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// The body contains an arrow function (which needs its `this`).
+    pub contains_arrow: bool,
     /// The text of the source file this declaration came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
 }
@@ -527,6 +529,8 @@ pub struct FunctionExprData {
     /// `name` came from what the function was assigned to, not from the
     /// source; such a name is not bound inside the function.
     pub inferred_name: bool,
+    /// The body contains an arrow function (which needs its `this`).
+    pub contains_arrow: bool,
     /// An arrow function: `this` is the enclosing function's.
     pub is_arrow: bool,
     /// The text of the source file this function came from (its spans index it).

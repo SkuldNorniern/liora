@@ -226,6 +226,8 @@ pub struct Parser {
     /// For each `(` token, the index of its matching `)`; built on demand and
     /// dropped when tokens are re-scanned.
     paren_matches: Option<Vec<u32>>,
+    /// Arrow functions parsed so far; a function body that moved it contains one.
+    arrow_count: u32,
 }
 
 impl Parser {
@@ -246,6 +248,7 @@ impl Parser {
             async_depth: 0,
             no_in: false,
             paren_matches: None,
+            arrow_count: 0,
         }
     }
 
@@ -933,7 +936,9 @@ impl Parser {
         if is_async {
             self.async_depth += 1;
         }
+        let arrows_before = self.arrow_count;
         let body = Box::new(self.parse_block()?);
+        let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
         }
@@ -950,6 +955,7 @@ impl Parser {
             body: std::rc::Rc::new(*body),
             is_generator,
             is_async,
+            contains_arrow,
             source: Some(self.source.clone()),
         }))
     }
@@ -1065,7 +1071,9 @@ impl Parser {
         if is_async {
             self.async_depth += 1;
         }
+        let arrows_before = self.arrow_count;
         let body = Box::new(self.parse_block()?);
+        let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
         }
@@ -1084,6 +1092,7 @@ impl Parser {
             // A method's name is not a binding inside it.
             inferred_name: true,
             is_arrow: false,
+            contains_arrow,
             source: Some(self.source.clone()),
         }))
     }
@@ -1133,7 +1142,9 @@ impl Parser {
         if is_async {
             self.async_depth += 1;
         }
+        let arrows_before = self.arrow_count;
         let body = Box::new(self.parse_block()?);
+        let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
         }
@@ -1151,6 +1162,7 @@ impl Parser {
             is_async,
             inferred_name: false,
             is_arrow: false,
+            contains_arrow,
             source: Some(self.source.clone()),
         })
     }
@@ -1260,7 +1272,9 @@ impl Parser {
                 if method_is_async {
                     self.async_depth += 1;
                 }
+                let arrows_before = self.arrow_count;
                 let body = self.parse_block()?;
+                let contains_arrow = self.arrow_count != arrows_before;
                 if method_is_async {
                     self.async_depth -= 1;
                 }
@@ -1279,6 +1293,7 @@ impl Parser {
                     is_async: method_is_async,
                     inferred_name: false,
                     is_arrow: false,
+                    contains_arrow,
                     source: Some(self.source.clone()),
                 };
                 let kind = if is_get {
@@ -1491,6 +1506,7 @@ impl Parser {
         params: Vec<Param>,
         is_async: bool,
     ) -> Result<(Expression, Span), ParseError> {
+        self.arrow_count += 1;
         let body = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
@@ -4002,6 +4018,7 @@ impl Parser {
                 ) {
                     let name_tok = self.expect(TokenType::Identifier)?;
                     let _arrow_tok = self.expect(TokenType::Arrow)?;
+                    self.arrow_count += 1;
                     // The body of an async arrow is an async context: `await` is an operator there.
                     self.async_depth += 1;
                     let body = if matches!(

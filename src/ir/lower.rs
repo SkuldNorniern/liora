@@ -152,6 +152,7 @@ impl CollectedFn<'_> {
                 is_async: f.is_async,
                 inferred_name: false,
                 is_arrow: false,
+                contains_arrow: f.contains_arrow,
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
                 id: af.id,
@@ -164,6 +165,7 @@ impl CollectedFn<'_> {
                 is_async: af.is_async,
                 inferred_name: false,
                 is_arrow: true,
+                contains_arrow: false,
             }),
         }
     }
@@ -2097,7 +2099,7 @@ fn compile_function(
             span,
         });
     }
-    bind_this_for_arrows(&mut ctx, span, f.body.as_ref());
+    bind_this_for_arrows(&mut ctx, span, f.contains_arrow);
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -4050,6 +4052,8 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
     // The constructor's source text is the whole class.
     ctor.span = span;
+    // Instance field initializers may hold arrows, which need this constructor's `this`.
+    ctor.contains_arrow = true;
     let synthetic = NodeId(u32::MAX);
     let assignments: Vec<Statement> = ce
         .body
@@ -4141,6 +4145,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_async: false,
             inferred_name: false,
             is_arrow: false,
+            contains_arrow: false,
         }
     } else {
         FunctionExprData {
@@ -4158,6 +4163,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_async: false,
             inferred_name: false,
             is_arrow: false,
+            contains_arrow: false,
         }
     }
 }
@@ -4327,7 +4333,7 @@ fn compile_function_expr_to_hir(
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    bind_this_for_arrows(&mut ctx, span, fe.body.as_ref());
+    bind_this_for_arrows(&mut ctx, span, fe.contains_arrow);
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -4387,11 +4393,6 @@ fn compile_function_expr_to_hir(
 const ARROW_THIS_NAME: &str = "%this";
 
 /// Whether a function body contains an arrow function anywhere in it.
-fn body_has_arrow(body: &Statement) -> bool {
-    let mut out = Vec::new();
-    collect_function_exprs_stmt(body, &mut out);
-    out.iter().any(|(_, function)| matches!(function, CollectedFn::Arrow(_)))
-}
 
 /// After `super(...)` binds `this`, the `%this` binding that arrows read
 /// must hold the new `this` too.
@@ -4407,8 +4408,8 @@ fn refresh_arrow_this(ctx: &mut LowerCtx<'_>, span: Span) {
 
 /// Gives a non-arrow function a `%this` binding holding its `this`, so the
 /// arrow functions inside it see that same `this` (arrows have none of their own).
-fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, body: &Statement) {
-    if ctx.is_arrow || !body_has_arrow(body) {
+fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool) {
+    if ctx.is_arrow || !contains_arrow {
         return;
     }
     let slot = ctx.next_slot;
@@ -4433,6 +4434,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         is_async: af.is_async,
         inferred_name: false,
         is_arrow: true,
+        contains_arrow: false,
     };
     compile_function_expr(&as_fe, ctx)
 }
