@@ -529,6 +529,24 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn string_positions_count_utf16_code_units() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var s = 'a\u{1F600}bé', s2 = 0;
+  if (s.length === 5) s2 += 1;
+  if (s.charCodeAt(2) === 56832 && s.charCodeAt(3) === 98) s2 += 2;
+  if (s.indexOf('b') === 3 && s.indexOf('é') === 4 && s.lastIndexOf('a') === 0) s2 += 4;
+  if (s.slice(1, 3).length === 2 && s.substring(3).length === 2 && s[4] === 'é') s2 += 8;
+  return s2;
+}"
+            )
+            .ok(),
+            Some(15)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(

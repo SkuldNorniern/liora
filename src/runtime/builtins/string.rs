@@ -334,16 +334,13 @@ pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
     } else {
         idx as i32
     };
-    let chars: Vec<char> = s.chars().collect();
+    let chars: Vec<u16> = s.encode_utf16().collect();
     let len = chars.len() as i32;
     let pos = if i < 0 { len + i } else { i };
     if pos < 0 || pos >= len {
         return Value::Undefined;
     }
-    let ch = chars
-        .get(pos as usize)
-        .map(|c| c.to_string())
-        .unwrap_or_default();
+    let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
     Value::String(ch)
 }
 
@@ -359,13 +356,10 @@ pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
     } else {
         idx as i32
     };
-    let chars: Vec<char> = s.chars().collect();
+    let chars: Vec<u16> = s.encode_utf16().collect();
     let len = chars.len() as i32;
     let pos = if i < 0 { (len + i).max(0) } else { i.min(len) };
-    let ch = chars
-        .get(pos as usize)
-        .map(|c| c.to_string())
-        .unwrap_or_default();
+    let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
     Value::String(ch)
 }
 
@@ -384,11 +378,8 @@ pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
     if i < 0 {
         return Value::Number(f64::NAN);
     }
-    let chars: Vec<char> = s.chars().collect();
-    let code = chars.get(i as usize).map_or(f64::NAN, |c| {
-        let mut utf16 = [0u16; 2];
-        c.encode_utf16(&mut utf16)[0] as f64
-    });
+    let chars: Vec<u16> = s.encode_utf16().collect();
+    let code = chars.get(i as usize).map_or(f64::NAN, |u| *u as f64);
     Value::Number(code)
 }
 
@@ -580,7 +571,7 @@ pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
     };
     let start = args.get(1).map(to_number).unwrap_or(0.0);
     let len_val = args.get(2).map(to_number);
-    let chars: Vec<char> = s.chars().collect();
+    let chars: Vec<u16> = s.encode_utf16().collect();
     let len_i = chars.len() as i32;
     let start_i = if start.is_nan() || start.is_infinite() {
         0
@@ -602,7 +593,7 @@ pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
         })
         .unwrap_or(len_i);
     let take_count = (count as usize).min(chars.len().saturating_sub(from));
-    let result: String = chars.into_iter().skip(from).take(take_count).collect();
+    let result = String::from_utf16_lossy(&chars[from..from + take_count]);
     Value::String(result)
 }
 
@@ -612,7 +603,7 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
         Some(value) => value.to_string(),
         None => String::new(),
     };
-    let chars: Vec<char> = string_value.chars().collect();
+    let chars: Vec<u16> = string_value.encode_utf16().collect();
     let string_length = chars.len() as i32;
 
     let start_number = args.get(1).map(to_number).unwrap_or(0.0);
@@ -642,11 +633,7 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
         (end_index, start_index)
     };
 
-    let result: String = chars
-        .into_iter()
-        .skip(from_index as usize)
-        .take((to_index - from_index) as usize)
-        .collect();
+    let result = String::from_utf16_lossy(&chars[from_index as usize..to_index as usize]);
     Value::String(result)
 }
 
@@ -822,10 +809,10 @@ fn relative_index(value: Option<&Value>, len: usize, default: usize) -> usize {
 }
 
 pub fn slice(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<char> = this_text(args).chars().collect();
+    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
     let start = relative_index(args.get(1), chars.len(), 0);
     let end = relative_index(args.get(2), chars.len(), chars.len());
-    Value::String(if start < end { chars[start..end].iter().collect() } else { String::new() })
+    Value::String(if start < end { String::from_utf16_lossy(&chars[start..end]) } else { String::new() })
 }
 
 fn search_position(args: &[Value], len: usize, default: usize) -> usize {
@@ -839,8 +826,8 @@ fn search_position(args: &[Value], len: usize, default: usize) -> usize {
 }
 
 pub fn index_of(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<char> = this_text(args).chars().collect();
-    let needle: Vec<char> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).chars().collect();
+    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
+    let needle: Vec<u16> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).encode_utf16().collect();
     let from = match args.get(2) {
         None | Some(Value::Undefined) => 0,
         Some(v) => {
@@ -854,8 +841,8 @@ pub fn index_of(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn last_index_of(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<char> = this_text(args).chars().collect();
-    let needle: Vec<char> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).chars().collect();
+    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
+    let needle: Vec<u16> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).encode_utf16().collect();
     if needle.len() > chars.len() {
         return Value::Int(-1);
     }

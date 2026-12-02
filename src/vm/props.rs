@@ -149,13 +149,18 @@ pub(crate) fn resolve_get_prop(
         Value::Map(_) => or_prototype(primitive_map_method(key), "Map", key, heap),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
         Value::Set(_) => or_prototype(primitive_set_method(key), "Set", key, heap),
-        Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.chars().count() } as i32),
+        Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.encode_utf16().count() } as i32),
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
-                s.chars()
-                    .nth(idx)
-                    .map(|c| Value::String(c.to_string()))
-                    .unwrap_or(Value::Undefined)
+                // Indices count UTF-16 code units, as in JavaScript.
+                if s.is_ascii() {
+                    s.as_bytes().get(idx).map(|b| Value::String((*b as char).to_string())).unwrap_or(Value::Undefined)
+                } else {
+                    s.encode_utf16()
+                        .nth(idx)
+                        .map(|u| Value::String(String::from_utf16_lossy(&[u])))
+                        .unwrap_or(Value::Undefined)
+                }
             } else {
                 or_prototype(primitive_string_method(key), "String", key, heap)
             }
