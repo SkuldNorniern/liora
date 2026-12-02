@@ -429,7 +429,7 @@ impl Parser {
             })?
             .clone();
         let name = match &token.token_type {
-            TokenType::Identifier => token.lexeme.clone(),
+            TokenType::Identifier => token.lexeme.to_string(),
             TokenType::Yield => "yield".to_string(),
             TokenType::Async => "async".to_string(),
             TokenType::Await => "await".to_string(),
@@ -620,7 +620,7 @@ impl Parser {
         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
             return self.parse_module_specifier();
         }
-        Ok(self.expect_property_name()?.lexeme)
+        Ok(self.expect_property_name()?.lexeme.to_string())
     }
 
     /// `with { type: "json" }` after a module specifier, which is skipped.
@@ -909,7 +909,7 @@ impl Parser {
         let is_generator = self.optional(TokenType::Multiply);
 
         let name_tok = self.expect(TokenType::Identifier)?;
-        let name = name_tok.lexeme.clone();
+        let name = name_tok.lexeme.to_string();
 
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
@@ -1114,7 +1114,7 @@ impl Parser {
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
         ) {
-            Some(self.expect(TokenType::Identifier)?.lexeme)
+            Some(self.expect(TokenType::Identifier)?.lexeme.to_string())
         } else {
             None
         };
@@ -1345,9 +1345,9 @@ impl Parser {
     fn parse_property_key_name(&mut self) -> Result<String, ParseError> {
         match self.current().map(|t| t.token_type.clone()) {
             Some(TokenType::Identifier) | Some(TokenType::String) | Some(TokenType::Number) => {
-                Ok(self.advance_take().lexeme)
+                Ok(self.advance_take().lexeme.to_string())
             }
-            Some(ref tt) if is_keyword_token(tt) => Ok(self.advance_take().lexeme),
+            Some(ref tt) if is_keyword_token(tt) => Ok(self.advance_take().lexeme.to_string()),
             _ => Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
                 message: format!(
@@ -1372,11 +1372,11 @@ impl Parser {
 
         match token.token_type {
             TokenType::Identifier => {
-                Ok((self.expect(TokenType::Identifier)?.lexeme, true, key_span))
+                Ok((self.expect(TokenType::Identifier)?.lexeme.to_string(), true, key_span))
             }
             TokenType::Number => {
                 // `{0x10: 1}` names property "16".
-                let lexeme = self.expect(TokenType::Number)?.lexeme;
+                let lexeme = self.expect(TokenType::Number)?.lexeme.to_string();
                 let key = match numeric_literal(&lexeme) {
                     LiteralValue::Int(n) => n.to_string(),
                     LiteralValue::Number(n) => crate::runtime::value::number_to_js_string(n),
@@ -1385,7 +1385,7 @@ impl Parser {
                 Ok((key, false, key_span))
             }
             TokenType::String => {
-                let raw = self.expect(TokenType::String)?.lexeme;
+                let raw = self.expect(TokenType::String)?.lexeme.to_string();
                 let normalized = if let Some(stripped) = raw
                     .strip_prefix('"')
                     .and_then(|inner| inner.strip_suffix('"'))
@@ -1403,7 +1403,7 @@ impl Parser {
             }
             _ if token.token_type.is_keyword() => {
                 let key_token = self.expect_property_name()?;
-                Ok((key_token.lexeme, false, key_span))
+                Ok((key_token.lexeme.to_string(), false, key_span))
             }
             _ => Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1425,7 +1425,7 @@ impl Parser {
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
         ) {
-            Some(self.advance_take().lexeme)
+            Some(self.advance_take().lexeme.to_string())
         } else if require_name {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1914,7 +1914,7 @@ impl Parser {
             Some(TokenType::Identifier)
         ) {
             let tok = self.expect(TokenType::Identifier)?;
-            Some(tok.lexeme)
+            Some(tok.lexeme.to_string())
         } else {
             None
         };
@@ -1931,7 +1931,7 @@ impl Parser {
             Some(TokenType::Identifier)
         ) {
             let tok = self.expect(TokenType::Identifier)?;
-            Some(tok.lexeme)
+            Some(tok.lexeme.to_string())
         } else {
             None
         };
@@ -2682,7 +2682,7 @@ impl Parser {
                     props.push(ObjectPatternProp {
                         key: String::new(),
                         computed: None,
-                        target: crate::frontend::ast::ObjectPatternTarget::Ident(name.lexeme.clone()),
+                        target: crate::frontend::ast::ObjectPatternTarget::Ident(name.lexeme.to_string()),
                         shorthand: false,
                         default_init: None,
                         rest: true,
@@ -2712,7 +2712,7 @@ impl Parser {
                         let raw = tok.lexeme.as_str();
                         process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(raw))
                     }
-                    Some(tok) => tok.lexeme.clone(),
+                    Some(tok) => tok.lexeme.to_string(),
                     None => String::new(),
                 };
                 let (target, shorthand, default_init) = if computed.is_some() || self.optional(TokenType::Colon) {
@@ -3475,7 +3475,7 @@ impl Parser {
                                 id: self.next_id(),
                                 span,
                                 object: Box::new(callee),
-                                property: MemberProperty::Identifier(prop_tok.lexeme.clone()),
+                                property: MemberProperty::Identifier(prop_tok.lexeme.to_string()),
                                 optional: false,
                             });
                         } else if matches!(
@@ -3638,7 +3638,7 @@ impl Parser {
                     })?
                     .clone();
                 let template_span = template_token.span;
-                let raw = template_token.lexeme.clone();
+                let raw = template_token.lexeme.to_string();
                 self.advance();
                 let template_expr = self.parse_template_literal(&raw, template_span)?;
                 let span = expr.span().merge(template_span);
@@ -3683,7 +3683,7 @@ impl Parser {
                         (format!("#{}", private_tok.lexeme), private_tok.span)
                     } else {
                         let prop_tok = self.expect_property_name()?;
-                        (prop_tok.lexeme.clone(), prop_tok.span)
+                        (prop_tok.lexeme.to_string(), prop_tok.span)
                     };
                 let span = start_span.merge(prop_span);
                 expr = Expression::Member(MemberExpr {
@@ -3885,7 +3885,7 @@ impl Parser {
             }
             TokenType::TemplateLiteral => {
                 let span = token.span;
-                let raw = token.lexeme.clone();
+                let raw = token.lexeme.to_string();
                 self.advance();
                 let expr = self.parse_template_literal(&raw, span)?;
                 (expr, span)
@@ -3914,7 +3914,7 @@ impl Parser {
             }
             TokenType::Identifier => {
                 let span = token.span;
-                let name = token.lexeme.clone();
+                let name = token.lexeme.to_string();
                 if self.async_depth > 0 && name == "await" {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
@@ -3963,7 +3963,7 @@ impl Parser {
             }
             TokenType::Await => {
                 if self.async_depth == 0 {
-                    let name = token.lexeme.clone();
+                    let name = token.lexeme.to_string();
                     self.advance();
                     (
                         Expression::Identifier(IdentifierExpr {
@@ -4039,7 +4039,7 @@ impl Parser {
                         Expression::ArrowFunction(crate::frontend::ast::ArrowFunctionExpr {
                             id: self.next_id(),
                             span,
-                            params: vec![crate::frontend::ast::Param::Ident(name_tok.lexeme)],
+                            params: vec![crate::frontend::ast::Param::Ident(name_tok.lexeme.to_string())],
                             body,
                             is_async: true,
                             name: None,

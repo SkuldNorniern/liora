@@ -1,17 +1,89 @@
 use crate::diagnostics::Span;
+use std::fmt;
+use std::ops::Deref;
+use std::rc::Rc;
+
+/// The text of a token. Most tokens point into the shared source or are
+/// constant punctuation, so only escaped identifiers and rare cases own a
+/// string.
+#[derive(Clone)]
+pub enum Lexeme {
+    Static(&'static str),
+    Source { text: Rc<str>, start: u32, end: u32 },
+    Owned(String),
+}
+
+impl Lexeme {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Lexeme::Static(text) => text,
+            Lexeme::Source { text, start, end } => &text[*start as usize..*end as usize],
+            Lexeme::Owned(text) => text,
+        }
+    }
+}
+
+impl Deref for Lexeme {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Debug for Lexeme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl fmt::Display for Lexeme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl PartialEq for Lexeme {
+    fn eq(&self, other: &Lexeme) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl PartialEq<str> for Lexeme {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for Lexeme {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl From<String> for Lexeme {
+    fn from(text: String) -> Self {
+        Lexeme::Owned(text)
+    }
+}
+
+impl From<&'static str> for Lexeme {
+    fn from(text: &'static str) -> Self {
+        Lexeme::Static(text)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub token_type: TokenType,
-    pub lexeme: String,
+    pub lexeme: Lexeme,
     pub span: Span,
 }
 
 impl Token {
-    pub fn new(token_type: TokenType, lexeme: String, span: Span) -> Self {
+    pub fn new(token_type: TokenType, lexeme: impl Into<Lexeme>, span: Span) -> Self {
         Self {
             token_type,
-            lexeme,
+            lexeme: lexeme.into(),
             span,
         }
     }
