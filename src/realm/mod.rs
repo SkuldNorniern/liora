@@ -144,6 +144,13 @@ impl Realm {
         result
     }
 
+    /// Promise rejections since the last call, for the host to report:
+    /// `Unhandled` when a promise is rejected with no handler, and `Handled`
+    /// when a handler later attaches to one of those.
+    pub fn take_rejection_events(&mut self) -> Vec<crate::runtime::RejectionEvent> {
+        self.heap.take_rejection_events()
+    }
+
     /// The name of the script whose code last threw, when it was run named.
     pub fn error_script(&self) -> Option<String> {
         let address = self.heap.last_throw_script?;
@@ -691,6 +698,25 @@ mod tests {
             .run_script(&host, "var total = 0; for (var i = 0; i < 100000; i++) { total += i; } console.log(total);")
             .expect("no instruction limit under a host watchdog");
         assert_eq!(host.0.borrow().as_slice(), ["4999950000"]);
+    }
+
+    #[test]
+    fn rejections_report_unhandled_then_handled() {
+        use crate::runtime::RejectionEvent;
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "var p = Promise.reject(new Error('boom')); var q = Promise.resolve(1);")
+            .unwrap();
+        let events = realm.take_rejection_events();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(matches!(events[0], RejectionEvent::Unhandled { .. }), "{events:?}");
+        realm.run_script(&host, "p.catch(function (e) { console.log(e.message); });").unwrap();
+        let later = realm.take_rejection_events();
+        assert!(matches!(later.as_slice(), [RejectionEvent::Handled { .. }]), "{later:?}");
+        realm.run_script(&host, "var r = Promise.reject(2); r.catch(function () {});").unwrap();
+        let handled_at_once = realm.take_rejection_events();
+        assert!(matches!(handled_at_once.as_slice(), [RejectionEvent::Unhandled { .. }, RejectionEvent::Handled { .. }]), "{handled_at_once:?}");
     }
 
     #[test]

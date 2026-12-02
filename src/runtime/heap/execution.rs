@@ -20,6 +20,13 @@ impl Heap {
     pub fn alloc_promise(&mut self, state: PromiseState) -> usize {
         let id = self.promises.len();
         let resolved = !matches!(state, PromiseState::Pending);
+        if let PromiseState::Rejected(reason) = &state {
+            // Rejected at creation with no handler yet.
+            self.rejection_events.push(crate::runtime::RejectionEvent::Unhandled {
+                promise: crate::runtime::Value::Promise(id),
+                reason: reason.clone(),
+            });
+        }
         self.promises.push(PromiseRecord {
             state,
             fulfill_reactions: Vec::new(),
@@ -105,6 +112,14 @@ impl Heap {
         }
         let fulfill = std::mem::take(&mut record.fulfill_reactions);
         let reject = std::mem::take(&mut record.reject_reactions);
+        if let PromiseState::Rejected(reason) = &state
+            && !record.handled
+        {
+            self.rejection_events.push(crate::runtime::RejectionEvent::Unhandled {
+                promise: crate::runtime::Value::Promise(id),
+                reason: reason.clone(),
+            });
+        }
         let (reactions, argument) = match &state {
             PromiseState::Fulfilled(value) => (fulfill, value.clone()),
             PromiseState::Rejected(reason) => (reject, reason.clone()),
@@ -120,15 +135,27 @@ impl Heap {
     /// once when it already has).
     pub fn subscribe(&mut self, id: usize, on_fulfilled: Reaction, on_rejected: Reaction) {
         let Some(record) = self.promises.get_mut(id) else { return };
-        record.handled = true;
+        let was_handled = std::mem::replace(&mut record.handled, true);
         match record.state.clone() {
             PromiseState::Pending => {
                 record.fulfill_reactions.push(on_fulfilled);
                 record.reject_reactions.push(on_rejected);
             }
             PromiseState::Fulfilled(value) => self.jobs.push_back(Job::Reaction { reaction: on_fulfilled, argument: value }),
-            PromiseState::Rejected(reason) => self.jobs.push_back(Job::Reaction { reaction: on_rejected, argument: reason }),
+            PromiseState::Rejected(reason) => {
+                if !was_handled {
+                    self.rejection_events.push(crate::runtime::RejectionEvent::Handled {
+                        promise: crate::runtime::Value::Promise(id),
+                    });
+                }
+                self.jobs.push_back(Job::Reaction { reaction: on_rejected, argument: reason });
+            }
         }
+    }
+
+    /// The rejection events since the last call, for the host.
+    pub fn take_rejection_events(&mut self) -> Vec<crate::runtime::RejectionEvent> {
+        std::mem::take(&mut self.rejection_events)
     }
 
     /// `PromiseResolve(%Promise%, value)`: a promise stays itself; anything

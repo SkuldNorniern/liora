@@ -104,3 +104,12 @@ pub struct DynamicCapture {
     /// every other closure over the same variable.
     pub cell: Option<usize>,
 }
+
+/// A promise rejection the host should hear about, in the order it happened.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RejectionEvent {
+    /// A promise was rejected with no handler attached (`unhandledrejection`).
+    Unhandled { promise: Value, reason: Value },
+    /// A handler was attached to a promise reported as unhandled (`rejectionhandled`).
+    Handled { promise: Value },
+}

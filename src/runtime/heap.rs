@@ -126,6 +126,7 @@ pub struct Heap {
     pub promises: Vec<PromiseRecord>,
     /// Promise jobs waiting for the next microtask checkpoint.
     pub(crate) jobs: std::collections::VecDeque<crate::runtime::Job>,
+    pub(crate) rejection_events: Vec<crate::runtime::RejectionEvent>,
     eval_scope_bindings: Vec<(String, Value)>,
     eval_outer_chunks: Vec<BytecodeChunk>,
 }
@@ -184,6 +185,7 @@ impl Default for Heap {
             generator_states: Vec::new(),
             promises: Vec::new(),
             jobs: std::collections::VecDeque::new(),
+            rejection_events: Vec::new(),
             eval_scope_bindings: Vec::new(),
             eval_outer_chunks: Vec::new(),
         };

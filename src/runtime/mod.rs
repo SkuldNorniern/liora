@@ -7,5 +7,5 @@ pub mod value;
 
 pub use heap::Heap;
 pub use json::{JsonParseError, JsonStringifyError, json_parse, json_stringify};
-pub use state::{AsyncGenKind, AsyncGenRequest, DynamicCapture, GeneratorState, GeneratorStatus, Job, PromiseRecord, PromiseState, Reaction, ReactionKind};
+pub use state::{AsyncGenKind, AsyncGenRequest, DynamicCapture, GeneratorState, GeneratorStatus, Job, PromiseRecord, PromiseState, Reaction, ReactionKind, RejectionEvent};
 pub use value::Value;
