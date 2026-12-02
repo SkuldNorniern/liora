@@ -43,6 +43,8 @@ fn visited(heap: &Heap, receiver: &Value) -> Rc<[usize]> {
     let length = receiver_length(heap, receiver);
     match receiver {
         Value::Object(id) => heap.index_keys_below(*id, length).into(),
+        // A hole is not an element: the callback methods skip it.
+        Value::Array(id) => (0..length).filter(|&index| !heap.array_is_hole(*id, index)).collect(),
         _ => (0..length).collect(),
     }
 }

@@ -455,7 +455,7 @@ fn index_of_impl(args: &[Value], heap: &Heap) -> Value {
             .unwrap_or(0);
         let mut found = -1i32;
         for (i, v) in elements.iter().skip(from).enumerate() {
-            if strict_eq(v, &search) {
+            if strict_eq(v, &search) && !heap.array_is_hole(*id, from + i) {
                 found = (from + i) as i32;
                 break;
             }
@@ -523,7 +523,7 @@ fn last_index_of_impl(args: &[Value], heap: &Heap) -> Value {
             .unwrap_or(len.max(0));
         let mut found = -1i32;
         for (i, v) in elements.iter().take(from as usize).enumerate().rev() {
-            if strict_eq(v, &search) {
+            if strict_eq(v, &search) && !heap.array_is_hole(*id, i) {
                 found = i as i32;
                 break;
             }
@@ -655,15 +655,26 @@ pub fn splice(args: &[Value], heap: &mut Heap) -> Value {
     Value::Array(removed_id)
 }
 
+/// Default sort: values by their string form, then `undefined`s, then holes.
 pub fn sort(args: &[Value], heap: &mut Heap) -> Value {
     let receiver = match args.first() {
         Some(Value::Array(id)) => *id,
         _ => return Value::Undefined,
     };
-    let elements = heap.array_elements(receiver).map(|e| e.to_vec());
-    let mut elements: Vec<Value> = elements.unwrap_or_default();
-    elements.sort_by_key(|a| a.to_string());
-    heap.array_splice(receiver, elements);
+    let elements: Vec<Value> = heap.array_elements(receiver).map(|e| e.to_vec()).unwrap_or_default();
+    let present: Vec<Value> = (0..elements.len())
+        .filter(|&index| !heap.array_is_hole(receiver, index))
+        .map(|index| elements[index].clone())
+        .collect();
+    let present_count = present.len();
+    let (undefined, mut defined): (Vec<Value>, Vec<Value>) = present.into_iter().partition(|v| matches!(v, Value::Undefined));
+    defined.sort_by_key(|a| a.to_string());
+    let undefined_count = undefined.len();
+    defined.extend(undefined);
+    defined.resize(elements.len(), Value::Undefined);
+    heap.array_splice(receiver, defined);
+    // The holes move behind the sorted elements, keeping the length.
+    heap.array_mark_holes_from(receiver, present_count);
     Value::Array(receiver)
 }
 
@@ -929,10 +940,8 @@ pub fn array_create(args: &[Value], heap: &mut Heap) -> Value {
     if args.len() == 2 {
         let n = to_number(&args[1]);
         if n.fract() == 0.0 && (0.0..=10_000_000.0).contains(&n) {
-            let len = n as usize;
-            for _ in 0..len {
-                heap.array_push(arr_id, Value::Undefined);
-            }
+            // `new Array(n)` has n holes, not n undefined elements.
+            heap.set_array_prop(arr_id, "length", Value::Int(n as i32));
             return Value::Array(arr_id);
         }
     }

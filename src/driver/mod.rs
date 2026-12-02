@@ -675,6 +675,28 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn array_holes_are_not_elements() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var a = [, 1];
+  var n = 0;
+  if (!(0 in a)) n += 1;
+  if (Object.keys(a).length === 1) n += 2;
+  var seen = 0;
+  [1, , 3].forEach(function () { seen += 1; });
+  if (seen === 2) n += 4;
+  var b = new Array(3);
+  if (b.length === 3 && !(1 in b) && JSON.stringify(b) === '[null,null,null]') n += 8;
+  return n;
+}"
+            )
+            .ok(),
+            Some(15)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(

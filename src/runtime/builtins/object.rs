@@ -13,6 +13,34 @@ pub(super) fn visible_object_keys(heap: &Heap, object_id: usize) -> Vec<String> 
         .collect()
 }
 
+
+/// The own enumerable `(key, value)` pairs of a value: an object's visible
+/// keys, an array's present indices (holes are skipped), or a string's
+/// UTF-16 code units.
+pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String, Value)> {
+    match value {
+        Value::Object(obj_id) => visible_object_keys(heap, *obj_id)
+            .into_iter()
+            .map(|key| {
+                let value = heap.get_prop(*obj_id, &key);
+                (key, value)
+            })
+            .collect(),
+        Value::Array(id) => {
+            let elements = heap.array_elements(*id).unwrap_or(&[]);
+            (0..elements.len())
+                .filter(|&index| !heap.array_is_hole(*id, index))
+                .map(|index| (index.to_string(), elements[index].clone()))
+                .collect()
+        }
+        Value::String(text) => text
+            .encode_utf16()
+            .enumerate()
+            .map(|(index, unit)| (index.to_string(), Value::String(String::from_utf16_lossy(&[unit]))))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 pub(super) fn visible_object_property_names(heap: &Heap, object_id: usize) -> Vec<String> {
     heap.object_property_names(object_id)
         .into_iter()
@@ -124,13 +152,9 @@ pub fn to_object(args: &[Value], heap: &mut Heap) -> Value {
 pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
     let keys: Vec<String> = match args.first() {
-        Some(Value::Object(obj_id)) => visible_object_keys(heap, *obj_id),
-        Some(Value::Array(id)) => {
-            let len = heap.array_len(*id);
-            (0..len).map(|i| i.to_string()).collect()
+        Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_))) => {
+            own_enumerable_entries(heap, value).into_iter().map(|(key, _)| key).collect()
         }
-        // String indices are enumerable own keys (`length` is not).
-        Some(Value::String(s)) => (0..s.chars().count()).map(|i| i.to_string()).collect(),
         // A function's `length` and `name` are not enumerable.
         Some(Value::Function(index)) => heap.function_object(false, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
         Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
@@ -144,37 +168,18 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn values(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
-    match args.first() {
-        Some(Value::Object(obj_id)) => {
-            let ks = visible_object_keys(heap, *obj_id);
-            let vals: Vec<Value> = ks.iter().map(|k| heap.get_prop(*obj_id, k)).collect();
-            for v in vals {
-                heap.array_push(arr_id, v);
-            }
+    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_))) = args.first() {
+        for (_, v) in own_enumerable_entries(heap, value) {
+            heap.array_push(arr_id, v);
         }
-        Some(Value::Array(id)) => {
-            let elems = heap
-                .array_elements(*id)
-                .map(|s| s.to_vec())
-                .unwrap_or_default();
-            for v in elems {
-                heap.array_push(arr_id, v);
-            }
-        }
-        _ => {}
     }
     Value::Array(arr_id)
 }
 
 pub fn entries(args: &[Value], heap: &mut Heap) -> Value {
     let outer_id = heap.alloc_array();
-    if let Some(Value::Object(obj_id)) = args.first() {
-        let ks = visible_object_keys(heap, *obj_id);
-        let pairs: Vec<(String, Value)> = ks
-            .iter()
-            .map(|k| (k.clone(), heap.get_prop(*obj_id, k)))
-            .collect();
-        for (k, v) in pairs {
+    if let Some(value @ (Value::Object(_) | Value::Array(_) | Value::String(_))) = args.first() {
+        for (k, v) in own_enumerable_entries(heap, value) {
             let pair_id = heap.alloc_array();
             heap.array_push(pair_id, Value::String(k));
             heap.array_push(pair_id, v);

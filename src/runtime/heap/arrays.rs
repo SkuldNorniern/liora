@@ -1,6 +1,112 @@
 use super::{Heap, MAX_ARRAY_LENGTH};
 use crate::runtime::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+/// The missing elements of one array, as disjoint half-open index ranges.
+/// An index inside a range is a hole: the element slot holds `undefined`
+/// but the array has no property there.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HoleSet {
+    /// range start -> range end (exclusive)
+    ranges: BTreeMap<usize, usize>,
+}
+
+impl HoleSet {
+    pub(crate) fn contains(&self, index: usize) -> bool {
+        self.ranges
+            .range(..=index)
+            .next_back()
+            .is_some_and(|(_, &end)| index < end)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
+
+    /// Marks `start..end` as holes, merging with any ranges they touch.
+    pub(crate) fn insert_range(&mut self, start: usize, end: usize) {
+        if start >= end {
+            return;
+        }
+        let (mut lo, mut hi) = (start, end);
+        let touching: Vec<(usize, usize)> = self
+            .ranges
+            .range(..=end)
+            .rev()
+            .take_while(|(_, e)| **e >= start)
+            .map(|(&s, &e)| (s, e))
+            .collect();
+        for (s, e) in touching {
+            lo = lo.min(s);
+            hi = hi.max(e);
+            self.ranges.remove(&s);
+        }
+        self.ranges.insert(lo, hi);
+    }
+
+    /// The index is no longer a hole (it was assigned).
+    pub(crate) fn remove_index(&mut self, index: usize) {
+        self.remove_range(index, index + 1);
+    }
+
+    /// Indices in `start..end` stop being holes.
+    pub(crate) fn remove_range(&mut self, start: usize, end: usize) {
+        if start >= end {
+            return;
+        }
+        let overlapping: Vec<(usize, usize)> = self
+            .ranges
+            .range(..end)
+            .rev()
+            .take_while(|(_, e)| **e > start)
+            .map(|(&s, &e)| (s, e))
+            .collect();
+        for (s, e) in overlapping {
+            self.ranges.remove(&s);
+            if s < start {
+                self.ranges.insert(s, start);
+            }
+            if e > end {
+                self.ranges.insert(end, e);
+            }
+        }
+    }
+
+    /// Every index from `length` on stops being a hole (the array shrank).
+    pub(crate) fn truncate(&mut self, length: usize) {
+        self.remove_range(length, usize::MAX);
+    }
+
+    /// Moves every hole by `delta` positions, dropping any that leave `0..`.
+    pub(crate) fn shift(&mut self, delta: isize) {
+        let moved: Vec<(usize, usize)> = self
+            .ranges
+            .iter()
+            .filter_map(|(&s, &e)| {
+                let s2 = s as isize + delta;
+                let e2 = e as isize + delta;
+                if e2 <= 0 {
+                    None
+                } else {
+                    Some((s2.max(0) as usize, e2 as usize))
+                }
+            })
+            .collect();
+        self.ranges.clear();
+        for (s, e) in moved {
+            self.insert_range(s, e);
+        }
+    }
+
+    /// Mirrors the holes of an array of `length` elements being reversed.
+    pub(crate) fn reverse(&mut self, length: usize) {
+        let mirrored: Vec<(usize, usize)> = self.ranges.iter().map(|(&s, &e)| (length - e, length - s)).collect();
+        self.ranges.clear();
+        for (s, e) in mirrored {
+            self.insert_range(s, e);
+        }
+    }
+}
 
 impl Heap {
     pub fn alloc_array(&mut self) -> usize {
@@ -8,6 +114,19 @@ impl Heap {
         self.arrays.push(Vec::new());
         self.array_props.push(HashMap::new());
         array_id
+    }
+
+    /// Whether `index` of an array is a hole (missing, not an `undefined`).
+    pub fn array_is_hole(&self, array_id: usize, index: usize) -> bool {
+        self.array_holes.get(&array_id).is_some_and(|holes| holes.contains(index))
+    }
+
+    /// Marks every index from `start` to the end of the array as a hole.
+    pub fn array_mark_holes_from(&mut self, array_id: usize, start: usize) {
+        let length = self.array_len(array_id);
+        if start < length {
+            self.array_holes.entry(array_id).or_default().insert_range(start, length);
+        }
     }
 
     #[inline(always)]
@@ -50,6 +169,7 @@ impl Heap {
                 && index < elements.len()
             {
                 elements[index] = Value::Undefined;
+                self.array_holes.entry(array_id).or_default().insert_range(index, index + 1);
             }
         } else if let Some(properties) = self.array_props.get_mut(array_id) {
             properties.remove(key);
@@ -62,17 +182,28 @@ impl Heap {
                 if let Value::Int(length_value) = value
                     && length_value >= 0
                 {
-                    let next_length = length_value as usize;
-                    elements.resize(next_length.min(MAX_ARRAY_LENGTH), Value::Undefined);
+                    let old_length = elements.len();
+                    let next_length = (length_value as usize).min(MAX_ARRAY_LENGTH);
+                    elements.resize(next_length, Value::Undefined);
+                    if next_length > old_length {
+                        self.array_holes.entry(array_id).or_default().insert_range(old_length, next_length);
+                    } else if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                        holes.truncate(next_length);
+                    }
                 }
                 return;
             }
             if let Ok(index) = key.parse::<usize>() {
                 if index < MAX_ARRAY_LENGTH {
-                    while elements.len() <= index {
-                        elements.push(Value::Undefined);
+                    let old_length = elements.len();
+                    if index >= old_length {
+                        elements.resize(index + 1, Value::Undefined);
+                        self.array_holes.entry(array_id).or_default().insert_range(old_length, index);
                     }
                     elements[index] = value;
+                    if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                        holes.remove_index(index);
+                    }
                 } else if let Some(properties) = self.array_props.get_mut(array_id) {
                     properties.insert(key.to_string(), value);
                 }
@@ -109,7 +240,14 @@ impl Heap {
 
     pub fn array_pop(&mut self, array_id: usize) -> Value {
         if let Some(elements) = self.arrays.get_mut(array_id) {
-            elements.pop().unwrap_or(Value::Undefined)
+            let length = elements.len();
+            let value = elements.pop().unwrap_or(Value::Undefined);
+            if length > 0
+                && let Some(holes) = self.array_holes.get_mut(&array_id)
+            {
+                holes.truncate(length - 1);
+            }
+            value
         } else {
             Value::Undefined
         }
@@ -120,7 +258,12 @@ impl Heap {
             if elements.is_empty() {
                 Value::Undefined
             } else {
-                elements.remove(0)
+                let value = elements.remove(0);
+                if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                    holes.remove_index(0);
+                    holes.shift(-1);
+                }
+                value
             }
         } else {
             Value::Undefined
@@ -132,6 +275,9 @@ impl Heap {
             for value in values.iter().rev() {
                 elements.insert(0, value.clone());
             }
+            if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                holes.shift(values.len() as isize);
+            }
             elements.len() as i32
         } else {
             0
@@ -140,7 +286,11 @@ impl Heap {
 
     pub fn array_reverse(&mut self, array_id: usize) {
         if let Some(elements) = self.arrays.get_mut(array_id) {
+            let length = elements.len();
             elements.reverse();
+            if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                holes.reverse(length);
+            }
         }
     }
 
@@ -151,12 +301,17 @@ impl Heap {
             for index in start..end_index {
                 elements[index] = value.clone();
             }
+            if let Some(holes) = self.array_holes.get_mut(&array_id) {
+                holes.remove_range(start, end_index);
+            }
         }
     }
 
+    /// Replaces the elements wholesale. The new elements are all present.
     pub fn array_splice(&mut self, array_id: usize, elements: Vec<Value>) {
         if let Some(array_elements) = self.arrays.get_mut(array_id) {
             *array_elements = elements;
+            self.array_holes.remove(&array_id);
         }
     }
 
@@ -168,7 +323,7 @@ impl Heap {
             if let Ok(index) = key.parse::<usize>()
                 && index < elements.len()
             {
-                return true;
+                return !self.array_is_hole(array_id, index);
             }
             if let Some(properties) = self.array_props.get(array_id)
                 && properties.contains_key(key)
@@ -189,7 +344,7 @@ impl Heap {
         if let Some(elements) = self.arrays.get(array_id)
             && let Ok(index) = key.parse::<usize>()
         {
-            return index < elements.len();
+            return index < elements.len() && !self.array_is_hole(array_id, index);
         }
         self.array_props
             .get(array_id)

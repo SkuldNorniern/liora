@@ -8705,13 +8705,12 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         .push(HirOp::Dup { span: e.span });
                     match elem {
                         ArrayElement::Expr(expr) => compile_expression(expr, ctx)?,
-                        ArrayElement::Hole => {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
                         ArrayElement::Spread(_) => {}
+                        // An elision leaves a hole: nothing is stored at its index.
+                        ArrayElement::Hole => {
+                            ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span: e.span });
+                            continue;
+                        }
                     }
                     ctx.blocks[ctx.current_block]
                         .ops
@@ -8723,6 +8722,16 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::Pop { span: e.span });
+                }
+                // A trailing elision still counts toward the length.
+                if matches!(e.elements.last(), Some(ArrayElement::Hole)) {
+                    let length = e.elements.len() as i32;
+                    let ops = &mut ctx.blocks[ctx.current_block].ops;
+                    ops.push(HirOp::Dup { span: e.span });
+                    ops.push(HirOp::LoadConst { value: HirConst::Int(length as i64), span: e.span });
+                    ops.push(HirOp::Swap { span: e.span });
+                    ops.push(HirOp::SetProp { key: "length".to_string(), span: e.span });
+                    ops.push(HirOp::Pop { span: e.span });
                 }
             }
         }

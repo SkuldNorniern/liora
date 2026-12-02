@@ -71,6 +71,8 @@ pub struct Heap {
     pub(crate) static_function_lengths: Vec<u32>,
     arrays: Vec<Vec<Value>>,
     array_props: Vec<HashMap<String, Value>>,
+    /// The indices of each array's holes (missing elements), for arrays that have any.
+    array_holes: HashMap<usize, arrays::HoleSet>,
     maps: Vec<collections::Table>,
     sets: Vec<collections::Table>,
     dates: Vec<f64>,
@@ -154,6 +156,7 @@ impl Default for Heap {
             static_function_lengths: Vec::new(),
             arrays: Vec::new(),
             array_props: Vec::new(),
+            array_holes: HashMap::new(),
             maps: Vec::new(),
             sets: Vec::new(),
             dates: Vec::new(),
