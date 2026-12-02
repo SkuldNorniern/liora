@@ -231,6 +231,18 @@ pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(holder) = args.first().and_then(|target| heap.function_holder(target)) {
+        // A function's prototype is kept on its property holder: a class's
+        // parent supplies its static members.
+        let proto = match args.get(1) {
+            Some(Value::Null) => None,
+            Some(value @ (Value::Function(_) | Value::DynamicFunction(_))) => heap.function_holder(value),
+            Some(Value::Object(id)) => Some(*id),
+            _ => return Value::Bool(false),
+        };
+        heap.set_prototype(holder, proto);
+        return args[0].clone();
+    }
     let target = match args.first() {
         Some(Value::Object(id)) => *id,
         _ => return Value::Bool(false),

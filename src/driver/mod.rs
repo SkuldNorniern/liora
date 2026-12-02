@@ -616,6 +616,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn static_members_are_inherited_through_the_class_chain() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class L { static getAll() { return [1, 2]; } }
+  class b extends L { static count(e) { return L.getAll().length; } }
+  class C extends b { static displayName = 'c'; }
+  return C.count(0) + (C.getAll().length) + (C.displayName === 'c' ? 10 : 0);
+}"
+            )
+            .ok(),
+            Some(14)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(

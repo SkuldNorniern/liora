@@ -241,6 +241,34 @@ impl Heap {
         self.set_own_property_attrs(prototype_id, "constructor", super::property_map::attr::HIDDEN);
     }
 
+    /// The object holding a function value's own properties, made now if
+    /// needed; its prototype is the function's `[[Prototype]]`.
+    pub fn function_holder(&mut self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Function(index) => Some(self.function_object_mut(false, *index)),
+            Value::DynamicFunction(index) => Some(self.function_object_mut(true, *index)),
+            _ => None,
+        }
+    }
+
+    /// A property a function inherits from its `[[Prototype]]` chain (a
+    /// derived class's parent, then `Function.prototype`).
+    pub fn inherited_function_prop(&self, dynamic: bool, index: usize, key: &str) -> Value {
+        let mut current = self.function_object(dynamic, index).and_then(|id| self.get_proto(id));
+        let mut steps = 0usize;
+        while let Some(id) = current {
+            if let Some(value) = self.objects.get(id).and_then(|object| object.props.get(key)) {
+                return value.clone();
+            }
+            steps += 1;
+            if steps > self.objects.len() {
+                break;
+            }
+            current = self.get_proto(id);
+        }
+        Value::Undefined
+    }
+
     pub fn function_has_own_property(&self, function_index: usize, key: &str) -> bool {
         self.function_object(false, function_index).is_some_and(|id| self.object_has_own_property(id, key))
     }

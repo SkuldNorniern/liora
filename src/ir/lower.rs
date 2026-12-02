@@ -3743,6 +3743,24 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
             },
         );
         op(ctx, HirOp::Pop { span });
+        // Object.setPrototypeOf(ctor, super) — static members are inherited too
+        op(
+            ctx,
+            HirOp::LoadLocal {
+                id: ctor_slot,
+                span,
+            },
+        );
+        load_super(ctx, span);
+        op(
+            ctx,
+            HirOp::CallBuiltin {
+                builtin: b("Object", "setPrototypeOf"),
+                argc: 2,
+                span,
+            },
+        );
+        op(ctx, HirOp::Pop { span });
     }
     // Stack: [..., ctor_fn]
 
