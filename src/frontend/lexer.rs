@@ -1,3 +1,4 @@
+use crate::frontend::token_type::Lexeme;
 use std::rc::Rc;
 
 use super::html_comments;
@@ -165,27 +166,35 @@ impl Lexer<'_> {
 
     fn scan_identifier(&mut self) -> Token {
         let start_pos = self.position;
-        let mut lexeme = String::new();
+        let start_byte = self.position.byte_offset;
+        // The identifier's text is the source itself unless an escape decodes:
+        // only then is it built as an owned string.
+        let mut owned: Option<String> = None;
         let mut had_escape = false;
 
         while let Some(ch) = self.current_char {
             if ch == '\\' {
+                let before = self.position.byte_offset;
                 if let Some(decoded) = self.consume_identifier_escape() {
-                    lexeme.push(decoded);
+                    let text = owned.get_or_insert_with(|| self.source[start_byte..before].to_string());
+                    text.push(decoded);
                     had_escape = true;
                     continue;
                 }
                 break;
             }
             if Self::is_identifier_part(ch) {
-                lexeme.push(ch);
+                if let Some(text) = owned.as_mut() {
+                    text.push(ch);
+                }
                 self.advance();
             } else {
                 break;
             }
         }
 
-        if lexeme.is_empty() && !had_escape {
+        let end_byte = self.position.byte_offset;
+        if end_byte == start_byte && !had_escape {
             // A backslash that starts no valid escape is an error; consume it so
             // scanning moves on instead of re-reading the same position forever.
             let bad = self.current_char.unwrap_or('\\');
@@ -196,6 +205,14 @@ impl Lexer<'_> {
                 Span::from_text(start_pos, &bad.to_string()),
             );
         }
+        let lexeme: Lexeme = match owned {
+            Some(text) => Lexeme::Owned(text),
+            None => Lexeme::Source {
+                text: Rc::clone(&self.source),
+                start: start_byte as u32,
+                end: end_byte as u32,
+            },
+        };
         let span = Span::from_text(start_pos, &lexeme);
         let token_type = if !had_escape && self.keywords_trie.is_keyword(&lexeme) {
             match lexeme.as_str() {
@@ -799,7 +816,7 @@ impl Lexer<'_> {
                 && self.source.as_bytes().get(self.position.byte_offset + 2).is_some_and(u8::is_ascii_digit) => {
                 // ?. followed by a digit is a conditional and decimal literal.
                 self.advance();
-                Token::new(TokenType::Question, "?".to_string(), Span::from_text(start_pos, "?"))
+                Token::new(TokenType::Question, "?", Span::from_text(start_pos, "?"))
             }
             '#' => {
                 self.advance();
