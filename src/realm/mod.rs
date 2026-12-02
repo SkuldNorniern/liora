@@ -80,7 +80,14 @@ impl Realm {
 
     /// Interrupts bytecode execution, including nested eval, when set true.
     /// Parsing, compilation and native builtin work are not preempted.
+    ///
+    /// A host that installs a flag governs how long scripts run with its own
+    /// watchdog, so this also lifts any instruction limit set before it. Set
+    /// `set_instruction_limit` after this to keep an explicit limit on top.
     pub fn set_interrupt_flag(&mut self, flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {
+        if flag.is_some() {
+            self.instruction_limit = None;
+        }
         self.heap.interrupt = flag;
     }
 
@@ -671,6 +678,19 @@ mod tests {
             .unwrap();
         realm.run_script_named(&host, "https://example.test/b.js", "boom();").unwrap_err();
         assert_eq!(realm.error_script().as_deref(), Some("https://example.test/a.js"));
+    }
+
+    #[test]
+    fn host_interrupt_flag_lifts_the_instruction_limit() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut realm = Realm::new();
+        realm.set_instruction_limit(Some(10));
+        realm.set_interrupt_flag(Some(flag));
+        realm
+            .run_script(&host, "var total = 0; for (var i = 0; i < 100000; i++) { total += i; } console.log(total);")
+            .expect("no instruction limit under a host watchdog");
+        assert_eq!(host.0.borrow().as_slice(), ["4999950000"]);
     }
 
     #[test]
