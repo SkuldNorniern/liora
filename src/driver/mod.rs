@@ -600,6 +600,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn symbol_for_keys_do_not_collide_with_string_names() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var o = {};
+  Object.defineProperty(o, 'max', { set: function (v) { this[Symbol.for('max')] = v; }, get: function () { return this[Symbol.for('max')]; }, enumerable: true, configurable: true });
+  o[Symbol.for('max')] = 5;
+  return o.max + Object.keys(o).length + (Symbol.for('max') === Symbol.for('max') ? 10 : 0);
+}"
+            )
+            .ok(),
+            Some(16)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(

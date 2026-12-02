@@ -5,7 +5,7 @@ impl Heap {
         if let Some(&symbol_id) = self.symbol_for_registry.get(key) {
             return symbol_id;
         }
-        let symbol_id = self.alloc_symbol(Some(key.to_string()));
+        let symbol_id = self.alloc_user_symbol(Some(key.to_string()));
         self.symbol_for_registry.insert(key.to_string(), symbol_id);
         self.symbol_key_registry.insert(symbol_id, key.to_string());
         symbol_id
