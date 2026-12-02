@@ -673,6 +673,9 @@ fn compile_init_block(
         functions_base,
         loop_stack: Vec::new(),
         switch_break_stack: Vec::new(),
+        construct_exits: Vec::new(),
+        finally_frames: Vec::new(),
+        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::new(),
@@ -914,6 +917,35 @@ impl std::ops::Index<&String> for Locals {
     }
 }
 
+/// An abrupt exit that leaves a `finally` block: a return, or a break or
+/// continue to an enclosing construct.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ExitKind {
+    Return,
+    Break,
+    Continue,
+}
+
+/// One exit a `try` body (or `catch` body) took past its `finally`.
+struct PendingExit {
+    kind: ExitKind,
+    /// The break or continue destination (unused for a return).
+    target: HirBlockId,
+    /// The construct the exit leaves: its index in `construct_exits`.
+    depth: usize,
+    /// Set just before the jump into the `finally`; tested after it.
+    flag: u32,
+    /// The blocks that jump into the `finally` for this exit.
+    sources: Vec<HirBlockId>,
+}
+
+/// A `try` with a `finally` around the code being lowered.
+struct FinallyFrame {
+    /// How many loops and switches enclose the `try`.
+    depth: usize,
+    exits: Vec<PendingExit>,
+}
+
 struct LowerCtx<'a> {
     blocks: Vec<HirBlock>,
     current_block: usize,
@@ -950,6 +982,12 @@ struct LowerCtx<'a> {
     functions_base: u32,
     loop_stack: Vec<(HirBlockId, HirBlockId)>,
     switch_break_stack: Vec<HirBlockId>,
+    /// The exit block of each enclosing loop and switch, outermost first.
+    construct_exits: Vec<HirBlockId>,
+    /// The `try` statements with a `finally` around the code being lowered.
+    finally_frames: Vec<FinallyFrame>,
+    /// The slot a `return` that leaves a `finally` keeps its value in.
+    return_slot: Option<u32>,
     exception_regions: Vec<ExceptionRegion>,
     current_loop_label: Option<String>,
     label_map: HashMap<String, (HirBlockId, HirBlockId)>,
@@ -994,10 +1032,108 @@ fn hir_placeholder() -> HirFunction {
 
 fn loop_stack_push(ctx: &mut LowerCtx<'_>, continue_target: HirBlockId, exit_target: HirBlockId) {
     ctx.loop_stack.push((continue_target, exit_target));
+    ctx.construct_exits.push(exit_target);
 }
 
 fn loop_stack_pop(ctx: &mut LowerCtx<'_>) {
     ctx.loop_stack.pop();
+    ctx.construct_exits.pop();
+}
+
+/// The slot a return that leaves a `finally` keeps its value in.
+fn finally_return_slot(ctx: &mut LowerCtx<'_>) -> u32 {
+    if let Some(slot) = ctx.return_slot {
+        return slot;
+    }
+    let slot = alloc_slot(ctx);
+    ctx.return_slot = Some(slot);
+    slot
+}
+
+/// Routes a return, break or continue through the innermost `finally` it
+/// leaves: the exit's flag is set and the current block jumps into that
+/// `finally`, which then continues the exit. Returns false when no
+/// `finally` is left, and the caller emits the exit as usual.
+fn route_through_finally(ctx: &mut LowerCtx<'_>, kind: ExitKind, target: HirBlockId, depth: usize, span: Span) -> bool {
+    let Some(frame) = ctx.finally_frames.last() else {
+        return false;
+    };
+    // A construct encloses the `try` when its index is below the frame's depth.
+    if kind != ExitKind::Return && depth >= frame.depth {
+        return false;
+    }
+    let existing = frame.exits.iter().position(|e| e.kind == kind && e.target == target);
+    let flag = match existing {
+        Some(i) => ctx.finally_frames.last().map(|f| f.exits[i].flag).unwrap_or(0),
+        None => alloc_slot(ctx),
+    };
+    let current = ctx.current_block;
+    ctx.blocks[current].ops.push(HirOp::LoadConst { value: HirConst::Bool(true), span });
+    ctx.blocks[current].ops.push(HirOp::StoreLocal { id: flag, span });
+    let frame = ctx.finally_frames.last_mut().expect("a finally frame");
+    let index = match existing {
+        Some(i) => i,
+        None => {
+            frame.exits.push(PendingExit { kind, target, depth, flag, sources: Vec::new() });
+            frame.exits.len() - 1
+        }
+    };
+    frame.exits[index].sources.push(current as HirBlockId);
+    ctx.blocks[current].terminator = HirTerminator::Jump { target: 0 };
+    true
+}
+
+/// Finishes a `finally` whose frame has been popped: each routed exit's jump
+/// lands on `finally_block`, and after the finally's normal completion a
+/// dispatch continues the exits that were taken. Returns the block the
+/// normal completion continues at.
+fn dispatch_finally_exits(
+    ctx: &mut LowerCtx<'_>,
+    frame: FinallyFrame,
+    finally_block: HirBlockId,
+    normal_next: HirBlockId,
+    span: Span,
+) -> HirBlockId {
+    for exit in &frame.exits {
+        for &source in &exit.sources {
+            ctx.blocks[source as usize].terminator = HirTerminator::Jump { target: finally_block };
+        }
+    }
+    let saved = ctx.current_block;
+    let mut next = normal_next;
+    for exit in frame.exits.into_iter().rev() {
+        let route_id = ctx.blocks.len() as HirBlockId;
+        ctx.blocks.push(HirBlock { id: route_id, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
+        let check_id = ctx.blocks.len() as HirBlockId;
+        ctx.blocks.push(HirBlock {
+            id: check_id,
+            ops: Vec::new(),
+            terminator: HirTerminator::Branch { cond: exit.flag, then_block: route_id, else_block: next },
+        });
+        next = check_id;
+
+        ctx.current_block = route_id as usize;
+        // Reset the flag, so a later pass through this `try` starts clean.
+        ctx.blocks[route_id as usize].ops.push(HirOp::LoadConst { value: HirConst::Bool(false), span });
+        ctx.blocks[route_id as usize].ops.push(HirOp::StoreLocal { id: exit.flag, span });
+        match exit.kind {
+            ExitKind::Return => {
+                if !route_through_finally(ctx, ExitKind::Return, 0, 0, span) {
+                    let slot = finally_return_slot(ctx);
+                    let block = ctx.current_block;
+                    ctx.blocks[block].ops.push(HirOp::LoadLocal { id: slot, span });
+                    ctx.blocks[block].terminator = HirTerminator::Return { span };
+                }
+            }
+            ExitKind::Break | ExitKind::Continue => {
+                if !route_through_finally(ctx, exit.kind, exit.target, exit.depth, span) {
+                    ctx.blocks[route_id as usize].terminator = HirTerminator::Jump { target: exit.target };
+                }
+            }
+        }
+    }
+    ctx.current_block = saved;
+    next
 }
 
 fn terminator_for_exit(ctx: &LowerCtx<'_>) -> HirTerminator {
@@ -2060,6 +2196,9 @@ fn compile_function(
         functions_base,
         loop_stack: Vec::new(),
         switch_break_stack: Vec::new(),
+        construct_exits: Vec::new(),
+        finally_frames: Vec::new(),
+        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::new(),
@@ -2247,6 +2386,17 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
         }
         Statement::Return(r) => {
             ctx.return_span = r.span;
+            if !ctx.finally_frames.is_empty() {
+                // The value waits in a slot while the `finally` blocks run.
+                match r.argument {
+                    Some(ref expr) => compile_expression(expr, ctx)?,
+                    None => op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: r.span }),
+                }
+                let slot = finally_return_slot(ctx);
+                op(ctx, HirOp::StoreLocal { id: slot, span: r.span });
+                route_through_finally(ctx, ExitKind::Return, 0, 0, r.span);
+                return Ok(true);
+            }
             if let Some(ref expr) = r.argument {
                 compile_expression(expr, ctx)?;
             }
@@ -2440,6 +2590,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
                 // Each handler block is created after the code it guards, so a
                 // region covers exactly its guarded blocks in code order.
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new() });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -2459,6 +2610,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
                 ctx.current_block = catch_id as usize;
                 let catch_exits = compile_catch_body(catch_body, t.catch_param.as_deref(), exception_slot, ctx)?;
+                let frame = ctx.finally_frames.pop().expect("the try's finally frame");
                 let catch_end_block = ctx.current_block;
 
                 let finally_id = ctx.blocks.len() as HirBlockId;
@@ -2477,28 +2629,23 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 // Normal ends of the try and the catch run the finally block.
                 if !try_exits {
                     ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
-                } else {
-                    ctx.current_block = try_end_block;
-                    ctx.blocks[try_end_block].terminator = terminator_for_exit(ctx);
                 }
                 if !catch_exits {
                     ctx.blocks[catch_end_block].terminator = HirTerminator::Jump { target: finally_id };
-                } else {
-                    ctx.current_block = catch_end_block;
-                    ctx.blocks[catch_end_block].terminator = terminator_for_exit(ctx);
                 }
 
                 ctx.current_block = finally_id as usize;
                 let finally_exits = compile_statement(finally_body, ctx)?;
+                let finally_end = ctx.current_block;
+                let next = dispatch_finally_exits(ctx, frame, finally_id, after_id, t.span);
+                ctx.current_block = finally_end;
                 if !finally_exits {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::Rethrow {
                         slot: exception_slot,
                         span: t.span,
                     });
                     ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: after_id };
-                } else {
-                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                        HirTerminator::Jump { target: next };
                 }
 
                 // Code after the statement runs unless finally always
@@ -2525,9 +2672,6 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
                 if !try_exits {
                     ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: after_id };
-                } else {
-                    ctx.current_block = try_end_block;
-                    ctx.blocks[try_end_block].terminator = terminator_for_exit(ctx);
                 }
 
                 ctx.current_block = catch_id as usize;
@@ -2544,9 +2688,11 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let finally_body = t.finally_body.as_ref().expect("finally body");
                 // The body is lowered before its finally block exists, so the
                 // region covers exactly the body's blocks in code order.
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new() });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
+                let frame = ctx.finally_frames.pop().expect("the try's finally frame");
 
                 let finally_id = ctx.blocks.len() as HirBlockId;
                 ctx.blocks.push(HirBlock {
@@ -2564,22 +2710,20 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 if !try_exits {
                     // Normal completion runs the finally block too.
                     ctx.blocks[try_end_block].terminator = HirTerminator::Jump { target: finally_id };
-                } else {
-                    ctx.current_block = try_end_block;
-                    ctx.blocks[try_end_block].terminator = terminator_for_exit(ctx);
                 }
 
                 ctx.current_block = finally_id as usize;
                 let finally_exits = compile_statement(finally_body, ctx)?;
+                let finally_end = ctx.current_block;
+                let next = dispatch_finally_exits(ctx, frame, finally_id, after_id, t.span);
+                ctx.current_block = finally_end;
                 if !finally_exits {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::Rethrow {
                         slot: exception_slot,
                         span: t.span,
                     });
                     ctx.blocks[ctx.current_block].terminator =
-                        HirTerminator::Jump { target: after_id };
-                } else {
-                    ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
+                        HirTerminator::Jump { target: next };
                 }
 
                 try_exits || finally_exits
@@ -3391,6 +3535,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 ctx.label_map.insert(label, (exit_id, exit_id));
             }
             ctx.switch_break_stack.push(exit_id);
+            ctx.construct_exits.push(exit_id);
             for (i, case) in s.cases.iter().enumerate() {
                 let next_id = if i + 1 < s.cases.len() {
                     body_block_ids[i + 1]
@@ -3411,6 +3556,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 }
             }
             ctx.switch_break_stack.pop();
+            ctx.construct_exits.pop();
 
             ctx.current_block = exit_id as usize;
         }
@@ -3429,15 +3575,18 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     Some(b.span),
                 ));
             };
-            let break_block_id = ctx.blocks.len() as HirBlockId;
-            ctx.blocks.push(HirBlock {
-                id: break_block_id,
-                ops: Vec::new(),
-                terminator: HirTerminator::Jump { target: exit },
-            });
-            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
-                target: break_block_id,
-            };
+            let depth = ctx.construct_exits.iter().rposition(|&e| e == exit).unwrap_or(0);
+            if !route_through_finally(ctx, ExitKind::Break, exit, depth, b.span) {
+                let break_block_id = ctx.blocks.len() as HirBlockId;
+                ctx.blocks.push(HirBlock {
+                    id: break_block_id,
+                    ops: Vec::new(),
+                    terminator: HirTerminator::Jump { target: exit },
+                });
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
+                    target: break_block_id,
+                };
+            }
             let unreachable_id = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock {
                 id: unreachable_id,
@@ -3456,15 +3605,18 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     LowerError::Unsupported("continue outside loop".to_string(), Some(c.span))
                 })?
             };
-            let cont_block_id = ctx.blocks.len() as HirBlockId;
-            ctx.blocks.push(HirBlock {
-                id: cont_block_id,
-                ops: Vec::new(),
-                terminator: HirTerminator::Jump { target: cont },
-            });
-            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
-                target: cont_block_id,
-            };
+            let depth = ctx.construct_exits.iter().rposition(|&e| e == exit).unwrap_or(0);
+            if !route_through_finally(ctx, ExitKind::Continue, cont, depth, c.span) {
+                let cont_block_id = ctx.blocks.len() as HirBlockId;
+                ctx.blocks.push(HirBlock {
+                    id: cont_block_id,
+                    ops: Vec::new(),
+                    terminator: HirTerminator::Jump { target: cont },
+                });
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
+                    target: cont_block_id,
+                };
+            }
             let unreachable_id = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock {
                 id: unreachable_id,
@@ -4346,6 +4498,9 @@ fn compile_function_expr_to_hir(
         functions_base,
         loop_stack: Vec::new(),
         switch_break_stack: Vec::new(),
+        construct_exits: Vec::new(),
+        finally_frames: Vec::new(),
+        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::new(),

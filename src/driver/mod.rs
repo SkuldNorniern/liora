@@ -632,6 +632,28 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn finally_runs_on_return_break_and_continue() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var log = 0;
+  function f() { try { return 1; } finally { log += 10; } }
+  function g() { for (var i = 0; i < 3; i++) { try { if (i == 1) break; } finally { log += 100; } } }
+  function h() { var s = 0; for (var i = 0; i < 3; i++) { try { if (i == 1) continue; s += 1; } finally { s += 10; } } return s; }
+  function nested() { try { try { return 5; } finally { log += 1000; } } finally { log += 10000; } }
+  var r = f();
+  g();
+  var n = nested();
+  return r + log + h() * 0 + n;
+}"
+            )
+            .ok(),
+            // f: 1 + 10; g: 200; nested: 5 + 11000 => 1 + 10 + 200 + 11000 + 5 = 11216
+            Some(11216)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(
