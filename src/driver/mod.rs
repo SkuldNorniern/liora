@@ -584,6 +584,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn named_class_expression_binds_its_name_over_an_outer_binding() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  return (function (e) {
+    let d = class e { m() { return new e().v; } constructor() { this.v = 9; } };
+    return new d().m() + (typeof e === 'object' ? 1 : 0);
+  })({ outer: true });
+}"
+            )
+            .ok(),
+            Some(10)
+        );
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(

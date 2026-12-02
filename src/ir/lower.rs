@@ -3577,6 +3577,14 @@ fn compile_super_call(
 fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = ce.span;
 
+    // A class with a name binds it inside its own body, over any outer binding.
+    let self_slot = ce.name.as_ref().map(|name| {
+        ctx.locals.push_scope();
+        let slot = alloc_slot(ctx);
+        ctx.locals.bind_scoped(name, slot);
+        slot
+    });
+
     // Allocate a named slot "__super__" for the superclass so constructor and methods
     // can reference it via closure capture.
     let has_super = ce.superclass.is_some();
@@ -3611,6 +3619,10 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 
     compile_function_expr(&ctor_fe, ctx)?;
     // Stack: [..., ctor_fn]
+    if let Some(slot) = self_slot {
+        op(ctx, HirOp::Dup { span });
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+    }
 
     // Set the class name property: SetProp needs [value, obj] with obj on top.
     if let Some(name) = &ce.name {
@@ -4042,6 +4054,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         op(ctx, HirOp::Pop { span });
     }
 
+    if self_slot.is_some() {
+        ctx.locals.pop_scope();
+    }
     // The original ctor_fn is still on the stack as the class expression result.
     Ok(())
 }
