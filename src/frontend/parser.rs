@@ -1183,6 +1183,8 @@ impl Parser {
                 self.advance();
             }
 
+            // A method's source text starts after `static`, at its own modifiers.
+            let method_source_start = self.current().map(|t| t.span).unwrap_or(member_span_start);
             let mut method_is_async = false;
             let mut method_is_generator = false;
             let async_prefix = (matches!(
@@ -1265,7 +1267,7 @@ impl Parser {
                 if method_is_generator {
                     self.generator_depth -= 1;
                 }
-                let fe_span = member_span_start.merge(body.span());
+                let fe_span = method_source_start.merge(body.span());
                 let fe_id = self.next_id();
                 let fe = FunctionExprData {
                     id: fe_id,
@@ -4063,6 +4065,7 @@ impl Parser {
                     self.current().map(|t| &t.token_type),
                     Some(TokenType::RightBrace) | Some(TokenType::Eof) | None
                 ) {
+                    let property_start = self.current().map(|t| t.span).unwrap_or(start_span);
                     let property_token = self
                         .current()
                         .ok_or_else(|| ParseError {
@@ -4152,7 +4155,7 @@ impl Parser {
                         };
 
                         let value = self.parse_object_method_expression(
-                            key_span,
+                            property_start,
                             method_name,
                             false,
                             false,
@@ -4173,7 +4176,7 @@ impl Parser {
                             Some(TokenType::LeftParen)
                         ) {
                             self.parse_object_method_expression(
-                                key_span,
+                                property_start,
                                 None,
                                 method_is_generator,
                                 method_is_async,
@@ -4197,7 +4200,7 @@ impl Parser {
                             Some(TokenType::LeftParen)
                         ) {
                             self.parse_object_method_expression(
-                                key_span,
+                                property_start,
                                 Some(key.clone()),
                                 method_is_generator,
                                 method_is_async,

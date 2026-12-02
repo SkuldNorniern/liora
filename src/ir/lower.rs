@@ -4038,6 +4038,8 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 /// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
 /// start of the constructor, or right after `super(...)` in a subclass.
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
+    // The constructor's source text is the whole class.
+    ctor.span = span;
     let synthetic = NodeId(u32::MAX);
     let assignments: Vec<Statement> = ce
         .body
