@@ -745,6 +745,77 @@ mod tests {
         );
     }
 
+    /// The bytes of the file named by `LIORA_WASM_FIXTURE` as a global `bytes`
+    /// ArrayBuffer; `None` when the variable is unset (the test then passes).
+    fn fixture_bytes(realm: &mut Realm) -> Option<()> {
+        let path = std::env::var("LIORA_WASM_FIXTURE").ok()?;
+        let data = std::fs::read(path).expect("read the wasm fixture");
+        let id = realm.heap_mut().alloc_array_buffer(data);
+        realm.set_global("bytes", Value::Object(id));
+        Some(())
+    }
+
+    #[test]
+    fn discord_wasm_module_through_the_js_api() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        if fixture_bytes(&mut realm).is_none() {
+            return;
+        }
+        realm
+            .run_script(
+                &host,
+                r#"
+                var m = new WebAssembly.Module(new Uint8Array(bytes));
+                var imports = WebAssembly.Module.imports(m);
+                var exports = WebAssembly.Module.exports(m);
+                var kinds = {};
+                imports.forEach(function (i) { kinds[i.kind] = (kinds[i.kind] || 0) + 1; });
+                console.log('module', WebAssembly.validate(bytes), imports.length, exports.length, JSON.stringify(kinds));
+                var stubs = {};
+                imports.forEach(function (i) {
+                  if (!stubs[i.module]) stubs[i.module] = {};
+                  stubs[i.module][i.name] = function () { return 0; };
+                });
+                var inst = new WebAssembly.Instance(m, stubs);
+                var names = Object.keys(inst.exports);
+                console.log('instance', names.length, names.slice(0, 12).join(','));
+                var results = [];
+                names.forEach(function (name) {
+                  var f = inst.exports[name];
+                  if (typeof f !== 'function') { results.push(name + ':' + (f instanceof WebAssembly.Memory ? 'mem' : typeof f)); return; }
+                  try { var r = f(); results.push(name + '=' + (r === undefined ? 'u' : String(r))); }
+                  catch (e) { results.push(name + '!' + e.name + ':' + String(e.message).slice(0, 80)); }
+                });
+                console.log('calls', results.join(' '));
+                "#,
+            )
+            .expect("discord module");
+        let lines = host.0.borrow();
+        assert!(lines[0].starts_with("module true 114 49"), "{lines:?}");
+        assert!(lines[1].starts_with("instance 31 memory"), "{lines:?}");
+        assert!(lines[2].starts_with("calls memory:mem"), "{lines:?}");
+    }
+
+    #[test]
+    fn externref_values_round_trip_through_the_js_api() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                r#"
+                // (func (param externref) (result externref) local.get 0), exported as "id".
+                var bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,111,1,111,3,2,1,0,7,6,1,2,105,100,0,0,10,6,1,4,0,32,0,11]);
+                var ex = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+                var o = { a: 1 };
+                console.log(ex.id(o) === o, ex.id(undefined) === undefined, ex.id(null) === null, ex.id("s"));
+                "#,
+            )
+            .expect("externref round trip");
+        assert_eq!(host.0.borrow().as_slice(), ["true true true s"]);
+    }
+
     #[test]
     fn webassembly_api_compiles_and_runs_an_exported_function() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));

@@ -19,7 +19,8 @@ fn tag_of(ty: ValType) -> i32 {
         ValType::I64 => 1,
         ValType::F32 => 2,
         ValType::F64 => 3,
-        ValType::FuncRef | ValType::ExternRef => 4,
+        ValType::FuncRef => 4,
+        ValType::ExternRef => 5,
     }
 }
 
@@ -29,6 +30,7 @@ fn type_of_tag(tag: i32) -> ValType {
         1 => ValType::I64,
         2 => ValType::F32,
         3 => ValType::F64,
+        5 => ValType::ExternRef,
         _ => ValType::FuncRef,
     }
 }
@@ -328,7 +330,13 @@ pub fn table_length(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
 pub fn table_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
     let addr = int(&arg(args, 0)) as usize;
     let index = int(&arg(args, 1)) as usize;
+    let elem = ctx.heap.wasm.tables[addr].elem;
     match ctx.heap.wasm.tables[addr].elements.get(index).copied() {
+        // A reference comes back tagged with the table's element type.
+        Some(Val::Ref(reference)) => {
+            let value = reference.map_or(Value::Null, |a| Value::Int(a as i32));
+            Ok(array(ctx.heap, vec![Value::Int(tag_of(elem)), value]))
+        }
         Some(v) => Ok(tagged(v, ctx.heap)),
         None => Ok(Value::Undefined),
     }

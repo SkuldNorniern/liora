@@ -1,11 +1,12 @@
 // The WebAssembly JavaScript API, over the native primitives in liora_wasm.
 // Values cross as [tag, value] pairs: 0 i32, 1 i64 (decimal text), 2 f32,
-// 3 f64, 4 reference (a function address, or null).
+// 3 f64, 4 function reference (a function address, or null), 5 extern reference
+// (an index into the externs table, or null).
 (function () {
   var N = liora_wasm;
 
   function tagOf(type) {
-    var tags = { i32: 0, i64: 1, f32: 2, f64: 3, funcref: 4, anyfunc: 4, externref: 4 };
+    var tags = { i32: 0, i64: 1, f32: 2, f64: 3, funcref: 4, anyfunc: 4, externref: 5 };
     if (!(type in tags)) throw new TypeError("invalid value type " + type);
     return tags[type];
   }
@@ -33,21 +34,38 @@
     throw new Error(message);
   }
 
+  // Externref values are held here by index; the wasm side holds the index.
+  var externs = [];
+  var externIndex = new Map();
+
   function toTagged(tag, value) {
     if (tag === 0) return [0, Number(value) | 0];
     if (tag === 1) return [1, String(BigInt(value))];
     if (tag === 2) return [2, Math.fround(Number(value))];
     if (tag === 3) return [3, Number(value)];
+    if (tag === 5) {
+      if (value === null) return [5, null];
+      var index = externIndex.get(value);
+      if (index === undefined) {
+        index = externs.length;
+        externs.push(value);
+        externIndex.set(value, index);
+      }
+      return [5, index];
+    }
     if (value === null) return [4, null];
     var address = addressByWrapper.get(value);
     if (address === undefined) throw new TypeError("reference values must be exported WebAssembly functions or null");
     return [4, address];
   }
 
-  function fromTagged(tagged) {
-    var tag = tagged[0], value = tagged[1];
+  // A tagged value as a JS value. The tag defaults to the one it carries;
+  // `type` gives the declared type when the tag is not the value's own.
+  function fromTagged(tagged, type) {
+    var tag = type === undefined ? tagged[0] : type, value = tagged[1];
     if (tag === 1) return BigInt(value);
     if (tag === 4) return value === null ? null : wrapperFor(value, "");
+    if (tag === 5) return value === null ? null : externs[value];
     return value;
   }
 
@@ -73,14 +91,14 @@
     for (;;) {
       var step = N.run(handle);
       if (step[0] === 0) {
-        var values = step[1].map(fromTagged);
+        var values = step[1].map(function (v, i) { return fromTagged(v, results[i]); });
         if (results.length === 0) return undefined;
         if (results.length === 1) return values[0];
         return values;
       }
       if (step[0] === 1) throw new RuntimeError(step[1]);
       var host = hosts[step[1]];
-      var args = step[2].map(fromTagged);
+      var args = step[2].map(function (v, i) { return fromTagged(v, host.params[i]); });
       var result = host.fn.apply(undefined, args);
       var out = [];
       if (host.results.length === 1) out.push(toTagged(host.results[0], result));
@@ -142,11 +160,20 @@
     }
   }
 
+  // The element tag of a table: known for one made here, else read from the
+  // table itself (an empty table of an exported table has no element to read).
+  function tableTag(table) {
+    if (table._elem !== undefined) return table._elem;
+    var first = N.tableGet(table._address, 0);
+    return first === undefined ? 4 : first[0];
+  }
+
   class Table {
     constructor(descriptor) {
       var max = descriptor.maximum === undefined ? -1 : descriptor.maximum;
       var address = N.tableNew(tagOf(descriptor.element), descriptor.initial | 0, max | 0);
       define(this, "_address", address);
+      define(this, "_elem", tagOf(descriptor.element));
       tables.set(address, this);
       tableAddress.set(this, address);
     }
@@ -157,12 +184,12 @@
       return fromTagged(tagged);
     }
     set(index, value) {
-      if (!N.tableSet(this._address, index | 0, toTagged(4, value === undefined ? null : value))) {
+      if (!N.tableSet(this._address, index | 0, toTagged(tableTag(this), arguments.length < 2 ? null : value))) {
         throw new RangeError("WebAssembly.Table.set(): invalid address " + index);
       }
     }
     grow(delta, value) {
-      var old = N.tableGrow(this._address, delta | 0, toTagged(4, value === undefined ? null : value));
+      var old = N.tableGrow(this._address, delta | 0, toTagged(tableTag(this), arguments.length < 2 ? null : value));
       if (old < 0) throw new RangeError("WebAssembly.Table.grow(): failed to grow table");
       return old;
     }
@@ -178,7 +205,7 @@
       globals.set(address, this);
       globalAddress.set(this, address);
     }
-    get value() { return fromTagged(N.globalGet(this._address)[2]); }
+    get value() { var info = N.globalGet(this._address); return fromTagged(info[2], info[0]); }
     set value(value) {
       if (!this._mutable) throw new TypeError("WebAssembly.Global.value: the global is immutable");
       var info = N.globalGet(this._address);
@@ -235,7 +262,7 @@
           var address = addressByWrapper.get(value);
           if (address === undefined) {
             var id = hosts.length;
-            hosts.push({ fn: value, results: info[4] });
+            hosts.push({ fn: value, params: info[3], results: info[4] });
             address = N.hostFunction(id, info[3], info[4]);
           }
           externs.push([0, address]);
