@@ -3,7 +3,7 @@ pub struct ExceptionHandler {
     pub try_start: u32,
     pub try_end: u32,
     pub handler_pc: u32,
-    pub catch_slot: u8,
+    pub catch_slot: u32,
     pub is_finally: bool,
 }
 

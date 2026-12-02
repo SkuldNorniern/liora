@@ -859,6 +859,7 @@ mod tests {
         let t_run = std::time::Instant::now();
         let result = realm.run_script(&host, &source);
         let run = t_run.elapsed();
+        for line in host.0.borrow().iter().take(60) { eprintln!("HOST {}", line.chars().take(400).collect::<String>()); }
         eprintln!(
             "PERF parse={:?} prelude={:?} run_total={:?} result={:?} prelude_ok={}",
             parse,

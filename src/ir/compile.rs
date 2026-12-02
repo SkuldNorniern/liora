@@ -370,7 +370,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 try_start,
                 try_end,
                 handler_pc,
-                catch_slot: (r.catch_slot).min(255) as u8,
+                catch_slot: r.catch_slot,
                 is_finally: r.is_finally,
             }
         })

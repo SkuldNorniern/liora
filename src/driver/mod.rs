@@ -787,6 +787,16 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn catch_binds_its_value_in_a_function_with_more_than_255_slots() {
+        let mut source = String::from("function main() { var s = 0;");
+        for i in 0..300 {
+            source.push_str(&format!("var v{i} = {i};"));
+        }
+        source.push_str("try { throw 41; } catch (e) { s = e + 1; } return s + v299; }");
+        assert_eq!(Driver::run(&source).ok(), Some(42 + 299));
+    }
+
+    #[test]
     fn object_keys_and_values_see_static_fields_and_string_units() {
         assert_eq!(
             Driver::run(
