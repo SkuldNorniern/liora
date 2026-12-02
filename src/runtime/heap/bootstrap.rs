@@ -903,6 +903,17 @@ impl Heap {
             self.set_prop(map_ctor, "groupBy", Value::Builtin(b("Map", "groupBy")));
         }
 
+        // The WebAssembly primitives `src/wasm/api.js` builds the JS API on;
+        // that script removes this global once it has taken them.
+        let wasm_native_id = self.alloc_object();
+        for name in [
+            "compile", "moduleInfo", "instantiate", "exports", "funcType", "hostFunction", "start", "run", "resume",
+            "memoryNew", "memoryBuffer", "memoryGrow", "tableNew", "tableLength", "tableGet", "tableSet", "tableGrow",
+            "globalNew", "globalGet", "globalSet",
+        ] {
+            self.set_prop(wasm_native_id, name, Value::Builtin(b("WasmNative", name)));
+        }
+        self.set_prop(global_id, "liora_wasm", Value::Object(wasm_native_id));
         let date_id = self.alloc_object();
         let date_proto_id = self.alloc_object();
         for &name in builtins::DATE_PROTOTYPE_METHODS {

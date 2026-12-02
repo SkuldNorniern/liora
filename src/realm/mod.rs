@@ -39,6 +39,7 @@ pub struct Realm {
 
 /// ECMA-402 `Intl`, self-hosted.
 const INTL: &str = include_str!("intl.js");
+const WASM_API: &str = include_str!("../wasm/api.js");
 
 impl Default for Realm {
     fn default() -> Self {
@@ -190,7 +191,9 @@ impl Realm {
         // Its own budget: it must not eat into a page script's.
         let limit = self.instruction_limit.take();
         let native = std::mem::replace(&mut self.native, true);
-        let result = self.run_script_spliced(host, INTL, |_| Ok(()));
+        let result = self
+            .run_script_spliced(host, INTL, |_| Ok(()))
+            .and_then(|()| self.run_script_spliced(host, WASM_API, |_| Ok(())));
         self.native = native;
         self.instruction_limit = limit;
         result
@@ -685,6 +688,22 @@ mod tests {
             .unwrap();
         realm.run_script_named(&host, "https://example.test/b.js", "boom();").unwrap_err();
         assert_eq!(realm.error_script().as_deref(), Some("https://example.test/a.js"));
+    }
+
+    #[test]
+    fn webassembly_api_compiles_and_runs_an_exported_function() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                "var bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+                 var m = new WebAssembly.Module(bytes);
+                 var inst = new WebAssembly.Instance(m, {});
+                 console.log(inst.exports.add(2, 3), WebAssembly.validate(bytes), typeof globalThis.liora_wasm);",
+            )
+            .expect("webassembly api");
+        assert_eq!(host.0.borrow().as_slice(), ["5 true undefined"]);
     }
 
     #[test]
