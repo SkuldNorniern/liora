@@ -33,7 +33,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     let direct = std::mem::take(&mut ctx.heap.direct_eval);
     if !direct
         && let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
-        && let Statement::Block(block) = main.body.as_mut()
+        && let Statement::Block(block) = std::rc::Rc::make_mut(&mut main.body)
     {
         let names = crate::realm::global_code::GlobalCode::rewrite(&mut block.body).names;
         let global = ctx.heap.global_object();
@@ -44,7 +44,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         }
     }
     if let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
-        && let Statement::Block(body) = main.body.as_mut()
+        && let Statement::Block(body) = std::rc::Rc::make_mut(&mut main.body)
         && let Some(last) = body.body.last_mut()
         && let Statement::Expression(expr) = last
     {

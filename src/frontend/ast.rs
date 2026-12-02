@@ -362,7 +362,7 @@ pub struct FunctionDeclStmt {
     pub span: Span,
     pub name: String,
     pub params: Vec<Param>,
-    pub body: Box<Statement>,
+    pub body: std::rc::Rc<Statement>,
     pub is_generator: bool,
     pub is_async: bool,
     /// The text of the source file this declaration came from (its spans index it).
@@ -521,7 +521,7 @@ pub struct FunctionExprData {
     pub span: Span,
     pub name: Option<String>,
     pub params: Vec<Param>,
-    pub body: Box<Statement>,
+    pub body: std::rc::Rc<Statement>,
     pub is_generator: bool,
     pub is_async: bool,
     /// `name` came from what the function was assigned to, not from the
@@ -563,7 +563,7 @@ pub fn name_anonymous_function(expr: &mut Expression, name: &str) {
 #[derive(Debug, Clone)]
 pub enum ArrowBody {
     Expression(Box<Expression>),
-    Block(Box<Statement>),
+    Block(std::rc::Rc<Statement>),
 }
 
 #[derive(Debug, Clone)]

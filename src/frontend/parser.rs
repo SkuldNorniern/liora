@@ -947,7 +947,7 @@ impl Parser {
             span,
             name,
             params,
-            body,
+            body: std::rc::Rc::new(*body),
             is_generator,
             is_async,
             source: Some(self.source.clone()),
@@ -1078,7 +1078,7 @@ impl Parser {
             span,
             name: method_name,
             params,
-            body,
+            body: std::rc::Rc::new(*body),
             is_generator,
             is_async,
             // A method's name is not a binding inside it.
@@ -1146,7 +1146,7 @@ impl Parser {
             span,
             name,
             params,
-            body,
+            body: std::rc::Rc::new(*body),
             is_generator,
             is_async,
             inferred_name: false,
@@ -1274,7 +1274,7 @@ impl Parser {
                     span: fe_span,
                     name: None,
                     params,
-                    body: Box::new(body),
+                    body: std::rc::Rc::new(body),
                     is_generator: method_is_generator,
                     is_async: method_is_async,
                     inferred_name: false,
@@ -1495,7 +1495,7 @@ impl Parser {
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
         ) {
-            ArrowBody::Block(Box::new(self.parse_block()?))
+            ArrowBody::Block(std::rc::Rc::new(self.parse_block()?))
         } else {
             ArrowBody::Expression(Box::new(self.parse_expression_no_comma()?))
         };
@@ -4008,7 +4008,7 @@ impl Parser {
                         self.current().map(|t| &t.token_type),
                         Some(TokenType::LeftBrace)
                     ) {
-                        self.parse_block().map(|block| crate::frontend::ast::ArrowBody::Block(Box::new(block)))
+                        self.parse_block().map(|block| crate::frontend::ast::ArrowBody::Block(std::rc::Rc::new(block)))
                     } else {
                         self.parse_expression_prec(1).map(|e| crate::frontend::ast::ArrowBody::Expression(Box::new(e)))
                     };

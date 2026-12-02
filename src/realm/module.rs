@@ -149,13 +149,13 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     let Some(Statement::FunctionDecl(mut function)) = script.body.into_iter().next() else {
         return Err("module template did not parse".into());
     };
-    let Statement::Block(block) = function.body.as_mut() else {
+    let Statement::Block(block) = std::rc::Rc::make_mut(&mut function.body) else {
         return Err("module template has no body".into());
     };
     block.body.extend(body);
 
     let mut rewriter = Rewriter { imports, scopes: Vec::new(), function_depth: 0, top_level_await: false };
-    rewriter.function_body(&function.params, &mut function.body);
+    rewriter.function_body(&function.params, std::rc::Rc::make_mut(&mut function.body));
     let is_async = rewriter.top_level_await;
     Ok((
         FunctionExprData {
@@ -377,7 +377,7 @@ impl Rewriter {
         self.with_scope(own, |r| {
             let mut params = std::mem::take(&mut f.params);
             r.params(&mut params);
-            r.function_body(&params, &mut f.body);
+            r.function_body(&params, std::rc::Rc::make_mut(&mut f.body));
             f.params = params;
         });
         self.function_depth -= 1;
@@ -523,7 +523,7 @@ impl Rewriter {
                 self.function_depth += 1;
                 let mut params = std::mem::take(&mut f.params);
                 self.params(&mut params);
-                self.function_body(&params, &mut f.body);
+                self.function_body(&params, std::rc::Rc::make_mut(&mut f.body));
                 f.params = params;
                 self.function_depth -= 1;
             }
@@ -677,7 +677,7 @@ impl Rewriter {
                         ArrowBody::Block(b) => {
                             let mut hoisted = HashSet::new();
                             hoisted_names(b, &mut hoisted);
-                            r.with_scope(hoisted, |r| r.statement(b));
+                            r.with_scope(hoisted, |r| r.statement(std::rc::Rc::make_mut(b)));
                         }
                     }
                 });
@@ -796,7 +796,7 @@ pub fn splice(statements: &mut [Statement], functions: &mut Vec<Option<FunctionE
                         self.expression(a);
                     }
                 }
-                Statement::FunctionDecl(f) => self.statement(&mut f.body),
+                Statement::FunctionDecl(f) => self.statement(std::rc::Rc::make_mut(&mut f.body)),
                 _ => {}
             }
         }
@@ -817,7 +817,7 @@ pub fn splice(statements: &mut [Statement], functions: &mut Vec<Option<FunctionE
                         }
                     }
                 }
-                Expression::FunctionExpr(f) => self.statement(&mut f.body),
+                Expression::FunctionExpr(f) => self.statement(std::rc::Rc::make_mut(&mut f.body)),
                 Expression::Member(m) => self.expression(&mut m.object),
                 Expression::Assign(a) => self.expression(&mut a.right),
                 _ => {}

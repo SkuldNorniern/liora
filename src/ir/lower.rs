@@ -159,7 +159,7 @@ impl CollectedFn<'_> {
                 span: af.span,
                 name: af.name.clone(),
                 params: af.params.clone(),
-                body: Box::new(arrow_body_to_block(&af.body, af.span)),
+                body: std::rc::Rc::new(arrow_body_to_block(&af.body, af.span)),
                 is_generator: false,
                 is_async: af.is_async,
                 inferred_name: false,
@@ -4086,7 +4086,7 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
     if assignments.is_empty() {
         return ctor;
     }
-    if let Statement::Block(block) = ctor.body.as_mut() {
+    if let Statement::Block(block) = std::rc::Rc::make_mut(&mut ctor.body) {
         let at = if ce.superclass.is_some() {
             block
                 .body
@@ -4119,7 +4119,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             span,
             name: ce.name.clone(),
             params: vec![Param::Rest("args".to_string())],
-            body: Box::new(Statement::Block(BlockStmt {
+            body: std::rc::Rc::new(Statement::Block(BlockStmt {
                 id: inner_id,
                 span,
                 body: vec![Statement::Expression(ExpressionStmt {
@@ -4149,7 +4149,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             span,
             name: ce.name.clone(),
             params: vec![],
-            body: Box::new(Statement::Block(BlockStmt {
+            body: std::rc::Rc::new(Statement::Block(BlockStmt {
                 id: inner_id,
                 span,
                 body: vec![],
@@ -4428,7 +4428,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         span,
         name: af.name.clone(),
         params: af.params.clone(),
-        body: Box::new(body_stmt),
+        body: std::rc::Rc::new(body_stmt),
         is_generator: false,
         is_async: af.is_async,
         inferred_name: false,
