@@ -595,7 +595,7 @@ impl Lexer<'_> {
                 | Some(Number)
                 | Some(BigInt)
                 | Some(String)
-                | Some(RegExpLiteral { .. })
+                | Some(RegExpLiteral(..))
                 | Some(True)
                 | Some(False)
                 | Some(Null)
@@ -664,7 +664,7 @@ impl Lexer<'_> {
         }
         let lexeme = format!("/{}/{}", pattern, flags);
         let span = Span::from_text(start_pos, &lexeme);
-        Token::new(TokenType::RegExpLiteral { pattern, flags }, lexeme, span)
+        Token::new(TokenType::RegExpLiteral(Box::new((pattern, flags))), lexeme, span)
     }
 
     fn scan_comment(&mut self) -> bool {
@@ -1078,7 +1078,8 @@ mod tests {
         let regex_tokens: Vec<_> = tokens
             .iter()
             .filter_map(|token| match &token.token_type {
-                TokenType::RegExpLiteral { pattern, flags } => {
+                TokenType::RegExpLiteral(parts) => {
+                    let (pattern, flags) = &**parts;
                     Some((pattern.clone(), flags.clone()))
                 }
                 _ => None,

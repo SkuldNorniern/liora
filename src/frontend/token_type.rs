@@ -134,7 +134,7 @@ pub enum TokenType {
     Number,
     BigInt,
     String,
-    RegExpLiteral { pattern: String, flags: String },
+    RegExpLiteral(Box<(String, String)>),
     TemplateLiteral,
     Identifier,
     Assign,
@@ -255,7 +255,7 @@ impl TokenType {
                 | TokenType::Number
                 | TokenType::BigInt
                 | TokenType::String
-                | TokenType::RegExpLiteral { .. }
+                | TokenType::RegExpLiteral(..)
                 | TokenType::TemplateLiteral
         )
     }

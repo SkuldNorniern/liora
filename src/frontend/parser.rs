@@ -3868,7 +3868,8 @@ impl Parser {
                     span,
                 )
             }
-            TokenType::RegExpLiteral { pattern, flags } => {
+            TokenType::RegExpLiteral(parts) => {
+                let (pattern, flags) = (&parts.0, &parts.1);
                 let span = token.span;
                 self.advance();
                 (
