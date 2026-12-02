@@ -174,6 +174,8 @@ pub(crate) fn resolve_get_prop(
                 own
             } else if key == "length" {
                 heap.static_function_lengths.get(*i).map(|n| Value::Int(*n as i32)).unwrap_or(Value::Int(0))
+            } else if key == "name" {
+                Value::String(String::new())
             } else {
                 or_prototype(function_prototype_prop(key), "Function", key, heap)
             }
@@ -184,6 +186,8 @@ pub(crate) fn resolve_get_prop(
                 own
             } else if key == "length" {
                 heap.dynamic_chunks.get(*dyn_idx).map(|c| Value::Int(c.length as i32)).unwrap_or(Value::Int(0))
+            } else if key == "name" {
+                Value::String(String::new())
             } else {
                 or_prototype(function_prototype_prop(key), "Function", key, heap)
             }

@@ -135,7 +135,9 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     if let Some(text) = chunk.and_then(|chunk| chunk.source_span.as_ref()).and_then(|source| source.function_text()) {
         return Ok(Value::String(text.to_string()));
     }
-    let name = callable_name(&target, ctx.heap);
+    // A bound function's name ("bound f") is not an identifier: it prints anonymously.
+    let bound = matches!(target, Value::BoundFunction(..) | Value::BoundBuiltin(..));
+    let name = if bound { String::new() } else { callable_name(&target, ctx.heap) };
     let source = if name.is_empty() {
         "function () { [native code] }".to_string()
     } else {

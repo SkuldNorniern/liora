@@ -547,6 +547,24 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn function_to_string_is_the_exact_source_slice() {
+        let r = Driver::run(
+            "function main() {
+  var obj = { get p() { return 2; }, async am() {}, *gm() {} };
+  var s = 0;
+  if (Object.getOwnPropertyDescriptor(obj, 'p').get.toString() === 'get p() { return 2; }') s += 1;
+  if (obj.am.toString() === 'async am() {}') s += 2;
+  if (obj.gm.toString() === '*gm() {}') s += 4;
+  class K  { static s() { } }
+  if (K.s.toString() === 's() { }') s += 8;
+  if ((function(){}).name === '' && (function(){}).bind(null).toString() === 'function () { [native code] }') s += 16;
+  return s;
+}",
+        );
+        assert_eq!(r.ok(), Some(31));
+    }
+
+    #[test]
     fn arrow_functions_use_the_enclosing_this() {
         assert_eq!(
             Driver::run(
