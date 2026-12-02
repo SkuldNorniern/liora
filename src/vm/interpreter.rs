@@ -3870,6 +3870,7 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     // The position and the text are both the throwing chunk's own: a chunk and
     // the source of another script would give a position that names nothing.
     let Some((line, column)) = chunk.position_at(pc) else { return };
+    heap.last_throw_script = chunk.source_span.as_ref().and_then(|s| s.text.as_ref()).map(|t| std::rc::Rc::as_ptr(t) as *const u8 as usize);
     let snippet = chunk
         .source_span
         .as_ref()

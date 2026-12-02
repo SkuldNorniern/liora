@@ -93,6 +93,8 @@ pub struct Heap {
     /// Where a run was stopped by its interrupt flag: the innermost position
     /// and the call depth, for a host that aborts a runaway script.
     pub(crate) last_interrupt: Option<crate::vm::interpreter::ExecutionPoint>,
+    /// The shared source text of the script that last threw (its address).
+    pub(crate) last_throw_script: Option<usize>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
@@ -162,6 +164,7 @@ impl Default for Heap {
             user_symbols: std::collections::HashSet::new(),
             last_throw_site: None,
             last_interrupt: None,
+            last_throw_script: None,
             direct_eval: false,
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),

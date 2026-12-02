@@ -22,6 +22,10 @@ pub use module::ModuleSource;
 
 pub struct Realm {
     heap: Heap,
+    /// Names given to scripts, by the shared text of each script.
+    script_names: Vec<(std::rc::Rc<str>, String)>,
+    /// The name for the next script run by `run_script_named`.
+    pending_script_name: Option<String>,
     instruction_limit: Option<u64>,
     /// Every script's functions; indices stay valid for the realm's life.
     program: Program,
@@ -45,6 +49,8 @@ impl Default for Realm {
 impl Realm {
     pub fn new() -> Self {
         Self {
+            script_names: Vec::new(),
+            pending_script_name: None,
             heap: Heap::new(),
             instruction_limit: None,
             program: Program {
@@ -115,6 +121,31 @@ impl Realm {
 
     /// Runs one classic script with `host` handling output. Interpreter
     /// only: page code is untrusted.
+    /// Runs a script under a name, such as its URL, so that errors thrown in
+    /// it can be attributed with `error_script`.
+    pub fn run_script_named<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        name: &str,
+        source: &str,
+    ) -> Result<(), DriverError> {
+        // Intl runs as a script of its own; set up before the name applies.
+        self.install_intl(host)?;
+        self.pending_script_name = Some(name.to_string());
+        let result = self.run_script(host, source);
+        self.pending_script_name = None;
+        result
+    }
+
+    /// The name of the script whose code last threw, when it was run named.
+    pub fn error_script(&self) -> Option<String> {
+        let address = self.heap.last_throw_script?;
+        self.script_names
+            .iter()
+            .find(|(text, _)| std::rc::Rc::as_ptr(text) as *const u8 as usize == address)
+            .map(|(_, name)| name.clone())
+    }
+
     pub fn run_script<H: HostHooks + 'static>(
         &mut self,
         host: &H,
@@ -291,6 +322,9 @@ impl Realm {
 
         let base = self.program.chunks.len();
         let text: std::rc::Rc<str> = std::rc::Rc::from(&wrapped[..]);
+        if let Some(name) = self.pending_script_name.take() {
+            self.script_names.push((std::rc::Rc::clone(&text), name));
+        }
         for compiled in compile_functions(&functions) {
             let mut chunk = compiled.chunk;
             if self.native {
@@ -572,6 +606,17 @@ mod tests {
         assert_eq!(point.line, 2, "{point:?}");
         assert!(point.function_head.starts_with("function spin()"), "{point:?}");
         assert!(point.depth >= 2, "{point:?}");
+    }
+
+    #[test]
+    fn errors_name_the_script_whose_code_threw() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script_named(&host, "https://example.test/a.js", "function boom() {\n  throw new TypeError('x');\n}")
+            .unwrap();
+        realm.run_script_named(&host, "https://example.test/b.js", "boom();").unwrap_err();
+        assert_eq!(realm.error_script().as_deref(), Some("https://example.test/a.js"));
     }
 
     #[test]
