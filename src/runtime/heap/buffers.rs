@@ -175,6 +175,15 @@ impl Heap {
     }
 
     /// Resizes a buffer's bytes and its `byteLength` (views keep their spans).
+    /// Detaches an ArrayBuffer: its bytes are gone and its length is zero.
+    pub fn detach_array_buffer(&mut self, id: usize) {
+        if let Some(bytes) = self.array_buffers.get_mut(&id) {
+            bytes.clear();
+        }
+        self.set_prop(id, "byteLength", Value::Int(0));
+        self.set_prop(id, "__detached__", Value::Bool(true));
+    }
+
     pub fn resize_array_buffer(&mut self, id: usize, length: usize) {
         if let Some(bytes) = self.array_buffers.get_mut(&id) {
             bytes.resize(length, 0);
