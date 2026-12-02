@@ -83,6 +83,14 @@ impl Realm {
         Value::Object(self.heap.global_object())
     }
 
+    /// Where the last run was stopped by its interrupt flag, if one was: the
+    /// innermost position and call depth. Read it after a run fails as cancelled.
+    pub fn last_interrupt(&self) -> Option<crate::vm::interpreter::ExecutionPoint> {
+        let mut point = self.heap.last_interrupt.clone()?;
+        point.line = point.line.saturating_sub(crate::driver::CLASSIC_SCRIPT_LINES_BEFORE);
+        Some(point)
+    }
+
     /// Installs the test262 host hooks (`$262`) and the runaway-value limit,
     /// as the test262 runner needs them.
     pub fn enable_test262(&mut self) {
@@ -541,6 +549,29 @@ mod tests {
             .run_script(&host, "\"use strict\";\nfunction fun() { return typeof this; }\nconsole.log(fun.call('x'));")
             .unwrap();
         assert_eq!(host.0.borrow().as_slice(), ["string"]);
+    }
+
+    #[test]
+    fn interrupt_reports_the_position_it_stopped_at() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let setter_flag = std::sync::Arc::clone(&flag);
+        let setter = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            setter_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let mut realm = Realm::new();
+        realm.set_interrupt_flag(Some(flag));
+        let error = realm
+            .run_script(&host, "function spin() {\n  while (true) {}\n}\nspin();")
+            .unwrap_err()
+            .to_string();
+        setter.join().unwrap();
+        assert!(error.contains("cancel"), "{error}");
+        let point = realm.last_interrupt().expect("an interrupt point");
+        assert_eq!(point.line, 2, "{point:?}");
+        assert!(point.function_head.starts_with("function spin()"), "{point:?}");
+        assert!(point.depth >= 2, "{point:?}");
     }
 
     #[test]

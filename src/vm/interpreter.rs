@@ -1243,6 +1243,9 @@ pub fn interpret_program_with_heap_and_entry(
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
                 || heap.interrupt.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed))
             {
+                heap.last_interrupt = resolve_active_chunk(program, &state, chunk_index, is_dynamic)
+                    .ok()
+                    .and_then(|active| execution_point(active.as_chunk(), pc, state.frames.len()));
                 return Err(VmError::Cancelled);
             }
             if heap.over_limit() {
@@ -5312,4 +5315,37 @@ fn bigint_range_error(op: u8, lhs: &Value, rhs: &Value) -> Option<&'static str> 
         0x16 if b.is_negative() => Some("Exponent must be non-negative"),
         _ => None,
     }
+}
+
+/// Where a script was when a host stopped it: the innermost function's
+/// position in its source, and how many calls deep it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutionPoint {
+    /// 1-based line and column in the function's script.
+    pub line: u32,
+    pub column: u32,
+    /// Number of active script frames when the run was stopped.
+    pub depth: usize,
+    /// The first line of the innermost function's source, e.g. `function f(a) {`.
+    pub function_head: String,
+    /// About 80 characters of source at the position.
+    pub snippet: String,
+}
+
+fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> Option<ExecutionPoint> {
+    let (line, column) = chunk.position_at(pc)?;
+    let source = chunk.source_span.as_ref()?;
+    let text = source.text.as_deref()?;
+    let function_head = source
+        .function_text()
+        .and_then(|body| body.lines().next())
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let snippet = text
+        .lines()
+        .nth((line as usize).saturating_sub(1))
+        .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(80).collect::<String>())
+        .unwrap_or_default();
+    Some(ExecutionPoint { line, column, depth, function_head, snippet })
 }
