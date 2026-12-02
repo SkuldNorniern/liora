@@ -24,7 +24,7 @@ impl Position {
             self.line += 1;
             self.column = 1;
         } else {
-            self.column += 1;
+            self.column += ch.len_utf16();
         }
         self.byte_offset += ch.len_utf8();
     }
@@ -149,4 +149,22 @@ impl std::fmt::Display for Span {
             )
         }
     }
+}
+
+/// The text of `line` from 1-based UTF-16 `column` on, at most `take` characters:
+/// columns count UTF-16 units, as JavaScript engines report them.
+pub fn text_from_column(line: &str, column: u32, take: usize) -> String {
+    let start = (column as usize).saturating_sub(1);
+    let mut units = 0usize;
+    let mut out = String::new();
+    for ch in line.chars() {
+        if units >= start {
+            if out.chars().count() == take {
+                break;
+            }
+            out.push(ch);
+        }
+        units += ch.len_utf16();
+    }
+    out
 }

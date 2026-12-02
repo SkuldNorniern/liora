@@ -3883,7 +3883,7 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         .as_ref()
         .and_then(|source| source.text.as_deref())
         .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
-        .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(80).collect::<String>())
+        .map(|text| crate::diagnostics::span::text_from_column(text, column, 80))
         .unwrap_or_default();
     let Value::Object(id) = thrown else {
         heap.last_throw_site = Some((line, column, snippet));
@@ -5355,7 +5355,7 @@ fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> ExecutionP
     let snippet = source
         .and_then(|source| source.text.as_deref())
         .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
-        .map(|text| text.chars().skip((column as usize).saturating_sub(1)).take(80).collect::<String>())
+        .map(|text| crate::diagnostics::span::text_from_column(text, column, 80))
         .unwrap_or_default();
     ExecutionPoint { line, column, depth, function_head, snippet }
 }
