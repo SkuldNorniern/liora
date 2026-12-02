@@ -1018,3 +1018,9 @@ mod tests {
         assert_eq!(numeric(0x74, &[Val::I32(1), Val::I32(33)]).unwrap(), Some(Val::I32(2)));
     }
 }
+
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "wasm::Store {{ instances: {}, funcs: {} }}", self.instances.len(), self.funcs.len())
+    }
+}
