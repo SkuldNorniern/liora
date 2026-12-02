@@ -3585,21 +3585,19 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         slot
     });
 
-    // Allocate a named slot "__super__" for the superclass so constructor and methods
-    // can reference it via closure capture.
+    // The superclass gets its own scoped `__super__` binding, so the constructor
+    // and methods of this class capture this class's parent, not a later class's.
     let has_super = ce.superclass.is_some();
-    if let Some(superclass_expr) = &ce.superclass {
+    let super_scope = if let Some(superclass_expr) = &ce.superclass {
         compile_expression(superclass_expr, ctx)?;
-        let s = *ctx
-            .locals
-            .entry("__super__".to_string())
-            .or_insert_with(|| {
-                let idx = ctx.next_slot;
-                ctx.next_slot += 1;
-                idx
-            });
+        let s = alloc_slot(ctx);
+        ctx.locals.push_scope();
+        ctx.locals.bind_scoped("__super__", s);
         op(ctx, HirOp::StoreLocal { id: s, span });
-    }
+        true
+    } else {
+        false
+    };
 
     // Find the constructor method if present.
     let constructor_member = ce.body.members.iter().find(|m| {
@@ -4054,6 +4052,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         op(ctx, HirOp::Pop { span });
     }
 
+    if super_scope {
+        ctx.locals.pop_scope();
+    }
     if self_slot.is_some() {
         ctx.locals.pop_scope();
     }

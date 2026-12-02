@@ -600,6 +600,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn each_derived_class_calls_its_own_parent_constructor() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class L { constructor() { this.depth = 1; } }
+  class b extends L { constructor() { super(); this.depth += 1; } }
+  class C extends b { constructor() { super(); this.depth += 10; } }
+  return new C().depth;
+}"
+            )
+            .ok(),
+            Some(12)
+        );
+    }
+
+    #[test]
     fn symbol_for_keys_do_not_collide_with_string_names() {
         assert_eq!(
             Driver::run(
