@@ -406,6 +406,9 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     match &target {
         Value::Object(id) => Ok(Value::Bool(ctx.heap.object_has_property(*id, &key))),
         Value::Array(id) => Ok(Value::Bool(ctx.heap.array_has_property(*id, &key))),
+        Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
+            crate::vm::ops::in_check(&a[1], &target, ctx.heap).map(Value::Bool).map_err(|message| BuiltinError::Throw(Value::String(message)))
+        }
         _ => Err(BuiltinError::Throw(error::type_error(
             &[Value::String("Reflect.has called on non-object".to_string())],
             ctx.heap,

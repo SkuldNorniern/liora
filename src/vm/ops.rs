@@ -461,6 +461,24 @@ fn proto_chain_reaches(start: usize, target: usize, heap: &Heap) -> bool {
     false
 }
 
+/// `key in f` for a function value: its own properties, then its prototype
+/// chain (a derived class's parent, then `Function.prototype`).
+fn function_has_property(function: &Value, key: &str, heap: &Heap) -> bool {
+    let own = match function {
+        Value::Function(index) => heap.function_has_own_property(*index, key),
+        Value::DynamicFunction(index) => heap.dynamic_function_has_own_property(*index, key),
+        _ => false,
+    };
+    if own || matches!(key, "call" | "apply" | "bind" | "name" | "length") {
+        return true;
+    }
+    let holder = heap.property_holder(function).or_else(|| match heap.get_global("Function") {
+        Value::Object(ctor) => heap.get_prop(ctor, "prototype").as_object_id(),
+        _ => None,
+    });
+    holder.is_some_and(|id| heap.object_has_property(id, key))
+}
+
 pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, String> {
     let key_str = value_to_prop_key_with_heap(key, heap);
     match obj {
@@ -468,12 +486,8 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
         Value::Array(id) => Ok(heap.array_has_property(*id, &key_str)),
         Value::Map(_) => Ok(!matches!(super::props::primitive_map_method(&key_str), Value::Undefined) || key_str == "size"),
         Value::Set(_) => Ok(key_str == "size"),
-        Value::Function(idx) => {
-            let has_own = heap.function_has_own_property(*idx, &key_str);
-            let has_proto = matches!(key_str.as_str(), "call" | "apply" | "bind");
-            Ok(has_own || has_proto)
-        }
-        Value::DynamicFunction(_) => Ok(matches!(key_str.as_str(), "call" | "apply" | "bind")),
+        Value::Function(_) | Value::DynamicFunction(_) => Ok(function_has_property(obj, &key_str, heap)),
+
         Value::Builtin(id) => {
             let deletable = key_str == "length" || key_str == "name";
             let has = matches!(
@@ -483,7 +497,7 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
             Ok(has && (!deletable || !heap.builtin_prop_deleted(*id, &key_str)))
         }
         Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
-            Ok(matches!(key_str.as_str(), "call" | "apply" | "bind"))
+            Ok(matches!(key_str.as_str(), "call" | "apply" | "bind" | "name" | "length") || function_has_property(obj, &key_str, heap))
         }
         Value::Date(_) => Ok(key_str == "length"
             || key_str == "getTime"

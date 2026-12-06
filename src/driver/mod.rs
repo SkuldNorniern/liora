@@ -928,6 +928,32 @@ function main() {
     }
 
     #[test]
+    fn the_in_operator_and_own_property_checks_see_function_properties() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function f() {} f.x = 1;
+  var r = 0;
+  if ('x' in f) r += 1;
+  if ('name' in f) r += 10;
+  if ('length' in f) r += 100;
+  if ('call' in f) r += 1000;
+  class A { static get g() { return 1; } }
+  if ('g' in A) r += 10000;
+  var c = function () {}, p = function () {}; p.t = 1; Object.setPrototypeOf(c, p);
+  if ('t' in c) r += 100000;
+  if (Reflect.has(f, 'x')) r += 1000000;
+  if (Object.hasOwn(f, 'length')) r += 10000000;
+  if (f.hasOwnProperty('name')) r += 100000000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(111111111)
+        );
+    }
+
+    #[test]
     fn dunder_proto_reads_inherited_accessors_on_arrays_and_primitives() {
         assert_eq!(
             Driver::run(
