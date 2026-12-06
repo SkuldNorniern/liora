@@ -856,6 +856,26 @@ function main() {
     }
 
     #[test]
+    fn destructuring_assignment_takes_member_and_undeclared_targets() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var b = [1, 2, 3], c = 0, d = 2;
+  [b[c], b[d]] = [b[d], b[c]];
+  var o = {};
+  [o.a, o['b']] = [5, 6];
+  var r = 0;
+  try { (function () { 'use strict'; ({ x: undeclaredStrict } = { x: 1 }); })(); } catch (e) { r = e instanceof ReferenceError ? 1 : 2; }
+  ({ y: sloppyGlobal } = { y: 7 });
+  return b[0] * 1000 + b[2] * 100 + o.a * 10 + o.b + r * 10000 + sloppyGlobal * 100000;
+}"
+            )
+            .ok(),
+            Some(3156 + 10000 + 700000)
+        );
+    }
+
+    #[test]
     fn concat_keeps_holes_so_map_skips_them() {
         assert_eq!(
             Driver::run(

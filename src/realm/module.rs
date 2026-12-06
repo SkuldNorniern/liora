@@ -413,6 +413,7 @@ impl Rewriter {
             Binding::Ident(_) => {}
             Binding::ObjectPattern(p) => self.object_pattern(p),
             Binding::ArrayPattern(p) => self.array_pattern(p),
+            Binding::Target(e) => self.expression(e),
         }
     }
 

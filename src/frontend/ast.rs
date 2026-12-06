@@ -303,6 +303,9 @@ pub enum Binding {
     Ident(String),
     ObjectPattern(Vec<ObjectPatternProp>),
     ArrayPattern(Vec<ArrayPatternElem>),
+    /// A member expression target of a destructuring assignment (`[a.b] = ...`);
+    /// declarations never have one.
+    Target(Box<Expression>),
 }
 
 #[derive(Debug, Clone)]
@@ -335,6 +338,7 @@ impl Binding {
     pub fn names(&self) -> Vec<&str> {
         match self {
             Binding::Ident(n) => vec![n.as_str()],
+            Binding::Target(_) => vec![],
             Binding::ObjectPattern(props) => props
                 .iter()
                 .flat_map(|p| match &p.target {

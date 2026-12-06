@@ -1004,7 +1004,7 @@ impl Parser {
                             params.push(crate::frontend::ast::Param::ArrayPattern(elems));
                         }
                     }
-                    Binding::Ident(_) => {
+                    Binding::Ident(_) | Binding::Target(_) => {
                         unreachable!("parse_binding starting with brace or bracket returns pattern")
                     }
                 }
@@ -2730,7 +2730,7 @@ impl Parser {
                         Binding::Ident(n) => {
                             crate::frontend::ast::ObjectPatternTarget::Ident(n.clone())
                         }
-                        Binding::ObjectPattern(_) | Binding::ArrayPattern(_) => {
+                        Binding::ObjectPattern(_) | Binding::ArrayPattern(_) | Binding::Target(_) => {
                             crate::frontend::ast::ObjectPatternTarget::Pattern(Box::new(nested))
                         }
                     };

@@ -443,6 +443,7 @@ fn collect_function_exprs_binding<'a>(binding: &'a Binding, out: &mut Vec<(NodeI
         Binding::Ident(_) => {}
         Binding::ObjectPattern(props) => collect_function_exprs_object_props(props, out),
         Binding::ArrayPattern(elems) => collect_function_exprs_array_elems(elems, out),
+        Binding::Target(expr) => collect_function_exprs_expr(expr, out),
     }
 }
 
@@ -1369,6 +1370,34 @@ fn resolve_binding_slot(
     }
 }
 
+/// Stores `value_slot` (after an optional default) into the name `name`.
+/// An assignment to a name that is not a local goes through the identifier
+/// store, which handles captured outer bindings, globals and undeclared names.
+fn store_name_from_slot(
+    name: &str,
+    mode: BindingStoreMode,
+    missing_message: &str,
+    value_slot: u32,
+    default_init: Option<&Expression>,
+    span: Span,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
+    if matches!(mode, BindingStoreMode::AssignExisting) && !ctx.locals.contains_key(name) {
+        let source_slot = match default_init {
+            Some(_) => {
+                let merged = alloc_slot(ctx);
+                store_binding_value(merged, value_slot, default_init, span, ctx)?;
+                merged
+            }
+            None => value_slot,
+        };
+        let id = IdentifierExpr { id: crate::frontend::ast::NodeId(0), span, name: name.to_string() };
+        return store_identifier_from_slot_default(&id, source_slot, span, ctx);
+    }
+    let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
+    store_binding_value(target_slot, value_slot, default_init, span, ctx)
+}
+
 fn store_binding_value(
     target_slot: u32,
     value_slot: u32,
@@ -1531,16 +1560,20 @@ fn store_value_to_expression(
     match expr {
         Expression::Member(m) => {
             compile_expression(&m.object, ctx)?;
+            // SetProp takes [value, obj] with the object on top and leaves the
+            // value behind; the store is a statement here, so drop it.
             match &m.property {
                 MemberProperty::Identifier(key) => {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                         id: effective_slot,
                         span,
                     });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Swap { span });
                     ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
                         key: key.clone(),
                         span,
                     });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
                 }
                 MemberProperty::Expression(key_expr) => {
                     compile_expression(key_expr, ctx)?;
@@ -1551,6 +1584,7 @@ fn store_value_to_expression(
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::SetPropDyn { span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
                 }
             }
         }
@@ -1573,6 +1607,14 @@ fn compile_binding_from_slot(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     match binding {
+        Binding::Target(expr) => {
+            store_value_to_expression(expr, source_slot, None, span, ctx)?;
+        }
+        Binding::Ident(name) if matches!(mode, BindingStoreMode::AssignExisting) && !ctx.locals.contains_key(name) => {
+            // Not a local: a captured outer binding, a global, or undeclared.
+            let id = IdentifierExpr { id: crate::frontend::ast::NodeId(0), span, name: name.clone() };
+            store_identifier_from_slot_default(&id, source_slot, span, ctx)?;
+        }
         Binding::Ident(name) => {
             let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -1658,10 +1700,10 @@ fn compile_binding_from_slot(
                 });
                 match &prop.target {
                     ObjectPatternTarget::Ident(name) => {
-                        let target_slot =
-                            resolve_binding_slot(name, mode, missing_message, span, ctx)?;
-                        store_binding_value(
-                            target_slot,
+                        store_name_from_slot(
+                            name,
+                            mode,
+                            missing_message,
                             value_slot,
                             prop.default_init.as_deref(),
                             span,
@@ -1736,6 +1778,9 @@ fn compile_binding_from_slot(
                         span,
                     });
                     match binding {
+                        Binding::Target(expr) => {
+                            store_value_to_expression(expr, value_slot, elem.default_init.as_deref(), span, ctx)?;
+                        }
                         Binding::Ident(name) => {
                             let target_slot =
                                 resolve_binding_slot(name, mode, missing_message, span, ctx)?;
@@ -1835,6 +1880,9 @@ fn compile_declarator(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     match &decl.binding {
+        crate::frontend::ast::Binding::Target(_) => {
+            return Err(LowerError::Unsupported("member target in a declaration".to_string(), Some(decl.span)));
+        }
         crate::frontend::ast::Binding::Ident(name) => {
             let slot = *ctx.locals.entry(name.clone()).or_insert_with(|| {
                 let s = ctx.next_slot;
@@ -5082,6 +5130,7 @@ fn expr_target_to_binding(expr: &Expression) -> Option<Binding> {
         Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => {
             expr_to_binding_for_assign(expr)
         }
+        Expression::Member(_) => Some(Binding::Target(Box::new(expr.clone()))),
         _ => None,
     }
 }
@@ -5806,7 +5855,7 @@ fn store_identifier_from_slot_default(
             format!("assignment to undefined variable '{}'", id.name),
             Some(id.span),
         ));
-    } else if ctx.allow_function_captures {
+    } else if ctx.allow_function_captures && !(ctx.strict && !GLOBAL_NAMES.contains(&id.name.as_str())) {
         op(
             ctx,
             HirOp::LoadConst {
@@ -5831,10 +5880,7 @@ fn store_identifier_from_slot_default(
         );
         op(ctx, HirOp::Pop { span });
     } else {
-        return Err(LowerError::Unsupported(
-            format!("assignment to undefined variable '{}'", id.name),
-            Some(id.span),
-        ));
+        return store_undeclared_from_slot(id, value_slot, span, ctx);
     }
     Ok(())
 }
@@ -5857,6 +5903,9 @@ fn store_identifier_from_slot_without_capture_alloc(
         return Ok(());
     }
 
+    if ctx.strict && !GLOBAL_NAMES.contains(&id.name.as_str()) {
+        return store_undeclared_from_slot(id, value_slot, span, ctx);
+    }
     if GLOBAL_NAMES.contains(&id.name.as_str()) || ctx.allow_function_captures {
         op(
             ctx,
@@ -5884,10 +5933,57 @@ fn store_identifier_from_slot_without_capture_alloc(
         return Ok(());
     }
 
-    Err(LowerError::Unsupported(
-        format!("assignment to undefined variable '{}'", id.name),
-        Some(id.span),
-    ))
+    store_undeclared_from_slot(id, value_slot, span, ctx)
+}
+
+/// Assigns to a name no scope declares: sloppy code creates a global
+/// property; strict code throws a ReferenceError when the store runs.
+fn store_undeclared_from_slot(
+    id: &IdentifierExpr,
+    value_slot: u32,
+    span: Span,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
+    if ctx.strict {
+        // A global that exists is set; otherwise the store throws.
+        let cond_slot = alloc_slot(ctx);
+        op(ctx, HirOp::LoadConst { value: HirConst::String(id.name.clone()), span });
+        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
+        op(ctx, HirOp::In { span });
+        op(ctx, HirOp::StoreLocal { id: cond_slot, span });
+        let found_block = new_block(ctx, span);
+        let miss_block = new_block(ctx, span);
+        let merge_block = new_block(ctx, span);
+        set_term(ctx, HirTerminator::Branch { cond: cond_slot, then_block: found_block, else_block: miss_block });
+
+        ctx.current_block = found_block as usize;
+        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
+        op(ctx, HirOp::LoadLocal { id: value_slot, span });
+        op(ctx, HirOp::Swap { span });
+        op(ctx, HirOp::SetProp { key: id.name.clone(), span });
+        op(ctx, HirOp::Pop { span });
+        set_term(ctx, HirTerminator::Jump { target: merge_block });
+
+        ctx.current_block = miss_block as usize;
+        op(ctx, HirOp::LoadConst { value: HirConst::String(format!("{} is not defined", id.name)), span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span });
+        set_term(ctx, HirTerminator::Throw { span });
+
+        ctx.current_block = merge_block as usize;
+        return Ok(());
+    }
+    op(
+        ctx,
+        HirOp::LoadConst {
+            value: HirConst::Global("globalThis".to_string()),
+            span,
+        },
+    );
+    op(ctx, HirOp::LoadLocal { id: value_slot, span });
+    op(ctx, HirOp::Swap { span });
+    op(ctx, HirOp::SetProp { key: id.name.clone(), span });
+    op(ctx, HirOp::Pop { span });
+    Ok(())
 }
 
 fn compile_identifier_assignment_with(

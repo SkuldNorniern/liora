@@ -214,6 +214,7 @@ fn print_stmt(idx: usize, stmt: &Statement, indent: usize) {
 fn format_binding(b: &ast::Binding) -> String {
     match b {
         ast::Binding::Ident(n) => n.clone(),
+        ast::Binding::Target(_) => String::new(),
         ast::Binding::ObjectPattern(props) => {
             use ast::ObjectPatternTarget;
             let parts: Vec<String> = props
