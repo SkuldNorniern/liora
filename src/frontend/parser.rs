@@ -1175,6 +1175,61 @@ impl Parser {
         })
     }
 
+    /// Early errors of a class static block: `return`, duplicate labels,
+    /// `arguments`, and `await`/`yield` (which the enclosing function's kind
+    /// does not allow inside the block). The checks are syntactic and
+    /// conservative: nested functions are not entered.
+    fn check_static_block(&self, start: usize, end: usize, block: &Statement) -> Result<(), ParseError> {
+        fn walk(statement: &Statement, labels: &mut Vec<String>) -> Option<Span> {
+            match statement {
+                Statement::Return(r) => Some(r.span),
+                Statement::Block(b) => b.body.iter().find_map(|s| walk(s, labels)),
+                Statement::If(i) => walk(&i.then_branch, labels).or_else(|| i.else_branch.as_deref().and_then(|e| walk(e, labels))),
+                Statement::Labeled(l) => {
+                    if labels.contains(&l.label) {
+                        return Some(l.span);
+                    }
+                    labels.push(l.label.clone());
+                    let found = walk(&l.body, labels);
+                    labels.pop();
+                    found
+                }
+                _ => None,
+            }
+        }
+        let mut labels = Vec::new();
+        if let Some(span) = walk(block, &mut labels) {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: "invalid statement in a class static block".to_string(),
+                span: Some(span),
+            });
+        }
+        let outer_generator = self.generator_depth > 0;
+        let outer_async = self.async_depth > 0;
+        let tokens = &self.tokens[start.min(self.tokens.len())..end.min(self.tokens.len())];
+        for (index, token) in tokens.iter().enumerate() {
+            if index > 0 && tokens[index - 1].token_type == TokenType::Dot {
+                continue;
+            }
+            let word = token.lexeme.as_str();
+            let forbidden = match word {
+                "arguments" => matches!(token.token_type, TokenType::Identifier),
+                "await" => outer_async || matches!(token.token_type, TokenType::Await),
+                "yield" => outer_generator || matches!(token.token_type, TokenType::Yield),
+                _ => false,
+            };
+            if forbidden {
+                return Err(ParseError {
+                    code: ErrorCode::ParseUnexpectedToken,
+                    message: format!("'{word}' is not allowed in a class static block"),
+                    span: Some(token.span),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Class bodies are strict code: a method's body starts with `"use strict"`,
     /// so its nested functions are strict too. The directive carries the reserved
     /// id `u32::MAX`: it is not written in the source, so the early errors that
@@ -1231,7 +1286,9 @@ impl Parser {
             // `static { ... }`: a static block runs once, in order with the static
             // fields, as an immediately called function stored under a hidden key.
             if is_static && matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace)) {
+                let block_start = self.pos;
                 let block = self.parse_block()?;
+                self.check_static_block(block_start, self.pos, &block)?;
                 let block_span = block.span();
                 let fe = FunctionExprData {
                     id: self.next_id(),
