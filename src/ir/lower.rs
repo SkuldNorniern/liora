@@ -134,6 +134,8 @@ enum CollectedFn<'a> {
     Decl(&'a FunctionDeclStmt),
     Arrow(&'a ArrowFunctionExpr),
     Owned(FunctionExprData),
+    /// A member of the class with this id: its `super` is that class's parent.
+    InClass(NodeId, Box<CollectedFn<'a>>),
 }
 
 impl CollectedFn<'_> {
@@ -142,6 +144,7 @@ impl CollectedFn<'_> {
         match self {
             CollectedFn::Expr(fe) => Cow::Borrowed(fe),
             CollectedFn::Owned(fe) => Cow::Borrowed(fe),
+            CollectedFn::InClass(_, inner) => inner.to_fe(),
             CollectedFn::Decl(f) => Cow::Owned(FunctionExprData {
                 id: f.id,
                 source: f.source.clone(),
@@ -423,7 +426,7 @@ fn collect_class_body_fes<'a>(
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
         let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: body.clone() }, span);
-        out.push((default_ctor.id, CollectedFn::Owned(default_ctor)));
+        out.push((default_ctor.id, CollectedFn::InClass(class_id, Box::new(CollectedFn::Owned(default_ctor)))));
     }
     // The constructor the pre-scan registers must be the one compile_class_expr
     // builds, with the instance field initializers already in its body.
@@ -448,7 +451,7 @@ fn collect_class_body_fes<'a>(
             && matches!(&member.key, ClassMemberKey::Ident(n) if n == "constructor")
         {
             let has_fields = fields_class.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_)));
-            let owned = if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) };
+            let owned = CollectedFn::InClass(class_id, Box::new(if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) }));
             out.push((fe.id, owned));
             collect_function_exprs_params(&fe.params, out);
             collect_function_exprs_stmt(&fe.body, out);
@@ -456,7 +459,7 @@ fn collect_class_body_fes<'a>(
         }
         match &member.kind {
             ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
-                out.push((fe.id, CollectedFn::Expr(fe)));
+                out.push((fe.id, CollectedFn::InClass(class_id, Box::new(CollectedFn::Expr(fe)))));
                 collect_function_exprs_params(&fe.params, out);
                 collect_function_exprs_stmt(&fe.body, out);
             }
@@ -665,6 +668,10 @@ pub fn script_to_hir_with_globals(
                 script_is_strict,
                 func_expr_map.get(&fe.id).copied(),
                 false,
+                match collected {
+                    CollectedFn::InClass(class, _) => Some(class_super_name(*class)),
+                    _ => None,
+                },
             )?);
         }
     }
@@ -751,6 +758,7 @@ fn compile_init_block(
         with_binding_names: Vec::new(),
         inherited_with_slot_count: 0,
         strict,
+        super_name: SUPER_NAME.to_string(),
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
@@ -1073,6 +1081,8 @@ struct LowerCtx<'a> {
     with_binding_names: Vec<String>,
     inherited_with_slot_count: usize,
     strict: bool,
+    /// The name under which `super` finds its class's parent (see `class_super_name`).
+    super_name: String,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -2359,6 +2369,7 @@ fn compile_function(
         with_binding_names: outer_with_binding_names.unwrap_or_default(),
         inherited_with_slot_count: 0,
         strict: function_is_strict,
+        super_name: SUPER_NAME.to_string(),
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3791,9 +3802,10 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 }
 
 fn load_super(ctx: &mut LowerCtx<'_>, span: Span) {
-    if let Some(&slot) = ctx.locals.get("__super__") {
+    let name = ctx.super_name.clone();
+    if let Some(&slot) = ctx.locals.get(&name) {
         op(ctx, HirOp::LoadLocal { id: slot, span });
-    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, "__super__") {
+    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, &name) {
         op(ctx, HirOp::LoadLocal { id: slot, span });
     } else {
         op(
@@ -3898,16 +3910,19 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     // The superclass gets its own scoped `__super__` binding, so the constructor
     // and methods of this class capture this class's parent, not a later class's.
     let has_super = ce.superclass.is_some();
+    let outer_super_name = ctx.super_name.clone();
     let super_scope = if let Some(superclass_expr) = &ce.superclass {
         compile_expression(superclass_expr, ctx)?;
         let s = alloc_slot(ctx);
         ctx.locals.push_scope();
+        let name = class_super_name(ce.id);
+        ctx.super_name = name.clone();
         if ctx.allow_function_captures {
-            ctx.locals.bind_scoped("__super__", s);
+            ctx.locals.bind_scoped(&name, s);
         } else {
             // Top-level code: the class constructor is compiled separately and
-            // captures `__super__` by its plain name.
-            ctx.locals.bind_plain("__super__", s);
+            // captures its parent by this unique name.
+            ctx.locals.bind_plain(&name, s);
         }
         op(ctx, HirOp::StoreLocal { id: s, span });
         true
@@ -4403,6 +4418,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 
     if super_scope {
         ctx.locals.pop_scope();
+        ctx.super_name = outer_super_name;
     }
     if self_slot.is_some() {
         ctx.locals.pop_scope();
@@ -4587,6 +4603,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             ctx.strict,
             Some(own_index),
             static_home,
+            Some(ctx.super_name.clone()),
         )?;
         let nested_captures: Vec<String> = hir
             .captured_names
@@ -4643,6 +4660,7 @@ fn compile_function_expr_to_hir(
     inherited_strict: bool,
     self_index: Option<u32>,
     static_home: bool,
+    super_name: Option<String>,
 ) -> Result<HirFunction, LowerError> {
     let span = fe.span;
     let function_is_strict = inherited_strict
@@ -4693,6 +4711,7 @@ fn compile_function_expr_to_hir(
         with_binding_names: outer_with_binding_names.unwrap_or_default(),
         inherited_with_slot_count: 0,
         strict: function_is_strict,
+        super_name: super_name.clone().unwrap_or_else(|| SUPER_NAME.to_string()),
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
@@ -4762,6 +4781,15 @@ fn compile_function_expr_to_hir(
 }
 
 /// The hidden binding that carries `this` into arrow functions.
+/// The default name of a bound superclass (see `class_super_name`).
+/// The name a class's parent is bound under. It is unique to the class, so the
+/// separately compiled constructors of top-level classes (which capture their
+/// parent by name) never pick up another class's parent.
+fn class_super_name(class: NodeId) -> String {
+    format!("{SUPER_NAME}_class{}", class.0)
+}
+
+const SUPER_NAME: &str = "__super__";
 const ARROW_THIS_NAME: &str = "%this";
 /// A static field's initializer: `this` is the class, which lives in `ctor_slot`.
 /// The initializer is compiled like an arrow that reads `this` from that slot.

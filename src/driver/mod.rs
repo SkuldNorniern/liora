@@ -892,6 +892,42 @@ function main() {
     }
 
     #[test]
+    fn derived_classes_run_their_fields_on_every_construction_shape() {
+        assert_eq!(
+            Driver::run(
+                "class N { listeners = new Set; add = e => { this.listeners.add(e); }; }
+class L {
+  _changeCallbacks = new N;
+  _syncWiths = [];
+  static initialized = 1;
+  static displayName;
+  constructor(e, t) { this._dispatcher = e; this._t = t; }
+  addChangeListener = this._changeCallbacks.add;
+  syncWith(e) { e.forEach(x => x._syncWiths.push(this)); }
+}
+class A extends L { }
+class B extends L { x = 5; constructor(...args) { super(...args); this.y = this.x + 1; } }
+class C extends L { constructor(a, b) { super(a, b); } }
+class D extends B { z = 7; }
+function main() {
+  var r = 0;
+  var a = new A(1, 2); if (Array.isArray(a._syncWiths)) r += 1;
+  var b = new B(1, 2); if (b.y === 6) r += 10;
+  var c = new C(1, 2); if (Array.isArray(c._syncWiths)) r += 100;
+  var d = new D(1, 2); if (d.z === 7 && Array.isArray(d._syncWiths) && d.y === 6) r += 1000;
+  var anon = new (class extends L {})(1, 2); if (Array.isArray(anon._syncWiths)) r += 10000;
+  var rc = Reflect.construct(L, [1, 2], A); if (Array.isArray(rc._syncWiths)) r += 100000;
+  var Q, R = (Q = class extends L {}, Q); var q = new R(1); if (Array.isArray(q._syncWiths)) r += 1000000;
+  new L(1, 2).syncWith([a]); if (a._syncWiths.length === 1) r += 10000000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(11111111)
+        );
+    }
+
+    #[test]
     fn dunder_proto_is_an_accessor_on_object_prototype() {
         assert_eq!(
             Driver::run(
