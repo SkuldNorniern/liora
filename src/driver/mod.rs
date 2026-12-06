@@ -804,6 +804,24 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn concat_keeps_holes_so_map_skips_them() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var a = Array(3).concat(['x', 'y']);
+  var calls = 0;
+  var m = a.map(function (u) { calls++; return u; });
+  var h = 0;
+  for (var i = 0; i < 3; i++) if (i in a) h++;
+  return calls * 100 + h * 10 + a.length + m.length * 1000;
+}"
+            )
+            .ok(),
+            Some(5205)
+        );
+    }
+
+    #[test]
     fn user_keys_with_double_underscore_prefix_are_listed_and_copied() {
         assert_eq!(
             Driver::run(

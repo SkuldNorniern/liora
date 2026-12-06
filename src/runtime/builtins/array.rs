@@ -386,22 +386,30 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
         }
         Value::String(out)
     } else if let Value::Array(arr_id) = receiver {
-        let mut to_push: Vec<Value> = heap
-            .array_elements(*arr_id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default();
+        // (value, is_hole): concat keeps the holes of each operand as holes.
+        let mut to_push: Vec<(Value, bool)> = Vec::new();
+        let push_from = |heap: &Heap, id: usize, out: &mut Vec<(Value, bool)>| {
+            let len = heap.array_len(id);
+            for i in 0..len {
+                let hole = heap.array_is_hole(id, i);
+                let value = heap.array_elements(id).and_then(|e| e.get(i).cloned()).unwrap_or(Value::Undefined);
+                out.push((value, hole));
+            }
+        };
+        push_from(heap, *arr_id, &mut to_push);
         for v in args.iter().skip(1) {
             if let Value::Array(id) = v {
-                if let Some(elems) = heap.array_elements(*id) {
-                    to_push.extend(elems.iter().cloned());
-                }
+                push_from(heap, *id, &mut to_push);
             } else {
-                to_push.push(v.clone());
+                to_push.push((v.clone(), false));
             }
         }
         let new_id = heap.alloc_array();
-        for v in to_push {
+        for (index, (v, hole)) in to_push.into_iter().enumerate() {
             heap.array_push(new_id, v);
+            if hole {
+                heap.array_mark_hole(new_id, index);
+            }
         }
         Value::Array(new_id)
     } else {

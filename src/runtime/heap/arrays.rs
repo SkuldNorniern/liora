@@ -121,6 +121,11 @@ impl Heap {
         self.array_holes.get(&array_id).is_some_and(|holes| holes.contains(index))
     }
 
+    /// Marks one index of an array as a hole.
+    pub fn array_mark_hole(&mut self, array_id: usize, index: usize) {
+        self.array_holes.entry(array_id).or_default().insert_range(index, index + 1);
+    }
+
     /// Marks every index from `start` to the end of the array as a hole.
     pub fn array_mark_holes_from(&mut self, array_id: usize, start: usize) {
         let length = self.array_len(array_id);
