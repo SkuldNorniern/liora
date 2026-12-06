@@ -45,10 +45,18 @@ impl Lexer<'_> {
     fn advance(&mut self) {
         if let Some(ch) = self.current_char {
             self.position.advance(ch);
-            self.current_char = self
-                .source
-                .get(self.position.byte_offset as usize..)
-                .and_then(|s| s.chars().next());
+            self.current_char = self.char_at(self.position.byte_offset as usize);
+        }
+    }
+
+    /// The character starting at byte `offset`; ASCII is read without decoding.
+    #[inline(always)]
+    fn char_at(&self, offset: usize) -> Option<char> {
+        let byte = *self.source.as_bytes().get(offset)?;
+        if byte < 0x80 {
+            Some(byte as char)
+        } else {
+            self.source.get(offset..)?.chars().next()
         }
     }
 
@@ -213,7 +221,11 @@ impl Lexer<'_> {
                 end: end_byte as u32,
             },
         };
-        let span = Span::from_text(start_pos, &lexeme);
+        let span = match &lexeme {
+            // A source slice ends where the scanner stopped: no need to rescan it.
+            Lexeme::Source { .. } => Span::new(start_pos, self.position),
+            _ => Span::from_text(start_pos, &lexeme),
+        };
         let token_type = if !had_escape && self.keywords_trie.is_keyword(&lexeme) {
             match lexeme.as_str() {
                 "break" => TokenType::Break,
@@ -914,7 +926,9 @@ impl Lexer<'_> {
     }
 
     pub fn tokenize(&mut self) -> Vec<Token> {
-        let mut tokens = Vec::new();
+        // About one token per three to four source bytes: sizing the vector up
+        // front avoids copying a multi-megabyte token list on every regrowth.
+        let mut tokens = Vec::with_capacity(self.source.len() / 4 + 16);
         loop {
             let token = self.next_token();
             if token.token_type == TokenType::Eof {
