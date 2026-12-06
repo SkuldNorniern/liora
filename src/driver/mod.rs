@@ -266,7 +266,7 @@ impl Driver {
         }
 
         let program = Program {
-            chunks,
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
             entry,
             init_entry,
             global_funcs,
@@ -820,6 +820,22 @@ console.log(xs.join(','), main());",
             )
             .ok(),
             Some(1111)
+        );
+    }
+
+    #[test]
+    fn functions_compiled_on_first_call_keep_their_source_and_constants() {
+        assert_eq!(
+            Driver::run(
+                "function outer() { return function g() { return 4; }; }
+function main() {
+  var g = outer();
+  var inner = function () { return 7; };
+  return g() * 10 + inner() + g.toString().length * 1000;
+}"
+            )
+            .ok(),
+            Some(40 + 7 + 26_000)
         );
     }
 

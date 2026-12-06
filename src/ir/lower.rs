@@ -9053,7 +9053,7 @@ mod tests {
             })
             .collect();
         let program = crate::vm::Program {
-            chunks: chunks.clone(),
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks.clone())),
             entry: funcs
                 .iter()
                 .position(|f| f.name.as_deref() == Some("main"))
@@ -9105,7 +9105,7 @@ mod tests {
         let funcs = script_to_hir(&script).expect("lower");
         let chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
         let program = crate::vm::Program {
-            chunks,
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
             entry: funcs
                 .iter()
                 .position(|f| f.name.as_deref() == Some("main"))

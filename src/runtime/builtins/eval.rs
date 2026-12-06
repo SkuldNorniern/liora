@@ -136,7 +136,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         chunks.iter_mut().for_each(rewrite);
         ctx.heap.dynamic_chunks[dynamic_start..].iter_mut().for_each(|chunk| rewrite(std::rc::Rc::make_mut(chunk)));
         let program = Program {
-            chunks,
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
             entry,
             init_entry,
             global_funcs: Vec::new(),

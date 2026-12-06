@@ -81,7 +81,7 @@ impl std::error::Error for VmError {}
 
 #[derive(Debug, Clone)]
 pub struct Program {
-    pub chunks: Vec<BytecodeChunk>,
+    pub chunks: std::rc::Rc<super::chunk_table::ChunkTable>,
     pub entry: usize,
     pub init_entry: Option<usize>,
     pub global_funcs: Vec<(String, usize)>,
@@ -95,7 +95,7 @@ impl Program {
         self.shared_chunks
             .borrow_mut()
             .entry(index)
-            .or_insert_with(|| std::rc::Rc::new(self.chunks[index].clone()))
+            .or_insert_with(|| std::rc::Rc::new(self.chunks.get(index).expect("function index").clone()))
             .clone()
     }
 }

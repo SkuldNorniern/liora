@@ -1,4 +1,5 @@
 mod calls;
+pub mod chunk_table;
 pub mod engine;
 pub mod interpreter;
 pub mod ops;
@@ -11,4 +12,5 @@ pub use engine::{
     interpret_program_with_limit_and_cancel, interpret_program_with_limit_and_cancel_and_stats,
     interpret_program_with_trace,
 };
+pub use chunk_table::{ChunkTable, PendingChunk};
 pub use types::{Completion, Program, VmError};

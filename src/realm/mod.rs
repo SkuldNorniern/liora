@@ -13,7 +13,7 @@ use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
 use crate::frontend::ast::{Expression, LiteralExpr, LiteralValue, Statement};
 use crate::host::{HostHooks, with_host};
 use crate::ir::hir::HirOp;
-use crate::ir::{ConstEntry, LowerError, compile_functions, lower_script};
+use crate::ir::{LowerError, lower_script};
 use crate::runtime::{Heap, Value};
 use crate::vm::{Completion, Program, interpret_program_with_heap};
 
@@ -55,7 +55,7 @@ impl Realm {
             heap: Heap::new(),
             instruction_limit: None,
             program: Program {
-                chunks: Vec::new(),
+                chunks: std::rc::Rc::new(crate::vm::ChunkTable::default()),
                 entry: 0,
                 init_entry: None,
                 global_funcs: Vec::new(),
@@ -342,23 +342,13 @@ impl Realm {
         if let Some(name) = self.pending_script_name.take() {
             self.script_names.push((std::rc::Rc::clone(&text), name));
         }
-        for compiled in compile_functions(&functions) {
-            let mut chunk = compiled.chunk;
-            if self.native {
-                // Engine code keeps its text for diagnostics; `toString` still shows native code.
-                if let Some(source) = chunk.source_span.as_mut() {
-                    source.text = Some(std::rc::Rc::clone(&text));
-                    source.native = true;
-                }
-            } else {
-                crate::ir::bytecode::attach_source(std::iter::once(&mut chunk), &text);
-            }
-            for constant in &mut chunk.constants {
-                if let ConstEntry::Function(index) = constant {
-                    *index += base;
-                }
-            }
-            self.program.chunks.push(chunk);
+        for function in functions {
+            std::rc::Rc::make_mut(&mut self.program.chunks).push_pending(crate::vm::PendingChunk {
+                hir: function,
+                base,
+                text: Some(std::rc::Rc::clone(&text)),
+                native: self.native,
+            });
         }
         self.program.entry = base + main;
         self.program.init_entry = init.map(|i| base + i);

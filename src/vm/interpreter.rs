@@ -567,7 +567,7 @@ pub(crate) const TEST262_MAX_VALUES: usize = 1_000_000;
 
 pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
     let program = Program {
-        chunks: vec![chunk.clone()],
+        chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(vec![chunk.clone()])),
         entry: 0,
         init_entry: None,
         global_funcs: Vec::new(),
@@ -1141,7 +1141,7 @@ pub fn interpret_program_with_heap_and_entry(
             }
         }
     }
-    heap.static_function_lengths = program.chunks.iter().map(|chunk| chunk.length).collect();
+    heap.static_function_lengths = (0..program.chunks.len()).map(|i| program.chunks.length(i).unwrap_or(0)).collect();
     // An indirect eval runs its code with `this` as the global object, even when strict.
     let entry_this = if std::mem::take(&mut heap.indirect_eval_this) {
         Value::Object(heap.global_object())
@@ -4615,7 +4615,7 @@ mod tests {
             length: 0,
         };
         let program = Program {
-            chunks: vec![chunk],
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(vec![chunk])),
             entry: 0,
             init_entry: Some(0),
             global_funcs: vec![],

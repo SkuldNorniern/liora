@@ -275,7 +275,7 @@ mod tests {
         };
         let mut jit = JitSession::new();
         let result = jit
-            .try_compile_for_call(0, &chunk, &[Value::Int(5)], &[chunk.clone()])
+            .try_compile_for_call(0, &chunk, &[Value::Int(5)], &crate::vm::ChunkTable::from(vec![chunk.clone()]))
             .expect("compile");
         assert_eq!(result, Some(8));
         assert!(jit.has_compiled(0));
@@ -312,7 +312,7 @@ mod tests {
         };
         let mut jit = JitSession::new();
         let result = jit
-            .try_compile_for_call(0, &chunk, &[Value::Int(7), Value::Int(6)], &[chunk.clone()])
+            .try_compile_for_call(0, &chunk, &[Value::Int(7), Value::Int(6)], &crate::vm::ChunkTable::from(vec![chunk.clone()]))
             .expect("compile");
         assert_eq!(result, Some(43));
         assert!(jit.has_compiled(0));

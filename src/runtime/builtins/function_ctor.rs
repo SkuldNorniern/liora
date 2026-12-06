@@ -103,7 +103,7 @@ pub fn function_constructor(
             })
             .collect();
         let program = Program {
-            chunks: chunks.clone(),
+            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks.clone())),
             entry,
             init_entry: None,
             global_funcs,
@@ -188,7 +188,7 @@ pub fn function_constructor(
         })
         .collect();
     let program = Program {
-        chunks,
+        chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
         entry,
         init_entry: None,
         global_funcs,

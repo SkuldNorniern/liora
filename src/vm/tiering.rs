@@ -58,7 +58,7 @@ impl JitTiering {
         func_idx: usize,
         chunk: &BytecodeChunk,
         args: &[Value],
-        program_chunks: &[BytecodeChunk],
+        program_chunks: &crate::vm::ChunkTable,
     ) -> Option<Value> {
         self.ensure_tier_slot(func_idx);
         let jit = self.session.as_mut()?;
@@ -261,7 +261,7 @@ mod tests {
             source_span: None,
             length: 0,
         };
-        let program_chunks = vec![unsupported_chunk.clone()];
+        let program_chunks = crate::vm::ChunkTable::from(vec![unsupported_chunk.clone()]);
 
         for _ in 0..tiering.hot_call_threshold() {
             assert!(
@@ -300,7 +300,7 @@ mod tests {
             source_span: None,
             length: 0,
         };
-        let program_chunks = vec![async_chunk.clone()];
+        let program_chunks = crate::vm::ChunkTable::from(vec![async_chunk.clone()]);
 
         assert!(
             tiering
@@ -331,7 +331,7 @@ mod tests {
             source_span: None,
             length: 0,
         };
-        let program_chunks = vec![trivial_chunk.clone()];
+        let program_chunks = crate::vm::ChunkTable::from(vec![trivial_chunk.clone()]);
 
         for _ in 0..(tiering.hot_call_threshold() - 1) {
             assert!(
@@ -396,7 +396,7 @@ mod tests {
             source_span: None,
             length: 0,
         };
-        let program_chunks = vec![loop_chunk.clone()];
+        let program_chunks = crate::vm::ChunkTable::from(vec![loop_chunk.clone()]);
 
         let first_result = tiering.maybe_execute(0, &loop_chunk, &[], &program_chunks);
         assert_eq!(first_result, Some(Value::Int(19)));

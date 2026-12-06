@@ -485,7 +485,7 @@ const MAX_EVAL_DEPTH: u32 = 2048;
 pub fn evaluate_cached(
     chunk_index: usize,
     args: &[i64],
-    program_chunks: &[BytecodeChunk],
+    program_chunks: &crate::vm::ChunkTable,
     depth: u32,
     stack_cache: &mut HashMap<EvalCacheKey, i64>,
     result_cache: &mut HashMap<EvalCacheKey, i64>,
@@ -530,7 +530,7 @@ fn evaluate_chunk_impl<F>(
     chunk: &BytecodeChunk,
     args: &[i64],
     recursive_call: &mut F,
-    _program_chunks: &[BytecodeChunk],
+    _program_chunks: &crate::vm::ChunkTable,
 ) -> Option<i64>
 where
     F: FnMut(usize, &[i64]) -> Option<i64>,

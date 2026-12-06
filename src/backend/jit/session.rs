@@ -61,7 +61,7 @@ impl JitSession {
         &mut self,
         chunk_index: usize,
         args: &[Value],
-        program_chunks: &[BytecodeChunk],
+        program_chunks: &crate::vm::ChunkTable,
     ) -> Option<i64> {
         match self.cache.get(chunk_index)? {
             CacheEntry::NativeCompiled(compiled) => {
@@ -172,7 +172,7 @@ impl JitSession {
         chunk_index: usize,
         chunk: &BytecodeChunk,
         args: &[Value],
-        program_chunks: &[BytecodeChunk],
+        program_chunks: &crate::vm::ChunkTable,
     ) -> Result<Option<i64>, BackendError> {
         self.ensure_slot(chunk_index);
         match &self.cache[chunk_index] {
@@ -301,7 +301,7 @@ impl JitSession {
         Ok(None)
     }
 
-    fn precompile_callees(&mut self, chunk_index: usize, program_chunks: &[BytecodeChunk]) {
+    fn precompile_callees(&mut self, chunk_index: usize, program_chunks: &crate::vm::ChunkTable) {
         let chunk = match program_chunks.get(chunk_index) {
             Some(c) => c,
             None => return,
@@ -330,7 +330,7 @@ impl JitSession {
     }
 
     pub fn try_invoke_compiled(&mut self, chunk_index: usize) -> Option<i64> {
-        let program_chunks: [BytecodeChunk; 0] = [];
+        let program_chunks = crate::vm::ChunkTable::default();
         self.try_invoke_compiled_for_call(chunk_index, &[], &program_chunks)
     }
 
@@ -339,9 +339,9 @@ impl JitSession {
         chunk_index: usize,
         chunk: &BytecodeChunk,
     ) -> Result<Option<i64>, BackendError> {
-        self.try_compile_for_call(chunk_index, chunk, &[], std::slice::from_ref(chunk))
+        let program_chunks = crate::vm::ChunkTable::from(vec![chunk.clone()]);
+        self.try_compile_for_call(chunk_index, chunk, &[], &program_chunks)
     }
-
     pub fn has_compiled(&self, chunk_index: usize) -> bool {
         matches!(
             self.cache.get(chunk_index),
@@ -369,7 +369,7 @@ impl JitSession {
         &self,
         chunk_index: usize,
         args: &[i64],
-        program_chunks: &[BytecodeChunk],
+        program_chunks: &crate::vm::ChunkTable,
     ) -> Option<i64> {
         match self.cache.get(chunk_index)? {
             CacheEntry::NativeCompiled(compiled) => {
