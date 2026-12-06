@@ -2428,6 +2428,7 @@ fn compile_function(
         });
     }
     bind_this_for_arrows(&mut ctx, span, f.contains_arrow);
+    bind_new_target_for_arrows(&mut ctx, span, f.contains_arrow);
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -3845,12 +3846,26 @@ fn load_super(ctx: &mut LowerCtx<'_>, span: Span) {
     }
 }
 
+/// Pushes `new.target` for `span`, as the expression `new.target` would.
+fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
+    if ctx.is_arrow && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
+        let name = IdentifierExpr { id: NodeId(u32::MAX), span, name: NEW_TARGET_NAME.to_string() };
+        let _ = compile_identifier_default(&name, ctx);
+    } else if ctx.is_arrow {
+        op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+    } else {
+        op(ctx, HirOp::LoadNewTarget { span });
+    }
+}
+
 fn compile_super_call(
     args: &[CallArg],
     span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if args_has_spread(args) {
+        emit_new_target(ctx, span);
+        op(ctx, HirOp::SetPendingNewTarget { span });
         let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
         let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
         compile_call_with_spread(&super_expr, Some(&this_expr), args, ctx, span)?;
@@ -3861,6 +3876,8 @@ fn compile_super_call(
     // super(...args) compiles to SuperClass.call(this, ...args)
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
     // We need: super as receiver, super.call as callee, then this + user args
+    emit_new_target(ctx, span);
+    op(ctx, HirOp::SetPendingNewTarget { span });
     let super_slot = alloc_slot(ctx);
     load_super(ctx, span);
     op(
@@ -4752,6 +4769,7 @@ fn compile_function_expr_to_hir(
         ctx.next_slot += 1;
     }
     bind_this_for_arrows(&mut ctx, span, fe.contains_arrow);
+    bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow);
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
@@ -4847,6 +4865,21 @@ fn refresh_arrow_this(ctx: &mut LowerCtx<'_>, span: Span) {
     }
 }
 
+
+/// Gives a non-arrow function a `%newtarget` binding holding its `new.target`,
+/// so the arrow functions inside it see the same value.
+fn bind_new_target_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool) {
+    if ctx.is_arrow || !contains_arrow {
+        return;
+    }
+    let slot = ctx.next_slot;
+    ctx.next_slot += 1;
+    ctx.locals.insert(NEW_TARGET_NAME.to_string(), slot);
+    op(ctx, HirOp::LoadNewTarget { span });
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+}
+
+const NEW_TARGET_NAME: &str = "%newtarget";
 /// Gives a non-arrow function a `%this` binding holding its `this`, so the
 /// arrow functions inside it see that same `this` (arrows have none of their own).
 fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool) {
@@ -9095,10 +9128,16 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             load_super(ctx, s.span);
         }
         Expression::NewTarget(new_target) => {
-            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                value: HirConst::Undefined,
-                span: new_target.span,
-            });
+            // An arrow reads its enclosing function's `new.target` (bound as
+            // `%newtarget` when that function has arrows); elsewhere it is the frame's.
+            if ctx.is_arrow && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
+                let name = IdentifierExpr { id: new_target.id, span: new_target.span, name: NEW_TARGET_NAME.to_string() };
+                compile_identifier_default(&name, ctx)?;
+            } else if ctx.is_arrow {
+                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst { value: HirConst::Undefined, span: new_target.span });
+            } else {
+                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadNewTarget { span: new_target.span });
+            }
         }
         Expression::Yield(y) => {
             if let Some(arg) = &y.argument {

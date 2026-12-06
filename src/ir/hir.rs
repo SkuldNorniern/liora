@@ -61,6 +61,14 @@ pub enum HirOp {
     BindSuperThis {
         span: Span,
     },
+    /// Pushes the `new.target` of the running frame (`undefined` when called).
+    LoadNewTarget {
+        span: Span,
+    },
+    /// Pops the value a `super(...)` call passes on as `new.target`.
+    SetPendingNewTarget {
+        span: Span,
+    },
     Add {
         span: Span,
     },
@@ -234,6 +242,8 @@ impl HirOp {
             Self::StoreLocal { span, .. } |
             Self::LoadThis { span, .. } |
             Self::BindSuperThis { span, .. } |
+            Self::LoadNewTarget { span, .. } |
+            Self::SetPendingNewTarget { span, .. } |
             Self::Add { span, .. } |
             Self::Sub { span, .. } |
             Self::Mul { span, .. } |

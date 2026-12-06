@@ -259,6 +259,15 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                         }
                     }
                 }
+                Value::Function(_) | Value::DynamicFunction(_) if !matches!(new_target, Value::Undefined) => {
+                    ctx.heap.pending_construct_target = Some(new_target.clone());
+                    Err(BuiltinError::Invoke {
+                        callee: target.clone(),
+                        this_arg: new_obj_value,
+                        args: construct_args,
+                        new_object: Some(new_object),
+                    })
+                }
                 Value::Function(_) | Value::DynamicFunction(_) => Err(BuiltinError::Invoke {
                     callee: target.clone(),
                     this_arg: new_obj_value,
@@ -273,12 +282,15 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                 ))),
             }
         }
-        Value::Function(_) | Value::DynamicFunction(_) => Err(BuiltinError::Invoke {
-            callee: target.clone(),
-            this_arg: new_obj_value,
-            args: construct_args,
-            new_object: Some(new_object),
-        }),
+        Value::Function(_) | Value::DynamicFunction(_) => {
+            ctx.heap.pending_construct_target = Some(new_target.clone());
+            Err(BuiltinError::Invoke {
+                callee: target.clone(),
+                this_arg: new_obj_value,
+                args: construct_args,
+                new_object: Some(new_object),
+            })
+        }
         Value::Builtin(builtin_id) => match super::dispatch(*builtin_id, &construct_args, ctx) {
             Ok(result) => {
                 let use_result = is_object_result(&result);

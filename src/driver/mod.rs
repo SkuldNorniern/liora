@@ -967,6 +967,23 @@ function later() {}"
     }
 
     #[test]
+    fn new_target_is_the_constructor_on_every_construction_shape() {
+        let cases = [
+            ("function F() { this.t = new.target === F; } function main() { return (new F()).t ? 1 : 0; }", 1),
+            ("function H() { this.t = new.target ? 1 : 0; } function main() { return (new H()).t; }", 1),
+            ("function H() { return new.target ? 1 : 0; } function main() { return H(); }", 0),
+            ("function main() { class K { constructor() { this.v = new.target === K; } } return new K().v ? 1 : 0; }", 1),
+            ("function main() { class B { constructor() { this.nt = new.target; } } class D extends B { constructor() { super(); } } return new D().nt === D ? 1 : 0; }", 1),
+            ("function main() { function A() { var f = () => new.target === A; this.r = f(); } return new A().r ? 1 : 0; }", 1),
+            ("function main() { function R() { this.ok = new.target === R; } return Reflect.construct(R, [], R).ok ? 1 : 0; }", 1),
+            ("function main() { function R() { this.nt = new.target; } function S() {} return Reflect.construct(R, [], S).nt === S ? 1 : 0; }", 1),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(Driver::run(source).ok(), Some(expected), "{source}");
+        }
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(

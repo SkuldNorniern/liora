@@ -30,6 +30,8 @@ struct Frame {
     this_value: Value,
     rethrow_after_finally: bool,
     new_object: Option<usize>,
+    /// `new.target` of this call: the constructor for `new`, undefined otherwise.
+    new_target: Value,
     /// DynamicFunction id for this frame, used for capture write-back.
     dynamic_function_id: Option<usize>,
     /// Set when this frame is executing a generator body. Index into heap.generator_states.
@@ -45,6 +47,8 @@ struct RunState<'a> {
     frames: Vec<Frame>,
     chunks_stack: Vec<Rc<BytecodeChunk>>,
     getprop_cache: GetPropCache,
+    /// The `new.target` the next call made by `super(...)` passes on.
+    pending_new_target: Option<Value>,
     tiering: JitTiering,
     next_frame_id: usize,
     /// Frames whose return value is dropped (setters called by assignment).
@@ -495,6 +499,7 @@ fn push_external_function_frame(
         this_value,
         rethrow_after_finally: false,
         new_object,
+        new_target: Value::Undefined,
         dynamic_function_id: None,
         generator_id: None,
         is_async: chunk_is_async,
@@ -1202,6 +1207,7 @@ pub fn interpret_program_with_heap_and_entry(
             this_value: entry_this,
             rethrow_after_finally: false,
             new_object: None,
+                    new_target: Value::Undefined,
             dynamic_function_id: None,
             generator_id: None,
             is_async: entry_chunk.is_async,
@@ -1216,6 +1222,7 @@ pub fn interpret_program_with_heap_and_entry(
         discard_returns: HashSet::new(),
         native_chains: HashMap::new(),
         call_threw: false,
+        pending_new_target: None,
         intercept_throws: false,
         intercepted: None,
         pending_throw: None,
@@ -2186,6 +2193,7 @@ pub fn interpret_program_with_heap_and_entry(
                         this_value: Value::Undefined,
                         rethrow_after_finally: false,
                         new_object: None,
+                    new_target: Value::Undefined,
                         dynamic_function_id: None,
                         generator_id: None,
                         is_async: chunk_is_async,
@@ -2462,6 +2470,7 @@ pub fn interpret_program_with_heap_and_entry(
                             this_value,
                             rethrow_after_finally: false,
                             new_object: None,
+                    new_target: Value::Undefined,
                             dynamic_function_id: Some(heap_idx),
                             generator_id: None,
                             is_async: chunk_is_async,
@@ -2512,6 +2521,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 this_value: this_value.clone(),
                                 rethrow_after_finally: false,
                                 new_object: None,
+                    new_target: Value::Undefined,
                                 dynamic_function_id: None,
                                 generator_id: None,
                                 is_async: chunk_is_async,
@@ -2713,6 +2723,7 @@ pub fn interpret_program_with_heap_and_entry(
                         this_value: Value::Object(obj_id),
                         rethrow_after_finally: false,
                         new_object: Some(obj_id),
+                    new_target: Value::Function(func_idx),
                         dynamic_function_id: None,
                         generator_id: None,
                         is_async: false,
@@ -2734,6 +2745,14 @@ pub fn interpret_program_with_heap_and_entry(
                 }
             }
 
+            0x67 => {
+                let target = state.frames[frame_idx].new_target.clone();
+                state.stack.push(target);
+            }
+            0x68 => {
+                let value = state.stack.pop().ok_or_else(underflow)?;
+                state.pending_new_target = Some(value);
+            }
             0x46 => {
                 let result = state.stack.pop().ok_or_else(underflow)?;
                 let current = state.frames[frame_idx].this_value.clone();
@@ -2843,6 +2862,7 @@ pub fn interpret_program_with_heap_and_entry(
                             this_value: receiver,
                             rethrow_after_finally: false,
                             new_object: Some(obj_id),
+                    new_target: callee.clone(),
                             dynamic_function_id: Some(heap_idx),
                             generator_id: None,
                             is_async: false,
@@ -2865,6 +2885,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 this_value: receiver.clone(),
                                 rethrow_after_finally: false,
                                 new_object: Some(obj_id),
+                    new_target: callee.clone(),
                                 dynamic_function_id: None,
                                 generator_id: None,
                                 is_async: false,
@@ -4244,6 +4265,7 @@ fn apply_invoke_once(
                     this_value: this_arg,
                     rethrow_after_finally: false,
                     new_object,
+                    new_target: if new_object.is_some() { heap.pending_construct_target.take().unwrap_or_else(|| callee.clone()) } else { state.pending_new_target.take().unwrap_or(Value::Undefined) },
                     dynamic_function_id: Some(*heap_idx),
                     generator_id: None,
                     is_async: chunk_is_async,
@@ -4313,6 +4335,7 @@ fn apply_invoke_once(
                         this_value: this_arg,
                         rethrow_after_finally: false,
                         new_object,
+                    new_target: if new_object.is_some() { heap.pending_construct_target.take().unwrap_or_else(|| callee.clone()) } else { state.pending_new_target.take().unwrap_or(Value::Undefined) },
                         dynamic_function_id: None,
                         generator_id: None,
                         is_async: chunk_is_async,
@@ -4601,6 +4624,7 @@ fn resume_generator(
                     this_value: gs.this_value.clone(),
                     rethrow_after_finally: false,
                     new_object: None,
+                    new_target: Value::Undefined,
                     dynamic_function_id: gs.dynamic_function_id,
                     generator_id: Some(gen_id),
                     is_async,
@@ -4617,6 +4641,7 @@ fn resume_generator(
                     this_value: gs.this_value.clone(),
                     rethrow_after_finally: false,
                     new_object: None,
+                    new_target: Value::Undefined,
                     dynamic_function_id: gs.dynamic_function_id,
                     generator_id: Some(gen_id),
                     is_async,

@@ -99,6 +99,8 @@ pub struct Heap {
     pub(crate) last_throw_script: Option<usize>,
     /// The stack of the last throw, as V8 prints it (see `annotate_error`).
     pub(crate) last_throw_stack: Option<String>,
+    /// The `newTarget` a `Reflect.construct` call hands to the invocation it returns.
+    pub(crate) pending_construct_target: Option<Value>,
     /// Script names by their text's address, for stack frames.
     pub(crate) script_names_by_text: HashMap<usize, (String, u32)>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
@@ -178,6 +180,7 @@ impl Default for Heap {
             last_interrupt: None,
             last_throw_script: None,
             last_throw_stack: None,
+            pending_construct_target: None,
             script_names_by_text: HashMap::new(),
             direct_eval: false,
             indirect_eval_this: false,

@@ -47,7 +47,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             }
             HirOp::Pop { .. } | HirOp::Dup { .. } | HirOp::Swap { .. } => 1,
             HirOp::LoadLocal { id, .. } | HirOp::StoreLocal { id, .. } => local_operand_size(*id),
-            HirOp::LoadThis { .. } | HirOp::BindSuperThis { .. } => 1,
+            HirOp::LoadThis { .. } | HirOp::BindSuperThis { .. } | HirOp::LoadNewTarget { .. } | HirOp::SetPendingNewTarget { .. } => 1,
             HirOp::Add { .. }
             | HirOp::Sub { .. }
             | HirOp::Mul { .. }
@@ -204,6 +204,8 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::LoadThis { .. } => {
                     code.push(Opcode::LoadThis as u8);
                 }
+                HirOp::LoadNewTarget { .. } => code.push(Opcode::LoadNewTarget as u8),
+                HirOp::SetPendingNewTarget { .. } => code.push(Opcode::SetPendingNewTarget as u8),
                 HirOp::BindSuperThis { .. } => {
                     code.push(Opcode::BindSuperThis as u8);
                 }

@@ -163,6 +163,10 @@ pub enum Opcode {
     PushConst32 = 0x47,
     GetProp32 = 0x48,
     SetProp32 = 0x49,
+    /// Pushes the `new.target` of the running frame.
+    LoadNewTarget = 0x67,
+    /// Pops a value that the next call made by `super(...)` passes on as `new.target`.
+    SetPendingNewTarget = 0x68,
 }
 
 #[cfg(test)]
