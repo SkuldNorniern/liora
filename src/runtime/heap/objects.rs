@@ -1,5 +1,6 @@
 use super::{Heap, HostAccessor};
 use crate::runtime::Value;
+use crate::runtime::builtins::internal;
 
 impl Heap {
     /// Allocate a synchronous, non-constructible host function. The binding is
@@ -306,7 +307,7 @@ impl Heap {
         accessors_sealed
             && self.objects.get(object_id).is_some_and(|object| {
                 object.props.iter_with_attrs().all(|(key, _, attrs)| {
-                    key.starts_with("__") || (attrs & attr::CONFIGURABLE == 0 && (!frozen || attrs & attr::WRITABLE == 0))
+                    internal::is_internal_key(key) || (attrs & attr::CONFIGURABLE == 0 && (!frozen || attrs & attr::WRITABLE == 0))
                 })
             })
     }
@@ -444,7 +445,7 @@ impl Heap {
                 object
                     .props
                     .iter_with_attrs()
-                    .filter(|(key, _, attrs)| !key.starts_with("__") && attrs & attr::ENUMERABLE != 0)
+                    .filter(|(key, _, attrs)| !internal::is_internal_key(key) && attrs & attr::ENUMERABLE != 0)
                     .map(|(key, _, _)| key.clone())
                     .collect()
             })
@@ -453,7 +454,7 @@ impl Heap {
             // Each accessor goes back where it was defined among the data keys.
             let mut inserted = 0usize;
             for (key, position) in accessors.positioned() {
-                if !key.starts_with("__")
+                if !internal::is_internal_key(key)
                     && self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::ENUMERABLE != 0)
                     && !keys.contains(key)
                 {
@@ -468,7 +469,7 @@ impl Heap {
 
     /// Every own string key, enumerable or not (`getOwnPropertyNames`).
     pub fn object_property_names(&self, object_id: usize) -> Vec<String> {
-        self.own_keys(object_id).into_iter().filter(|key| !key.starts_with("__")).collect()
+        self.own_keys(object_id).into_iter().filter(|key| !internal::is_internal_key(key)).collect()
     }
 }
 

@@ -12,6 +12,43 @@ pub fn is_internal_property_name(name: &str) -> bool {
     name.starts_with(INTERNAL_PROPERTY_PREFIX)
 }
 
+/// Engine-owned keys that start with `__` (hidden slots and helper methods).
+/// Any other `__`-prefixed key is an ordinary user property.
+const INTERNAL_DOUBLE_UNDERSCORE_NAMES: &[&str] = &[
+    "__call__",
+    "__super__",
+    "__proto__",
+    "__test__",
+    "__init__",
+    "__push",
+    "__join",
+    "__isArray",
+    "__defineProperty",
+    "__getOwnPropertyDescriptor",
+    "__getOwnPropertyNames",
+    "__hasOwnProperty",
+    "__propertyIsEnumerable",
+    "__dirname",
+    "__filename",
+];
+const INTERNAL_DOUBLE_UNDERSCORE_PREFIXES: &[&str] = &[
+    "__liora_",
+    "__ih_",
+    "__iter_",
+    "__legacy_regexp_",
+    "__regexp_",
+    "__catch_param_",
+    "__wrap_for_",
+    "__iterator_instance_",
+];
+
+/// Whether a string key is engine-internal and hidden from reflection.
+pub fn is_internal_key(name: &str) -> bool {
+    name.starts_with("__")
+        && (INTERNAL_DOUBLE_UNDERSCORE_NAMES.contains(&name)
+            || INTERNAL_DOUBLE_UNDERSCORE_PREFIXES.iter().any(|prefix| name.starts_with(prefix)))
+}
+
 pub fn is_arguments_object(heap: &Heap, object_id: usize) -> bool {
     heap.object_has_own_property(object_id, ARGUMENTS_OBJECT_MARKER)
 }

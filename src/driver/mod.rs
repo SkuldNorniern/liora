@@ -787,6 +787,26 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn user_keys_with_double_underscore_prefix_are_listed_and_copied() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var src = { __wbindgen_start: 1, plain: 2 };
+  var copy = Object.assign({}, src);
+  var n = 0;
+  for (var k in src) n += 10;
+  if (Object.keys(copy).length === 2 && copy.__wbindgen_start === 1) n += 100;
+  if (Object.entries(src).length === 2) n += 1000;
+  if (Object.getOwnPropertyNames(src).indexOf('__wbindgen_start') >= 0) n += 10000;
+  return n;
+}"
+            )
+            .ok(),
+            Some(11120)
+        );
+    }
+
+    #[test]
     fn catch_binds_its_value_in_a_function_with_more_than_255_slots() {
         let mut source = String::from("function main() { var s = 0;");
         for i in 0..300 {
