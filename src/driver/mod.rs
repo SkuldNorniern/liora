@@ -892,6 +892,20 @@ function main() {
     }
 
     #[test]
+    fn top_level_function_expressions_capture_their_outer_parameters() {
+        assert_eq!(
+            Driver::run(
+                "var t = function (e) { return function () { function d(x) { return x; } return e + d(1); }; };
+var d = { createElement: function () { return 'created'; } };
+var u = function () { return d.createElement('iframe'); };
+function main() { return t(7)() * 10 + (u() === 'created' ? 1 : 0); }"
+            )
+            .ok(),
+            Some(81)
+        );
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(

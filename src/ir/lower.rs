@@ -614,6 +614,20 @@ pub fn script_to_hir_with_globals(
     } else {
         Vec::new()
     };
+    // A function inside another function expression is compiled inline with
+    // its outer function (so it captures the outer bindings); only the others
+    // get entries of their own.
+    let init_func_exprs: Vec<(NodeId, CollectedFn<'_>)> = {
+        let mut nested_ids: HashSet<NodeId> = HashSet::new();
+        for (_, collected) in &init_func_exprs {
+            let fe = collected.to_fe();
+            let mut inner = Vec::new();
+            collect_function_exprs_params(&fe.params, &mut inner);
+            collect_function_exprs_stmt(&fe.body, &mut inner);
+            nested_ids.extend(inner.into_iter().map(|(id, _)| id));
+        }
+        init_func_exprs.into_iter().filter(|(id, _)| !nested_ids.contains(id)).collect()
+    };
     let _num_declared = func_decls.len() as u32;
     let n_init_fes = init_func_exprs.len() as u32;
     // Layout:
@@ -654,25 +668,10 @@ pub fn script_to_hir_with_globals(
             script_is_strict,
         )?;
         functions.push(init_hir);
-        // Compile each init FE separately and append at indices 1..1+n_init_fes.
-        for (_, collected) in &init_func_exprs {
-            let fe = collected.to_fe();
-            functions.push(compile_function_expr_to_hir(
-                &fe,
-                &func_index_init,
-                &func_expr_map,
-                None,
-                decl_offset,
-                None,
-                None,
-                script_is_strict,
-                func_expr_map.get(&fe.id).copied(),
-                false,
-                match collected {
-                    CollectedFn::InClass(class, _) => Some(class_super_name(*class)),
-                    _ => None,
-                },
-            )?);
+        // Placeholders for the init function expressions at 1..1+n_init_fes; they are
+        // compiled once the declarations (and so the indices after them) are laid out.
+        for _ in &init_func_exprs {
+            functions.push(hir_placeholder());
         }
     }
     // func_index_comp for function declarations (each at decl_offset + original_idx).
@@ -703,6 +702,34 @@ pub fn script_to_hir_with_globals(
         )?;
         functions.extend(nested_funcs);
         functions[base as usize] = hir;
+    }
+
+    // The init function expressions, compiled with their nested functions
+    // inline and appended after the declarations.
+    if has_init {
+        for (index, (_, collected)) in init_func_exprs.iter().enumerate() {
+            let fe = collected.to_fe();
+            let base = functions.len() as u32;
+            let mut nested = Vec::new();
+            let hir = compile_function_expr_to_hir(
+                &fe,
+                &func_index_comp,
+                &func_expr_map,
+                Some(&mut nested),
+                base,
+                None,
+                None,
+                script_is_strict,
+                Some(1 + index as u32),
+                false,
+                match collected {
+                    CollectedFn::InClass(class, _) => Some(class_super_name(*class)),
+                    _ => None,
+                },
+            )?;
+            functions.extend(nested);
+            functions[1 + index] = hir;
+        }
     }
 
     // With the new pre-allocated ordering, top-level function declarations land
