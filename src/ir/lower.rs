@@ -189,6 +189,7 @@ fn collect_function_exprs_stmt<'a>(stmt: &'a Statement, out: &mut Vec<(NodeId, C
         Statement::Labeled(l) => collect_function_exprs_stmt(&l.body, out),
         Statement::FunctionDecl(f) => {
             out.push((f.id, CollectedFn::Decl(f)));
+            collect_function_exprs_params(&f.params, out);
             collect_function_exprs_stmt(&f.body, out);
         }
         Statement::If(i) => {
@@ -295,10 +296,12 @@ fn collect_function_exprs_expr<'a>(expr: &'a Expression, out: &mut Vec<(NodeId, 
     match expr {
         Expression::FunctionExpr(fe) => {
             out.push((fe.id, CollectedFn::Expr(fe)));
+            collect_function_exprs_params(&fe.params, out);
             collect_function_exprs_stmt(&fe.body, out);
         }
         Expression::ArrowFunction(af) => {
             out.push((af.id, CollectedFn::Arrow(af)));
+            collect_function_exprs_params(&af.params, out);
             match &af.body {
                 ArrowBody::Block(s) => collect_function_exprs_stmt(s, out),
                 ArrowBody::Expression(e) => collect_function_exprs_expr(e, out),
@@ -424,6 +427,7 @@ fn collect_class_body_fes<'a>(
         match &member.kind {
             ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
                 out.push((fe.id, CollectedFn::Expr(fe)));
+                collect_function_exprs_params(&fe.params, out);
                 collect_function_exprs_stmt(&fe.body, out);
             }
             ClassMemberKind::Field(Some(init_expr)) => {
@@ -437,24 +441,55 @@ fn collect_class_body_fes<'a>(
 fn collect_function_exprs_binding<'a>(binding: &'a Binding, out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
     match binding {
         Binding::Ident(_) => {}
-        Binding::ObjectPattern(props) => {
-            for prop in props {
-                if let Some(computed) = &prop.computed {
-                    collect_function_exprs_expr(computed, out);
-                }
-                if let Some(default_init) = &prop.default_init {
-                    collect_function_exprs_expr(default_init, out);
-                }
-            }
+        Binding::ObjectPattern(props) => collect_function_exprs_object_props(props, out),
+        Binding::ArrayPattern(elems) => collect_function_exprs_array_elems(elems, out),
+    }
+}
+
+fn collect_function_exprs_object_props<'a>(props: &'a [ObjectPatternProp], out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
+    for prop in props {
+        if let Some(computed) = &prop.computed {
+            collect_function_exprs_expr(computed, out);
         }
-        Binding::ArrayPattern(elems) => {
-            for elem in elems {
-                if let Some(default_init) = &elem.default_init {
-                    collect_function_exprs_expr(default_init, out);
-                }
-                if let Some(binding) = &elem.binding {
-                    collect_function_exprs_binding(binding, out);
-                }
+        if let Some(default_init) = &prop.default_init {
+            collect_function_exprs_expr(default_init, out);
+        }
+        match &prop.target {
+            ObjectPatternTarget::Ident(_) => {}
+            ObjectPatternTarget::Expr(e) => collect_function_exprs_expr(e, out),
+            ObjectPatternTarget::Pattern(b) => collect_function_exprs_binding(b, out),
+        }
+    }
+}
+
+fn collect_function_exprs_array_elems<'a>(elems: &'a [ArrayPatternElem], out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
+    for elem in elems {
+        if let Some(default_init) = &elem.default_init {
+            collect_function_exprs_expr(default_init, out);
+        }
+        if let Some(binding) = &elem.binding {
+            collect_function_exprs_binding(binding, out);
+        }
+    }
+}
+
+/// Parameter defaults and destructuring defaults can hold function
+/// expressions too; they are lowered with the function that owns them.
+fn collect_function_exprs_params<'a>(params: &'a [Param], out: &mut Vec<(NodeId, CollectedFn<'a>)>) {
+    for param in params {
+        match param {
+            Param::Ident(_) | Param::Rest(_) => {}
+            Param::Default(_, e) => collect_function_exprs_expr(e, out),
+            Param::RestPattern(b) => collect_function_exprs_binding(b, out),
+            Param::ObjectPattern(props) => collect_function_exprs_object_props(props, out),
+            Param::ArrayPattern(elems) => collect_function_exprs_array_elems(elems, out),
+            Param::ObjectPatternDefault(props, e) => {
+                collect_function_exprs_object_props(props, out);
+                collect_function_exprs_expr(e, out);
+            }
+            Param::ArrayPatternDefault(elems, e) => {
+                collect_function_exprs_array_elems(elems, out);
+                collect_function_exprs_expr(e, out);
             }
         }
     }

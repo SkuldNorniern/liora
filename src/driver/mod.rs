@@ -840,6 +840,22 @@ function main() {
     }
 
     #[test]
+    fn function_expressions_in_parameter_defaults_are_lowered() {
+        assert_eq!(
+            Driver::run(
+                "function f(a, g = () => 5, { h = function () { return 2; } } = {}) { return g() + h() + a; }
+function main() {
+  var o = { m(x = () => 3) { return x(); } };
+  var arrow = (p = function () { return 4; }) => p();
+  return f(1) * 10 + o.m() + arrow() * 100;
+}"
+            )
+            .ok(),
+            Some(80 + 3 + 400)
+        );
+    }
+
+    #[test]
     fn concat_keeps_holes_so_map_skips_them() {
         assert_eq!(
             Driver::run(
