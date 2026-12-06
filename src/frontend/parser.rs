@@ -226,6 +226,8 @@ pub struct Parser {
     /// For each `(` token, the index of its matching `)`; built on demand and
     /// dropped when tokens are re-scanned.
     paren_matches: Option<Vec<u32>>,
+    /// Specifiers of `import("literal")` calls, in source order.
+    dynamic_imports: Vec<String>,
     /// Arrow functions parsed so far; a function body that moved it contains one.
     arrow_count: u32,
 }
@@ -248,6 +250,7 @@ impl Parser {
             async_depth: 0,
             no_in: false,
             paren_matches: None,
+            dynamic_imports: Vec::new(),
             arrow_count: 0,
         }
     }
@@ -545,6 +548,11 @@ impl Parser {
             self.advance();
         }
         Ok(end_span)
+    }
+
+    /// The specifiers of `import("literal")` calls parsed so far, in source order.
+    pub fn dynamic_import_specifiers(&self) -> &[String] {
+        &self.dynamic_imports
     }
 
     pub fn parse(&mut self) -> Result<Script, ParseError> {
@@ -4385,7 +4393,13 @@ impl Parser {
                     let span = Span::new(start.start, meta.span.end);
                     (Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: "__liora_meta".to_string() }), span)
                 } else if self.optional(TokenType::LeftParen) {
-                    let mut args = vec![CallArg::Expr(self.parse_assignment_expression_allow_in()?)];
+                    let specifier = self.parse_assignment_expression_allow_in()?;
+                    if let Expression::Literal(LiteralExpr { value: LiteralValue::String(s), .. }) = &specifier {
+                        self.dynamic_imports.push(s.clone());
+                    }
+                    // The module's own meta object (`__liora_meta`) resolves the specifier.
+                    let meta_id = self.next_id();
+                    let mut args = vec![CallArg::Expr(specifier), CallArg::Expr(Expression::Identifier(IdentifierExpr { id: meta_id, span: start, name: "__liora_meta".to_string() }))];
                     if self.optional(TokenType::Comma) && !matches!(self.peek(), Some(TokenType::RightParen)) {
                         args.push(CallArg::Expr(self.parse_assignment_expression_allow_in()?));
                         self.optional(TokenType::Comma);

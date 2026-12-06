@@ -202,10 +202,48 @@ impl Realm {
     /// The module specifiers `source` requests, in order, so the embedder
     /// can fetch them before [`Realm::run_modules`].
     pub fn module_requests(source: &str) -> Result<Vec<String>, DriverError> {
-        let parsed = crate::frontend::Parser::new(source)
+        let mut parser = crate::frontend::Parser::new(source);
+        let parsed = parser
             .parse_module()
             .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
-        Ok(module::requests(&parsed))
+        let mut requests = module::requests(&parsed);
+        for specifier in parser.dynamic_import_specifiers() {
+            if !requests.contains(specifier) {
+                requests.push(specifier.clone());
+            }
+        }
+        Ok(requests)
+    }
+
+    /// Maps the `import()` specifiers of classic scripts to the URLs of modules
+    /// already linked in this realm (see [`Realm::run_modules`]).
+    pub fn map_script_imports<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        pairs: &[(String, String)],
+    ) -> Result<(), DriverError> {
+        let mut script = String::new();
+        for (specifier, url) in pairs {
+            script.push_str(&format!(
+                "__liora_import_map[{}] = {};\n",
+                js_string_literal(specifier),
+                js_string_literal(url)
+            ));
+        }
+        if script.is_empty() {
+            return Ok(());
+        }
+        self.run_script(host, &script)
+    }
+
+    /// The literal specifiers of `import()` calls in a classic script, so the
+    /// embedder can load them before running it.
+    pub fn script_import_requests(source: &str) -> Result<Vec<String>, DriverError> {
+        let mut parser = crate::frontend::Parser::new(source);
+        parser
+            .parse()
+            .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
+        Ok(parser.dynamic_import_specifiers().to_vec())
     }
 
     /// Whether the module at `url` has been linked in this realm already.
@@ -243,12 +281,18 @@ impl Realm {
             let Some(module) = by_url.get(url) else {
                 return Err(module_error(format!("module '{url}' was not loaded")));
             };
+            let statics = module::requests(
+                &crate::frontend::Parser::new(&module.source)
+                    .parse_module()
+                    .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?,
+            );
             for specifier in Realm::module_requests(&module.source)? {
-                let resolved = module
-                    .resolved
-                    .get(&specifier)
-                    .ok_or_else(|| module_error(format!("cannot resolve '{specifier}' from '{url}'")))?;
-                visit(resolved, by_url, linked, seen, order)?;
+                match module.resolved.get(&specifier) {
+                    Some(resolved) => visit(resolved, by_url, linked, seen, order)?,
+                    // An `import()` the host did not load rejects when it runs.
+                    None if !statics.contains(&specifier) => {}
+                    None => return Err(module_error(format!("cannot resolve '{specifier}' from '{url}'"))),
+                }
             }
             order.push(module);
             Ok(())
@@ -1295,19 +1339,46 @@ mod tests {
     }
 
     #[test]
-    fn import_meta_and_dynamic_import_parse_and_run() {
+    fn classic_scripts_import_linked_modules_through_the_import_map() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm
+            .run_modules(
+                &host,
+                "https://example.test/dep.js",
+                &[ModuleSource {
+                    url: "https://example.test/dep.js".to_string(),
+                    source: "export var value = 7;".to_string(),
+                    resolved: Default::default(),
+                }],
+            )
+            .expect("dep runs");
+        realm
+            .map_script_imports(&host, &[("./dep.js".to_string(), "https://example.test/dep.js".to_string())])
+            .expect("mapped");
+        realm
+            .run_script(&host, "import('./dep.js').then(function (ns) { console.log('classic', ns.value); });")
+            .expect("runs");
+        assert_eq!(lines.take(), ["classic 7"]);
+    }
+
+    #[test]
+    fn import_meta_and_dynamic_import_resolve_through_the_module() {
         let lines = run_graph(
             "https://example.test/dir/main.js",
-            &[(
-                "https://example.test/dir/main.js",
-                "console.log(import.meta.url);
-                 var pending = import('./not-linked.js');
-                 console.log(typeof pending.then);
-                 console.log(typeof __liora_dynamic_import);",
-                &[],
-            )],
+            &[
+                (
+                    "https://example.test/dir/main.js",
+                    "console.log(import.meta.url);
+                     import('./dep.js').then(function (ns) { console.log('dep', ns.value); });
+                     import('./missing.js').catch(function (e) { console.log('missing', e instanceof TypeError); });",
+                    &[("./dep.js", "https://example.test/dir/dep.js")],
+                ),
+                ("https://example.test/dir/dep.js", "export var value = 42;", &[]),
+            ],
         );
-        assert_eq!(lines, ["https://example.test/dir/main.js", "function", "function"]);
+        assert_eq!(lines, ["https://example.test/dir/main.js", "dep 42", "missing true"]);
     }
 
     #[test]
@@ -1418,4 +1489,22 @@ console.log('slow');", &[]),
             ]
         );
     }
+}
+
+/// A JavaScript string literal for `text`.
+fn js_string_literal(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\n"),
+            '\r' => out.push_str("\r"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }

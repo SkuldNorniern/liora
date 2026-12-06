@@ -28,6 +28,7 @@ const GLOBAL_NAMES: &[&str] = &[
     "$262",
     "console",
     "print",
+    "__liora_meta",
     "ReferenceError",
     "TypeError",
     "RangeError",

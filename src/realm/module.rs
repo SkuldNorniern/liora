@@ -735,9 +735,14 @@ pub const HELPERS: &str = r#"
       }
     });
   }, writable: true, configurable: true });
-  define(globalThis, '__liora_dynamic_import', { value: function (specifier) {
-    var ns = globalThis.__liora_modules[String(specifier)];
-    return ns ? Promise.resolve(ns) : Promise.reject(new TypeError('import() of ' + String(specifier) + ' is not loaded'));
+  define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
+  define(globalThis, '__liora_import_map', { value: Object.create(null), writable: true, configurable: true });
+  define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
+    var table = meta && meta.resolve ? meta.resolve : globalThis.__liora_import_map;
+    var key = String(specifier);
+    var url = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+    var ns = url === undefined ? undefined : globalThis.__liora_modules[url];
+    return ns ? Promise.resolve(ns) : Promise.reject(new TypeError('Cannot find module ' + key));
   }, writable: true, configurable: true });
 })();
 "#;
@@ -756,7 +761,8 @@ pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
     let mut text = String::from("(function () {\nvar M = __liora_modules;\n");
     for (i, (module, _, _)) in order.iter().enumerate() {
         text.push_str(&format!("var n{i} = M[{}] = __liora_module_namespace();\n", js_string(&module.url)));
-        text.push_str(&format!("var meta{i} = {{ url: {} }};\n", js_string(&module.url)));
+        let resolve: Vec<String> = module.resolved.iter().map(|(spec, url)| format!("{}: {}", js_string(spec), js_string(url))).collect();
+        text.push_str(&format!("var meta{i} = {{ url: {}, resolve: {{ {} }} }};\n", js_string(&module.url), resolve.join(", ")));
     }
     for (i, (module, requests, _)) in order.iter().enumerate() {
         let deps: Vec<String> = requests
