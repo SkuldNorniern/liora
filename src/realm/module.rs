@@ -738,15 +738,36 @@ pub const HELPERS: &str = r#"
   define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
   define(globalThis, '__liora_import_map', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_done', { value: Object.create(null), writable: true, configurable: true });
+  define(globalThis, '__liora_pending', { value: Object.create(null), writable: true, configurable: true });
+  define(globalThis, '__liora_next_request', { value: 1, writable: true, configurable: true });
   define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
-    var table = meta && meta.resolve ? meta.resolve : globalThis.__liora_import_map;
     var key = String(specifier);
+    var referrer = meta && meta.url ? meta.url : '';
+    var table = meta && meta.resolve ? meta.resolve : globalThis.__liora_import_map;
     var url = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
     var ns = url === undefined ? undefined : globalThis.__liora_modules[url];
-    if (!ns) return Promise.reject(new TypeError('Cannot find module ' + key));
-    // The namespace is delivered once the module (and any top-level await) has run.
-    var done = globalThis.__liora_done[url];
-    return done === undefined ? Promise.resolve(ns) : Promise.resolve(done).then(function () { return ns; });
+    if (ns) {
+      // The namespace is delivered once the module (and any top-level await) has run.
+      var done = globalThis.__liora_done[url];
+      return done === undefined ? Promise.resolve(ns) : Promise.resolve(done).then(function () { return ns; });
+    }
+    // Not linked: the host loads it and completes the request later.
+    var id = globalThis.__liora_next_request++;
+    return new Promise(function (resolve, reject) {
+      globalThis.__liora_pending[id] = { resolve: resolve, reject: reject };
+      if (!__liora_host_import(key, referrer, id)) {
+        delete globalThis.__liora_pending[id];
+        reject(new TypeError('Cannot find module ' + key));
+      }
+    });
+  }, writable: true, configurable: true });
+  define(globalThis, '__liora_settle', { value: function (id, url, failure) {
+    var entry = globalThis.__liora_pending[id];
+    if (entry === undefined) return;
+    delete globalThis.__liora_pending[id];
+    if (failure !== undefined) { entry.reject(new TypeError(String(failure))); return; }
+    var ns = globalThis.__liora_modules[url];
+    Promise.resolve(globalThis.__liora_done[url]).then(function () { entry.resolve(ns); }, function (e) { entry.reject(e); });
   }, writable: true, configurable: true });
 })();
 "#;

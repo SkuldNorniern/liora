@@ -164,12 +164,51 @@ impl Realm {
             .map(|(_, name)| name.clone())
     }
 
+    /// Completes an `import()` the host was asked to load (see
+    /// [`HostHooks::import_module`]). `Ok` gives the modules to link, the first
+    /// being the requested one; liora evaluates them (top-level await included)
+    /// and resolves the import with the namespace. `Err` rejects it.
+    pub fn finish_import<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        request: crate::host::ImportRequestId,
+        result: Result<Vec<ModuleSource>, String>,
+    ) -> Result<(), DriverError> {
+        let id = request.0;
+        match result {
+            Ok(modules) => {
+                let Some(entry) = modules.first().map(|m| m.url.clone()) else {
+                    return self.settle_import(host, id, None, Some("module has no source".to_string()));
+                };
+                match self.run_modules(host, &entry, &modules) {
+                    Ok(()) => self.settle_import(host, id, Some(&entry), None),
+                    Err(error) => self.settle_import(host, id, None, Some(error.to_string())),
+                }
+            }
+            Err(message) => self.settle_import(host, id, None, Some(message)),
+        }
+    }
+
+    fn settle_import<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        id: u32,
+        url: Option<&str>,
+        failure: Option<String>,
+    ) -> Result<(), DriverError> {
+        let url = url.map_or("undefined".to_string(), js_string_literal);
+        let failure = failure.map_or("undefined".to_string(), |text| js_string_literal(&text));
+        self.run_script(host, &format!("__liora_settle({id}, {url}, {failure});"))
+    }
+
     /// Installs the module helpers (`import()` and its bookkeeping) once per realm.
     fn ensure_helpers<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
         if self.helpers_installed {
             return Ok(());
         }
         self.helpers_installed = true;
+        let import_request = self.heap.alloc_host_function(crate::host::IMPORT_MODULE_BINDING, "__liora_host_import", 3);
+        self.set_global("__liora_host_import", import_request);
         let pending = self.pending_script_name.take();
         let installed = self.run_script_spliced(host, module::HELPERS, |_| Ok(()));
         self.pending_script_name = pending;
@@ -1364,6 +1403,53 @@ mod tests {
         realm.run_script(&host, "console.log(typeof __liora_dynamic_import, typeof __liora_import_map);").expect("runs");
         realm.run_script_named(&host, "page.js", "console.log(typeof __liora_dynamic_import, typeof __liora_import_map); import('/x.js').catch(function (e) { console.log('rej', e.name); });").expect("runs");
         assert_eq!(lines.take(), ["function", "function object", "function object", "rej TypeError"]);
+    }
+
+    #[test]
+    fn unlinked_imports_complete_when_the_host_finishes_them() {
+        use crate::host::ImportRequestId;
+        struct LoadingHost {
+            lines: Rc<RefCell<Vec<String>>>,
+            requests: RefCell<Vec<(String, String, u32)>>,
+        }
+        impl HostHooks for LoadingHost {
+            fn print(&self, args: &[&str]) {
+                self.lines.borrow_mut().push(args.join(" "));
+            }
+            fn import_module(&self, specifier: &str, referrer: &str, request: ImportRequestId) -> bool {
+                self.requests.borrow_mut().push((specifier.to_string(), referrer.to_string(), request.0));
+                true
+            }
+        }
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = LoadingHost { lines: lines.clone(), requests: RefCell::new(Vec::new()) };
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                "import('./later.js').then(function (ns) { console.log('got', ns.value); }, function (e) { console.log('later rejected', e.name); });
+                 import('./bad.js').then(function () { console.log('bad resolved'); }, function (e) { console.log('bad', e.name); });",
+            )
+            .expect("runs");
+        assert!(lines.borrow().is_empty(), "imports wait for the host");
+        let requests = host.requests.borrow().clone();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].0, "./later.js");
+        assert_eq!(requests[0].1, "");
+        // A later pump: the host fetched the first module, which awaits before it exports.
+        realm
+            .finish_import(
+                &host,
+                ImportRequestId(requests[0].2),
+                Ok(vec![ModuleSource {
+                    url: "https://example.test/later.js".to_string(),
+                    source: "await null; export var value = 9;".to_string(),
+                    resolved: Default::default(),
+                }]),
+            )
+            .expect("finishes");
+        realm.finish_import(&host, ImportRequestId(requests[1].2), Err("offline".to_string())).expect("finishes");
+        assert_eq!(lines.take(), ["got 9", "bad TypeError"]);
     }
 
     #[test]

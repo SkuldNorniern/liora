@@ -10,6 +10,15 @@ thread_local! {
     static CURRENT_HOST: RefCell<Option<*const dyn HostHooks>> = RefCell::new(None);
 }
 
+/// The binding the engine gives its own `import()` request function; the
+/// embedder never sees it as an ordinary host call.
+pub(crate) const IMPORT_MODULE_BINDING: u32 = u32::MAX;
+
+/// Identifies one pending `import()` so the host can complete it later with
+/// [`Realm::finish_import`](crate::realm::Realm::finish_import).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportRequestId(pub u32);
+
 /// Host callbacks. Implement for CLI (stdout) or browser (console, DOM, etc.).
 pub trait HostHooks {
     /// Print values to host output. CLI writes to stdout; browser to console.
@@ -20,6 +29,13 @@ pub trait HostHooks {
     /// Native work is synchronous and must enforce its own resource limits.
     fn call(&self, _binding: u32, _this: &Value, _args: &[Value], _heap: &mut Heap) -> Result<Value, Value> {
         Err(Value::String("TypeError: host function is unavailable".into()))
+    }
+    /// `import()` of a specifier that is not linked yet. The host starts
+    /// loading it in the background and later completes the request with
+    /// [`Realm::finish_import`](crate::realm::Realm::finish_import). Returning
+    /// `false` rejects the import at once.
+    fn import_module(&self, _specifier: &str, _referrer: &str, _request: ImportRequestId) -> bool {
+        false
     }
 }
 
@@ -68,6 +84,20 @@ pub(crate) fn call_via_host(binding: u32, this: &Value, args: &[Value], heap: &m
     CURRENT_HOST.with(|cell| {
         let active = *cell.borrow();
         match active {
+            Some(ptr) if binding == IMPORT_MODULE_BINDING => {
+                // SAFETY: as below.
+                let host = unsafe { &*ptr };
+                let text = |index: usize| match args.get(index) {
+                    Some(Value::String(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                let id = match args.get(2) {
+                    Some(Value::Int(n)) => *n as u32,
+                    Some(Value::Number(n)) => *n as u32,
+                    _ => 0,
+                };
+                Ok(Value::Bool(host.import_module(&text(0), &text(1), ImportRequestId(id))))
+            }
             Some(ptr) => {
                 // SAFETY: with_host keeps the host alive throughout this call;
                 // no RefCell borrow is held across embedding code.
