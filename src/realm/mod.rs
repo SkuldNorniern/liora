@@ -542,6 +542,9 @@ mod tests {
         for name in ["direct", "called", "applied", "bound", "prefixed"] {
             assert_eq!(realm.get_global(name), Value::Int(42), "{name}");
         }
+        realm.run_script(&Native, "var text = String(native); var plus = native + '';").unwrap();
+        assert_eq!(realm.get_global("text"), Value::String("function native() { [native code] }".into()));
+        assert_eq!(realm.get_global("plus"), Value::String("function native() { [native code] }".into()));
         for source in [
             "var failure = ''; try { native.call({}, 1); } catch(e) { failure = e.name; }",
             "var failure = ''; try { new native(); } catch(e) { failure = e.name; }",

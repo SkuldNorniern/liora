@@ -8,6 +8,12 @@ impl Heap {
     pub fn alloc_host_function(&mut self, binding: u32, name: &str, length: u16) -> Value {
         let id = self.alloc_object();
         self.host_functions.insert(id, binding);
+        // A host function is a function: it inherits from Function.prototype.
+        if let Value::Object(function) = self.get_global("Function") {
+            if let Value::Object(proto) = self.get_prop(function, "prototype") {
+                self.set_prototype(id, Some(proto));
+            }
+        }
         self.set_prop(id, "name", Value::String(name.into()));
         self.set_prop(id, "length", Value::Int(i32::from(length)));
         for key in ["call", "apply", "bind", "toString"] {

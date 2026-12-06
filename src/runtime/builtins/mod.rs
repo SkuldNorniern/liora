@@ -114,7 +114,7 @@ pub fn is_callable_value(value: &Value, heap: &Heap) -> bool {
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_, _, _) => true,
-        Value::Object(object_id) => matches!(
+        Value::Object(object_id) => heap.host_function_binding(*object_id).is_some() || matches!(
             heap.get_prop(*object_id, "__call__"),
             Value::Function(_)
                 | Value::DynamicFunction(_)

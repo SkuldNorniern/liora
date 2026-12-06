@@ -139,9 +139,6 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
         return true;
     }
     let Value::Object(id) = value else { return false };
-    if heap.host_function_binding(*id).is_some() {
-        return false;
-    }
     let default_to_string = super::resolve("Object", "toString");
     let default_value_of = super::resolve("Object", "valueOf");
     let is_default = |found: Value, default: Option<u16>| match found {
