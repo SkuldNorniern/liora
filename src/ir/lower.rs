@@ -7381,14 +7381,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     });
                 } else {
                     return Err(LowerError::Unsupported(
-                        "assignment to unsupported target".to_string(),
+                        format!("assignment to unsupported target ({})", format!("{:?}", e.left).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?")),
                         Some(e.span),
                     ));
                 }
             }
             _ => {
                 return Err(LowerError::Unsupported(
-                    "assignment to unsupported target".to_string(),
+                    format!("assignment to unsupported target ({})", format!("{:?}", e.left).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?")),
                     Some(e.span),
                 ));
             }

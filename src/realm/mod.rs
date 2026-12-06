@@ -1500,6 +1500,49 @@ mod tests {
     }
 
     #[test]
+    fn promise_all_over_tasks_that_await_imports_resolves_the_awaiting_function() {
+        use crate::host::ImportRequestId;
+        struct LoadingHost {
+            lines: Rc<RefCell<Vec<String>>>,
+            requests: RefCell<Vec<u32>>,
+        }
+        impl HostHooks for LoadingHost {
+            fn print(&self, args: &[&str]) {
+                self.lines.borrow_mut().push(args.join(" "));
+            }
+            fn import_module(&self, _specifier: &str, _referrer: &str, request: ImportRequestId) -> bool {
+                self.requests.borrow_mut().push(request.0);
+                true
+            }
+        }
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = LoadingHost { lines: lines.clone(), requests: RefCell::new(Vec::new()) };
+        let mut realm = Realm::new();
+        realm
+            .run_modules(
+                &host,
+                "https://example.test/main.js",
+                &[ModuleSource {
+                    url: "https://example.test/main.js".to_string(),
+                    source: "var log = function (m) { console.log(m); };
+                             var tasks = ['a', 'b'].map(function (name) { return (async function () { await import('./' + name + '.js'); })(); });
+                             async function l() { await Promise.all(tasks.map(function (x) { return x.then(function () { log('task'); }); })); log('resolved'); }
+                             l();"
+                        .to_string(),
+                    resolved: Default::default(),
+                }],
+            )
+            .expect("module runs");
+        let requests = host.requests.borrow().clone();
+        assert_eq!(requests.len(), 2);
+        for id in requests {
+            realm.finish_import(&host, ImportRequestId(id), Ok(vec![ModuleSource { url: format!("https://example.test/{id}.js"), source: "export var v = 1;".to_string(), resolved: Default::default() }])).expect("finishes");
+        }
+        let got = lines.take();
+        assert_eq!(got.last().map(String::as_str), Some("resolved"), "{got:?}");
+    }
+
+    #[test]
     fn async_functions_resume_when_host_finishes_their_imports_later() {
         use crate::host::ImportRequestId;
         struct LoadingHost {
@@ -1569,6 +1612,51 @@ mod tests {
         assert_eq!(lines.take(), ["started"]);
         realm.run_script(&host, "resolvers[0](1); resolvers[1](2);").expect("host resolves");
         assert_eq!(lines.take(), ["resolved 1,2"]);
+    }
+
+    #[test]
+    fn promise_all_resolves_when_imports_finish_in_reverse_order_with_checkpoints() {
+        use crate::host::ImportRequestId;
+        struct LoadingHost {
+            lines: Rc<RefCell<Vec<String>>>,
+            requests: RefCell<Vec<u32>>,
+        }
+        impl HostHooks for LoadingHost {
+            fn print(&self, args: &[&str]) {
+                self.lines.borrow_mut().push(args.join(" "));
+            }
+            fn import_module(&self, _specifier: &str, _referrer: &str, request: ImportRequestId) -> bool {
+                self.requests.borrow_mut().push(request.0);
+                true
+            }
+        }
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = LoadingHost { lines: lines.clone(), requests: RefCell::new(Vec::new()) };
+        let mut realm = Realm::new();
+        realm
+            .run_modules(
+                &host,
+                "https://example.test/main.js",
+                &[ModuleSource {
+                    url: "https://example.test/main.js".to_string(),
+                    source: "var log = function (m) { console.log(m); };
+                             var tasks = ['a', 'b'].map(function (name) { return (async function () { await import('./' + name + '.js'); })(); });
+                             async function l() { await Promise.all(tasks.map(function (x) { return x.then(function () { log('task'); }); })); log('resolved'); }
+                             l();"
+                        .to_string(),
+                    resolved: Default::default(),
+                }],
+            )
+            .expect("module runs");
+        let requests = host.requests.borrow().clone();
+        for id in requests.into_iter().rev() {
+            realm
+                .finish_import(&host, ImportRequestId(id), Ok(vec![ModuleSource { url: format!("https://example.test/{id}.js"), source: "export var v = 1;".to_string(), resolved: Default::default() }]))
+                .expect("finishes");
+            realm.perform_microtask_checkpoint(&host).expect("checkpoint");
+        }
+        let got = lines.take();
+        assert_eq!(got.last().map(String::as_str), Some("resolved"), "{got:?}");
     }
 
     #[test]
