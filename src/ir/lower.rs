@@ -1741,8 +1741,8 @@ fn compile_binding_from_slot(
                     }
                     match &prop.target {
                         ObjectPatternTarget::Ident(name) => {
-                            let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
-                            store_binding_value(target_slot, rest_slot, None, span, ctx)?;
+                            store_name_from_slot(name, mode, missing_message, rest_slot, None, span, ctx)?;
+
                         }
                         ObjectPatternTarget::Expr(expr) => {
                             store_value_to_expression(expr, rest_slot, None, span, ctx)?;
@@ -1859,10 +1859,10 @@ fn compile_binding_from_slot(
                             store_value_to_expression(expr, value_slot, elem.default_init.as_deref(), span, ctx)?;
                         }
                         Binding::Ident(name) => {
-                            let target_slot =
-                                resolve_binding_slot(name, mode, missing_message, span, ctx)?;
-                            store_binding_value(
-                                target_slot,
+                            store_name_from_slot(
+                                name,
+                                mode,
+                                missing_message,
                                 value_slot,
                                 elem.default_init.as_deref(),
                                 span,
@@ -5970,10 +5970,8 @@ fn store_identifier_from_slot_default(
             op(ctx, HirOp::StoreLocal { id: slot, span });
             return Ok(());
         }
-        return Err(LowerError::Unsupported(
-            format!("assignment to undefined variable '{}'", id.name),
-            Some(id.span),
-        ));
+        // Not capturable here (top-level code): the store goes to the global.
+        return store_undeclared_from_slot(id, value_slot, span, ctx);
     } else if ctx.allow_function_captures && !(ctx.strict && !GLOBAL_NAMES.contains(&id.name.as_str())) {
         op(
             ctx,

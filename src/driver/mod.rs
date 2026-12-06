@@ -906,6 +906,26 @@ function main() { return t(7)() * 10 + (u() === 'created' ? 1 : 0); }"
     }
 
     #[test]
+    fn assignments_to_undeclared_names_are_runtime_globals_not_lowering_errors() {
+        assert_eq!(
+            Driver::run(
+                "VW = 4;
+function main() {
+  var r = 0;
+  (function () { zz9 = 3; })();
+  if (zz9 === 3) r += 1;
+  if (VW === 4) r += 10;
+  if (typeof later === 'function') r += 100;
+  return r;
+}
+function later() {}"
+            )
+            .ok(),
+            Some(111)
+        );
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(
