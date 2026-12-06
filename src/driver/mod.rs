@@ -892,6 +892,12 @@ function main() {
     }
 
     #[test]
+    fn invalid_regex_literals_are_early_errors() {
+        assert!(Driver::run("function main() { return /\\p{Foo}/u; }").is_err());
+        assert_eq!(Driver::run("function main() { return /\\p{Lu}/u.test('A') ? 1 : 0; }").ok(), Some(1));
+    }
+
+    #[test]
     fn class_fields_named_get_set_and_static_take_an_initializer() {
         assert_eq!(
             Driver::run(

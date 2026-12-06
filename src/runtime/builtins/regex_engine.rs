@@ -8,6 +8,7 @@
 //! classes and escapes, `\p{..}` properties, and the `d g i m s u v y`
 //! flags. Positions are character indices, as Liora strings index.
 
+use super::regex_unicode::{self, Property};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -60,38 +61,6 @@ enum ClassItem {
     Property(Property, bool),
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Property {
-    Any,
-    Ascii,
-    Letter,
-    Uppercase,
-    Lowercase,
-    Number,
-    DecimalNumber,
-    Punctuation,
-    Symbol,
-    Separator,
-    WhiteSpace,
-    Alphabetic,
-    Emoji,
-    Script(Script),
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Script {
-    Latin,
-    Greek,
-    Cyrillic,
-    Han,
-    Hangul,
-    Hiragana,
-    Katakana,
-    Arabic,
-    Hebrew,
-    Thai,
-    Devanagari,
-}
 
 #[derive(Clone, Debug)]
 struct Class {
@@ -486,7 +455,7 @@ impl<'a> Parser<'a> {
                 if !self.eat('}') {
                     return Err(syntax("Invalid property name"));
                 }
-                let property = property(&name).ok_or_else(|| syntax("Invalid property name"))?;
+                let property = regex_unicode::parse(&name).ok_or_else(|| syntax("Invalid property name"))?;
                 CharOrClass::Class(ClassItem::Property(property, !negate))
             }
             '1'..='9' if !in_class => {
@@ -643,84 +612,6 @@ impl CharOrClass {
     }
 }
 
-fn property(name: &str) -> Option<Property> {
-    let (key, value) = match name.split_once('=') {
-        Some((key, value)) => (key, value),
-        None => ("", name),
-    };
-    if matches!(key, "Script" | "sc" | "Script_Extensions" | "scx") {
-        let script = match value {
-            "Latin" | "Latn" => Script::Latin,
-            "Greek" | "Grek" => Script::Greek,
-            "Cyrillic" | "Cyrl" => Script::Cyrillic,
-            "Han" | "Hani" => Script::Han,
-            "Hangul" | "Hang" => Script::Hangul,
-            "Hiragana" | "Hira" => Script::Hiragana,
-            "Katakana" | "Kana" => Script::Katakana,
-            "Arabic" | "Arab" => Script::Arabic,
-            "Hebrew" | "Hebr" => Script::Hebrew,
-            "Thai" => Script::Thai,
-            "Devanagari" | "Deva" => Script::Devanagari,
-            _ => return None,
-        };
-        return Some(Property::Script(script));
-    }
-    if !key.is_empty() && !matches!(key, "General_Category" | "gc") {
-        return None;
-    }
-    Some(match value {
-        "Any" => Property::Any,
-        "ASCII" => Property::Ascii,
-        "L" | "Letter" => Property::Letter,
-        "Lu" | "Uppercase_Letter" | "Uppercase" => Property::Uppercase,
-        "Ll" | "Lowercase_Letter" | "Lowercase" => Property::Lowercase,
-        "N" | "Number" => Property::Number,
-        "Nd" | "Decimal_Number" | "digit" => Property::DecimalNumber,
-        "P" | "Punctuation" | "punct" => Property::Punctuation,
-        "S" | "Symbol" => Property::Symbol,
-        "Z" | "Separator" | "Zs" | "Space_Separator" => Property::Separator,
-        "White_Space" | "space" => Property::WhiteSpace,
-        "Alphabetic" | "Alpha" => Property::Alphabetic,
-        "Emoji" | "Emoji_Presentation" | "Extended_Pictographic" => Property::Emoji,
-        _ => return None,
-    })
-}
-
-fn in_script(c: char, script: Script) -> bool {
-    let n = c as u32;
-    match script {
-        Script::Latin => c.is_ascii_alphabetic() || (0x00C0..=0x024F).contains(&n) && n != 0xD7 && n != 0xF7 || (0x1E00..=0x1EFF).contains(&n),
-        Script::Greek => (0x0370..=0x03FF).contains(&n) || (0x1F00..=0x1FFF).contains(&n),
-        Script::Cyrillic => (0x0400..=0x052F).contains(&n),
-        Script::Han => (0x4E00..=0x9FFF).contains(&n) || (0x3400..=0x4DBF).contains(&n) || (0x20000..=0x2EBEF).contains(&n) || (0xF900..=0xFAFF).contains(&n),
-        Script::Hangul => (0xAC00..=0xD7AF).contains(&n) || (0x1100..=0x11FF).contains(&n) || (0x3130..=0x318F).contains(&n),
-        Script::Hiragana => (0x3041..=0x309F).contains(&n),
-        Script::Katakana => (0x30A0..=0x30FF).contains(&n) || (0x31F0..=0x31FF).contains(&n),
-        Script::Arabic => (0x0600..=0x06FF).contains(&n) || (0x0750..=0x077F).contains(&n),
-        Script::Hebrew => (0x0590..=0x05FF).contains(&n),
-        Script::Thai => (0x0E00..=0x0E7F).contains(&n),
-        Script::Devanagari => (0x0900..=0x097F).contains(&n),
-    }
-}
-
-fn has_property(c: char, property: Property) -> bool {
-    match property {
-        Property::Any => true,
-        Property::Ascii => c.is_ascii(),
-        Property::Letter | Property::Alphabetic => c.is_alphabetic(),
-        Property::Uppercase => c.is_uppercase(),
-        Property::Lowercase => c.is_lowercase(),
-        Property::Number => c.is_numeric(),
-        Property::DecimalNumber => c.is_numeric() && c.to_digit(10).is_some() || ('\u{0660}'..='\u{0669}').contains(&c) || ('\u{FF10}'..='\u{FF19}').contains(&c),
-        Property::Punctuation => c.is_ascii_punctuation() && !"$+<=>^`|~".contains(c) || ('\u{2010}'..='\u{2027}').contains(&c) || ('\u{3000}'..='\u{303F}').contains(&c) && c != '\u{3000}',
-        Property::Symbol => "$+<=>^`|~".contains(c) || ('\u{20A0}'..='\u{20CF}').contains(&c) || ('\u{2190}'..='\u{2BFF}').contains(&c),
-        Property::Separator => c == ' ' || c == '\u{A0}' || c == '\u{3000}' || ('\u{2000}'..='\u{200A}').contains(&c) || c == '\u{2028}' || c == '\u{2029}',
-        Property::WhiteSpace => c.is_whitespace(),
-        Property::Emoji => matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF | 0x1F000..=0x1F2FF | 0x2B00..=0x2BFF),
-        Property::Script(script) => in_script(c, script),
-    }
-}
-
 fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
@@ -774,7 +665,7 @@ fn item_matches(item: &ClassItem, c: char) -> bool {
         ClassItem::Digit(yes) => c.is_ascii_digit() == *yes,
         ClassItem::Word(yes) => is_word(c) == *yes,
         ClassItem::Space(yes) => is_space(c) == *yes,
-        ClassItem::Property(property, yes) => has_property(c, *property) == *yes,
+        ClassItem::Property(property, yes) => regex_unicode::matches(*property, c) == *yes,
     }
 }
 
@@ -1378,6 +1269,25 @@ mod tests {
         assert_eq!(whole("a{", "", "a{").as_deref(), Some("a{"));
         assert_eq!(whole("]", "", "x]").as_deref(), Some("]"));
         assert_eq!(whole(r"\8", "", "8").as_deref(), Some("8"));
+    }
+
+    #[test]
+    fn unicode_property_escapes_use_the_ucd_tables() {
+        assert_eq!(whole(r"\p{Lu}+", "u", "abCDe"), Some("CD".to_string()));
+        assert_eq!(whole(r"\p{L}+", "u", "1ab\u{5B57}"), Some("ab\u{5B57}".to_string()));
+        assert_eq!(whole(r"\p{Nd}", "u", "x\u{0663}"), Some("\u{0663}".to_string()));
+        assert_eq!(whole(r"\p{Script=Hangul}+", "u", "a\u{D55C}\u{AD6D}b"), Some("\u{D55C}\u{AD6D}".to_string()));
+        assert_eq!(whole(r"\p{sc=Grek}", "u", "a\u{3B2}"), Some("\u{3B2}".to_string()));
+        assert_eq!(whole(r"\p{Script_Extensions=Latin}", "u", "\u{3B1}a"), Some("a".to_string()));
+        assert_eq!(whole(r"\p{Alphabetic}", "u", "1\u{E9}"), Some("\u{E9}".to_string()));
+        assert_eq!(whole(r"\p{Emoji}", "u", "a\u{1F600}"), Some("\u{1F600}".to_string()));
+        assert_eq!(whole(r"\p{White_Space}", "u", "a b"), Some(" ".to_string()));
+        assert_eq!(whole(r"\P{L}+", "u", "ab12"), Some("12".to_string()));
+        assert_eq!(whole(r"\p{ID_Start}", "u", "1a"), Some("a".to_string()));
+        assert_eq!(whole(r"\p{AHex}+", "u", "xf9"), Some("f9".to_string()));
+        assert_eq!(whole(r"\p{Assigned}", "u", "\u{378}b"), Some("b".to_string()));
+        assert!(compile(r"\p{Foo}", "u").is_err());
+        assert!(compile(r"\p{Lu}", "").is_ok());
     }
 
     #[test]

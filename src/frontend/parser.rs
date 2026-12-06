@@ -3913,6 +3913,14 @@ impl Parser {
             TokenType::RegExpLiteral(parts) => {
                 let (pattern, flags) = (&parts.0, &parts.1);
                 let span = token.span;
+                // An invalid pattern is an early error, not a run-time throw.
+                if let Err(message) = crate::runtime::builtins::regex_engine::compile(pattern, flags) {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message,
+                        span: Some(span),
+                    });
+                }
                 self.advance();
                 (
                     Expression::Literal(LiteralExpr {
