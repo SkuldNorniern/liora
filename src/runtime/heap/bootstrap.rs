@@ -16,6 +16,14 @@ impl Heap {
             "toString",
             Value::Builtin(b("Object", "toString")),
         );
+        // Annex B: `__proto__` is a read-write accessor for the prototype.
+        self.define_js_accessor(
+            obj_proto_id,
+            "__proto__",
+            Some(Value::Builtin(b("Object", "protoGet"))),
+            Some(Value::Builtin(b("Object", "protoSet"))),
+        );
+        self.set_own_property_attrs(obj_proto_id, "__proto__", crate::runtime::heap::property_map::attr::CONFIGURABLE);
         self.set_prop(
             obj_proto_id,
             "hasOwnProperty",

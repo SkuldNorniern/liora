@@ -892,6 +892,28 @@ function main() {
     }
 
     #[test]
+    fn dunder_proto_is_an_accessor_on_object_prototype() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = 0;
+  if (({}).__proto__ === Object.prototype) r += 1;
+  if ((function () {}).__proto__ === Function.prototype) r += 10;
+  var p = {}; p.__proto__ = null;
+  if (Object.getPrototypeOf(p) === null) r += 100;
+  var q = {}; q.__proto__ = 5;
+  if (Object.getPrototypeOf(q) === Object.prototype) r += 1000;
+  var o = { __proto__: Array.prototype };
+  if (Object.getPrototypeOf(o) === Array.prototype) r += 10000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(11111)
+        );
+    }
+
+    #[test]
     fn proxy_apply_traps_receive_the_receiver_on_every_call_path() {
         assert_eq!(
             Driver::run(

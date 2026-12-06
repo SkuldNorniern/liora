@@ -698,6 +698,16 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "protoGet",
+        entry: BuiltinEntry::Normal(object::proto_get),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "protoSet",
+        entry: BuiltinEntry::Normal(object::proto_set),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "getPrototypeOf",
         entry: BuiltinEntry::Throwing(proxy::object_get_prototype_of),
     },

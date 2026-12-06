@@ -872,3 +872,35 @@ pub fn throw_type_error(
         ctx.heap,
     )))
 }
+
+/// `Object.prototype.__proto__` getter: the receiver's prototype, a primitive
+/// receiver first converted to its wrapper.
+pub fn proto_get(args: &[Value], heap: &mut Heap) -> Value {
+    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
+    let wrapper = match &receiver {
+        Value::String(_) => "String",
+        Value::Number(_) | Value::Int(_) => "Number",
+        Value::Bool(_) => "Boolean",
+        Value::BigInt(_) => "BigInt",
+        Value::Symbol(_) => "Symbol",
+        _ => "",
+    };
+    if !wrapper.is_empty() {
+        return match heap.get_global(wrapper) {
+            Value::Object(ctor) => heap.get_prop(ctor, "prototype"),
+            _ => Value::Null,
+        };
+    }
+    get_prototype_of(&[receiver], heap)
+}
+
+/// `Object.prototype.__proto__` setter: an object or null value replaces the
+/// receiver's prototype; anything else, or a primitive receiver, is ignored.
+pub fn proto_set(args: &[Value], heap: &mut Heap) -> Value {
+    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if matches!(value, Value::Object(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Array(_) | Value::Null) {
+        let _ = set_prototype_of(&[receiver, value], heap);
+    }
+    Value::Undefined
+}
