@@ -108,7 +108,7 @@ impl GlobalCode {
             body: function.body,
             is_generator: function.is_generator,
             is_async: function.is_async,
-            inferred_name: false,
+            inferred_name: true,
             is_arrow: false,
             contains_arrow: false,
         });

@@ -373,6 +373,11 @@ fn promote_program_function_to_dynamic(
     let dynamic_index =
         heap.alloc_dynamic_function_with_captures(function_chunk.clone(), Vec::new());
 
+    // The prototype is made lazily: make it now, so the promoted function and
+    // the original share one prototype object (`new F` and `F.prototype` agree).
+    let prototype_id = heap.ensure_function_prototype(function_index);
+    heap.set_prop(prototype_id, "constructor", Value::DynamicFunction(dynamic_index));
+
     for function_key in heap.function_keys(function_index) {
         let function_value = heap.get_function_prop(function_index, &function_key);
         heap.set_dynamic_function_prop(dynamic_index, &function_key, function_value);
@@ -3682,7 +3687,7 @@ fn propagate_call_throw(
     thrown_value: Value,
 ) -> Result<Option<Completion>, VmError> {
     state.call_threw = true;
-    annotate_error(heap, &thrown_value, current_chunk, throw_pc);
+    annotate_error(heap, &thrown_value, current_chunk, throw_pc, program, state);
     if let Some((handler_pc, slot, is_finally)) = find_handler(current_chunk, throw_pc) {
         state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc);
         return Ok(None);
@@ -3950,7 +3955,65 @@ fn continue_chain(
 
 /// Gives an error object the source position it was thrown from, as
 /// `lineNumber`/`columnNumber` and a `stack` line, unless it has one.
-fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: usize) {
+/// Frames a stack trace lists, innermost first.
+const STACK_FRAME_LIMIT: usize = 30;
+
+/// The name a function's source text gives it: `function f(`, `async function f(`
+/// or a method's `f(`. Anonymous and arrow functions have none.
+fn chunk_function_name(chunk: &BytecodeChunk) -> Option<String> {
+    let text = chunk.source_span.as_ref()?.function_text()?.trim_start();
+    let text = text.strip_prefix("async ").unwrap_or(text).trim_start();
+    let text = match text.strip_prefix("function") {
+        Some(rest) => rest.trim_start().trim_start_matches('*').trim_start(),
+        None => text,
+    };
+    let name: String = text.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+    (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
+}
+
+/// One V8-style frame line for a chunk at `pc`.
+fn stack_frame_line(heap: &Heap, chunk: &BytecodeChunk, pc: usize) -> Option<String> {
+    let (raw_line, column) = chunk.position_at(pc)?;
+    let registered = chunk
+        .source_span
+        .as_ref()
+        .and_then(|s| s.text.as_ref())
+        .and_then(|t| heap.script_names_by_text.get(&(std::rc::Rc::as_ptr(t) as *const u8 as usize)));
+    let name = chunk_function_name(chunk);
+    // The classic-script wrapper's `main` is not the script's own function.
+    if matches!(name.as_deref(), Some("main") | Some("__liora_script__")) && registered.is_none() {
+        return None;
+    }
+    let (script, offset) = registered.cloned().unwrap_or_else(|| ("<anonymous>".to_string(), 0));
+    // The lines the classic-script wrapper adds are not the script's own.
+    let line = raw_line.saturating_sub(offset).max(1);
+    let location = format!("{script}:{line}:{column}");
+    Some(match name.as_deref() {
+        Some("__liora_script__") | None => format!("    at {location}"),
+        Some(name) => format!("    at {name} ({location})"),
+    })
+}
+
+/// The current call stack, innermost first, from the throwing chunk at `pc` and
+/// the frames beneath it.
+fn stack_trace_lines(heap: &Heap, program: &Program, state: &RunState<'_>, chunk: &BytecodeChunk, pc: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(line) = stack_frame_line(heap, chunk, pc) {
+        lines.push(line);
+    }
+    for frame in state.frames.iter().rev().skip(1) {
+        if lines.len() >= STACK_FRAME_LIMIT {
+            break;
+        }
+        let Ok(active) = resolve_active_chunk(program, state, frame.chunk_index, frame.is_dynamic) else { continue };
+        if let Some(line) = stack_frame_line(heap, active.as_chunk(), frame.pc) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: usize, program: &Program, state: &RunState<'_>) {
     // The position and the text are both the throwing chunk's own: a chunk and
     // the source of another script would give a position that names nothing.
     let Some((line, column)) = chunk.position_at(pc) else { return };
@@ -3964,6 +4027,12 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         .unwrap_or_default();
     let Value::Object(id) = thrown else {
         heap.last_throw_site = Some((line, column, snippet));
+        let trace = stack_trace_lines(heap, program, state, chunk, pc);
+        let shown = match thrown {
+            Value::String(text) => text.clone(),
+            other => format!("{other:?}"),
+        };
+        heap.last_throw_stack = Some(format!("{shown}\n{}", trace.join("\n")));
         return;
     };
     if heap.object_has_own_property(*id, "lineNumber") {
@@ -3974,20 +4043,19 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     heap.set_prop(*id, "sourceSnippet", Value::String(snippet.clone()));
     heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
     heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
+    let name = heap.get_prop(*id, "name");
+    let message = heap.get_prop(*id, "message");
+    let head = match (name, message) {
+        (Value::String(name), Value::String(message)) if !message.is_empty() => format!("{name}: {message}"),
+        (Value::String(name), _) => name,
+        _ => "Error".to_string(),
+    };
+    let frames = stack_trace_lines(heap, program, state, chunk, pc);
+    let trace = if frames.is_empty() { format!("    at {line}:{column}") } else { frames.join("\n") };
+    let stack = format!("{head}\n{trace}");
+    heap.last_throw_stack = Some(stack.clone());
     if !heap.object_has_own_property(*id, "stack") {
-        let name = heap.get_prop(*id, "name");
-        let message = heap.get_prop(*id, "message");
-        let head = match (name, message) {
-            (Value::String(name), Value::String(message)) if !message.is_empty() => format!("{name}: {message}"),
-            (Value::String(name), _) => name,
-            _ => "Error".to_string(),
-        };
-        let location = if snippet.is_empty() {
-            format!("{head}\n    at {line}:{column}")
-        } else {
-            format!("{head}\n    at {line}:{column}\n    near `{snippet}`")
-        };
-        heap.set_prop(*id, "stack", Value::String(location));
+        heap.set_prop(*id, "stack", Value::String(stack));
     }
 }
 

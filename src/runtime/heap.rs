@@ -97,6 +97,10 @@ pub struct Heap {
     pub(crate) last_interrupt: Option<crate::vm::interpreter::ExecutionPoint>,
     /// The shared source text of the script that last threw (its address).
     pub(crate) last_throw_script: Option<usize>,
+    /// The stack of the last throw, as V8 prints it (see `annotate_error`).
+    pub(crate) last_throw_stack: Option<String>,
+    /// Script names by their text's address, for stack frames.
+    pub(crate) script_names_by_text: HashMap<usize, (String, u32)>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
     /// The next program entry is an indirect eval: its `this` is the global object.
@@ -173,6 +177,8 @@ impl Default for Heap {
             last_throw_site: None,
             last_interrupt: None,
             last_throw_script: None,
+            last_throw_stack: None,
+            script_names_by_text: HashMap::new(),
             direct_eval: false,
             indirect_eval_this: false,
             method_builtins: std::collections::HashSet::new(),

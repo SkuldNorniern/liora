@@ -255,6 +255,12 @@ impl Realm {
     }
 
     /// The module specifiers `source` requests, in order, so the embedder
+    /// The stack of the last exception thrown in this realm, as V8 prints it:
+    /// the message, then one `at` line per frame (innermost first, at most 30).
+    pub fn last_exception_stack(&self) -> Option<String> {
+        self.heap.last_throw_stack.clone()
+    }
+
     /// can fetch them before [`Realm::run_modules`].
     pub fn module_requests(source: &str) -> Result<Vec<String>, DriverError> {
         let mut parser = crate::frontend::Parser::new(source);
@@ -437,6 +443,8 @@ impl Realm {
         let base = self.program.chunks.len();
         let text: std::rc::Rc<str> = std::rc::Rc::from(&wrapped[..]);
         if let Some(name) = self.pending_script_name.take() {
+            let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
+            self.heap.script_names_by_text.insert(key, (name.clone(), line_offset));
             self.script_names.push((std::rc::Rc::clone(&text), name));
         }
         for function in functions {
@@ -1450,6 +1458,52 @@ mod tests {
             .expect("finishes");
         realm.finish_import(&host, ImportRequestId(requests[1].2), Err("offline".to_string())).expect("finishes");
         assert_eq!(lines.take(), ["got 9", "bad TypeError"]);
+    }
+
+    /// Runs the file at `LIORA_T262_FILE` the way the test262 runner does, and
+    /// prints the stack of an exception it throws.
+    #[test]
+    #[ignore]
+    fn t262_probe_prints_the_exception_stack() {
+        let Ok(path) = std::env::var("LIORA_T262_FILE") else { return };
+        let source = std::fs::read_to_string(path).expect("read test");
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm.enable_test262();
+        let result = realm.run_script(&host, &source);
+        eprintln!("PROBE result={:?}", result.as_ref().err().map(|e| e.to_string().chars().take(200).collect::<String>()));
+        eprintln!("PROBE stack={:?}", realm.last_exception_stack().map(|s| s.chars().take(200).collect::<String>()));
+        eprintln!("PROBE R={:?}", realm.get_global("R"));
+    }
+
+    #[test]
+    fn top_level_constructors_refer_to_one_function_object() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                "function T(m) { var P = T.prototype; R = [Object.getPrototypeOf(this) === P, this instanceof T].join(','); }\nnew T('x');",
+            )
+            .expect("runs");
+        assert_eq!(realm.get_global("R"), Value::String("true,true".to_string()));
+    }
+
+    #[test]
+    fn last_exception_stack_lists_named_frames() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        let result = realm.run_script_named(
+            &host,
+            "page.js",
+            "function inner() { throw new TypeError('boom'); }\nfunction outer() { inner(); }\nouter();",
+        );
+        assert!(result.is_err());
+        let stack = realm.last_exception_stack().expect("a stack");
+        assert!(stack.starts_with("TypeError: boom"), "{stack}");
+        assert!(stack.contains("at inner (page.js:1:"), "{stack}");
+        assert!(stack.contains("at outer (page.js:2:"), "{stack}");
     }
 
     #[test]
