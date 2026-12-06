@@ -854,7 +854,16 @@ mod tests {
         let prelude_result = realm.run_script(&host, &prelude);
         let t_prelude = t.elapsed();
         let t_run = std::time::Instant::now();
-        let result = realm.run_script(&host, &source);
+        let result = if std::env::var("LIORA_PERF_MODULE").is_ok() {
+            match Realm::module_requests(&source) {
+                Ok(reqs) => eprintln!("MODULE requests={}", reqs.len()),
+                Err(e) => eprintln!("MODULE-PARSE-ERR {e:?}"),
+            }
+            let entry = std::env::var("LIORA_PERF_MODULE").unwrap_or_default();
+            realm.run_modules(&host, &entry, &[crate::realm::module::ModuleSource { url: entry.clone(), source: source.clone(), resolved: Default::default() }]).map(|_| ()).map_err(|e| e.into())
+        } else {
+            realm.run_script(&host, &source)
+        };
         let run = t_run.elapsed();
         for line in host.0.borrow().iter().take(60) { eprintln!("HOST {}", line.chars().take(400).collect::<String>()); }
         eprintln!(
@@ -1283,6 +1292,22 @@ mod tests {
             .collect();
         realm.run_modules(&host, entry, &sources).expect("modules run");
         lines.take()
+    }
+
+    #[test]
+    fn import_meta_and_dynamic_import_parse_and_run() {
+        let lines = run_graph(
+            "https://example.test/dir/main.js",
+            &[(
+                "https://example.test/dir/main.js",
+                "console.log(import.meta.url);
+                 var pending = import('./not-linked.js');
+                 console.log(typeof pending.then);
+                 console.log(typeof __liora_dynamic_import);",
+                &[],
+            )],
+        );
+        assert_eq!(lines, ["https://example.test/dir/main.js", "function", "function"]);
     }
 
     #[test]

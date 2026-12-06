@@ -55,6 +55,9 @@ pub fn dependency_parameter(index: usize) -> String {
 
 pub const NAMESPACE_PARAMETER: &str = "__liora_ns";
 
+/// The module's `import.meta` object, passed after the dependencies.
+pub const META_PARAMETER: &str = "__liora_meta";
+
 /// The module as a generator function expression, given the order of its
 /// dependency parameters (`requests` order). Also reports whether it uses
 /// top-level `await`.
@@ -143,6 +146,7 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     }
     let parameters: Vec<String> = std::iter::once(NAMESPACE_PARAMETER.to_string())
         .chain((0..specifiers.len()).map(dependency_parameter))
+        .chain(std::iter::once(META_PARAMETER.to_string()))
         .collect();
     let template = format!("function* __liora_module__({}) {{ \"use strict\";\n{prologue}yield;\n}}", parameters.join(", "));
     let script = crate::frontend::Parser::new(&template).parse().map_err(|e| e.message)?;
@@ -730,6 +734,10 @@ pub const HELPERS: &str = r#"
       }
     });
   }, writable: true, configurable: true });
+  define(globalThis, '__liora_dynamic_import', { value: function (specifier) {
+    var ns = globalThis.__liora_modules[String(specifier)];
+    return ns ? Promise.resolve(ns) : Promise.reject(new TypeError('import() of ' + String(specifier) + ' is not loaded'));
+  }, writable: true, configurable: true });
 })();
 "#;
 
@@ -747,6 +755,7 @@ pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
     let mut text = String::from("(function () {\nvar M = __liora_modules;\n");
     for (i, (module, _, _)) in order.iter().enumerate() {
         text.push_str(&format!("var n{i} = M[{}] = __liora_module_namespace();\n", js_string(&module.url)));
+        text.push_str(&format!("var meta{i} = {{ url: {} }};\n", js_string(&module.url)));
     }
     for (i, (module, requests, _)) in order.iter().enumerate() {
         let deps: Vec<String> = requests
@@ -755,6 +764,7 @@ pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
             .collect();
         let mut args = vec![format!("n{i}")];
         args.extend(deps);
+        args.push(format!("meta{i}"));
         // Module code runs with `this` undefined.
         text.push_str(&format!("var g{i} = __liora_module_fn_{i}.call(undefined, {});\ng{i}.next();\n", args.join(", ")));
     }

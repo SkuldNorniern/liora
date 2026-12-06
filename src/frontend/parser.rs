@@ -4334,6 +4334,40 @@ impl Parser {
                 let ce = self.parse_class_expr()?;
                 (Expression::ClassExpr(ce.clone()), ce.span)
             }
+            TokenType::Import => {
+                // `import.meta` reads the module's meta object (a parameter of
+                // the module function); `import(x)` calls the host's loader.
+                let start = token.span;
+                self.advance();
+                if self.optional(TokenType::Dot) {
+                    let meta = self.expect(TokenType::Identifier)?;
+                    if meta.lexeme.as_str() != "meta" {
+                        return Err(ParseError {
+                            code: ErrorCode::ParseUnexpectedToken,
+                            message: "the only import property is import.meta".to_string(),
+                            span: Some(meta.span),
+                        });
+                    }
+                    let span = Span::new(start.start, meta.span.end);
+                    (Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: "__liora_meta".to_string() }), span)
+                } else if self.optional(TokenType::LeftParen) {
+                    let mut args = vec![CallArg::Expr(self.parse_assignment_expression_allow_in()?)];
+                    if self.optional(TokenType::Comma) && !matches!(self.peek(), Some(TokenType::RightParen)) {
+                        args.push(CallArg::Expr(self.parse_assignment_expression_allow_in()?));
+                        self.optional(TokenType::Comma);
+                    }
+                    let end = self.expect(TokenType::RightParen)?.span;
+                    let span = Span::new(start.start, end.end);
+                    let callee = Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start, name: "__liora_dynamic_import".to_string() });
+                    (Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(callee), args }), span)
+                } else {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "import must be followed by . or (".to_string(),
+                        span: Some(start),
+                    });
+                }
+            }
             _ => {
                 return Err(ParseError {
                     code: ErrorCode::ParseUnexpectedTokenInExpr,
