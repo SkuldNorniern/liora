@@ -820,6 +820,13 @@ mod tests {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();
         let t = std::time::Instant::now();
+        let lex = {
+            let s = std::time::Instant::now();
+            let n = crate::frontend::Lexer::new(source.clone()).tokenize().len();
+            eprintln!("LEX tokens={n}");
+            s.elapsed()
+        };
+        eprintln!("LEX time={:?}", lex);
         let parse = {
             let s = std::time::Instant::now();
             let _ = crate::frontend::Parser::new(&source).parse();
