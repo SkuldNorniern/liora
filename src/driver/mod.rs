@@ -892,6 +892,20 @@ function main() {
     }
 
     #[test]
+    fn built_in_constants_are_read_only_in_strict_code() {
+        assert_eq!(
+            Driver::run(
+                "function main() { 'use strict'; var r = 0;
+  try { Number.MAX_VALUE = 1; } catch (e) { r += 1; }
+  try { Math.PI = 1; } catch (e) { r += 10; }
+  return r + (Math.PI > 3 ? 100 : 0) + (Number.MAX_VALUE > 1 ? 1000 : 0); }"
+            )
+            .ok(),
+            Some(1111)
+        );
+    }
+
+    #[test]
     fn invalid_regex_literals_are_early_errors() {
         assert!(Driver::run("function main() { return /\\p{Foo}/u; }").is_err());
         assert_eq!(Driver::run("function main() { return /\\p{Lu}/u.test('A') ? 1 : 0; }").ok(), Some(1));

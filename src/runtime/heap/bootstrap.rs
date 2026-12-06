@@ -281,6 +281,8 @@ impl Heap {
             ("SQRT2", std::f64::consts::SQRT_2),
         ] {
             self.set_prop(math_id, name, Value::Number(value));
+            // Math constants are read-only, non-enumerable and non-configurable.
+            self.set_own_property_attrs(math_id, name, 0);
         }
         self.set_prop(
             math_id,
@@ -489,6 +491,10 @@ impl Heap {
             "MAX_SAFE_INTEGER",
             Value::Number(9007199254740991.0),
         );
+        // Number's constants are read-only, non-enumerable and non-configurable.
+        for name in ["EPSILON", "NaN", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "MAX_VALUE", "MIN_VALUE", "MIN_SAFE_INTEGER", "MAX_SAFE_INTEGER"] {
+            self.set_own_property_attrs(num_id, name, 0);
+        }
         self.set_prop(
             num_id,
             "isInteger",

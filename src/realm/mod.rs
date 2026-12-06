@@ -1356,6 +1356,17 @@ mod tests {
     }
 
     #[test]
+    fn import_helpers_exist_in_native_and_page_scripts_without_modules() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm.run_native_script(&host, "console.log(typeof __liora_dynamic_import);").expect("native runs");
+        realm.run_script(&host, "console.log(typeof __liora_dynamic_import, typeof __liora_import_map);").expect("runs");
+        realm.run_script_named(&host, "page.js", "console.log(typeof __liora_dynamic_import, typeof __liora_import_map); import('/x.js').catch(function (e) { console.log('rej', e.name); });").expect("runs");
+        assert_eq!(lines.take(), ["function", "function object", "function object", "rej TypeError"]);
+    }
+
+    #[test]
     fn classic_scripts_import_linked_modules_through_the_import_map() {
         let lines = Rc::new(RefCell::new(Vec::new()));
         let host = Capture(lines.clone());

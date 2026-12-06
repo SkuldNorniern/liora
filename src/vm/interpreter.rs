@@ -3117,6 +3117,19 @@ pub fn interpret_program_with_heap_and_entry(
                             state.getprop_cache.invalidate(*id, true, "length");
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
+                        // Builtin constructors keep no own writable slots, so the
+                        // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
+                        Value::Builtin(_) if chunk.is_strict => {
+                            let thrown = create_native_error(
+                                heap,
+                                "TypeError",
+                                format!("Cannot assign to read only property '{key_str}' of object"),
+                            );
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => {
@@ -3238,6 +3251,19 @@ pub fn interpret_program_with_heap_and_entry(
                             state.getprop_cache.invalidate(*id, true, &key_str);
                             state.getprop_cache.invalidate(*id, true, "length");
                             heap.set_array_prop(*id, &key_str, value.clone());
+                        }
+                        // Builtin constructors keep no own writable slots, so the
+                        // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
+                        Value::Builtin(_) if chunk.is_strict => {
+                            let thrown = create_native_error(
+                                heap,
+                                "TypeError",
+                                format!("Cannot assign to read only property '{key_str}' of object"),
+                            );
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
                         }
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
@@ -3388,6 +3414,19 @@ pub fn interpret_program_with_heap_and_entry(
                             state.getprop_cache.invalidate(*id, true, &key_str);
                             state.getprop_cache.invalidate(*id, true, "length");
                             heap.set_array_prop(*id, &key_str, value.clone());
+                        }
+                        // Builtin constructors keep no own writable slots, so the
+                        // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
+                        Value::Builtin(_) if chunk.is_strict => {
+                            let thrown = create_native_error(
+                                heap,
+                                "TypeError",
+                                format!("Cannot assign to read only property '{key_str}' of object"),
+                            );
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
                         }
                         Value::Map(_) => {}
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
