@@ -1189,6 +1189,7 @@ impl Parser {
                     Some(TokenType::LeftParen)
                         | Some(TokenType::Semicolon)
                         | Some(TokenType::RightBrace)
+                        | Some(TokenType::Assign)
                         | None
                 );
             if is_static {
@@ -1227,7 +1228,7 @@ impl Parser {
                     Some(TokenType::Identifier)
                 )
                 && self.current().map(|t| t.lexeme.as_str()) == Some("get")
-                && !matches!(self.peek(), Some(TokenType::LeftParen));
+                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
             let is_set = !method_is_async
                 && !method_is_generator
                 && matches!(
@@ -1235,7 +1236,7 @@ impl Parser {
                     Some(TokenType::Identifier)
                 )
                 && self.current().map(|t| t.lexeme.as_str()) == Some("set")
-                && !matches!(self.peek(), Some(TokenType::LeftParen));
+                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
 
             if is_get || is_set {
                 self.advance();

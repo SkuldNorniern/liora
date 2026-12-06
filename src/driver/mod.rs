@@ -856,6 +856,21 @@ function main() {
     }
 
     #[test]
+    fn class_fields_named_get_set_and_static_take_an_initializer() {
+        assert_eq!(
+            Driver::run(
+                "class K { get = 1; set = 2; static = 3; constructor() { this.get = 4; } }
+function main() {
+  var k = new K();
+  return k.get * 10 + K.name.length;
+}"
+            )
+            .ok(),
+            Some(40 + 1)
+        );
+    }
+
+    #[test]
     fn destructuring_assignment_takes_member_and_undeclared_targets() {
         assert_eq!(
             Driver::run(
