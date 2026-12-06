@@ -485,7 +485,7 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
         Value::Object(id) => Ok(heap.object_has_property(*id, &key_str)),
         Value::Array(id) => Ok(heap.array_has_property(*id, &key_str)),
         Value::Map(_) => Ok(!matches!(super::props::primitive_map_method(&key_str), Value::Undefined) || key_str == "size"),
-        Value::Set(_) => Ok(key_str == "size"),
+        Value::Set(_) => Ok(key_str == "size" || !matches!(super::props::resolve_get_prop(obj, &key_str, None, heap), Value::Undefined)),
         Value::Function(_) | Value::DynamicFunction(_) => Ok(function_has_property(obj, &key_str, heap)),
 
         Value::Builtin(id) => {
@@ -499,6 +499,9 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
         Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
             Ok(matches!(key_str.as_str(), "call" | "apply" | "bind" | "name" | "length") || function_has_property(obj, &key_str, heap))
         }
+        // Promises and generators are objects with prototype-provided methods.
+        Value::Promise(_) | Value::Generator(_) => Ok(!matches!(super::props::resolve_get_prop(obj, &key_str, None, heap), Value::Undefined)),
+        Value::Date(_) if !matches!(super::props::resolve_get_prop(obj, &key_str, None, heap), Value::Undefined) => Ok(true),
         Value::Date(_) => Ok(key_str == "length"
             || key_str == "getTime"
             || key_str == "valueOf"

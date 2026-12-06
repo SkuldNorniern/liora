@@ -1897,8 +1897,13 @@ pub fn interpret_program_with_heap_and_entry(
                 match in_check(&key, &obj, heap) {
                     Ok(result) => state.stack.push(Value::Bool(result)),
                     Err(msg) => {
+                        // A TypeError the script can catch, like any other.
                         let thrown = normalize_builtin_throw_value(heap, Value::String(msg));
-                        return Ok(Completion::Throw(thrown));
+                        state.frames[frame_idx].pc = pc;
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
                     }
                 }
             }

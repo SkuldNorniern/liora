@@ -984,6 +984,26 @@ function later() {}"
     }
 
     #[test]
+    fn in_works_on_internal_objects_and_its_type_error_is_catchable() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = 0;
+  if ('then' in Promise.resolve()) r += 1;
+  try { 'x' in 5; } catch (e) { if (e instanceof TypeError) r += 10; }
+  if ('get' in new Map()) r += 100;
+  if ('add' in new Set()) r += 1000;
+  if ('getTime' in new Date()) r += 10000;
+  if (!('zz' in Promise.resolve())) r += 100000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(111111)
+        );
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(
