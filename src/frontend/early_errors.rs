@@ -13,6 +13,22 @@ fn is_use_strict(stmt: &Statement) -> bool {
     false
 }
 
+/// A leading string-literal statement (a directive prologue entry).
+fn is_string_directive(stmt: &Statement) -> bool {
+    matches!(stmt, Statement::Expression(e) if matches!(&*e.expression, Expression::Literal(lit) if matches!(lit.value, LiteralValue::String(_))))
+}
+
+/// A `"use strict"` directive the source wrote (not the one class bodies get).
+fn is_written_use_strict(stmt: &Statement) -> bool {
+    if let Statement::Expression(e) = stmt
+        && let Expression::Literal(lit) = &*e.expression
+        && lit.id.0 != u32::MAX
+    {
+        return is_use_strict(stmt);
+    }
+    false
+}
+
 fn script_is_strict(script: &Script) -> bool {
     script.body.first().is_some_and(is_use_strict)
 }
@@ -406,13 +422,17 @@ struct FunctionInfo<'a> {
 }
 
 fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
+    let written_strict = match info.body {
+        FunctionBody::Block(Statement::Block(block)) => block.body.iter().take_while(|s| is_string_directive(s)).any(is_written_use_strict),
+        _ => false,
+    };
     let body_strict = match info.body {
         FunctionBody::Block(Statement::Block(block)) => block_is_strict(&block.body),
         _ => false,
     };
     let strict = ctx.strict || body_strict;
     let simple = is_simple_parameter_list(info.params);
-    if body_strict && !simple {
+    if written_strict && !simple {
         error(
             errors,
             ErrorCode::EarlyStrictReserved,

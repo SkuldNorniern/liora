@@ -4305,7 +4305,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
                     match &member.key {
                         ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => {
                             if let Some(init) = init_expr {
-                                compile_expression(init, ctx)?;
+                                compile_static_initializer(init, ctor_slot, ctx)?;
                             } else {
                                 op(
                                     ctx,
@@ -4334,7 +4334,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
                             // SetPropDyn needs [obj, key, value] with value on top.
                             let value_slot = alloc_slot(ctx);
                             if let Some(init) = init_expr {
-                                compile_expression(init, ctx)?;
+                                compile_static_initializer(init, ctor_slot, ctx)?;
                             } else {
                                 op(
                                     ctx,
@@ -4763,6 +4763,20 @@ fn compile_function_expr_to_hir(
 
 /// The hidden binding that carries `this` into arrow functions.
 const ARROW_THIS_NAME: &str = "%this";
+/// A static field's initializer: `this` is the class, which lives in `ctor_slot`.
+/// The initializer is compiled like an arrow that reads `this` from that slot.
+fn compile_static_initializer(init: &Expression, ctor_slot: u32, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    let was_arrow = std::mem::replace(&mut ctx.is_arrow, true);
+    let was_strict = std::mem::replace(&mut ctx.strict, true);
+    ctx.locals.push_scope();
+    ctx.locals.bind_scoped(ARROW_THIS_NAME, ctor_slot);
+    let result = compile_expression(init, ctx);
+    ctx.locals.pop_scope();
+    ctx.is_arrow = was_arrow;
+    ctx.strict = was_strict;
+    result
+}
+
 
 /// Whether a function body contains an arrow function anywhere in it.
 

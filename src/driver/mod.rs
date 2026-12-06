@@ -892,6 +892,24 @@ function main() {
     }
 
     #[test]
+    fn static_field_initializers_see_the_class_as_this() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class K {
+    static r = () => this.name;
+    static s = this.name + '!';
+    static q = (function () { return this === undefined; })();
+  }
+  return (K.r() === 'K' ? 1 : 0) + (K.s === 'K!' ? 10 : 0) + (K.q ? 100 : 0);
+}"
+            )
+            .ok(),
+            Some(111)
+        );
+    }
+
+    #[test]
     fn built_in_constants_are_read_only_in_strict_code() {
         assert_eq!(
             Driver::run(

@@ -1175,6 +1175,30 @@ impl Parser {
         })
     }
 
+    /// Class bodies are strict code: a method's body starts with `"use strict"`,
+    /// so its nested functions are strict too. The directive carries the reserved
+    /// id `u32::MAX`: it is not written in the source, so the early errors that
+    /// apply to a written directive (non-simple parameters) do not apply to it.
+    fn class_code_block(&mut self, body: Statement) -> Statement {
+        match body {
+            Statement::Block(mut block) => {
+                let span = block.span;
+                let directive = Statement::Expression(ExpressionStmt {
+                    id: crate::frontend::ast::NodeId(u32::MAX),
+                    span,
+                    expression: Box::new(Expression::Literal(LiteralExpr {
+                        id: crate::frontend::ast::NodeId(u32::MAX),
+                        span,
+                        value: LiteralValue::String("use strict".to_string()),
+                    })),
+                });
+                block.body.insert(0, directive);
+                Statement::Block(block)
+            }
+            other => other,
+        }
+    }
+
     fn parse_class_body(&mut self) -> Result<ClassBody, ParseError> {
         use crate::frontend::ast::{ClassBody, ClassMember, ClassMemberKey, ClassMemberKind};
         let start_span = self.expect_span(TokenType::LeftBrace)?;
@@ -1315,7 +1339,8 @@ impl Parser {
                     self.async_depth += 1;
                 }
                 let arrows_before = self.arrow_count;
-                let body = self.parse_block()?;
+                let parsed = self.parse_block()?;
+                let body = self.class_code_block(parsed);
                 let contains_arrow = self.arrow_count != arrows_before;
                 if method_is_async {
                     self.async_depth -= 1;
