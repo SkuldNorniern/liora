@@ -255,6 +255,15 @@ impl Realm {
     }
 
     /// The module specifiers `source` requests, in order, so the embedder
+    /// Runs the promise jobs queued so far, and any they queue, to empty. A host
+    /// calls this after it completes work that resolves promises outside a script.
+    pub fn perform_microtask_checkpoint<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
+        if self.heap.has_jobs() {
+            self.run_script(host, "")?;
+        }
+        Ok(())
+    }
+
     /// The stack of the last exception thrown in this realm, as V8 prints it:
     /// the message, then one `at` line per frame (innermost first, at most 30).
     pub fn last_exception_stack(&self) -> Option<String> {
@@ -380,7 +389,8 @@ impl Realm {
         self.run_script_spliced_at(host, &script, 0, |body| {
             module::splice(body, &mut functions);
             Ok(())
-        })
+        })?;
+        self.perform_microtask_checkpoint(host)
     }
 
     fn run_script_spliced<H: HostHooks + 'static>(
@@ -1487,6 +1497,78 @@ mod tests {
             )
             .expect("runs");
         assert_eq!(realm.get_global("R"), Value::String("true,true".to_string()));
+    }
+
+    #[test]
+    fn async_functions_resume_when_host_finishes_their_imports_later() {
+        use crate::host::ImportRequestId;
+        struct LoadingHost {
+            lines: Rc<RefCell<Vec<String>>>,
+            requests: RefCell<Vec<u32>>,
+        }
+        impl HostHooks for LoadingHost {
+            fn print(&self, args: &[&str]) {
+                self.lines.borrow_mut().push(args.join(" "));
+            }
+            fn import_module(&self, _specifier: &str, _referrer: &str, request: ImportRequestId) -> bool {
+                self.requests.borrow_mut().push(request.0);
+                true
+            }
+        }
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = LoadingHost { lines: lines.clone(), requests: RefCell::new(Vec::new()) };
+        let mut realm = Realm::new();
+        realm
+            .run_modules(
+                &host,
+                "https://example.test/main.js",
+                &[ModuleSource {
+                    url: "https://example.test/main.js".to_string(),
+                    source: "async function l() { var parts = await Promise.all([import('./a.js'), import('./b.js')]); console.log('resolved', parts.length); }
+                             l(); console.log('started');"
+                        .to_string(),
+                    resolved: Default::default(),
+                }],
+            )
+            .expect("module runs");
+        assert_eq!(lines.take(), ["started"]);
+        let requests = host.requests.borrow().clone();
+        assert_eq!(requests.len(), 2);
+        for (index, id) in requests.iter().enumerate() {
+            let url = format!("https://example.test/{}.js", if index == 0 { "a" } else { "b" });
+            realm
+                .finish_import(
+                    &host,
+                    ImportRequestId(*id),
+                    Ok(vec![ModuleSource { url, source: "export var v = 1;".to_string(), resolved: Default::default() }]),
+                )
+                .expect("finishes");
+        }
+        assert_eq!(lines.take(), ["resolved 2"]);
+    }
+
+    #[test]
+    fn async_functions_resume_after_promise_all_settles_later_host_work() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm
+            .run_modules(
+                &host,
+                "https://example.test/main.js",
+                &[ModuleSource {
+                    url: "https://example.test/main.js".to_string(),
+                    source: "globalThis.resolvers = []; var ps = [new Promise(function (r) { resolvers.push(r); }), new Promise(function (r) { resolvers.push(r); })];
+                             async function l() { var values = await Promise.all(ps); console.log('resolved', values.join(',')); }
+                             l(); console.log('started');"
+                        .to_string(),
+                    resolved: Default::default(),
+                }],
+            )
+            .expect("module runs");
+        assert_eq!(lines.take(), ["started"]);
+        realm.run_script(&host, "resolvers[0](1); resolvers[1](2);").expect("host resolves");
+        assert_eq!(lines.take(), ["resolved 1,2"]);
     }
 
     #[test]
