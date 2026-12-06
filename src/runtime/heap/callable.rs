@@ -151,6 +151,14 @@ impl Heap {
         id
     }
 
+    /// The function whose property holder is `holder_id`, if any: a function's
+    /// `[[Prototype]]` is stored as its holder, but scripts see the function.
+    pub fn function_for_holder(&self, holder_id: usize) -> Option<Value> {
+        self.function_objects.iter().find(|(_, id)| **id == holder_id).map(|(&(dynamic, index), _)| {
+            if dynamic { Value::DynamicFunction(index) } else { Value::Function(index) }
+        })
+    }
+
     /// Where a value's properties live, for accessor lookups: an object's
     /// own id, or a function's property object (else `Function.prototype`).
     pub fn property_holder(&self, value: &Value) -> Option<usize> {

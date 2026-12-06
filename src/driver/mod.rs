@@ -804,6 +804,26 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn get_prototype_of_a_function_is_its_parent_class_or_function_prototype() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var CXj = function () {};
+  var P = class extends CXj {};
+  var r = 0;
+  if (Object.getPrototypeOf(P) === CXj) r += 1;
+  if (Object.getPrototypeOf(CXj) === Function.prototype) r += 10;
+  if (Object.getPrototypeOf(Math.max) === Function.prototype) r += 100;
+  if (Object.getPrototypeOf(Object.getPrototypeOf(CXj)) === Object.prototype) r += 1000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(1111)
+        );
+    }
+
+    #[test]
     fn concat_keeps_holes_so_map_skips_them() {
         assert_eq!(
             Driver::run(

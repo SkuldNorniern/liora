@@ -395,6 +395,11 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             None => Value::Null,
         },
         Some(Value::Array(_)) => heap.array_prototype_value(),
+        // A function's prototype is kept on its property holder, which starts
+        // out inheriting from `Function.prototype`; a class's parent is there.
+        Some(Value::Function(index)) => function_holder_prototype(heap, false, *index),
+        Some(Value::DynamicFunction(index)) => function_holder_prototype(heap, true, *index),
+        Some(Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _)) => function_prototype_value(heap),
         // Maps and Sets are values without an object of their own: their
         // prototype is their constructor's.
         Some(Value::Map(id)) => collection_prototype(heap, if heap.map_table(*id).is_some_and(|t| t.weak) { "WeakMap" } else { "Map" }),
@@ -407,7 +412,24 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
                 typed_array_ctor
             }
         }
+        Some(Value::Builtin(_)) => function_prototype_value(heap),
         _ => Value::Null,
+    }
+}
+
+/// `Function.prototype`, the default `[[Prototype]]` of every function.
+fn function_prototype_value(heap: &Heap) -> Value {
+    match heap.get_global("Function") {
+        Value::Object(function) => heap.get_prop(function, "prototype"),
+        _ => Value::Null,
+    }
+}
+
+fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Value {
+    let holder = heap.function_object_mut(dynamic, index);
+    match heap.get_proto(holder) {
+        Some(parent) => heap.function_for_holder(parent).unwrap_or(Value::Object(parent)),
+        None => Value::Null,
     }
 }
 
