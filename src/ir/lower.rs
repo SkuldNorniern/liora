@@ -421,9 +421,38 @@ fn collect_class_body_fes<'a>(
             },
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
+        let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: body.clone() }, span);
         out.push((default_ctor.id, CollectedFn::Owned(default_ctor)));
     }
+    // The constructor the pre-scan registers must be the one compile_class_expr
+    // builds, with the instance field initializers already in its body.
+    let fields_class = ClassExprData {
+        id: class_id,
+        span,
+        name: None,
+        superclass: if has_superclass {
+            Some(Box::new(Expression::Literal(crate::frontend::ast::LiteralExpr {
+                id: NodeId(0),
+                span,
+                value: crate::frontend::ast::LiteralValue::Null,
+            })))
+        } else {
+            None
+        },
+        body: body.clone(),
+    };
     for member in &body.members {
+        if let ClassMemberKind::Method(fe) = &member.kind
+            && !member.is_static
+            && matches!(&member.key, ClassMemberKey::Ident(n) if n == "constructor")
+        {
+            let has_fields = fields_class.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_)));
+            let owned = if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) };
+            out.push((fe.id, owned));
+            collect_function_exprs_params(&fe.params, out);
+            collect_function_exprs_stmt(&fe.body, out);
+            continue;
+        }
         match &member.kind {
             ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
                 out.push((fe.id, CollectedFn::Expr(fe)));
@@ -926,6 +955,16 @@ impl Locals {
         }
         slot
     }
+    /// Binds `name` under its own name in the innermost scope (captures by name
+    /// from a separately compiled function see this binding).
+    fn bind_plain(&mut self, name: &str, slot: u32) {
+        self.changed();
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_string(), name.to_string());
+        }
+        self.slots.insert(name.to_string(), slot);
+    }
+
 
     /// Binds `name` in the innermost scope to an existing slot.
     fn bind_scoped(&mut self, name: &str, slot: u32) {
@@ -3862,7 +3901,13 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         compile_expression(superclass_expr, ctx)?;
         let s = alloc_slot(ctx);
         ctx.locals.push_scope();
-        ctx.locals.bind_scoped("__super__", s);
+        if ctx.allow_function_captures {
+            ctx.locals.bind_scoped("__super__", s);
+        } else {
+            // Top-level code: the class constructor is compiled separately and
+            // captures `__super__` by its plain name.
+            ctx.locals.bind_plain("__super__", s);
+        }
         op(ctx, HirOp::StoreLocal { id: s, span });
         true
     } else {
@@ -4369,6 +4414,10 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 /// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
 /// start of the constructor, or right after `super(...)` in a subclass.
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
+    // Without instance fields the constructor is left exactly as written.
+    if !ce.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_))) {
+        return ctor;
+    }
     // The constructor's source text is the whole class.
     ctor.span = span;
     // Instance field initializers may hold arrows, which need this constructor's `this`.

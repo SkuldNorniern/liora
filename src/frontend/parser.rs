@@ -1196,6 +1196,39 @@ impl Parser {
                 self.advance();
             }
 
+            // `static { ... }`: a static block runs once, in order with the static
+            // fields, as an immediately called function stored under a hidden key.
+            if is_static && matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace)) {
+                let block = self.parse_block()?;
+                let block_span = block.span();
+                let fe = FunctionExprData {
+                    id: self.next_id(),
+                    span: block_span,
+                    name: None,
+                    params: Vec::new(),
+                    body: std::rc::Rc::new(block),
+                    is_generator: false,
+                    is_async: false,
+                    inferred_name: false,
+                    is_arrow: false,
+                    contains_arrow: false,
+                    source: Some(self.source.clone()),
+                };
+                let init = Expression::Call(crate::frontend::ast::CallExpr {
+                    id: self.next_id(),
+                    span: block_span,
+                    callee: Box::new(Expression::FunctionExpr(fe)),
+                    args: Vec::new(),
+                });
+                members.push(ClassMember {
+                    span: member_span_start.merge(block_span),
+                    key: ClassMemberKey::Ident(format!("__liora_static_block_{}", members.len())),
+                    kind: ClassMemberKind::Field(Some(Box::new(init))),
+                    is_static: true,
+                });
+                continue;
+            }
+
             // A method's source text starts after `static`, at its own modifiers.
             let method_source_start = self.current().map(|t| t.span).unwrap_or(member_span_start);
             let mut method_is_async = false;

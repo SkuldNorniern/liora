@@ -856,6 +856,42 @@ function main() {
     }
 
     #[test]
+    fn instance_fields_run_before_the_constructor_body_and_after_super() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class A { a = 1; constructor() { this.seen = this.a; } }
+  class B extends A {
+    b = this.a + 10;
+    #p = 5;
+    ['c' + 1] = 7;
+    arrow = () => this.b;
+    constructor() { super(); this.sawB = this.b; }
+    p() { return this.#p; }
+  }
+  class D extends A {}
+  var x = new B();
+  var d = new D();
+  return x.seen * 1 + x.b * 10 + x.p() * 100 + x.c1 * 1000 + x.arrow() * 10000 + d.a * 100000 + x.sawB * 1000000;
+}"
+            )
+            .ok(),
+            Some(1 + 110 + 500 + 7000 + 110000 + 100000 + 11_000_000)
+        );
+    }
+
+    #[test]
+    fn static_fields_and_blocks_run_once_on_the_class() {
+        assert_eq!(
+            Driver::run(
+                "function main() { class K { static n = 4; static m = K.n * 2; static { K.k = K.m + 1; } } return K.n + K.m * 10 + K.k * 100; }"
+            )
+            .ok(),
+            Some(4 + 80 + 900)
+        );
+    }
+
+    #[test]
     fn class_fields_named_get_set_and_static_take_an_initializer() {
         assert_eq!(
             Driver::run(
