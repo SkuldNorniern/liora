@@ -112,7 +112,7 @@ impl Heap {
     pub fn alloc_array(&mut self) -> usize {
         let array_id = self.arrays.len();
         self.arrays.push(Vec::new());
-        self.array_props.push(HashMap::new());
+        self.array_props.push(crate::runtime::heap::property_map::PropertyMap::new());
         array_id
     }
 
@@ -340,6 +340,21 @@ impl Heap {
             return self.object_has_property(array_prototype_id, key);
         }
         false
+    }
+
+    /// The enumerable expando properties of an array (not its indices), in
+    /// insertion order, with their values.
+    pub fn array_own_properties(&self, array_id: usize) -> Vec<(String, Value)> {
+        self.array_props
+            .get(array_id)
+            .map(|properties| {
+                properties
+                    .iter_with_attrs()
+                    .filter(|(_, _, attrs)| attrs & super::property_map::attr::ENUMERABLE != 0)
+                    .map(|(key, value, _)| (key.clone(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn array_has_own_property(&self, array_id: usize, key: &str) -> bool {

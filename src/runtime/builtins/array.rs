@@ -951,6 +951,18 @@ pub fn array_of(args: &[Value], heap: &mut Heap) -> Value {
     Value::Array(arr_id)
 }
 
+/// `Array(...)`: `new Array(n)` makes n holes; a length that is not a valid
+/// array length is a RangeError.
+pub fn array_create_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    if let [_, single @ (Value::Int(_) | Value::Number(_))] = args {
+        let n = to_number(single);
+        if !(n.fract() == 0.0 && (0.0..=4_294_967_295.0).contains(&n)) {
+            return Err(super::BuiltinError::Throw(super::error::range_error(&[Value::String("Invalid array length".to_string())], ctx.heap)));
+        }
+    }
+    Ok(array_create(args, ctx.heap))
+}
+
 pub fn array_create(args: &[Value], heap: &mut Heap) -> Value {
     let arr_id = heap.alloc_array();
     if args.len() <= 1 {

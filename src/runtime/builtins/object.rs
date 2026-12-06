@@ -28,10 +28,12 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
             .collect(),
         Value::Array(id) => {
             let elements = heap.array_elements(*id).unwrap_or(&[]);
-            (0..elements.len())
+            let indexed = (0..elements.len())
                 .filter(|&index| !heap.array_is_hole(*id, index))
-                .map(|index| (index.to_string(), elements[index].clone()))
-                .collect()
+                .map(|index| (index.to_string(), elements[index].clone()));
+            // Expando keys (`arr.x = 1`) follow the indices, in insertion order.
+            let expandos = heap.array_own_properties(*id).into_iter();
+            indexed.chain(expandos).collect()
         }
         Value::String(text) => text
             .encode_utf16()
@@ -264,53 +266,85 @@ pub fn entries(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value,
 
 /// `Object.assign`: copies each own enumerable key of each source, reading it
 /// with Get (so getters run) and writing it with Set on the target.
+/// Stores `value` as an own property of an object-like target: a plain object,
+/// an array (its expando keys too), or a function.
+fn store_own_value(target: &Value, key: &str, value: Value, heap: &mut Heap) {
+    match target {
+        Value::Object(id) => heap.set_prop(*id, key, value),
+        Value::Array(id) => heap.set_array_prop(*id, key, value),
+        Value::Function(index) => heap.set_function_prop(*index, key, value),
+        Value::DynamicFunction(index) => heap.set_dynamic_function_prop(*index, key, value),
+        _ => {}
+    }
+}
+
+/// `Object.assign(target, ...sources)`. A source's own enumerable keys are
+/// copied; an object source's getters run. Arrays, functions and strings as
+/// sources copy their entries, and arrays and functions can be targets.
 pub fn assign(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
     let target = match args.first() {
         Some(v) => v.clone(),
         None => return Ok(Value::Undefined),
     };
-    let Value::Object(target_id) = target else {
+    if !matches!(target, Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_)) {
         return Ok(target);
-    };
-    let mut pairs = Vec::new();
+    }
+    let mut pairs: Vec<(Value, String, Option<Value>)> = Vec::new();
     for source in args.iter().skip(1) {
-        if let Value::Object(src_id) = source {
-            for key in ctx.heap.object_keys(*src_id) {
-                pairs.push((*src_id, key));
+        match source {
+            Value::Object(src_id) => {
+                for key in ctx.heap.object_keys(*src_id) {
+                    pairs.push((source.clone(), key, None));
+                }
+            }
+            Value::Undefined | Value::Null => {}
+            other => {
+                for (key, value) in own_enumerable_entries(ctx.heap, other) {
+                    pairs.push((other.clone(), key, Some(value)));
+                }
             }
         }
     }
-    let step = assign_step(target_id, std::rc::Rc::new(pairs), 0, ctx.heap);
+    let step = assign_step(target, std::rc::Rc::new(pairs), 0, ctx.heap);
     super::native_call::run(step, ctx.heap)
 }
 
 fn assign_step(
-    target_id: usize,
-    pairs: std::rc::Rc<Vec<(usize, String)>>,
+    target: Value,
+    pairs: std::rc::Rc<Vec<(Value, String, Option<Value>)>>,
     index: usize,
     heap: &mut Heap,
 ) -> super::native_call::NativeStep {
     use super::native_call::NativeStep;
     let mut i = index;
     while i < pairs.len() {
-        let (src, key) = pairs[i].clone();
-        if let Some(getter) = heap.accessor_getter(src, &key).filter(|g| !matches!(g, Value::Undefined)) {
+        let (src, key, pre_read) = pairs[i].clone();
+        if let Some(value) = pre_read {
+            store_own_value(&target, &key, value, heap);
+            i += 1;
+            continue;
+        }
+        let Value::Object(src_id) = src else {
+            i += 1;
+            continue;
+        };
+        if let Some(getter) = heap.accessor_getter(src_id, &key).filter(|g| !matches!(g, Value::Undefined)) {
             let next = i + 1;
             return NativeStep::Call {
                 callee: getter,
-                this_arg: Value::Object(src),
+                this_arg: Value::Object(src_id),
                 args: Vec::new(),
                 then: Box::new(move |value, heap| {
-                    heap.set_prop(target_id, &key, value);
-                    assign_step(target_id, pairs, next, heap)
+                    store_own_value(&target, &key, value, heap);
+                    assign_step(target, pairs, next, heap)
                 }),
             };
         }
-        let value = heap.get_prop(src, &key);
-        heap.set_prop(target_id, &key, value);
+        let value = heap.get_prop(src_id, &key);
+        store_own_value(&target, &key, value, heap);
         i += 1;
     }
-    NativeStep::Done(Value::Object(target_id))
+    NativeStep::Done(target)
 }
 
 pub fn has_own_property(args: &[Value], heap: &mut Heap) -> Value {

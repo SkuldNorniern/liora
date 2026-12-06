@@ -70,7 +70,7 @@ pub struct Heap {
     /// `length` of each of the running program's functions, by index.
     pub(crate) static_function_lengths: Vec<u32>,
     arrays: Vec<Vec<Value>>,
-    array_props: Vec<HashMap<String, Value>>,
+    array_props: Vec<property_map::PropertyMap>,
     /// The indices of each array's holes (missing elements), for arrays that have any.
     array_holes: HashMap<usize, arrays::HoleSet>,
     maps: Vec<collections::Table>,

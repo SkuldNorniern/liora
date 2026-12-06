@@ -926,6 +926,47 @@ function later() {}"
     }
 
     #[test]
+    fn array_expando_properties_are_copied_and_listed() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = 0;
+  var a = Object.assign([], { a: { b: 1 } });
+  if (a.a && a.a.b === 1) r += 1;
+  var d = []; Object.defineProperty(d, 'x', { value: 2, enumerable: true }); if (d.x === 2) r += 10;
+  var e = Object.assign([], { q: 3 }); if (e.q === 3) r += 100;
+  var f = []; Reflect.set(f, 'z', 4); if (f.z === 4) r += 1000;
+  var k = Object.keys(Object.assign([], { m: 1 })); if (k.length === 1 && k[0] === 'm') r += 10000;
+  var j = JSON.stringify(Object.assign([1], { n: 2 })); if (j === '[1]') r += 100000;
+  var c = 0; for (var key in Object.assign([], { y: 1 })) c++; if (c === 1) r += 1000000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(1111111)
+        );
+    }
+
+    #[test]
+    fn invalid_array_lengths_are_range_errors() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = 0;
+  try { var x = []; x.length = -1; } catch (e) { if (e instanceof RangeError) r += 1; }
+  try { var y = []; y.length = undefined; } catch (e) { if (e instanceof RangeError) r += 10; }
+  try { new Array(-1); } catch (e) { if (e instanceof RangeError) r += 100; }
+  try { new Array(2.5); } catch (e) { if (e instanceof RangeError) r += 1000; }
+  if (new Array(3).length === 3) r += 10000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(11111)
+        );
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(

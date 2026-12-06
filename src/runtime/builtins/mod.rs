@@ -536,7 +536,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "create",
-        entry: BuiltinEntry::Normal(array::array_create),
+        entry: BuiltinEntry::Throwing(array::array_create_checked),
     },
     // Math 0..8
     BuiltinDef {

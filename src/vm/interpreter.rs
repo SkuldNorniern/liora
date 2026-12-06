@@ -699,6 +699,22 @@ fn receiver_note(receiver: &Value) -> String {
     }
 }
 
+/// `arr.length = v` for a value that is not an array length: a RangeError.
+fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Value> {
+    if key != "length" {
+        return None;
+    }
+    let invalid = |n: f64| n.is_nan() || n.fract() != 0.0 || n < 0.0 || n >= 4_294_967_296.0;
+    let invalid = match value {
+        Value::Int(n) => *n < 0,
+        Value::Number(n) => invalid(*n),
+        Value::Undefined => true,
+        Value::String(text) => !text.trim().is_empty() && invalid(text.trim().parse::<f64>().unwrap_or(f64::NAN)),
+        _ => false,
+    };
+    invalid.then(|| create_native_error(heap, "RangeError", "Invalid array length".to_string()))
+}
+
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
     let prototype = match heap.get_global(constructor_name) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
@@ -3152,6 +3168,12 @@ pub fn interpret_program_with_heap_and_entry(
                         Value::Array(id) => {
                             state.getprop_cache.invalidate(*id, true, &key_str);
                             state.getprop_cache.invalidate(*id, true, "length");
+                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                                if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
                         // Builtin constructors keep no own writable slots, so the
@@ -3287,6 +3309,12 @@ pub fn interpret_program_with_heap_and_entry(
                         Value::Array(id) => {
                             state.getprop_cache.invalidate(*id, true, &key_str);
                             state.getprop_cache.invalidate(*id, true, "length");
+                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                                if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
                         // Builtin constructors keep no own writable slots, so the
@@ -3450,6 +3478,12 @@ pub fn interpret_program_with_heap_and_entry(
                         Value::Array(id) => {
                             state.getprop_cache.invalidate(*id, true, &key_str);
                             state.getprop_cache.invalidate(*id, true, "length");
+                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                                if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             heap.set_array_prop(*id, &key_str, value.clone());
                         }
                         // Builtin constructors keep no own writable slots, so the
