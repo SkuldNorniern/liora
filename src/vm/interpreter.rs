@@ -277,6 +277,27 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
     callable.then_some(callee)
 }
 
+/// Where the prototype chain of an array or primitive read starts, when the
+/// key is not an own property of the value (`None` for other values).
+fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<usize> {
+    let wrapper = match value {
+        Value::Array(id) if !heap.array_has_own_property(*id, key) => {
+            return heap.array_prototype_value().as_object_id();
+        }
+        Value::String(_) => "String",
+        Value::Number(_) | Value::Int(_) => "Number",
+        Value::Bool(_) => "Boolean",
+        _ => return None,
+    };
+    match heap.get_global(wrapper) {
+        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
+            Value::Object(proto) => Some(proto),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[inline(always)]
 fn set_object_property_with_arguments_mapping(
     state: &mut RunState<'_>,
@@ -3041,6 +3062,17 @@ pub fn interpret_program_with_heap_and_entry(
                 } else if let Some(holder) = heap.property_holder(&obj)
                     && let Some((getter, _)) = heap.js_accessor(holder, &key_str)
                 {
+                    if matches!(getter, Value::Undefined) {
+                        state.stack.push(Value::Undefined);
+                    } else if let Some(completion) = invoke_accessor(
+                        program, heap, &mut state, &chunk, trace_pc, getter, obj.clone(), Vec::new(), false,
+                    )? {
+                        return Ok(completion);
+                    }
+                } else if let Some(holder) = inherited_accessor_holder(heap, &obj, &key_str)
+                    && let Some(getter) = heap.accessor_getter(holder, &key_str)
+                {
+                    // An inherited accessor (`[].__proto__`) runs with the value as `this`.
                     if matches!(getter, Value::Undefined) {
                         state.stack.push(Value::Undefined);
                     } else if let Some(completion) = invoke_accessor(

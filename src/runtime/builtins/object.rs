@@ -395,6 +395,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             None => Value::Null,
         },
         Some(Value::Array(_)) => heap.array_prototype_value(),
+        Some(Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_)) => proto_get(args, heap),
         // A function's prototype is kept on its property holder, which starts
         // out inheriting from `Function.prototype`; a class's parent is there.
         Some(Value::Function(index)) => function_holder_prototype(heap, false, *index),

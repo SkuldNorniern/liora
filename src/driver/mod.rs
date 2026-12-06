@@ -928,6 +928,25 @@ function main() {
     }
 
     #[test]
+    fn dunder_proto_reads_inherited_accessors_on_arrays_and_primitives() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var r = 0;
+  if ([].__proto__ === Array.prototype) r += 1;
+  if (Object.getPrototypeOf([]) === Array.prototype) r += 10;
+  if ('x'.__proto__ === String.prototype) r += 100;
+  if (Object.getPrototypeOf('x') === String.prototype) r += 1000;
+  if ((5).__proto__ === Number.prototype) r += 10000;
+  return r;
+}"
+            )
+            .ok(),
+            Some(11111)
+        );
+    }
+
+    #[test]
     fn dunder_proto_is_an_accessor_on_object_prototype() {
         assert_eq!(
             Driver::run(
