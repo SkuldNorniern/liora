@@ -31,6 +31,8 @@ pub struct Realm {
     program: Program,
     /// URLs of the modules already linked in this realm.
     modules: std::collections::HashSet<String>,
+    /// Whether the module helpers (`import()`, `import.meta` support) are installed.
+    helpers_installed: bool,
     /// `Intl` is installed before the realm's first script.
     intl_installed: bool,
     /// Running engine-provided code: its functions print as native code.
@@ -61,6 +63,7 @@ impl Realm {
                 global_funcs: Vec::new(),
                 shared_chunks: Default::default(),            },
             modules: std::collections::HashSet::new(),
+            helpers_installed: false,
             intl_installed: false,
             native: false,
         }
@@ -161,6 +164,18 @@ impl Realm {
             .map(|(_, name)| name.clone())
     }
 
+    /// Installs the module helpers (`import()` and its bookkeeping) once per realm.
+    fn ensure_helpers<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
+        if self.helpers_installed {
+            return Ok(());
+        }
+        self.helpers_installed = true;
+        let pending = self.pending_script_name.take();
+        let installed = self.run_script_spliced(host, module::HELPERS, |_| Ok(()));
+        self.pending_script_name = pending;
+        installed
+    }
+
     pub fn run_script<H: HostHooks + 'static>(
         &mut self,
         host: &H,
@@ -169,6 +184,7 @@ impl Realm {
         if self.heap.interrupt.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
             return Err(crate::vm::VmError::Cancelled.into());
         }
+        self.ensure_helpers(host)?;
         self.install_intl(host)?;
         self.run_script_spliced(host, source, |_| Ok(()))
     }
@@ -260,10 +276,8 @@ impl Realm {
         entry: &str,
         modules: &[ModuleSource],
     ) -> Result<(), DriverError> {
+        self.ensure_helpers(host)?;
         self.install_intl(host)?;
-        if self.modules.is_empty() {
-            self.run_script(host, module::HELPERS)?;
-        }
         let by_url: std::collections::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
         // Post-order over modules this realm has not linked yet.
         let mut order: Vec<&ModuleSource> = Vec::new();
@@ -1367,6 +1381,31 @@ mod tests {
     }
 
     #[test]
+    fn chained_async_modules_settle_in_dependency_order() {
+        let lines = run_graph(
+            "main",
+            &[
+                ("main", "import { a } from './a.js'; import { b } from './b.js'; console.log('main', a, b);", &[("./a.js", "a"), ("./b.js", "b")]),
+                ("a", "import { b } from './b.js'; var a = await Promise.resolve(b + 1); export { a };", &[("./b.js", "b")]),
+                ("b", "var t = await new Promise(function (r) { r(10); }); export var b = t * 2;", &[]),
+            ],
+        );
+        assert_eq!(lines, ["main 21 20"]);
+    }
+
+    #[test]
+    fn top_level_await_settles_before_importers_run() {
+        let lines = run_graph(
+            "main",
+            &[
+                ("main", "import { v } from './waits.js'; console.log('main', v);", &[("./waits.js", "waits")]),
+                ("waits", "console.log('before'); var v = await Promise.resolve(5); console.log('after', v); export { v };", &[]),
+            ],
+        );
+        assert_eq!(lines, ["before", "after 5", "main 5"]);
+    }
+
+    #[test]
     fn import_meta_and_dynamic_import_resolve_through_the_module() {
         let lines = run_graph(
             "https://example.test/dir/main.js",
@@ -1381,7 +1420,7 @@ mod tests {
                 ("https://example.test/dir/dep.js", "export var value = 42;", &[]),
             ],
         );
-        assert_eq!(lines, ["https://example.test/dir/main.js", "dep 42", "missing true"]);
+        assert_eq!(lines, ["https://example.test/dir/main.js", "missing true", "dep 42"]);
     }
 
     #[test]

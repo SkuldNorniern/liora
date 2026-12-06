@@ -737,12 +737,16 @@ pub const HELPERS: &str = r#"
   }, writable: true, configurable: true });
   define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
   define(globalThis, '__liora_import_map', { value: Object.create(null), writable: true, configurable: true });
+  define(globalThis, '__liora_done', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
     var table = meta && meta.resolve ? meta.resolve : globalThis.__liora_import_map;
     var key = String(specifier);
     var url = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
     var ns = url === undefined ? undefined : globalThis.__liora_modules[url];
-    return ns ? Promise.resolve(ns) : Promise.reject(new TypeError('Cannot find module ' + key));
+    if (!ns) return Promise.reject(new TypeError('Cannot find module ' + key));
+    // The namespace is delivered once the module (and any top-level await) has run.
+    var done = globalThis.__liora_done[url];
+    return done === undefined ? Promise.resolve(ns) : Promise.resolve(done).then(function () { return ns; });
   }, writable: true, configurable: true });
 })();
 "#;
@@ -779,12 +783,19 @@ pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
     if any_async {
         text.push_str("return (async function () {\n");
         for (i, (_, _, is_async)) in order.iter().enumerate() {
-            text.push_str(&if *is_async { format!("await g{i}.next();\n") } else { format!("g{i}.next();\n") });
+            // The module's completion promise, which `import()` waits on.
+            let url = js_string(&order[i].0.url);
+            text.push_str(&if *is_async {
+                format!("await (__liora_done[{url}] = g{i}.next());\n")
+            } else {
+                format!("__liora_done[{url}] = Promise.resolve(g{i}.next());\n")
+            });
         }
         text.push_str("})();\n");
     } else {
         for i in 0..order.len() {
-            text.push_str(&format!("g{i}.next();\n"));
+            let url = js_string(&order[i].0.url);
+            text.push_str(&format!("__liora_done[{url}] = Promise.resolve(g{i}.next());\n"));
         }
     }
     text.push_str("})();\n");
