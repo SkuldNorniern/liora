@@ -1016,6 +1016,21 @@ function main() { var r = 0; var p = bad(); p.catch(function () { r = 1; }); ret
     }
 
     #[test]
+    fn reflect_construct_takes_the_prototype_from_new_target() {
+        let cases = [
+            ("function main() { function B() {} B.prototype = { m() { return 1; } }; return Reflect.construct(class A {}, [], B).m(); }", 1),
+            ("function main() { function B() {} B.prototype = { m() { return 1; } }; return Reflect.construct(function F() { this.x = 1; }, [], B).m(); }", 1),
+            ("function main() { class A2 { constructor() { this.k = 1; } } class C extends A2 {} return Reflect.construct(A2, [], C) instanceof C ? 1 : 0; }", 1),
+            ("function main() { class A2 { constructor() { this.k = 1; } } function V() { return Reflect.construct(A2, arguments, new.target || V); } V.prototype = Object.create(A2.prototype); V.prototype.m = function () { return 2; }; return new V().m(); }", 2),
+            ("function main() { function B() {} return Reflect.construct(Array, [], B) instanceof B ? 1 : 0; }", 1),
+            ("function main() { function B() {} B.prototype = Object.create(Map.prototype); return Reflect.construct(Map, [], B) instanceof B ? 1 : 0; }", 1),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(Driver::run(source).ok(), Some(expected), "{source}");
+        }
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(

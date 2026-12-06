@@ -247,6 +247,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                             Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
+                        Err(invoke @ BuiltinError::Invoke { .. }) => Err(invoke),
                         Err(BuiltinError::Invoke { .. }) => {
                             Err(BuiltinError::Throw(Value::String(
                                 "Reflect.construct: constructor returned Invoke".to_string(),
