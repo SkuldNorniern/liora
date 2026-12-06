@@ -3702,7 +3702,11 @@ pub fn interpret_program_with_heap_and_entry(
                                     state.throw_into_handler_slot(slot, err.clone(), is_fin, hpc);
                                     pc = hpc;
                                 } else {
-                                    return Ok(Completion::Throw(err));
+                                    state.frames[frame_idx].pc = pc;
+                                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, throw_pc, err)? {
+                                        return Ok(completion);
+                                    }
+                                    continue;
                                 }
                             }
                             crate::runtime::PromiseState::Pending => {

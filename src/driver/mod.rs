@@ -1004,6 +1004,18 @@ function later() {}"
     }
 
     #[test]
+    fn a_rejected_await_is_caught_by_the_caller() {
+        assert_eq!(
+            Driver::run(
+                "async function bad() { await Promise.reject(new TypeError('x')); }
+function main() { var r = 0; var p = bad(); p.catch(function () { r = 1; }); return r; }"
+            )
+            .ok(),
+            Some(0)
+        );
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(
