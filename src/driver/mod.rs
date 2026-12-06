@@ -787,6 +787,23 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn console_has_info_warn_error_and_debug() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  console.info('info line');
+  console.debug('debug line');
+  console.warn('warn line');
+  console.error('error line');
+  return typeof console.warn === 'function' && typeof console.error === 'function' ? 7 : 0;
+}"
+            )
+            .ok(),
+            Some(7)
+        );
+    }
+
+    #[test]
     fn user_keys_with_double_underscore_prefix_are_listed_and_copied() {
         assert_eq!(
             Driver::run(

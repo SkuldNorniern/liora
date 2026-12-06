@@ -970,7 +970,9 @@ impl Heap {
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
 
         let console_id = self.alloc_object();
-        self.set_prop(console_id, "log", Value::Builtin(b("Host", "print")));
+        for method in ["log", "info", "debug", "warn", "error", "dir"] {
+            self.set_prop(console_id, method, Value::Builtin(b("Host", "print")));
+        }
         self.set_prop(global_id, "console", Value::Object(console_id));
 
         self.set_prop(global_id, "print", Value::Builtin(b("Host", "print")));
