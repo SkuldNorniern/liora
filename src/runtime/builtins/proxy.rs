@@ -99,11 +99,8 @@ pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let callable = is_callable(&target);
     let proxy_object_id = heap.alloc_proxy_object(target, handler);
     if callable {
-        let call = Value::BoundBuiltin(
-            crate::runtime::builtins::resolve("Proxy", "applyCall").expect("Proxy.applyCall builtin"),
-            Box::new(Value::Object(proxy_object_id)),
-            false,
-        );
+        // Called with the proxy and the receiver first (see `apply_call`).
+        let call = Value::Builtin(crate::runtime::builtins::resolve("Proxy", "applyCall").expect("Proxy.applyCall builtin"));
         heap.set_prop(proxy_object_id, "__call__", call);
     }
     Value::Object(proxy_object_id)
@@ -281,15 +278,15 @@ pub fn revoke(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
 
 /// Calling a proxy whose target is a function: the `apply` trap, else the target.
 pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    // Called as `__call__` with the proxy, the receiver, then the call arguments.
     let Some(Value::Object(proxy_id)) = args.first() else {
         return Ok(Value::Undefined);
     };
     let proxy = Value::Object(*proxy_id);
     ensure_live(&proxy, ctx, "apply")?;
     let (proxy_target, proxy_handler) = proxy_parts(&proxy, ctx.heap).unwrap_or((Value::Undefined, Value::Undefined));
-    // A bound `__call__` gets the proxy, then the call arguments.
-    let this_arg = Value::Undefined;
-    let call_args: Vec<Value> = args.iter().skip(1).cloned().collect();
+    let this_arg = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let call_args: Vec<Value> = args.iter().skip(2).cloned().collect();
     if let Value::Object(handler_id) = proxy_handler.clone() {
         let trap = ctx.heap.get_prop(handler_id, "apply");
         if is_callable(&trap) {

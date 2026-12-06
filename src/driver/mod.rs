@@ -892,6 +892,29 @@ function main() {
     }
 
     #[test]
+    fn proxy_apply_traps_receive_the_receiver_on_every_call_path() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var P = new Proxy(function () { return this; }, { apply: function (e, t, n) { return t; } });
+  var o = { m: P };
+  var a = o.m() === o ? 1 : 0;
+  var b = P.call(o) === o ? 10 : 0;
+  var c = Reflect.apply(P, o, []) === o ? 100 : 0;
+  var d = P.apply(o, []) === o ? 1000 : 0;
+  var Q = new Proxy(function (x) { return x + 1; }, { apply: function (e, t, n) { return e.apply(t, n) * 2; } });
+  var f = Q(4) === 10 ? 10000 : 0;
+  var H = new Proxy(String.prototype.trim, { apply: function (e, t, n) { return e.apply(t, n) + '!'; } });
+  var g = H.call(' x ') === 'x!' ? 100000 : 0;
+  return a + b + c + d + f + g;
+}"
+            )
+            .ok(),
+            Some(111111)
+        );
+    }
+
+    #[test]
     fn static_field_initializers_see_the_class_as_this() {
         assert_eq!(
             Driver::run(

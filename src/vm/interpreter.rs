@@ -2559,7 +2559,7 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     Value::Object(obj_id) => {
                         if let Value::Builtin(builtin_id) = heap.get_prop(obj_id, "__call__") {
-                            let native = heap.host_function_binding(obj_id).is_some();
+                            let native = heap.host_function_binding(obj_id).is_some() || heap.is_proxy_object(obj_id);
                             if native { state.stack.push(Value::Object(obj_id)); }
                             let with_receiver = native || heap.builtin_takes_receiver(builtin_id);
                             if with_receiver {
@@ -4258,8 +4258,8 @@ fn apply_invoke_once(
             }
             Value::Object(obj_id) => {
                 if let Value::Builtin(builtin_id) = heap.get_prop(*obj_id, "__call__") {
-                    let native = heap.host_function_binding(*obj_id).is_some();
-                    if native && new_object.is_some() {
+                    let native = heap.host_function_binding(*obj_id).is_some() || heap.is_proxy_object(*obj_id);
+                    if heap.host_function_binding(*obj_id).is_some() && new_object.is_some() {
                         let thrown = create_native_error(heap, "TypeError", "host function is not a constructor".into());
                         return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
                     }
