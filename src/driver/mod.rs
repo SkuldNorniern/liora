@@ -1723,3 +1723,18 @@ mod error_stack_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod wide_rethrow_tests {
+    use super::*;
+
+    #[test]
+    fn rethrow_after_finally_reads_a_slot_past_255() {
+        let mut source = String::from("function main() {\n");
+        for i in 0..300 {
+            source.push_str(&format!("  var v{i} = {i};\n"));
+        }
+        source.push_str("  var caught = 0;\n  try { try { throw 42; } finally { v0 = 1; } } catch (e) { caught = e; }\n  return caught + v299;\n}\n");
+        assert_eq!(Driver::run(&source).ok(), Some(42 + 299));
+    }
+}

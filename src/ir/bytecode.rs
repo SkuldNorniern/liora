@@ -144,6 +144,8 @@ pub enum Opcode {
     NewMethod = 0x44,
     Throw = 0x21,
     Rethrow = 0x22,
+    /// `Rethrow` with a u16 slot, for slots past 255.
+    Rethrow16 = 0x3a,
     /// u16 slot: closures keep the slot's old binding.
     RenewBinding = 0x2d,
     JumpIfFalse = 0x30,

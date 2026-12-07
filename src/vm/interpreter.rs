@@ -2110,9 +2110,16 @@ pub fn interpret_program_with_heap_and_entry(
                 }
                 continue;
             }
-            0x22 => {
-                let slot = read_u8(code, pc) as usize;
-                pc += 1;
+            0x22 | 0x3a => {
+                let slot = if op == 0x3a {
+                    let slot = read_u16(code, pc) as usize;
+                    pc += 2;
+                    slot
+                } else {
+                    let slot = read_u8(code, pc) as usize;
+                    pc += 1;
+                    slot
+                };
                 if state.frames[frame_idx].rethrow_after_finally {
                     state.frames[frame_idx].rethrow_after_finally = false;
                     let thrown_val = state

@@ -284,8 +284,13 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     code.push((*argc).min(255) as u8);
                 }
                 HirOp::Rethrow { slot, .. } => {
-                    code.push(Opcode::Rethrow as u8);
-                    code.push((*slot).min(255) as u8);
+                    if let Ok(slot8) = u8::try_from(*slot) {
+                        code.push(Opcode::Rethrow as u8);
+                        code.push(slot8);
+                    } else {
+                        code.push(Opcode::Rethrow16 as u8);
+                        code.extend_from_slice(&(*slot as u16).to_le_bytes());
+                    }
                 }
                 HirOp::EvalScope { aliases, .. } => {
                     eval_scopes.push((code.len() as u32, aliases.clone()));
@@ -445,6 +450,18 @@ mod tests {
         let text = crate::ir::disassemble_compiled(std::slice::from_ref(&compiled));
         assert!(text.contains("TypedArray.isView"), "{text}");
         assert!(matches!(crate::vm::interpret(&compiled.chunk), Ok(crate::vm::Completion::Return(crate::runtime::Value::Bool(false)))));
+    }
+
+    #[test]
+    fn rethrow_past_slot_255_uses_the_wide_form() {
+        let script = crate::driver::Driver::ast("function main() { return 1; }").unwrap();
+        let mut functions = crate::ir::lower_script(&script).unwrap();
+        let function = functions.iter_mut().find(|f| f.name.as_deref() == Some("main")).unwrap();
+        let span = crate::diagnostics::Span::point(crate::diagnostics::Position::start());
+        function.blocks[0].ops = vec![HirOp::Rethrow { slot: 300, span }];
+        let compiled = hir_to_bytecode(function);
+        assert_eq!(compiled.chunk.code[0], Opcode::Rethrow16 as u8);
+        assert_eq!(&compiled.chunk.code[1..3], &300u16.to_le_bytes());
     }
 
     #[test]
