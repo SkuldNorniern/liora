@@ -704,6 +704,23 @@ fn receiver_note(receiver: &Value) -> String {
     }
 }
 
+/// The "is not a function" message for the call at `pc`: V8 style with the
+/// callee's source text when the compiler named it, else `fallback`.
+fn named_not_callable(chunk: &BytecodeChunk, pc: usize, fallback: &str) -> String {
+    match chunk.callee_names.iter().find(|(at, _)| *at as usize == pc) {
+        Some((_, name)) => format!("{name} is not a function"),
+        None => fallback.to_string(),
+    }
+}
+
+fn not_callable_error(chunk: &BytecodeChunk, pc: usize, callee: &Value, receiver: &Value) -> String {
+    named_not_callable(
+        chunk,
+        pc,
+        &format!("callee is not a function (got {}){}", callee.type_name_for_error(), receiver_note(receiver)),
+    )
+}
+
 /// `arr.length = v` for a value that is not an array length: a RangeError.
 fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Value> {
     if key != "length" {
@@ -2676,7 +2693,7 @@ pub fn interpret_program_with_heap_and_entry(
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
-                                "callee is not a function (got object)".to_string(),
+                                named_not_callable(&chunk, call_pc, "callee is not a function (got object)"),
                             );
                             if let Some(completion) = propagate_call_throw(
                                 program, heap, &mut state, &chunk, call_pc, thrown,
@@ -2690,10 +2707,7 @@ pub fn interpret_program_with_heap_and_entry(
                         let thrown = create_native_error(
                             heap,
                             "TypeError",
-                            format!(
-                                "callee is not a function (got {}){}",
-                                callee.type_name_for_error(), receiver_note(&receiver),
-                            ),
+                            not_callable_error(&chunk, call_pc, &callee, &receiver),
                         );
                         if let Some(completion) = propagate_call_throw(
                             program, heap, &mut state, &chunk, call_pc, thrown,
@@ -3021,7 +3035,7 @@ pub fn interpret_program_with_heap_and_entry(
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
-                                "callee is not a function (got object)".to_string(),
+                                named_not_callable(&chunk, trace_pc, "callee is not a function (got object)"),
                             );
                             if let Some(completion) = propagate_call_throw(
                                 program, heap, &mut state, &chunk, trace_pc, thrown,
@@ -3035,10 +3049,7 @@ pub fn interpret_program_with_heap_and_entry(
                         let thrown = create_native_error(
                             heap,
                             "TypeError",
-                            format!(
-                                "callee is not a function (got {}){}",
-                                callee.type_name_for_error(), receiver_note(&receiver),
-                            ),
+                            not_callable_error(&chunk, trace_pc, &callee, &receiver),
                         );
                         if let Some(completion) = propagate_call_throw(
                             program, heap, &mut state, &chunk, trace_pc, thrown,
@@ -4491,7 +4502,7 @@ fn apply_invoke_once(
                     let thrown = create_native_error(
                         heap,
                         "TypeError",
-                        "callee is not a function (got object)".to_string(),
+                        named_not_callable(&current_chunk, call_pc, "callee is not a function (got object)"),
                     );
                     if let Some(completion) =
                         propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown)?
@@ -4505,10 +4516,7 @@ fn apply_invoke_once(
                 let thrown = create_native_error(
                     heap,
                     "TypeError",
-                    format!(
-                        "callee is not a function (got {}){}",
-                        callee.type_name_for_error(), receiver_note(&this_arg),
-                    ),
+                    not_callable_error(current_chunk, call_pc, &callee, &this_arg),
                 );
                 if let Some(completion) =
                     propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown)?
@@ -4817,6 +4825,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -4875,6 +4884,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -4909,6 +4919,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -4983,6 +4994,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -5031,6 +5043,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -5073,6 +5086,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -5126,6 +5140,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -5154,6 +5169,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,
@@ -5178,6 +5194,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,

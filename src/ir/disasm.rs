@@ -332,6 +332,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,

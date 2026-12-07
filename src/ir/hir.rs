@@ -218,6 +218,12 @@ pub enum HirOp {
         aliases: Vec<(String, String)>,
         span: Span,
     },
+    /// Names the next call instruction by its callee source text, for
+    /// "is not a function" errors. Emits no code.
+    CalleeName {
+        text: String,
+        span: Span,
+    },
     Yield {
         span: Span,
     },
@@ -288,6 +294,7 @@ impl HirOp {
             Self::Rethrow { span, .. } |
             Self::RenewBinding { span, .. } |
             Self::EvalScope { span, .. } |
+            Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |
             Self::YieldDelegate { span, .. } |
             Self::MakeGenerator { span, .. } |

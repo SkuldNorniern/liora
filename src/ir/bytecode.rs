@@ -26,6 +26,8 @@ pub struct BytecodeChunk {
     /// For each direct `eval` call (by pc): the block-scoped bindings
     /// visible there, as (source name, slot name).
     pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
+    /// For each call instruction (by pc): its callee's source text, for errors.
+    pub callee_names: Vec<(u32, String)>,
     /// Strict mode code: failed assignments and deletions throw.
     pub is_strict: bool,
     /// Byte range of the function in its source text, for `toString`.
@@ -189,6 +191,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
             length: 0,

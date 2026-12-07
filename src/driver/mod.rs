@@ -342,7 +342,7 @@ pub(crate) fn uncaught(
             format!("{msg} (at {line}:{column}, near `{near}`)")
         };
     }
-    let diag = if msg.contains("callee is not a function") {
+    let diag = if msg.contains("is not a function") {
         crate::diagnostics::callee_not_function_diagnostic(msg)
     } else {
         Diagnostic::error(
@@ -1562,5 +1562,41 @@ function main() {
         assert!(interp.is_ok(), "interpreter: {:?}", interp);
         assert!(jit.is_ok(), "jit: {:?}", jit);
         assert_eq!(interp.unwrap(), jit.unwrap(), "jit must match interpreter");
+    }
+}
+
+#[cfg(test)]
+mod callee_name_tests {
+    use super::*;
+
+    fn callee_message(source: &str) -> String {
+        match Driver::run(source) {
+            Err(DriverError::Diagnostic { diagnostics, .. }) => diagnostics[0].message.clone(),
+            other => panic!("expected a diagnostic, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn not_a_function_names_the_callee_source_text() {
+        let message = callee_message(
+            "function main() {
+  var o = { a: {} };
+  o.a.b();
+  return 0;
+}",
+        );
+        assert!(message.contains("o.a.b is not a function"), "{message}");
+    }
+
+    #[test]
+    fn not_a_function_names_an_identifier_callee() {
+        let message = callee_message(
+            "function main() {
+  var f = 3;
+  f();
+  return 0;
+}",
+        );
+        assert!(message.contains("f is not a function"), "{message}");
     }
 }

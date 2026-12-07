@@ -6652,6 +6652,52 @@ fn compile_identifier_delete_with(id: &IdentifierExpr, span: Span, ctx: &mut Low
 /// Lowers an expression. An optional chain (`a?.b.c()`) gets one end block:
 /// a link that finds `null` or `undefined` jumps there with `undefined`, so
 /// the rest of the chain is skipped, not evaluated on `undefined`.
+/// The callee as V8 would name it in "is not a function": `a.b.c`, `this.x`,
+/// and `(intermediate value)` for anything that is not a name chain.
+fn callee_text(expr: &Expression) -> String {
+    const MAX: usize = 40;
+    fn render(expr: &Expression) -> String {
+        match expr {
+            Expression::Identifier(id) => id.name.clone(),
+            Expression::This(_) => "this".to_string(),
+            Expression::Super(_) => "super".to_string(),
+            Expression::Member(m) => {
+                let object = render(&m.object);
+                match &m.property {
+                    MemberProperty::Identifier(name) => format!("{object}.{name}"),
+                    MemberProperty::Expression(_) => format!("{object}[...]"),
+                }
+            }
+            _ => "(intermediate value)".to_string(),
+        }
+    }
+    let text = render(expr);
+    if text.chars().count() > MAX {
+        let head: String = text.chars().take(MAX - 3).collect();
+        format!("{head}...")
+    } else {
+        text
+    }
+}
+
+/// Puts a `CalleeName` marker before the outermost call op the expression
+/// emitted into `block` (from op index `start` on), so the call's pc is named.
+fn name_last_call(ctx: &mut LowerCtx<'_>, block: usize, start: usize, span: Span, text: String) {
+    if ctx.current_block != block {
+        return;
+    }
+    let ops = &mut ctx.blocks[block].ops;
+    let found = ops[start..].iter().rposition(|op| {
+        matches!(
+            op,
+            HirOp::Call { .. } | HirOp::CallMethod { .. } | HirOp::New { .. } | HirOp::NewMethod { .. } | HirOp::CallBuiltin { .. }
+        )
+    });
+    if let Some(offset) = found {
+        ops.insert(start + offset, HirOp::CalleeName { text, span });
+    }
+}
+
 fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let spine = ctx.chain_spine.take();
     let inherited = match (spine, chain_node_id(expr)) {
@@ -6665,7 +6711,14 @@ fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), L
         None => None,
     };
     ctx.chain_end_now = end;
+    let call_mark = match expr {
+        Expression::Call(e) => Some((ctx.current_block, ctx.blocks[ctx.current_block].ops.len(), e.span, callee_text(&e.callee))),
+        _ => None,
+    };
     compile_expression_inner(expr, ctx)?;
+    if let Some((block, start, span, text)) = call_mark {
+        name_last_call(ctx, block, start, span, text);
+    }
     ctx.chain_end_now = None;
     if owned {
         let end = end.unwrap_or_default();
