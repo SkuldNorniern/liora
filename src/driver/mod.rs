@@ -1668,3 +1668,58 @@ mod with_accessor_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod error_stack_tests {
+    use super::*;
+
+    #[test]
+    fn constructed_errors_carry_a_stack_naming_their_call_site() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function make() { return new TypeError('bad'); }
+  var e = make();
+  var ok = typeof e.stack === 'string' && e.stack.indexOf('TypeError: bad') === 0 && e.stack.indexOf('    at make') > 0;
+  return ok ? 1 : 0;
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn subclass_and_reflect_construct_errors_have_stacks() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class MyErr extends Error { constructor(m) { super(m); this.name = 'MyErr'; } }
+  var a = new MyErr('boom');
+  var b = Reflect.construct(RangeError, ['r']);
+  var ok = a.stack.indexOf('Error: boom') === 0 && a.stack.indexOf('    at ') > 0 && b.stack.indexOf('RangeError: r') === 0;
+  return ok ? 1 : 0;
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn capture_stack_trace_gives_an_object_a_stack() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var target = { name: 'Custom', message: 'm' };
+  function where() { Error.captureStackTrace(target); }
+  where();
+  var ok = target.stack.indexOf('Custom: m') === 0 && target.stack.indexOf('    at where') > 0;
+  return ok ? 1 : 0;
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+}

@@ -543,6 +543,8 @@ impl Heap {
 
         let err_id = self.alloc_object();
         self.set_prop(err_id, "isError", Value::Builtin(b("Error", "isError")));
+        self.set_prop(err_id, "captureStackTrace", Value::Builtin(b("Error", "captureStackTrace")));
+        self.set_prop(err_id, "stackTraceLimit", Value::Int(10));
         self.set_prop(err_id, "__call__", Value::Builtin(b("Type", "Error")));
         self.set_prop(global_id, "Error", Value::Object(err_id));
 

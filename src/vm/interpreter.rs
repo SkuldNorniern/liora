@@ -2310,6 +2310,7 @@ pub fn interpret_program_with_heap_and_entry(
                     let this_arg = state.stack.pop().ok_or_else(underflow)?;
                     Ok(BuiltinResult::Invoke { callee, this_arg, args, new_object: None })
                 } else {
+                    note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx)
                 };
@@ -2395,6 +2396,7 @@ pub fn interpret_program_with_heap_and_entry(
                         for a in &args {
                             state.stack.push(a.clone());
                         }
+                        note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                         let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         let call_argc = argc + usize::from(with_receiver);
                         match execute_builtin(builtin_id, call_argc, &mut state.stack, &mut ctx) {
@@ -2642,6 +2644,7 @@ pub fn interpret_program_with_heap_and_entry(
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
+                            note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             match execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx)
                             {
@@ -2829,6 +2832,7 @@ pub fn interpret_program_with_heap_and_entry(
                         for a in &args {
                             state.stack.push(a.clone());
                         }
+                        note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                         let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
@@ -2983,6 +2987,7 @@ pub fn interpret_program_with_heap_and_entry(
                             for a in &args {
                                 state.stack.push(a.clone());
                             }
+                            note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)
                             {
@@ -4465,6 +4470,7 @@ fn apply_invoke_once(
                     for a in &args {
                         state.stack.push(a.clone());
                     }
+                    note_error_frames(heap, builtin_id, program, state, current_chunk, call_pc);
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     match execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx) {
                         Ok(BuiltinResult::Push(v)) => {
@@ -5605,4 +5611,19 @@ fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> ExecutionP
         .map(|text| crate::diagnostics::span::text_from_column(text, column, 80))
         .unwrap_or_default();
     ExecutionPoint { line, column, depth, function_head, snippet }
+}
+
+/// Records the frames an error builtin about to run will put in its `stack`.
+fn note_error_frames(
+    heap: &mut Heap,
+    builtin_id: u16,
+    program: &Program,
+    state: &RunState<'_>,
+    chunk: &BytecodeChunk,
+    pc: usize,
+) {
+    if builtins::is_error_builtin(builtin_id) {
+        let frames = stack_trace_lines(heap, program, state, chunk, pc);
+        heap.pending_error_frames = Some(frames);
+    }
 }

@@ -10,11 +10,42 @@ fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
     };
     let obj_id = heap.alloc_object_with_prototype(prototype);
     heap.record_error_object(obj_id);
-    heap.set_prop(obj_id, "message", Value::String(msg));
+    heap.set_prop(obj_id, "message", Value::String(msg.clone()));
     heap.set_prop(obj_id, "name", Value::String(constructor_name.to_string()));
     let constructor = heap.get_global(constructor_name);
     heap.set_prop(obj_id, "constructor", constructor);
+    let frames = heap.pending_error_frames.take().unwrap_or_default();
+    let stack = stack_text(&error_header(constructor_name, &msg), &frames);
+    heap.set_prop(obj_id, "stack", Value::String(stack));
     Value::Object(obj_id)
+}
+
+/// `Name: message` as a stack's first line (just the name when there is no message).
+fn error_header(name: &str, message: &str) -> String {
+    if message.is_empty() { name.to_string() } else { format!("{name}: {message}") }
+}
+
+fn stack_text(header: &str, frames: &[String]) -> String {
+    if frames.is_empty() { header.to_string() } else { format!("{header}\n{}", frames.join("\n")) }
+}
+
+/// `Error.captureStackTrace(target)`: gives `target` a `stack` naming the call site.
+pub fn capture_stack_trace(args: &[Value], heap: &mut Heap) -> Value {
+    let frames = heap.pending_error_frames.take().unwrap_or_default();
+    if let Some(Value::Object(id)) = args.first() {
+        let id = *id;
+        let name = match heap.get_prop(id, "name") {
+            Value::String(name) => name,
+            _ => "Error".to_string(),
+        };
+        let message = match heap.get_prop(id, "message") {
+            Value::String(message) => message,
+            _ => String::new(),
+        };
+        let stack = stack_text(&error_header(&name, &message), &frames);
+        heap.set_prop(id, "stack", Value::String(stack));
+    }
+    Value::Undefined
 }
 
 fn is_likely_this_arg(v: &Value) -> bool {

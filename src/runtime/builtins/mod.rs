@@ -778,6 +778,11 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Normal(error::error),
     },
     BuiltinDef {
+        category: "Error",
+        name: "captureStackTrace",
+        entry: BuiltinEntry::Normal(error::capture_stack_trace),
+    },
+    BuiltinDef {
         category: "Type",
         name: "Number",
         entry: BuiltinEntry::Normal(number::number),
@@ -2804,4 +2809,26 @@ mod tests {
         ));
         assert!(!strict_eq(&Value::BigInt("1".to_string()), &Value::Int(1)));
     }
+}
+
+/// Whether builtin `id` creates an error object (or captures one's stack), so
+/// the interpreter records the call site's frames before running it.
+pub fn is_error_builtin(id: u16) -> bool {
+    static IDS: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| {
+        [
+            ("Type", "Error"),
+            ("Error", "ReferenceError"),
+            ("Error", "TypeError"),
+            ("Error", "RangeError"),
+            ("Error", "SyntaxError"),
+            ("Error", "URIError"),
+            ("Error", "EvalError"),
+            ("Error", "captureStackTrace"),
+        ]
+        .iter()
+        .filter_map(|(category, name)| resolve(category, name))
+        .collect()
+    })
+    .contains(&id)
 }
