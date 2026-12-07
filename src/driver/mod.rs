@@ -1600,3 +1600,26 @@ mod callee_name_tests {
         assert!(message.contains("f is not a function"), "{message}");
     }
 }
+
+#[cfg(test)]
+mod bound_construct_tests {
+    use super::*;
+
+    #[test]
+    fn new_on_a_bound_function_inherits_the_target_prototype() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function G(a) { this.a = a; }
+  G.prototype.hello = function () { return this.a + 1; };
+  var X = [4];
+  var inst = new (Function.prototype.bind.apply(G, [null].concat(X)))();
+  var other = new (G.bind(null, 9))();
+  return inst.hello() * 100 + other.hello() + (inst instanceof G ? 1000 : 0);
+}"
+            )
+            .ok(),
+            Some(5 * 100 + 10 + 1000)
+        );
+    }
+}

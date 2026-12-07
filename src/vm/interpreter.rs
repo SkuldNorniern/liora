@@ -2800,6 +2800,23 @@ pub fn interpret_program_with_heap_and_entry(
                         Value::Object(prototype_id) => heap.alloc_object_with_prototype(Some(prototype_id)),
                         _ => heap.alloc_object(),
                     },
+                    // `new` on a bound function builds the object its target
+                    // would: it inherits from the target's `prototype`.
+                    Value::BoundFunction(target, _, _) => match target.as_ref() {
+                        Value::Function(func_idx) => {
+                            let prototype_id = heap.ensure_function_prototype(*func_idx);
+                            heap.alloc_object_with_prototype(Some(prototype_id))
+                        }
+                        Value::DynamicFunction(dyn_idx) => {
+                            let prototype_id = heap.ensure_dynamic_function_prototype(*dyn_idx);
+                            heap.alloc_object_with_prototype(Some(prototype_id))
+                        }
+                        Value::Object(ctor) => match heap.get_prop(*ctor, "prototype") {
+                            Value::Object(prototype_id) => heap.alloc_object_with_prototype(Some(prototype_id)),
+                            _ => heap.alloc_object(),
+                        },
+                        _ => heap.alloc_object(),
+                    },
                     _ => heap.alloc_object(),
                 };
                 let receiver = Value::Object(obj_id);
