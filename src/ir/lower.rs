@@ -764,6 +764,7 @@ fn compile_init_block(
         chain_spine: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
+        publishes_classes: true,
         next_slot: 0,
         return_span: span,
         func_index,
@@ -1084,6 +1085,9 @@ struct LowerCtx<'a> {
     /// The chain end for the member or call compiled next.
     chain_end_now: Option<HirBlockId>,
     with_object_slots: Vec<u32>,
+    /// Compiling the script's top-level code: its class declarations also
+    /// publish to globalThis. Function bodies keep their classes local.
+    publishes_classes: bool,
     next_slot: u32,
     return_span: Span,
     func_index: &'a HashMap<String, u32>,
@@ -2375,6 +2379,7 @@ fn compile_function(
         chain_spine: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
+        publishes_classes: false,
         next_slot: 0,
         return_span: span,
         func_index,
@@ -3225,23 +3230,28 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 },
             );
 
-            // Also publish to globalThis so other functions can access the class by name.
-            // SetProp needs [value, obj] with obj (globalThis) on top.
-            op(
-                ctx,
-                HirOp::LoadConst {
-                    value: HirConst::Global("globalThis".to_string()),
-                    span: c.span,
-                },
-            );
-            op(
-                ctx,
-                HirOp::SetProp {
-                    key: c.name.clone(),
-                    span: c.span,
-                },
-            );
-            op(ctx, HirOp::Pop { span: c.span });
+            // A top-level class is also published to globalThis so other scripts
+            // can reach it by name. A class inside a function stays local to it.
+            if ctx.publishes_classes {
+                // SetProp needs [value, obj] with obj (globalThis) on top.
+                op(
+                    ctx,
+                    HirOp::LoadConst {
+                        value: HirConst::Global("globalThis".to_string()),
+                        span: c.span,
+                    },
+                );
+                op(
+                    ctx,
+                    HirOp::SetProp {
+                        key: c.name.clone(),
+                        span: c.span,
+                    },
+                );
+                op(ctx, HirOp::Pop { span: c.span });
+            } else {
+                op(ctx, HirOp::Pop { span: c.span });
+            }
             return Ok(false);
         }
         Statement::For(f) => {
@@ -4734,6 +4744,7 @@ fn compile_function_expr_to_hir(
         chain_spine: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
+        publishes_classes: false,
         next_slot: 0,
         return_span: span,
         func_index,

@@ -1738,3 +1738,22 @@ mod wide_rethrow_tests {
         assert_eq!(Driver::run(&source).ok(), Some(42 + 299));
     }
 }
+
+#[cfg(test)]
+mod class_scope_tests {
+    use super::*;
+
+    #[test]
+    fn a_class_declared_in_a_function_does_not_leak_to_global() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  (function () { class leakedClass {} })();
+  return typeof leakedClass === 'undefined' ? 1 : 0;
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+}
