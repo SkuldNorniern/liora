@@ -573,6 +573,11 @@ impl Parser {
         Ok(Script { id, span, body })
     }
 
+    /// The source text this parser reads; its functions' spans index it.
+    pub fn source_text(&self) -> std::rc::Rc<str> {
+        std::rc::Rc::clone(&self.source)
+    }
+
     /// Parses an ES module: strict code where `await` is reserved and
     /// top-level `await` is allowed, with import and export declarations.
     pub fn parse_module(&mut self) -> Result<Module, ParseError> {

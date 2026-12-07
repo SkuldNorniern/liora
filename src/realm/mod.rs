@@ -373,9 +373,15 @@ impl Realm {
         let mut functions = Vec::new();
         let mut plan = Vec::new();
         for module in &order {
-            let parsed = crate::frontend::Parser::new(&module.source)
+            let mut parser = crate::frontend::Parser::new(&module.source);
+            let parsed = parser
                 .parse_module()
                 .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
+            // The module's functions carry this text: frames in it name the URL.
+            let text = parser.source_text();
+            let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
+            self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
+            self.script_names.push((text, module.url.clone()));
             check_module_early_errors(&parsed, &module.source)?;
             let requests = module::requests(&parsed);
             let (function, is_async) = module::wrap(parsed).map_err(module_error)?;
@@ -1674,6 +1680,19 @@ mod tests {
         assert!(stack.starts_with("TypeError: boom"), "{stack}");
         assert!(stack.contains("at inner (page.js:1:"), "{stack}");
         assert!(stack.contains("at outer (page.js:2:"), "{stack}");
+    }
+
+    #[test]
+    fn module_frames_name_the_module_url() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        let url = "https://example.test/mod.js";
+        let source = "var a = 1;\nexport function f() {\n  return a;\n}\nfunction g() {\n  var q = {};\n  q.h.i();\n}\nexport function run() { g(); }\nrun();\n";
+        let _ = realm.run_modules(&host, url, &[ModuleSource { url: url.to_string(), source: source.to_string(), resolved: Default::default() }]);
+        let stack = realm.last_exception_stack().expect("a stack");
+        assert!(stack.contains("at g (https://example.test/mod.js:7:3)"), "{stack}");
+        assert!(stack.contains("at run (https://example.test/mod.js:9:25)"), "{stack}");
     }
 
     #[test]
