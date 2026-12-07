@@ -1248,6 +1248,22 @@ function main() {
     }
 
     #[test]
+    fn slice_reads_array_like_receivers() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var n = Array.prototype.slice.apply(1, [1, 2]).length;
+  var o = { length: 3, 0: 'a', 1: 'b', 2: 'c' };
+  var s = Array.prototype.slice.call(o, 1);
+  return n * 100 + s.length * 10 + (s[0] === 'b' ? 1 : 0);
+}"
+            )
+            .ok(),
+            Some(21)
+        );
+    }
+
+    #[test]
     fn user_keys_with_double_underscore_prefix_are_listed_and_copied() {
         assert_eq!(
             Driver::run(

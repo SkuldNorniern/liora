@@ -370,7 +370,30 @@ pub fn slice(args: &[Value], heap: &mut Heap) -> Value {
         }
         Value::Array(new_id)
     } else {
-        Value::Undefined
+        // A generic receiver: an array-like object contributes its indexed
+        // properties; other primitives have no elements.
+        let elements: Vec<Value> = match receiver {
+            Value::Object(id) => {
+                let len = to_number(&heap.get_prop(*id, "length"));
+                let len = if len.is_nan() { 0 } else { len.trunc().max(0.0) as usize };
+                (0..len).map(|i| heap.get_prop(*id, &i.to_string())).collect()
+            }
+            _ => Vec::new(),
+        };
+        let len = elements.len() as f64;
+        let relative = |v: &Value, default: f64| -> usize {
+            let n = to_number(v);
+            let n = if n.is_nan() { 0.0 } else { n.trunc() };
+            let n = if matches!(v, Value::Undefined) { default } else { n };
+            (if n < 0.0 { (len + n).max(0.0) } else { n.min(len) }) as usize
+        };
+        let start = start_val.map(|v| relative(v, 0.0)).unwrap_or(0);
+        let end = end_val.map(|v| relative(v, len)).unwrap_or(len as usize).max(start);
+        let new_id = heap.alloc_array();
+        for v in &elements[start..end] {
+            heap.array_push(new_id, v.clone());
+        }
+        Value::Array(new_id)
     }
 }
 
