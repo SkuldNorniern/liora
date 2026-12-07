@@ -1623,3 +1623,26 @@ mod bound_construct_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod with_accessor_tests {
+    use super::*;
+
+    #[test]
+    fn with_reads_a_getter_on_the_object_through_its_accessor() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var x = 11;
+  var m = {};
+  Object.defineProperty(m, 'A', { enumerable: true, get: function () { return x; } });
+  var seen = 0;
+  with (m) { seen = A; }
+  return seen;
+}"
+            )
+            .ok(),
+            Some(11)
+        );
+    }
+}

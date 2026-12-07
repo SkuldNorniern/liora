@@ -146,6 +146,18 @@ pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
             });
         }
     }
+    // An accessor on the object or its prototype chain runs its getter with
+    // the receiver as `this`; a plain slot read would miss it.
+    if let Value::Object(id) = &target
+        && let Some(getter) = ctx.heap.accessor_getter(*id, &key).filter(|g| !matches!(g, Value::Undefined))
+    {
+        return Err(BuiltinError::Invoke {
+            callee: getter,
+            this_arg: receiver,
+            args: Vec::new(),
+            new_object: None,
+        });
+    }
     Ok(ordinary_get(&target, &key, ctx.heap))
 }
 
