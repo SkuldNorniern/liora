@@ -1599,6 +1599,28 @@ mod callee_name_tests {
         );
         assert!(message.contains("f is not a function"), "{message}");
     }
+
+    #[test]
+    fn not_a_function_names_optional_and_conditional_callees() {
+        let message = callee_message(
+            "function main() {
+  var o = { k: 1 };
+  var f = 3;
+  var c = true;
+  (c ? f : 0)();
+  return 0;
+}",
+        );
+        assert!(message.contains("(intermediate value) is not a function"), "{message}");
+        let message = callee_message(
+            "function main() {
+  var o = {};
+  o?.k();
+  return 0;
+}",
+        );
+        assert!(message.contains("o.k is not a function"), "{message}");
+    }
 }
 
 #[cfg(test)]

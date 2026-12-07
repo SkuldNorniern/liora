@@ -6683,18 +6683,22 @@ fn callee_text(expr: &Expression) -> String {
 /// Puts a `CalleeName` marker before the outermost call op the expression
 /// emitted into `block` (from op index `start` on), so the call's pc is named.
 fn name_last_call(ctx: &mut LowerCtx<'_>, block: usize, start: usize, span: Span, text: String) {
-    if ctx.current_block != block {
-        return;
+    // The outermost call may sit in a block the expression opened (an
+    // optional chain's end, a conditional's join): search from `block` on.
+    let mut found: Option<(usize, usize)> = None;
+    for index in block..ctx.blocks.len() {
+        let from = if index == block { start } else { 0 };
+        for (at, op) in ctx.blocks[index].ops.iter().enumerate().skip(from) {
+            if matches!(
+                op,
+                HirOp::Call { .. } | HirOp::CallMethod { .. } | HirOp::New { .. } | HirOp::NewMethod { .. }
+            ) {
+                found = Some((index, at));
+            }
+        }
     }
-    let ops = &mut ctx.blocks[block].ops;
-    let found = ops[start..].iter().rposition(|op| {
-        matches!(
-            op,
-            HirOp::Call { .. } | HirOp::CallMethod { .. } | HirOp::New { .. } | HirOp::NewMethod { .. } | HirOp::CallBuiltin { .. }
-        )
-    });
-    if let Some(offset) = found {
-        ops.insert(start + offset, HirOp::CalleeName { text, span });
+    if let Some((index, at)) = found {
+        ctx.blocks[index].ops.insert(at, HirOp::CalleeName { text, span });
     }
 }
 
