@@ -51,10 +51,12 @@ impl Default for Realm {
 
 impl Realm {
     pub fn new() -> Self {
+        let mut heap = Heap::new();
+        heap.max_bytes = Some(Self::heap_limit_bytes());
         Self {
             script_names: Vec::new(),
             pending_script_name: None,
-            heap: Heap::new(),
+            heap,
             instruction_limit: None,
             program: Program {
                 chunks: std::rc::Rc::new(crate::vm::ChunkTable::default()),
@@ -72,10 +74,18 @@ impl Realm {
     /// Budget for each script's bytecode execution, including nested eval.
     /// Parsing and native builtin work are outside this instruction count.
     /// `None` preserves unrestricted execution for standalone embedders.
-    /// Most values (objects, arrays, maps, sets) scripts may allocate in
-    /// this realm; past it they stop with an out-of-memory error.
+    /// Approximate bytes scripts may allocate in this realm; see
+    /// [`Realm::heap_limit_bytes`].
     pub fn set_heap_limit(&mut self, limit: Option<usize>) {
-        self.heap.max_values = limit;
+        self.heap.max_bytes = limit;
+    }
+
+    /// Approximate bytes this realm may allocate. Past it one out-of-memory
+    /// RangeError is thrown (catchable); 10% further the run is terminated.
+    /// Default: `LIORA_HEAP_LIMIT_MB` megabytes, else 2048.
+    pub fn heap_limit_bytes() -> usize {
+        let mb = std::env::var("LIORA_HEAP_LIMIT_MB").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(2048);
+        mb << 20
     }
 
     pub fn set_instruction_limit(&mut self, limit: Option<u64>) {
@@ -112,7 +122,7 @@ impl Realm {
     /// as the test262 runner needs them.
     pub fn enable_test262(&mut self) {
         self.heap.init_test262_globals();
-        self.heap.max_values = Some(crate::vm::interpreter::TEST262_MAX_VALUES);
+        self.heap.max_bytes = Some(crate::vm::interpreter::TEST262_MAX_BYTES);
     }
 
     pub fn set_global(&mut self, name: &str, value: Value) {
@@ -1889,4 +1899,48 @@ fn js_string_literal(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod heap_limit_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Lines(Rc<RefCell<Vec<String>>>);
+
+    impl HostHooks for Lines {
+        fn print(&self, args: &[&str]) {
+            self.0.borrow_mut().push(args.join(" "));
+        }
+    }
+
+    #[test]
+    fn passing_the_heap_limit_throws_a_catchable_range_error() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Lines(lines.clone());
+        let mut realm = Realm::new();
+        realm.set_heap_limit(Some(1 << 20));
+        realm
+            .run_script(
+                &host,
+                "var caught = 0; try { var a = []; for (var i = 0; ; i++) a.push({ x: i, s: 'padding' + i }); } catch (e) { caught = e.name === 'RangeError' ? 1 : 0; } console.log(caught);",
+            )
+            .expect("the RangeError is caught, so the script finishes");
+        assert_eq!(lines.take(), ["1"]);
+    }
+
+    #[test]
+    fn allocating_on_past_the_limit_stops_the_run_without_aborting_the_process() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Lines(lines.clone());
+        let mut realm = Realm::new();
+        realm.set_heap_limit(Some(1 << 20));
+        let result = realm.run_script(
+            &host,
+            "while (true) { try { var b = []; for (var j = 0; ; j++) b.push({ x: j, s: 'padding' + j }); } catch (e) {} }",
+        );
+        let error = result.expect_err("the run is terminated past the slack");
+        assert!(error.to_string().contains("heap limit exceeded"), "{error}");
+    }
 }

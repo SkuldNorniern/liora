@@ -594,7 +594,7 @@ const CHECK_INTERVAL_MASK: u32 = CHECK_INTERVAL - 1;
 /// Nested calls a script may make before `RangeError`.
 const MAX_CALL_DEPTH: usize = 10_000;
 /// Heap values one test262 test may allocate.
-pub(crate) const TEST262_MAX_VALUES: usize = 1_000_000;
+pub(crate) const TEST262_MAX_BYTES: usize = 768 << 20;
 
 pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
     let program = Program {
@@ -964,7 +964,7 @@ fn interpret_program_with_trace_and_limit(
     if test262_mode {
         heap.init_test262_globals();
         // A runaway test fails instead of exhausting the machine.
-        heap.max_values = Some(TEST262_MAX_VALUES);
+        heap.max_bytes = Some(TEST262_MAX_BYTES);
     }
     if compat_mode {
         heap.init_compat_globals();
@@ -1327,8 +1327,20 @@ pub fn interpret_program_with_heap_and_entry(
                 });
                 return Err(VmError::Cancelled);
             }
-            if heap.over_limit() {
+            if heap.over_hard_limit() {
+                // Past the limit and its slack: stop the run, not catchable.
                 return Err(VmError::OutOfMemory);
+            }
+            if heap.take_oom_signal() {
+                // Past the limit: one catchable RangeError for the script.
+                let thrown = create_native_error(heap, "RangeError", "out of memory".to_string());
+                let active = resolve_active_chunk(program, &state, chunk_index, is_dynamic)?;
+                if let Some(completion) =
+                    propagate_call_throw(program, heap, &mut state, active.as_chunk(), pc.saturating_sub(1), thrown)?
+                {
+                    return Ok(completion);
+                }
+                continue;
             }
             if enable_infinite_loop_detection {
                 let h = hash_execution_state(

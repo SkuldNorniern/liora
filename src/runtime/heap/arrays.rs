@@ -110,6 +110,7 @@ impl HoleSet {
 
 impl Heap {
     pub fn alloc_array(&mut self) -> usize {
+        self.charge(Self::OBJECT_BYTES);
         let array_id = self.arrays.len();
         self.arrays.push(Vec::new());
         self.array_props.push(crate::runtime::heap::property_map::PropertyMap::new());
@@ -219,6 +220,7 @@ impl Heap {
     }
 
     pub fn array_push(&mut self, array_id: usize, value: Value) {
+        self.charge(Self::ELEMENT_BYTES + Self::value_bytes(&value));
         if let Some(elements) = self.arrays.get_mut(array_id) {
             if elements.is_empty() {
                 elements.reserve(4096);
@@ -228,6 +230,9 @@ impl Heap {
     }
 
     pub fn array_push_values(&mut self, array_id: usize, values: &[Value]) -> i32 {
+        for value in values {
+            self.charge(Self::ELEMENT_BYTES + Self::value_bytes(value));
+        }
         if let Some(elements) = self.arrays.get_mut(array_id) {
             elements.extend(values.iter().cloned());
             elements.len() as i32

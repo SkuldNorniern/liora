@@ -57,6 +57,7 @@ impl Heap {
     /// Makes `key` on `object_id` an accessor property. A `None` half keeps
     /// what was defined before, so a getter and a setter can come separately.
     pub fn define_js_accessor(&mut self, object_id: usize, key: &str, get: Option<Value>, set: Option<Value>) {
+        self.charge(Self::ACCESSOR_BYTES + Self::PROP_BYTES + key.len());
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
         }
@@ -366,6 +367,8 @@ impl Heap {
             self.typed_set_value(view, index, &value);
             return;
         }
+        let is_new = self.objects.get(object_id).is_some_and(|object| !object.props.contains_key(key));
+        self.charge(if is_new { Self::PROP_BYTES + key.len() } else { 0 } + Self::value_bytes(&value));
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert(key.to_string(), value);
         }

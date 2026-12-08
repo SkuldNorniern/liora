@@ -42,8 +42,12 @@ pub struct HostAccessor {
 pub struct Heap {
     /// Shared by nested interpreter entries (eval and Function constructors).
     pub(crate) remaining_steps: Option<u64>,
-    /// Most values (objects, arrays, maps, sets) the heap may hold.
-    pub(crate) max_values: Option<usize>,
+    /// Approximate bytes the heap may hold (see `Heap::over_limit`); `None` is unlimited.
+    pub(crate) max_bytes: Option<usize>,
+    /// Approximate bytes allocated so far (objects, properties, elements, string data).
+    pub(crate) mem_bytes: usize,
+    /// Whether the out-of-memory RangeError was already thrown in this heap.
+    pub(crate) oom_signalled: bool,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
@@ -150,7 +154,9 @@ impl Default for Heap {
     fn default() -> Self {
         let mut heap = Self {
             remaining_steps: None,
-            max_values: None,
+            max_bytes: None,
+            mem_bytes: 0,
+            oom_signalled: false,
             interrupt: None,
             objects: Vec::new(),
             host_functions: HashMap::new(),

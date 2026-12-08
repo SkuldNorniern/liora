@@ -39,15 +39,51 @@ impl Heap {
         self.global_object_id
     }
 
-    /// Values allocated so far: objects, arrays, maps and sets.
-    pub fn allocated_values(&self) -> usize {
-        self.objects.len() + self.arrays.len() + self.maps.len() + self.sets.len()
+    /// Bytes charged for one object, array, accessor, property and element.
+    pub(crate) const OBJECT_BYTES: usize = 96;
+    pub(crate) const PROP_BYTES: usize = 48;
+    pub(crate) const ELEMENT_BYTES: usize = 16;
+    pub(crate) const ACCESSOR_BYTES: usize = 96;
+
+    /// Adds `bytes` to the approximate allocation count.
+    #[inline]
+    pub(crate) fn charge(&mut self, bytes: usize) {
+        self.mem_bytes = self.mem_bytes.saturating_add(bytes);
     }
 
-    /// Whether the heap passed its limit.
+    /// The string data a value holds, counted against the limit.
+    #[inline]
+    pub(crate) fn value_bytes(value: &Value) -> usize {
+        match value {
+            Value::String(text) => text.len(),
+            _ => 0,
+        }
+    }
+
+    /// Approximate bytes allocated so far.
+    pub fn allocated_bytes(&self) -> usize {
+        self.mem_bytes
+    }
+
+    /// Whether the heap passed its limit (scripts get one catchable RangeError).
     #[inline]
     pub fn over_limit(&self) -> bool {
-        self.max_values.is_some_and(|max| self.allocated_values() > max)
+        self.max_bytes.is_some_and(|max| self.mem_bytes > max)
+    }
+
+    /// Whether the heap passed its limit by 10%: the run is then terminated.
+    #[inline]
+    pub fn over_hard_limit(&self) -> bool {
+        self.max_bytes.is_some_and(|max| self.mem_bytes > max + max / 10)
+    }
+
+    /// True once, the first time the limit is passed.
+    pub(crate) fn take_oom_signal(&mut self) -> bool {
+        if self.over_limit() && !self.oom_signalled {
+            self.oom_signalled = true;
+            return true;
+        }
+        false
     }
 
     /// An ordinary object, inheriting `Object.prototype` (once it exists).
@@ -147,6 +183,7 @@ impl Heap {
     }
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
+        self.charge(Self::OBJECT_BYTES);
         let id = self.objects.len();
         self.objects.push(super::HeapObject {
             props: super::property_map::PropertyMap::new(),
