@@ -5691,13 +5691,22 @@ fn heap_stats_tick(program: &Program, heap: &Heap, state: &RunState<'_>) {
             .frames
             .iter()
             .rev()
-            .take(4)
+            .take(16)
             .map(|f| match program.chunks.get(f.chunk_index) {
                 Some(chunk) => {
                     let name = chunk_function_name(chunk).unwrap_or_else(|| "?".to_string());
                     let start = chunk.source_span.as_ref().map(|s| s.start).unwrap_or(u32::MAX);
                     let op = chunk.code.get(f.pc).copied().map(crate::ir::disasm::opcode_name).unwrap_or("?");
-                    format!("{name}@{start}:{}:{op}", f.pc)
+                    let text: String = chunk
+                        .source_span
+                        .as_ref()
+                        .and_then(|s| s.function_text())
+                        .unwrap_or("")
+                        .chars()
+                        .take(60)
+                        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+                        .collect();
+                    format!("{name}@{start}:{}:{op} <{text}>", f.pc)
                 }
                 None => format!("#{}", f.chunk_index),
             })
