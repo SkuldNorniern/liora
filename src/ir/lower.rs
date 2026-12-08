@@ -167,7 +167,7 @@ impl CollectedFn<'_> {
                 body: std::rc::Rc::new(arrow_body_to_block(&af.body, af.span)),
                 is_generator: false,
                 is_async: af.is_async,
-                inferred_name: false,
+                inferred_name: true,
                 is_arrow: true,
                 contains_arrow: false,
             }),
@@ -4917,7 +4917,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         body: std::rc::Rc::new(body_stmt),
         is_generator: false,
         is_async: af.is_async,
-        inferred_name: false,
+        inferred_name: true,
         is_arrow: true,
         contains_arrow: false,
     };

@@ -1757,3 +1757,25 @@ mod class_scope_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod arrow_name_binding_tests {
+    use super::*;
+
+    #[test]
+    fn an_arrow_named_by_its_property_sees_the_outer_binding() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var A = 42;
+  var o = { A: () => A };
+  const g = 5;
+  const h = { g: () => g };
+  return (o.A() === 42 && h.g() === 5) ? 1 : 0;
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+}
