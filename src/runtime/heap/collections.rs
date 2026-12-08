@@ -77,7 +77,7 @@ impl CollectionKey {
 #[derive(Debug, Default)]
 pub struct Table {
     entries: Vec<Option<(Value, Value)>>,
-    index: HashMap<CollectionKey, usize>,
+    pub(super) index: HashMap<CollectionKey, usize>,
     /// Set for `WeakMap` / `WeakSet`.
     pub weak: bool,
 }

@@ -297,3 +297,47 @@ mod tests {
         assert!(heap.builtin_prop_deleted(builtin_id, "length"));
     }
 }
+
+impl Heap {
+    /// One line of allocation counts, for `LIORA_HEAP_STATS` debugging.
+    pub fn stats_line(&self) -> String {
+        let props: usize = self.objects.iter().map(|o| o.props.len()).sum();
+        let array_elems: usize = self.arrays.iter().map(|a| a.len()).sum();
+        let array_props: usize = self.array_props.iter().map(|p| p.len()).sum();
+        let map_entries: usize = self.maps.iter().map(|t| t.index.len()).sum();
+        let set_entries: usize = self.sets.iter().map(|t| t.index.len()).sum();
+        let buffer_bytes: usize = self.array_buffers.values().map(|b| b.len()).sum();
+        format!(
+            "objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
+            self.objects.len(),
+            props,
+            self.arrays.len(),
+            array_elems,
+            array_props,
+            self.maps.len(),
+            map_entries,
+            self.sets.len(),
+            set_entries,
+            self.symbols.len(),
+            self.array_buffers.len(),
+            buffer_bytes,
+            self.js_accessors.len(),
+            self.symbol_for_registry.len(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod stats_line_tests {
+    use super::*;
+
+    #[test]
+    fn stats_line_counts_objects_and_arrays() {
+        let mut heap = Heap::new();
+        let before = heap.stats_line();
+        heap.alloc_object();
+        let after = heap.stats_line();
+        assert!(before.contains("objects="), "{before}");
+        assert_ne!(before, after);
+    }
+}

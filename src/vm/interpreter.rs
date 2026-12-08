@@ -1366,6 +1366,7 @@ pub fn interpret_program_with_heap_and_entry(
         if trace {
             trace_op(trace_pc, op);
         }
+        heap_stats_tick(program, heap, &state);
 
         let stack_len_at_op = state.stack.len();
         let underflow_chunk = chunk_index;
@@ -5632,5 +5633,58 @@ fn note_error_frames(
     if builtins::is_error_builtin(builtin_id) {
         let frames = stack_trace_lines(heap, program, state, chunk, pc);
         heap.pending_error_frames = Some(frames);
+    }
+}
+
+/// With `LIORA_HEAP_STATS` set, prints the heap's counts and the frame and
+/// stack depths about every two seconds of execution (checked every 2^20 ops).
+fn heap_stats_tick(program: &Program, heap: &Heap, state: &RunState<'_>) {
+    thread_local! {
+        static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ENABLED.get_or_init(|| std::env::var_os("LIORA_HEAP_STATS").is_some()) {
+        return;
+    }
+    let ticks = TICKS.with(|t| {
+        let n = t.get().wrapping_add(1);
+        t.set(n);
+        n
+    });
+    if ticks & ((1 << 20) - 1) != 0 {
+        return;
+    }
+    let now = std::time::Instant::now();
+    let due = LAST.with(|l| match l.get() {
+        Some(last) if now.duration_since(last).as_secs_f64() < 2.0 => false,
+        _ => {
+            l.set(Some(now));
+            true
+        }
+    });
+    if due {
+        let top: Vec<String> = state
+            .frames
+            .iter()
+            .rev()
+            .take(4)
+            .map(|f| match program.chunks.get(f.chunk_index) {
+                Some(chunk) => {
+                    let name = chunk_function_name(chunk).unwrap_or_else(|| "?".to_string());
+                    let start = chunk.source_span.as_ref().map(|s| s.start).unwrap_or(u32::MAX);
+                    let op = chunk.code.get(f.pc).copied().map(crate::ir::disasm::opcode_name).unwrap_or("?");
+                    format!("{name}@{start}:{}:{op}", f.pc)
+                }
+                None => format!("#{}", f.chunk_index),
+            })
+            .collect();
+        eprintln!(
+            "[heap] frames={} stack={} top={:?} {}",
+            state.frames.len(),
+            state.stack.len(),
+            top,
+            heap.stats_line()
+        );
     }
 }
