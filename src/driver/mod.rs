@@ -1817,3 +1817,29 @@ mod named_function_expression_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod logical_assign_stack_tests {
+    use super::*;
+
+    #[test]
+    fn a_logical_assignment_statement_leaves_the_stack_balanced() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  class B { constructor(o) { this.o = o; } }
+  class D extends B { constructor(e) { e.k ??= (x => x); super(e); } }
+  var ok = (new D({}) instanceof D ? 1 : 0) + (new D({ k: 1 }) instanceof D ? 1 : 0);
+  var built = [1].map(() => new D({}))[0];
+  var call = (function (f) { return f(); })(() => new D({}));
+  var o = {};
+  var v = (o.a ??= 3) + (o['b'] ||= 4) + (o.c &&= 5);
+  var w = o.a + o.b;
+  return ok * 1000 + (built instanceof D ? 100 : 0) + (call instanceof D ? 10 : 0) + (v === 3 + 4 + undefined ? 0 : 99) + w * 0;
+}"
+            )
+            .ok(),
+            Some(2 * 1000 + 100 + 10 + 99)
+        );
+    }
+}

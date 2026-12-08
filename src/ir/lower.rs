@@ -5198,6 +5198,8 @@ fn compile_assign_to_lhs(
                     key: id.name.clone(),
                     span,
                 });
+                // SetProp leaves the assigned value; this statement form does not use it.
+                ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
             }
             Ok(())
         }
@@ -5213,6 +5215,7 @@ fn compile_assign_to_lhs(
                         key: key.clone(),
                         span,
                     });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
                 }
                 MemberProperty::Expression(key_expr) => {
                     compile_expression(key_expr, ctx)?;
@@ -5222,6 +5225,7 @@ fn compile_assign_to_lhs(
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::SetPropDyn { span });
+                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
                 }
             }
             Ok(())
