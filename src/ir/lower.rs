@@ -765,6 +765,7 @@ fn compile_init_block(
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: true,
+        self_name: None,
         next_slot: 0,
         return_span: span,
         func_index,
@@ -1088,6 +1089,8 @@ struct LowerCtx<'a> {
     /// Compiling the script's top-level code: its class declarations also
     /// publish to globalThis. Function bodies keep their classes local.
     publishes_classes: bool,
+    /// A named function expression's own name in its body: read-only there.
+    self_name: Option<(String, u32)>,
     next_slot: u32,
     return_span: Span,
     func_index: &'a HashMap<String, u32>,
@@ -1454,6 +1457,24 @@ fn resolve_binding_slot(
 /// Stores `value_slot` (after an optional default) into the name `name`.
 /// An assignment to a name that is not a local goes through the identifier
 /// store, which handles captured outer bindings, globals and undeclared names.
+/// Whether an assignment to `name` targets a named function expression's own
+/// name. Sloppy code ignores it; strict code throws (emitted here).
+fn self_name_store(name: &str, mode: BindingStoreMode, span: Span, ctx: &mut LowerCtx<'_>) -> bool {
+    let is_self = matches!(mode, BindingStoreMode::AssignExisting)
+        && matches!(&ctx.self_name, Some((n, slot)) if n == name && ctx.locals.get(name) == Some(slot));
+    if !is_self {
+        return false;
+    }
+    if ctx.strict {
+        op(ctx, HirOp::LoadConst { value: HirConst::String("Assignment to constant variable.".to_string()), span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Error", "TypeError"), argc: 1, span });
+        set_term(ctx, HirTerminator::Throw { span });
+        let next = new_block(ctx, span);
+        ctx.current_block = next as usize;
+    }
+    true
+}
+
 fn store_name_from_slot(
     name: &str,
     mode: BindingStoreMode,
@@ -1474,6 +1495,9 @@ fn store_name_from_slot(
         };
         let id = IdentifierExpr { id: crate::frontend::ast::NodeId(0), span, name: name.to_string() };
         return store_identifier_from_slot_default(&id, source_slot, span, ctx);
+    }
+    if self_name_store(name, mode, span, ctx) {
+        return Ok(());
     }
     let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
     store_binding_value(target_slot, value_slot, default_init, span, ctx)
@@ -1696,6 +1720,7 @@ fn compile_binding_from_slot(
             let id = IdentifierExpr { id: crate::frontend::ast::NodeId(0), span, name: name.clone() };
             store_identifier_from_slot_default(&id, source_slot, span, ctx)?;
         }
+        Binding::Ident(name) if self_name_store(name, mode, span, ctx) => {}
         Binding::Ident(name) => {
             let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -2380,6 +2405,7 @@ fn compile_function(
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: false,
+        self_name: None,
         next_slot: 0,
         return_span: span,
         func_index,
@@ -4745,6 +4771,7 @@ fn compile_function_expr_to_hir(
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: false,
+        self_name: None,
         next_slot: 0,
         return_span: span,
         func_index,
@@ -4798,13 +4825,14 @@ fn compile_function_expr_to_hir(
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     // A named function expression sees itself under its name, unless a
     // parameter or variable of that name shadows it.
-    if let (Some(name), false, Some(self_index)) = (fe.name.as_ref(), fe.inferred_name, self_index)
+    if let (Some(name), false, Some(_)) = (fe.name.as_ref(), fe.inferred_name, self_index)
         && !ctx.locals.contains_key(name)
     {
         let slot = ctx.next_slot;
         ctx.next_slot += 1;
         ctx.locals.insert(name.clone(), slot);
-        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst { value: HirConst::Function(self_index), span });
+        ctx.self_name = Some((name.clone(), slot));
+        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadCallee { span });
         ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
     }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
@@ -7347,7 +7375,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             span: e.span,
                         },
                     );
-                    store_identifier_from_slot_default(id, value_slot, e.span, ctx)?;
+                    if !self_name_store(&id.name, BindingStoreMode::AssignExisting, e.span, ctx) {
+                        store_identifier_from_slot_default(id, value_slot, e.span, ctx)?;
+                    }
                     op(
                         ctx,
                         HirOp::LoadLocal {

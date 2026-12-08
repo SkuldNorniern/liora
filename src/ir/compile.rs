@@ -89,6 +89,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             HirOp::Rethrow { .. } => 2,
             HirOp::RenewBinding { .. } => 3,
             HirOp::EvalScope { .. } | HirOp::CalleeName { .. } => 0,
+            HirOp::LoadCallee { .. } => 1,
             HirOp::Yield { .. }
             | HirOp::YieldDelegate { .. }
             | HirOp::MakeGenerator { .. }
@@ -292,6 +293,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         code.extend_from_slice(&(*slot as u16).to_le_bytes());
                     }
                 }
+                HirOp::LoadCallee { .. } => code.push(Opcode::LoadCallee as u8),
                 HirOp::EvalScope { aliases, .. } => {
                     eval_scopes.push((code.len() as u32, aliases.clone()));
                 }

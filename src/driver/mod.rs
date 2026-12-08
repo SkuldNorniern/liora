@@ -1779,3 +1779,41 @@ mod arrow_name_binding_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod named_function_expression_tests {
+    use super::*;
+
+    #[test]
+    fn a_named_function_expression_refers_to_itself_and_outer_bindings() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var base = 1;
+  var y = function z() { return z; };
+  var same = y() === y ? 1 : 0;
+  var fact = function f(n) { return n <= 0 ? base : n * f(n - 1); };
+  var inner = function g() { var h = () => g; return h() === g; };
+  return same * 100 + fact(4) * 10 + (inner() ? 1 : 0);
+}"
+            )
+            .ok(),
+            Some(100 + 240 + 1)
+        );
+    }
+
+    #[test]
+    fn assigning_a_named_function_expression_name_is_ignored_or_throws_in_strict_code() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var s = function q() { q = 5; return typeof q; };
+  var t = function r() { 'use strict'; try { r = 1; return 0; } catch (e) { return e.name === 'TypeError' ? 1 : 0; } };
+  return (s() === 'function' ? 10 : 0) + t();
+}"
+            )
+            .ok(),
+            Some(11)
+        );
+    }
+}

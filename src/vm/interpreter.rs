@@ -2775,6 +2775,17 @@ pub fn interpret_program_with_heap_and_entry(
                 }
             }
 
+            0x3c => {
+                // The running closure: its dynamic id, or the static function it is.
+                let frame = &state.frames[frame_idx];
+                let callee = match frame.dynamic_function_id {
+                    Some(id) => Value::DynamicFunction(id),
+                    None if frame.is_dynamic => Value::Undefined,
+                    None => Value::Function(frame.chunk_index),
+                };
+                state.stack.push(callee);
+            }
+
             0x67 => {
                 let target = state.frames[frame_idx].new_target.clone();
                 state.stack.push(target);

@@ -139,6 +139,8 @@ pub enum Opcode {
     Call = 0x40,
     CallBuiltin = 0x41,
     CallBuiltin16 = 0x45,
+    /// Pushes the running function value (see `HirOp::LoadCallee`).
+    LoadCallee = 0x3c,
     CallMethod = 0x42,
     New = 0x43,
     NewMethod = 0x44,

@@ -214,6 +214,11 @@ pub enum HirOp {
     },
     /// Marks the next instruction, a direct `eval`, with the block-scoped
     /// bindings visible to it. Emits no code.
+    /// Pushes the running function value itself (a named function expression's
+    /// own name refers to it).
+    LoadCallee {
+        span: Span,
+    },
     EvalScope {
         aliases: Vec<(String, String)>,
         span: Span,
@@ -293,6 +298,7 @@ impl HirOp {
             Self::NewMethod { span, .. } |
             Self::Rethrow { span, .. } |
             Self::RenewBinding { span, .. } |
+            Self::LoadCallee { span } |
             Self::EvalScope { span, .. } |
             Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |
