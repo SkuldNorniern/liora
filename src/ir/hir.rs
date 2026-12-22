@@ -214,6 +214,10 @@ pub enum HirOp {
     },
     /// Marks the next instruction, a direct `eval`, with the block-scoped
     /// bindings visible to it. Emits no code.
+    /// Makes the next property store define the property (class members).
+    DefineNext {
+        span: Span,
+    },
     /// Pushes the running function value itself (a named function expression's
     /// own name refers to it).
     LoadCallee {
@@ -299,6 +303,7 @@ impl HirOp {
             Self::Rethrow { span, .. } |
             Self::RenewBinding { span, .. } |
             Self::LoadCallee { span } |
+            Self::DefineNext { span } |
             Self::EvalScope { span, .. } |
             Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |

@@ -16,6 +16,7 @@ mod bootstrap;
 pub mod buffers;
 pub mod property_map;
 mod callable;
+pub(crate) use callable::refuses_function_write;
 pub mod collections;
 mod diagnostics;
 mod execution;

@@ -49,6 +49,8 @@ struct RunState<'a> {
     getprop_cache: GetPropCache,
     /// The `new.target` the next call made by `super(...)` passes on.
     pending_new_target: Option<Value>,
+    /// Set by `DefineNext`: the next `SetProp`/`SetPropDyn` defines the property (class members) rather than assigning it.
+    define_next: bool,
     tiering: JitTiering,
     next_frame_id: usize,
     /// Frames whose return value is dropped (setters called by assignment).
@@ -1240,6 +1242,7 @@ pub fn interpret_program_with_heap_and_entry(
         native_chains: HashMap::new(),
         call_threw: false,
         pending_new_target: None,
+        define_next: false,
         intercept_throws: false,
         intercepted: None,
         pending_throw: None,
@@ -1407,12 +1410,17 @@ pub fn interpret_program_with_heap_and_entry(
                         if callee_chunk.captured_names.is_empty() {
                             // Each evaluation makes its own function value, so closures have
                             // distinct identity, properties and prototypes; the code is shared.
+                            let declared = callee_chunk.declared_name();
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
                                 program.shared_chunk_or_copy(*func_idx, callee_chunk)
                             };
-                            Value::DynamicFunction(heap.alloc_shared_dynamic_function(shared))
+                            let closure = heap.alloc_shared_dynamic_function(shared);
+                            if let Some(name) = declared {
+                                heap.define_declared_name(closure, &name);
+                            }
+                            Value::DynamicFunction(closure)
                         } else {
                             let callee_chunk = callee_chunk.clone();
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
@@ -1499,12 +1507,17 @@ pub fn interpret_program_with_heap_and_entry(
                         if callee_chunk.captured_names.is_empty() {
                             // Each evaluation makes its own function value, so closures have
                             // distinct identity, properties and prototypes; the code is shared.
+                            let declared = callee_chunk.declared_name();
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
                                 program.shared_chunk_or_copy(*func_idx, callee_chunk)
                             };
-                            Value::DynamicFunction(heap.alloc_shared_dynamic_function(shared))
+                            let closure = heap.alloc_shared_dynamic_function(shared);
+                            if let Some(name) = declared {
+                                heap.define_declared_name(closure, &name);
+                            }
+                            Value::DynamicFunction(closure)
                         } else {
                             let callee_chunk = callee_chunk.clone();
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
@@ -2787,6 +2800,9 @@ pub fn interpret_program_with_heap_and_entry(
                 }
             }
 
+            0x3d => {
+                state.define_next = true;
+            }
             0x3c => {
                 // The running closure: its dynamic id, or the static function it is.
                 let frame = &state.frames[frame_idx];
@@ -3211,6 +3227,23 @@ pub fn interpret_program_with_heap_and_entry(
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
+                let define = std::mem::take(&mut state.define_next);
+                if !define && crate::runtime::heap::refuses_function_write(heap, &obj, &key_str) {
+                    // `name` and `length` of a function are read-only: strict code throws, sloppy ignores.
+                    if chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot assign to read only property '{key_str}' of function"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
+                    state.stack.push(value);
+                    continue;
+                }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
                     ProxyOutcome::NotProxy => {}
                     ProxyOutcome::Handled => continue,
@@ -3352,6 +3385,23 @@ pub fn interpret_program_with_heap_and_entry(
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
                 state.frames[frame_idx].pc = pc;
+                let define = std::mem::take(&mut state.define_next);
+                if !define && crate::runtime::heap::refuses_function_write(heap, &obj, &key_str) {
+                    // `name` and `length` of a function are read-only: strict code throws, sloppy ignores.
+                    if chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot assign to read only property '{key_str}' of function"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
+                    state.stack.push(value);
+                    continue;
+                }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
                     ProxyOutcome::NotProxy => {}
                     ProxyOutcome::Handled => continue,
@@ -3521,6 +3571,23 @@ pub fn interpret_program_with_heap_and_entry(
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
+                let define = std::mem::take(&mut state.define_next);
+                if !define && crate::runtime::heap::refuses_function_write(heap, &obj, &key_str) {
+                    // `name` and `length` of a function are read-only: strict code throws, sloppy ignores.
+                    if chunk.is_strict {
+                        let thrown = create_native_error(
+                            heap,
+                            "TypeError",
+                            format!("Cannot assign to read only property '{key_str}' of function"),
+                        );
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
+                    state.stack.push(value);
+                    continue;
+                }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
                     ProxyOutcome::NotProxy => {}
                     ProxyOutcome::Handled => continue,
@@ -4089,14 +4156,7 @@ const STACK_FRAME_LIMIT: usize = 30;
 /// The name a function's source text gives it: `function f(`, `async function f(`
 /// or a method's `f(`. Anonymous and arrow functions have none.
 fn chunk_function_name(chunk: &BytecodeChunk) -> Option<String> {
-    let text = chunk.source_span.as_ref()?.function_text()?.trim_start();
-    let text = text.strip_prefix("async ").unwrap_or(text).trim_start();
-    let text = match text.strip_prefix("function") {
-        Some(rest) => rest.trim_start().trim_start_matches('*').trim_start(),
-        None => text,
-    };
-    let name: String = text.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
-    (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
+    chunk.declared_name()
 }
 
 /// One V8-style frame line for a chunk at `pc`.

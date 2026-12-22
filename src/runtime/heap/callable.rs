@@ -187,9 +187,6 @@ impl Heap {
 
     fn set_own(&mut self, dynamic: bool, index: usize, key: &str, value: Value) {
         let id = self.function_object_mut(dynamic, index);
-        if key == "name" && self.objects.get(id).is_some_and(|o| o.props.contains_key("name")) {
-            return;
-        }
         if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
             return;
         }
@@ -317,5 +314,44 @@ impl Heap {
             self.dynamic_captures.push(Vec::new());
         }
         index
+    }
+}
+
+impl Heap {
+    /// Whether a write to `key` on a function may change it. `name` and `length`
+    /// are read-only unless defined writable; any other key is writable.
+    pub fn function_prop_writable(&self, dynamic: bool, index: usize, key: &str) -> bool {
+        if key != "name" && key != "length" {
+            return true;
+        }
+        let Some(holder) = self.function_object(dynamic, index) else {
+            // Nothing stored yet: the implicit `name`/`length` are read-only.
+            return false;
+        };
+        self.own_property_attrs(holder, key)
+            .is_some_and(|attrs| attrs & super::property_map::attr::WRITABLE != 0)
+    }
+}
+
+/// A write to a function's read-only `name` or `length`.
+pub fn refuses_function_write(heap: &Heap, value: &crate::runtime::Value, key: &str) -> bool {
+    use crate::runtime::Value;
+    match value {
+        Value::Function(index) => !heap.function_prop_writable(false, *index, key),
+        Value::DynamicFunction(index) => !heap.function_prop_writable(true, *index, key),
+        _ => false,
+    }
+}
+
+impl Heap {
+    /// Gives a new closure the name its source declares: a read-only `name`
+    /// (configurable, not writable), unless the holder already has one.
+    pub fn define_declared_name(&mut self, dynamic_index: usize, name: &str) {
+        let holder = self.function_object_mut(true, dynamic_index);
+        if let Some(object) = self.objects.get_mut(holder)
+            && !object.props.contains_key("name")
+        {
+            object.props.insert_with_attrs("name".to_string(), Value::String(name.to_string()), super::property_map::attr::CONFIGURABLE);
+        }
     }
 }

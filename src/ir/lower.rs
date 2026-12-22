@@ -4044,6 +4044,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
             },
         );
         op(ctx, HirOp::Swap { span });
+        op(ctx, HirOp::DefineNext { span });
         op(
             ctx,
             HirOp::SetProp {
@@ -4225,6 +4226,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
                                 },
                             ); // obj on top
                         }
+                        op(ctx, HirOp::DefineNext { span });
                         op(
                             ctx,
                             HirOp::SetProp {
@@ -4417,6 +4419,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
                                     span,
                                 },
                             ); // obj on top
+                            op(ctx, HirOp::DefineNext { span });
                             op(
                                 ctx,
                                 HirOp::SetProp {
@@ -4718,6 +4721,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
         ctx.blocks[ctx.current_block]
             .ops
             .push(HirOp::Swap { span: fe.span });
+        ctx.blocks[ctx.current_block].ops.push(HirOp::DefineNext { span: fe.span });
         ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
             key: "name".to_string(),
             span: fe.span,

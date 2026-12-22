@@ -1843,3 +1843,30 @@ mod logical_assign_stack_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod function_name_tests {
+    use super::*;
+
+    #[test]
+    fn function_name_is_read_only_and_class_members_still_define_it() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function f() {}
+  f.name = 'x';
+  var sloppyKept = f.name === 'f' ? 1 : 0;
+  var strictThrows = (function () { 'use strict'; try { f.name = 'y'; return 0; } catch (e) { return e.name === 'TypeError' ? 1 : 0; } })();
+  Object.defineProperty(f, 'name', { value: 'renamed' });
+  class C { static name = 'S'; }
+  class D { static name() { return 1; } }
+  var expr = function named() {};
+  var ok = sloppyKept + strictThrows * 10 + (f.name === 'renamed' ? 100 : 0) + (C.name === 'S' ? 1000 : 0) + (typeof D.name === 'function' ? 10000 : 0) + (expr.name === 'named' ? 100000 : 0);
+  return ok;
+}"
+            )
+            .ok(),
+            Some(1 + 10 + 100 + 1000 + 10000 + 100000)
+        );
+    }
+}

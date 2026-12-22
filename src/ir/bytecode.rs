@@ -139,6 +139,8 @@ pub enum Opcode {
     Call = 0x40,
     CallBuiltin = 0x41,
     CallBuiltin16 = 0x45,
+    /// The next `SetProp`/`SetPropDyn` defines its property (class members).
+    DefineNext = 0x3d,
     /// Pushes the running function value (see `HirOp::LoadCallee`).
     LoadCallee = 0x3c,
     CallMethod = 0x42,
@@ -201,5 +203,23 @@ mod tests {
             length: 0,
         };
         assert_eq!(chunk.constants.len(), 1);
+    }
+}
+
+impl BytecodeChunk {
+    /// The name a function's own source text gives it (`function f(`, `async function f(`
+    /// or a method's `f(`); anonymous and arrow functions have none.
+    pub fn declared_name(&self) -> Option<String> {
+        let text = self.source_span.as_ref()?.function_text()?.trim_start();
+        let text = text.strip_prefix("async ").unwrap_or(text).trim_start();
+        let text = match text.strip_prefix("function") {
+            Some(rest) => rest.trim_start().trim_start_matches('*').trim_start(),
+            None => match text.strip_prefix("class") {
+                Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+                _ => text,
+            },
+        };
+        let name: String = text.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+        (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
     }
 }
