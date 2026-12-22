@@ -991,6 +991,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "RegExp",
+        name: "construct",
+        entry: BuiltinEntry::Throwing(regexp::construct),
+    },
+    BuiltinDef {
+        category: "RegExp",
         name: "exec",
         entry: BuiltinEntry::Throwing(regexp::exec),
     },

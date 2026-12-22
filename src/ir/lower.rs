@@ -9006,7 +9006,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             compile_call_arg(arg, ctx, n.span)?;
                         }
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("RegExp", "create"),
+                            builtin: b("RegExp", "construct"),
                             argc: n.args.len() as u32,
                             span: n.span,
                         });
@@ -9668,6 +9668,15 @@ mod tests {
         )
         .expect("run");
         assert!(result.contains("e.p is not iterable"), "got {result}");
+    }
+
+    #[test]
+    fn regexp_call_returns_its_argument_and_new_copies_it() {
+        let result = crate::driver::Driver::run(
+            "function main() { let p = /a/g; let r = 0; if (RegExp(p) === p) r += 1; if (new RegExp(p) !== p) r += 2; if (RegExp(p, 'i') !== p) r += 4; if (p.constructor === RegExp) r += 8; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 15, "RegExp(re) is re, new RegExp(re) is a copy, RegExp.prototype.constructor is RegExp");
     }
 
     #[test]

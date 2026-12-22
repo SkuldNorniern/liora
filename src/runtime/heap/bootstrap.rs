@@ -725,6 +725,7 @@ impl Heap {
         );
         let regexp_id = self.alloc_object();
         self.set_prop(regexp_id, "prototype", Value::Object(regexp_proto_id));
+        self.set_prop(regexp_proto_id, "constructor", Value::Object(regexp_id));
         self.set_prop(regexp_id, "escape", Value::Builtin(b("RegExp", "escape")));
         self.set_prop(regexp_id, "__call__", Value::Builtin(b("RegExp", "create")));
         self.set_prop(

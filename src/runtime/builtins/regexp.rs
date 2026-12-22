@@ -23,6 +23,12 @@ pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
     regexp_ops::create(args, ctx)
 }
 
+/// `new RegExp(...)`: always a new object, even for a RegExp argument.
+pub fn construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    ctx.heap.constructing_builtin = true;
+    regexp_ops::create(args, ctx)
+}
+
 fn regexp_constructor_id(heap: &Heap) -> Option<usize> {
     match heap.get_global("RegExp") {
         Value::Object(id) => Some(id),

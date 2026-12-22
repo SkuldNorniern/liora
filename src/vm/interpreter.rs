@@ -3037,7 +3037,10 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                            match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)
+                            ctx.heap.constructing_builtin = true;
+                            let outcome = execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx);
+                            ctx.heap.constructing_builtin = false;
+                            match outcome
                             {
                                 Ok(BuiltinResult::Push(v)) => {
                                     state.getprop_cache.invalidate_all();
@@ -4564,7 +4567,11 @@ fn apply_invoke_once(
                     }
                     note_error_frames(heap, builtin_id, program, state, current_chunk, call_pc);
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                    match execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx) {
+                    // `new` on a builtin constructor: RegExp needs to know, since `RegExp(re)` may return `re`.
+                    ctx.heap.constructing_builtin = new_object.is_some();
+                    let outcome = execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx);
+                    ctx.heap.constructing_builtin = false;
+                    match outcome {
                         Ok(BuiltinResult::Push(v)) => {
                             state.getprop_cache.invalidate_all();
                             state.stack.push(v);

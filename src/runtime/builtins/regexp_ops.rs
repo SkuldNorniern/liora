@@ -103,7 +103,29 @@ pub(crate) fn canonical_flags(stored: &str) -> String {
 }
 
 /// `RegExp(pattern, flags)` and `/pattern/flags`.
+/// `IsRegExp(value)`: `value[Symbol.match]` when defined, else whether it is a RegExp.
+fn is_regexp(id: usize, heap: &Heap) -> bool {
+    match heap.get_prop(id, "Symbol.match") {
+        Value::Undefined => source_of(&Value::Object(id), heap).is_some(),
+        Value::Null | Value::Bool(false) => false,
+        Value::Int(n) => n != 0,
+        Value::Number(n) => n != 0.0 && !n.is_nan(),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
 pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    // `RegExp(re)` without `new`, with no flags, returns `re` when `re.constructor === RegExp`.
+    let called_without_new = !std::mem::take(&mut ctx.heap.constructing_builtin);
+    if let Some(Value::Object(id)) = args.first()
+        && called_without_new
+        && args.get(1).is_none_or(|v| matches!(v, Value::Undefined))
+        && is_regexp(*id, ctx.heap)
+        && matches!(ctx.heap.get_prop(*id, "constructor"), Value::Object(c) if matches!(ctx.heap.get_global("RegExp"), Value::Object(r) if r == c))
+    {
+        return Ok(Value::Object(*id));
+    }
     let flags_arg = args.get(1).filter(|v| !matches!(v, Value::Undefined));
     let (pattern, flags) = match source_of(args.first().unwrap_or(&Value::Undefined), ctx.heap) {
         Some((_, pattern, flags)) => (pattern, flags_arg.map(text_of).unwrap_or(flags)),

@@ -113,6 +113,8 @@ pub struct Heap {
     pub(crate) pending_error_frames: Option<Vec<String>>,
     /// The `newTarget` a `Reflect.construct` call hands to the invocation it returns.
     pub(crate) pending_construct_target: Option<Value>,
+    /// Set while a builtin runs from a `new` expression (read by `RegExp`).
+    pub(crate) constructing_builtin: bool,
     /// Script names by their text's address, for stack frames.
     pub(crate) script_names_by_text: HashMap<usize, (String, u32)>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
@@ -203,6 +205,7 @@ impl Default for Heap {
             last_throw_stack: None,
             pending_error_frames: None,
             pending_construct_target: None,
+            constructing_builtin: false,
             script_names_by_text: HashMap::new(),
             direct_eval: false,
             indirect_eval_this: false,
