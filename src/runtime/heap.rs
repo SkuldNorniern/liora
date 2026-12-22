@@ -133,6 +133,10 @@ pub struct Heap {
     /// script replacing the `Iterator` global does not change them.
     iterator_instance_prototype_id: Option<usize>,
     generator_prototype_id: Option<usize>,
+    /// The built-in globals (constructors and namespaces) as they were after bootstrap,
+    /// by name. Engine lookups of intrinsics use this table, so a script that replaces
+    /// a global does not change how literals, functions or errors behave.
+    intrinsics: HashMap<String, usize>,
     array_buffer_prototype_id: Option<usize>,
     typed_array_constructor_id: Option<usize>,
     typed_array_prototype_id: Option<usize>,
@@ -214,6 +218,7 @@ impl Default for Heap {
             array_prototype_id: None,
             iterator_instance_prototype_id: None,
             generator_prototype_id: None,
+            intrinsics: HashMap::new(),
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,
             typed_array_prototype_id: None,
@@ -237,6 +242,7 @@ impl Default for Heap {
         heap.init_globals();
         heap.name_global_constructors();
         heap.classify_builtins();
+        heap.snapshot_intrinsics();
         heap
     }
 }

@@ -34,7 +34,7 @@ fn can_be_held_weakly(value: &Value) -> bool {
 
 /// A new object inheriting from the named constructor's `prototype`.
 fn instance_of(ctx: &mut BuiltinContext, constructor: &str) -> usize {
-    let prototype = match ctx.heap.get_global(constructor) {
+    let prototype = match ctx.heap.intrinsic(constructor) {
         Value::Object(ctor) => match ctx.heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => Some(proto),
             _ => None,

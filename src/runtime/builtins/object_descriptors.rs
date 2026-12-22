@@ -39,11 +39,11 @@ fn create_accessor_descriptor(
 }
 
 fn is_regexp_constructor_object(object_id: usize, heap: &Heap) -> bool {
-    matches!(heap.get_global("RegExp"), Value::Object(regexp_id) if regexp_id == object_id)
+    matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == object_id)
 }
 
 fn is_iterator_prototype_object(object_id: usize, heap: &Heap) -> bool {
-    match heap.get_global("Iterator") {
+    match heap.intrinsic("Iterator") {
         Value::Object(iterator_constructor_id) => {
             matches!(heap.get_prop(iterator_constructor_id, "prototype"), Value::Object(iterator_prototype_id) if iterator_prototype_id == object_id)
         }

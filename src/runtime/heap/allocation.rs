@@ -112,7 +112,7 @@ impl Heap {
     }
 
     pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>, strict: bool) -> usize {
-        let prototype = match self.get_global("Object") {
+        let prototype = match self.intrinsic("Object") {
             Value::Object(object_constructor_id) => {
                 match self.get_prop(object_constructor_id, "prototype") {
                     Value::Object(object_prototype_id) => Some(object_prototype_id),

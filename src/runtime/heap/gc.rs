@@ -96,6 +96,7 @@ impl Heap {
             marker.work.push(Value::Object(id));
         }
         marker.work.extend(self.exotic_prototypes.values().map(|&id| Value::Object(id)));
+        marker.work.extend(self.intrinsics.values().map(|&id| Value::Object(id)));
         marker.work.extend(self.wrapped_primitives.values().cloned());
         marker.work.extend(self.eval_scope_bindings.iter().map(|(_, value)| value.clone()));
         marker.work.extend(self.capture_cells.iter().cloned());

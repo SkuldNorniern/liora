@@ -9,7 +9,7 @@ impl Heap {
         let id = self.alloc_object();
         self.host_functions.insert(id, binding);
         // A host function is a function: it inherits from Function.prototype.
-        if let Value::Object(function) = self.get_global("Function") {
+        if let Value::Object(function) = self.intrinsic("Function") {
             if let Value::Object(proto) = self.get_prop(function, "prototype") {
                 self.set_prototype(id, Some(proto));
             }
@@ -206,7 +206,7 @@ impl Heap {
             Value::BigInt(_) => "BigInt",
             _ => "Object",
         };
-        let prototype = match self.get_global(constructor) {
+        let prototype = match self.intrinsic(constructor) {
             Value::Object(ctor) => match self.get_prop(ctor, "prototype") {
                 Value::Object(proto) => Some(proto),
                 _ => None,

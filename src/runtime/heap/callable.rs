@@ -137,7 +137,7 @@ impl Heap {
             return *id;
         }
         let id = self.alloc_object();
-        let proto = match self.get_global("Function") {
+        let proto = match self.intrinsic("Function") {
             Value::Object(function) => match self.get_prop(function, "prototype") {
                 Value::Object(proto) => Some(proto),
                 _ => None,
@@ -166,7 +166,7 @@ impl Heap {
             Value::Object(id) => Some(*id),
             Value::Function(index) | Value::DynamicFunction(index) => {
                 let dynamic = matches!(value, Value::DynamicFunction(_));
-                self.function_object(dynamic, *index).or_else(|| match self.get_global("Function") {
+                self.function_object(dynamic, *index).or_else(|| match self.intrinsic("Function") {
                     Value::Object(function) => match self.get_prop(function, "prototype") {
                         Value::Object(proto) => Some(proto),
                         _ => None,

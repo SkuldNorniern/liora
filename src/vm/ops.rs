@@ -472,7 +472,7 @@ fn function_has_property(function: &Value, key: &str, heap: &Heap) -> bool {
     if own || matches!(key, "call" | "apply" | "bind" | "name" | "length") {
         return true;
     }
-    let holder = heap.property_holder(function).or_else(|| match heap.get_global("Function") {
+    let holder = heap.property_holder(function).or_else(|| match heap.intrinsic("Function") {
         Value::Object(ctor) => heap.get_prop(ctor, "prototype").as_object_id(),
         _ => None,
     });

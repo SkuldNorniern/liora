@@ -471,7 +471,7 @@ fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> N
 fn to_json_method(heap: &Heap, value: &Value) -> Value {
     match value {
         Value::Object(id) => heap.get_prop(*id, "toJSON"),
-        Value::Date(_) => match heap.get_global("Date") {
+        Value::Date(_) => match heap.intrinsic("Date") {
             Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
                 Value::Object(proto) => heap.get_prop(proto, "toJSON"),
                 _ => Value::Undefined,

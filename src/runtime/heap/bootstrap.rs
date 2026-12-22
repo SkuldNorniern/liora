@@ -1541,3 +1541,28 @@ impl Heap {
         }
     }
 }
+
+impl Heap {
+    /// Records the object-valued globals as they stand after bootstrap (see `intrinsics`).
+    pub(super) fn snapshot_intrinsics(&mut self) {
+        let global = self.global_object_id;
+        let entries: Vec<(String, usize)> = match self.objects.get(global) {
+            Some(object) => object
+                .props
+                .iter()
+                .filter_map(|(key, value)| match value {
+                    Value::Object(id) => Some((key.clone(), *id)),
+                    _ => None,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        self.intrinsics.extend(entries);
+    }
+
+    /// The built-in global `name` as bootstrap made it, whatever a script has since done
+    /// to the global binding. `undefined` for a name that is not a built-in object.
+    pub fn intrinsic(&self, name: &str) -> Value {
+        self.intrinsics.get(name).map(|&id| Value::Object(id)).unwrap_or(Value::Undefined)
+    }
+}

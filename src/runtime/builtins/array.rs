@@ -729,7 +729,7 @@ pub fn values(args: &[Value], heap: &mut Heap) -> Value {
         }
         _ => return Value::Undefined,
     };
-    let iterator_instance_prototype = match heap.get_global("Iterator") {
+    let iterator_instance_prototype = match heap.intrinsic("Iterator") {
         Value::Object(iterator_ctor_id) => {
             match heap.get_prop(iterator_ctor_id, "__iterator_instance_prototype") {
                 Value::Object(prototype_id) => Some(prototype_id),

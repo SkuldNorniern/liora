@@ -122,7 +122,7 @@ pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
         && called_without_new
         && args.get(1).is_none_or(|v| matches!(v, Value::Undefined))
         && is_regexp(*id, ctx.heap)
-        && matches!(ctx.heap.get_prop(*id, "constructor"), Value::Object(c) if matches!(ctx.heap.get_global("RegExp"), Value::Object(r) if r == c))
+        && matches!(ctx.heap.get_prop(*id, "constructor"), Value::Object(c) if matches!(ctx.heap.intrinsic("RegExp"), Value::Object(r) if r == c))
     {
         return Ok(Value::Object(*id));
     }

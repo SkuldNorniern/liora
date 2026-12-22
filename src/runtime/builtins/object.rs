@@ -144,7 +144,7 @@ pub fn from_entries(args: &[Value], heap: &mut Heap) -> Value {
 pub fn to_object(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         None | Some(Value::Undefined) | Some(Value::Null) => {
-            let prototype = match heap.get_global("Object") {
+            let prototype = match heap.intrinsic("Object") {
                 Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
                     Value::Object(proto) => Some(proto),
                     _ => None,
@@ -455,7 +455,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
 
 /// `Function.prototype`, the default `[[Prototype]]` of every function.
 fn function_prototype_value(heap: &Heap) -> Value {
-    match heap.get_global("Function") {
+    match heap.intrinsic("Function") {
         Value::Object(function) => heap.get_prop(function, "prototype"),
         _ => Value::Null,
     }
@@ -845,6 +845,15 @@ mod tests {
     }
 
     #[test]
+    fn intrinsics_survive_replacing_their_globals() {
+        let result = crate::driver::Driver::run(
+            "function main() { let keep = { Object: Object, Function: Function, RegExp: RegExp, TypeError: TypeError, Map: Map, Set: Set }; function Fake() {} for (let k of ['Object', 'Function', 'RegExp', 'Error', 'TypeError', 'Map', 'Set', 'String', 'Date', 'Iterator', 'Promise', 'WeakMap']) { globalThis[k] = Fake; } let r = 0; if (keep.Object.getPrototypeOf({}) === keep.Object.prototype) r += 1; if (/a/ instanceof keep.RegExp) r += 2; if (keep.Object.getPrototypeOf(function () {}) === keep.Function.prototype) r += 4; try { null.x; } catch (e) { if (e instanceof keep.TypeError) r += 8; } if (new keep.Map() instanceof keep.Map) r += 16; if (({}).constructor === keep.Object) r += 32; if (keep.Object.getPrototypeOf(new keep.Set()) === keep.Set.prototype) r += 64; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 127, "literals, functions, errors and collections use the built-in intrinsics");
+    }
+
+    #[test]
     fn iterator_objects_keep_their_prototype_when_iterator_global_is_replaced() {
         let result = crate::driver::Driver::run(
             "function main() { function Iter() {} Iter.prototype = {}; globalThis.Iterator = Iter; return Object.getPrototypeOf(new Map().entries()) === null ? 0 : 1; }",
@@ -900,7 +909,7 @@ mod tests {
     #[test]
     fn property_is_enumerable_is_false_for_builtin_method_on_string_prototype() {
         let mut heap = Heap::new();
-        let string_ctor = heap.get_global("String");
+        let string_ctor = heap.intrinsic("String");
         let string_proto = match string_ctor {
             Value::Object(id) => heap.get_prop(id, "prototype"),
             _ => Value::Undefined,
@@ -921,7 +930,7 @@ mod tests {
 }
 
 fn collection_prototype(heap: &Heap, constructor: &str) -> Value {
-    match heap.get_global(constructor) {
+    match heap.intrinsic(constructor) {
         Value::Object(id) => match heap.get_prop(id, "prototype") {
             Value::Object(proto) => Value::Object(proto),
             _ => Value::Null,
@@ -981,7 +990,7 @@ pub fn proto_get(args: &[Value], heap: &mut Heap) -> Value {
         _ => "",
     };
     if !wrapper.is_empty() {
-        return match heap.get_global(wrapper) {
+        return match heap.intrinsic(wrapper) {
             Value::Object(ctor) => heap.get_prop(ctor, "prototype"),
             _ => Value::Null,
         };

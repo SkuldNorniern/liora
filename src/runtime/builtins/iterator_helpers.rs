@@ -86,7 +86,7 @@ fn complete(h: usize, heap: &mut Heap) {
 
 /// The `Iterator.prototype` object, where the helper methods live.
 fn iterator_prototype(heap: &Heap) -> Option<usize> {
-    let Value::Object(ctor) = heap.get_global("Iterator") else {
+    let Value::Object(ctor) = heap.intrinsic("Iterator") else {
         return None;
     };
     match heap.get_prop(ctor, "prototype") {

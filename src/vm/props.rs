@@ -239,7 +239,7 @@ fn or_prototype(found: Value, constructor: &str, key: &str, heap: &Heap) -> Valu
     if !matches!(found, Value::Undefined) {
         return found;
     }
-    match heap.get_global(constructor) {
+    match heap.intrinsic(constructor) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => heap.get_prop(proto, key),
             _ => Value::Undefined,

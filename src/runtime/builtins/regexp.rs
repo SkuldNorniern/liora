@@ -30,7 +30,7 @@ pub fn construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
 }
 
 fn regexp_constructor_id(heap: &Heap) -> Option<usize> {
-    match heap.get_global("RegExp") {
+    match heap.intrinsic("RegExp") {
         Value::Object(id) => Some(id),
         _ => None,
     }

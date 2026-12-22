@@ -2,7 +2,7 @@ use super::{BuiltinContext, BuiltinError};
 use crate::runtime::Value;
 
 fn iterator_constructor_id(ctx: &BuiltinContext) -> Option<usize> {
-    let iterator_ctor = ctx.heap.get_global("Iterator");
+    let iterator_ctor = ctx.heap.intrinsic("Iterator");
     let Value::Object(iterator_ctor_id) = iterator_ctor else {
         return None;
     };

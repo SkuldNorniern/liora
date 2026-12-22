@@ -295,7 +295,7 @@ fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<us
         Value::Bool(_) => "Boolean",
         _ => return None,
     };
-    match heap.get_global(wrapper) {
+    match heap.intrinsic(wrapper) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => Some(proto),
             _ => None,
@@ -317,7 +317,7 @@ fn set_object_property_with_arguments_mapping(
     heap: &mut Heap,
 ) -> Option<Value> {
     if key == "Symbol.toStringTag"
-        && let Value::Object(iterator_constructor_id) = heap.get_global("Iterator")
+        && let Value::Object(iterator_constructor_id) = heap.intrinsic("Iterator")
         && let Value::Object(iterator_prototype_id) =
             heap.get_prop(iterator_constructor_id, "prototype")
         && object_id == iterator_prototype_id
@@ -740,7 +740,7 @@ fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Val
 }
 
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
-    let prototype = match heap.get_global(constructor_name) {
+    let prototype = match heap.intrinsic(constructor_name) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => Some(proto),
             _ => None,
@@ -755,7 +755,7 @@ fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String)
         Value::String(constructor_name.to_string()),
     );
     heap.set_prop(object_id, "message", Value::String(message));
-    let constructor = heap.get_global(constructor_name);
+    let constructor = heap.intrinsic(constructor_name);
     heap.set_prop(object_id, "constructor", constructor);
     Value::Object(object_id)
 }

@@ -1,7 +1,7 @@
 use crate::runtime::{Heap, Value};
 
 fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
-    let prototype = match heap.get_global(constructor_name) {
+    let prototype = match heap.intrinsic(constructor_name) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => Some(proto),
             _ => None,
@@ -12,7 +12,7 @@ fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
     heap.record_error_object(obj_id);
     heap.set_prop(obj_id, "message", Value::String(msg.clone()));
     heap.set_prop(obj_id, "name", Value::String(constructor_name.to_string()));
-    let constructor = heap.get_global(constructor_name);
+    let constructor = heap.intrinsic(constructor_name);
     heap.set_prop(obj_id, "constructor", constructor);
     let frames = heap.pending_error_frames.take().unwrap_or_default();
     let stack = stack_text(&error_header(constructor_name, &msg), &frames);
@@ -148,7 +148,7 @@ mod tests {
         let v = reference_error(&[Value::String("x".to_string())], &mut heap);
         if let Value::Object(id) = v {
             let ctor = heap.get_prop(id, "constructor");
-            let ref_err = heap.get_global("ReferenceError");
+            let ref_err = heap.intrinsic("ReferenceError");
             assert_eq!(ctor, ref_err);
         } else {
             panic!("expected Object");
