@@ -170,7 +170,8 @@ pub(crate) fn resolve_get_prop(
         Value::Bool(_) => or_prototype(primitive_bool_method(key), "Boolean", key, heap),
         Value::Function(i) => {
             let own = heap.get_function_prop(*i, key);
-            let own = if own == Value::Undefined { heap.inherited_function_prop(false, *i, key) } else { own };
+            // `name` and `length` are the function's own, even when Function.prototype has its own.
+            let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(false, *i, key) } else { own };
             if own != Value::Undefined {
                 own
             } else if key == "length" {
@@ -183,7 +184,7 @@ pub(crate) fn resolve_get_prop(
         }
         Value::DynamicFunction(dyn_idx) => {
             let own = heap.get_dynamic_function_prop(*dyn_idx, key);
-            let own = if own == Value::Undefined { heap.inherited_function_prop(true, *dyn_idx, key) } else { own };
+            let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(true, *dyn_idx, key) } else { own };
             if own != Value::Undefined {
                 own
             } else if key == "length" {

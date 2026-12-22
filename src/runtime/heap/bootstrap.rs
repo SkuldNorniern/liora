@@ -1046,6 +1046,12 @@ impl Heap {
         let func_id = self.alloc_object();
         self.set_prop(func_id, "prototype", Value::Object(func_proto_id));
         self.set_prop(func_id, "__call__", Value::Builtin(b("Global", "Function")));
+        // Function.prototype is itself a function: its `name` is "" and its `length` is 0,
+        // both read-only and configurable (so feature checks see them as own properties).
+        self.set_prop(func_proto_id, "name", Value::String(String::new()));
+        self.set_prop(func_proto_id, "length", Value::Int(0));
+        self.set_own_property_attrs(func_proto_id, "name", super::property_map::attr::CONFIGURABLE);
+        self.set_own_property_attrs(func_proto_id, "length", super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "Function", Value::Object(func_id));
         for constructor_name in [
             "Object",

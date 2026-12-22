@@ -1870,3 +1870,23 @@ mod function_name_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod function_prototype_name_tests {
+    use super::*;
+
+    #[test]
+    fn function_prototype_has_its_own_read_only_name() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var own = Object.prototype.hasOwnProperty.call(Function.prototype, 'name') ? 1 : 0;
+  var threw = (function () { 'use strict'; try { Object.create(Function.prototype).name = 'x'; return 0; } catch (e) { return e.name === 'TypeError' ? 1 : 0; } })();
+  return own * 10 + threw;
+}"
+            )
+            .ok(),
+            Some(11)
+        );
+    }
+}
