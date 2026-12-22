@@ -199,7 +199,17 @@ pub(crate) fn resolve_get_prop(
             or_prototype(function_prototype_prop(key), "Function", key, heap)
         }
         Value::Builtin(id) => or_prototype(builtin_prop(*id, key, heap), "Function", key, heap),
-        Value::Generator(gen_id) => or_prototype(generator_prop(*gen_id, key), "Object", key, heap),
+        Value::Generator(gen_id) => {
+            let found = generator_prop(*gen_id, key);
+            if !matches!(found, Value::Undefined) {
+                return found;
+            }
+            // Other keys come from the generator prototype chain (`Symbol.iterator`).
+            match builtins::generator_prototype_id(heap) {
+                Some(proto_id) => heap.get_prop(proto_id, key),
+                None => or_prototype(Value::Undefined, "Object", key, heap),
+            }
+        }
         Value::Promise(promise_id) => or_prototype(promise_prop(*promise_id, key), "Promise", key, heap),
         Value::BigInt(_) => {
             let found = match key {

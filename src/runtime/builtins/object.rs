@@ -448,6 +448,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             }
         }
         Some(Value::Builtin(_)) => function_prototype_value(heap),
+        Some(Value::Generator(_)) => super::iterator::generator_prototype_id(heap).map_or(Value::Null, Value::Object),
         _ => Value::Null,
     }
 }
@@ -832,6 +833,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 1, "core-js detects native symbols through getOwnPropertySymbols");
+    }
+
+    #[test]
+    fn generator_objects_inherit_iterator_prototype() {
+        let result = crate::driver::Driver::run(
+            "function main() { function* g() { yield 1; } let it = g(); let r = 0; if (Object.getPrototypeOf(it) !== null) r += 1; if (typeof it[Symbol.iterator] === 'function') r += 2; if (it[Symbol.iterator]() === it) r += 4; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 7, "generator objects have a prototype that inherits Symbol.iterator");
     }
 
     #[test]

@@ -9,6 +9,17 @@ fn iterator_constructor_id(ctx: &BuiltinContext) -> Option<usize> {
     Some(iterator_ctor_id)
 }
 
+/// The shared prototype of generator objects (see bootstrap), or `None` before bootstrap.
+pub(crate) fn generator_prototype_id(heap: &crate::runtime::Heap) -> Option<usize> {
+    let Value::Object(iterator_ctor_id) = heap.get_global("Iterator") else {
+        return None;
+    };
+    match heap.get_prop(iterator_ctor_id, "__generator_prototype") {
+        Value::Object(proto_id) => Some(proto_id),
+        _ => None,
+    }
+}
+
 fn iterator_prototype_id(ctx: &BuiltinContext) -> Option<usize> {
     let iterator_ctor_id = iterator_constructor_id(ctx)?;
     let Value::Object(iterator_proto_id) = ctx.heap.get_prop(iterator_ctor_id, "prototype") else {

@@ -1199,6 +1199,9 @@ impl Heap {
         );
         self.set_prop(iterator_proto_id, "constructor", Value::Object(iterator_id));
         self.set_prop(iterator_id, "prototype", Value::Object(iterator_proto_id));
+        // The prototype of every generator object: it inherits %Iterator.prototype%.
+        let generator_proto_id = self.alloc_object_with_prototype(Some(iterator_proto_id));
+        self.set_prop(iterator_id, "__generator_prototype", Value::Object(generator_proto_id));
         self.set_prop(global_id, "Iterator", Value::Object(iterator_id));
 
         let atomics_id = self.alloc_object();
