@@ -571,8 +571,13 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     };
     let source = args.get(1).cloned().unwrap_or(Value::Undefined);
     if matches!(source, Value::Undefined | Value::Null) {
+        // The optional third argument is the spread expression's source text.
+        let text = match args.get(2) {
+            Some(Value::String(name)) => name.clone(),
+            _ => source.to_string(),
+        };
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(format!("{source} is not iterable"))],
+            &[Value::String(format!("{text} is not iterable"))],
             ctx.heap,
         )));
     }

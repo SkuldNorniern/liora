@@ -355,8 +355,16 @@ pub fn set_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
     set_values(args, ctx)
 }
 
+/// `GetIterator(value)`. The optional second argument is the source text of the
+/// iterated expression (`e.searchParams`), which names it in the TypeError.
 pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let val = args.first().cloned().unwrap_or(Value::Undefined);
+    let not_iterable = |fallback: String| {
+        BuiltinError::Throw(Value::String(match args.get(1) {
+            Some(Value::String(name)) => format!("TypeError: {name} is not iterable"),
+            _ => fallback,
+        }))
+    };
     match val {
         Value::Generator(_) => Ok(val),
         Value::Array(arr_id) => {
@@ -392,9 +400,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             let iterator_method = ctx.heap.get_prop(obj_id, "Symbol.iterator");
             if !matches!(iterator_method, Value::Undefined | Value::Null) {
                 if !super::is_callable_value(&iterator_method, ctx.heap) {
-                    return Err(BuiltinError::Throw(Value::String(
-                        "TypeError: object is not iterable".to_string(),
-                    )));
+                    return Err(not_iterable("TypeError: object is not iterable".to_string()));
                 }
                 // `GetIterator`: call `obj[Symbol.iterator]()`; it must return an object.
                 let step = super::native_call::NativeStep::Call {
@@ -413,16 +419,14 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             }
             let next_method = ctx.heap.get_prop(obj_id, "next");
             if !super::is_callable_value(&next_method, ctx.heap) {
-                return Err(BuiltinError::Throw(Value::String(
-                    "TypeError: object is not iterable".to_string(),
-                )));
+                return Err(not_iterable("TypeError: object is not iterable".to_string()));
             }
             Ok(Value::Object(obj_id))
         }
-        other => Err(BuiltinError::Throw(Value::String(format!(
+        other => Err(not_iterable(format!(
             "TypeError: {} is not iterable",
             other.type_name_for_error()
-        )))),
+        ))),
     }
 }
 

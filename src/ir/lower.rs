@@ -3564,11 +3564,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             let iter_value_slot = ctx.next_slot;
             ctx.next_slot += 1;
 
-            // Get iterator from iterable
+            // Get iterator from iterable, naming the expression for a TypeError
             compile_expression(&f.right, ctx)?;
+            push_source_text(&f.right, ctx, f.span);
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                 builtin: b("Iterator", "getIterator"),
-                argc: 1,
+                argc: 2,
                 span: f.span,
             });
             ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
@@ -4981,20 +4982,49 @@ fn compile_spread_list<'e>(
     op(ctx, HirOp::NewArray { span });
     for item in items {
         op(ctx, HirOp::Dup { span });
-        let builtin = match item {
+        let (builtin, argc) = match item {
             None => {
                 op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
-                b("Array", "appendOne")
+                (b("Array", "appendOne"), 2)
             }
-            Some((spread, expr)) => {
+            Some((true, expr)) => {
                 compile_expression(expr, ctx)?;
-                if spread { b("Array", "appendSpread") } else { b("Array", "appendOne") }
+                push_source_text(expr, ctx, span);
+                (b("Array", "appendSpread"), 3)
+            }
+            Some((false, expr)) => {
+                compile_expression(expr, ctx)?;
+                (b("Array", "appendOne"), 2)
             }
         };
-        op(ctx, HirOp::CallBuiltin { builtin, argc: 2, span });
+        op(ctx, HirOp::CallBuiltin { builtin, argc, span });
         op(ctx, HirOp::Pop { span });
     }
     Ok(())
+}
+
+/// The source text of an iterated expression as V8 names it in "is not
+/// iterable" errors (`e.searchParams`), or `None` when there is no simple name.
+fn source_text_of(expr: &Expression) -> Option<String> {
+    match expr {
+        Expression::Identifier(e) => Some(e.name.clone()),
+        Expression::This(_) => Some("this".to_string()),
+        Expression::Member(m) => match &m.property {
+            MemberProperty::Identifier(name) => Some(format!("{}.{}", source_text_of(&m.object)?, name)),
+            MemberProperty::Expression(_) => None,
+        },
+        _ => None,
+    }
+}
+
+/// Pushes the iterated expression's name (or `undefined`) as the last argument
+/// of an iterator builtin.
+fn push_source_text(expr: &Expression, ctx: &mut LowerCtx<'_>, span: Span) {
+    let value = match source_text_of(expr) {
+        Some(text) => HirConst::String(text),
+        None => HirConst::Undefined,
+    };
+    op(ctx, HirOp::LoadConst { value, span });
 }
 
 fn call_arg_items(args: &[CallArg]) -> impl Iterator<Item = Option<(bool, &Expression)>> {
@@ -9629,6 +9659,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 5, "a switch break after a finished loop still exits the switch");
+    }
+
+    #[test]
+    fn for_of_names_the_iterated_expression_in_not_iterable_errors() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { let e = { p: {} }; try { for (const x of e.p) {} } catch (err) { return String(err); } return 'none'; }",
+        )
+        .expect("run");
+        assert!(result.contains("e.p is not iterable"), "got {result}");
     }
 
     #[test]
