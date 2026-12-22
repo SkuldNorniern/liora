@@ -16,6 +16,7 @@ mod bootstrap;
 pub mod buffers;
 pub mod property_map;
 mod callable;
+pub mod gc;
 pub(crate) use callable::refuses_function_write;
 pub mod collections;
 mod diagnostics;
@@ -89,6 +90,9 @@ pub struct Heap {
     /// by a derived constructor (see `subclass.rs`).
     exotic_prototypes: HashMap<subclass::ExoticKey, usize>,
     global_object_id: usize,
+    /// Values the embedder keeps alive across script runs (see `Realm::root`).
+    pub(crate) roots: HashMap<u64, Value>,
+    pub(crate) next_root: u64,
     /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
     /// `Array.isArray`): called as values, they get no `this` argument.
     static_builtins: std::collections::HashSet<u16>,
@@ -184,6 +188,8 @@ impl Default for Heap {
             error_object_ids: HashSet::new(),
             exotic_prototypes: HashMap::new(),
             global_object_id: 0,
+            roots: HashMap::new(),
+            next_root: 1,
             static_builtins: std::collections::HashSet::new(),
             user_symbols: std::collections::HashSet::new(),
             last_throw_site: None,

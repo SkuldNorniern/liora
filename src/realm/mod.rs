@@ -88,6 +88,22 @@ impl Realm {
         mb << 20
     }
 
+    /// Keeps `value` alive across script runs (for values the host holds, such
+    /// as DOM wrappers). Returns the handle to release it with `unroot`.
+    pub fn root(&mut self, value: &Value) -> crate::runtime::heap::gc::RootId {
+        self.heap.add_root(value)
+    }
+
+    /// Releases a value rooted with `root`; it may be collected once unreachable.
+    pub fn unroot(&mut self, id: crate::runtime::heap::gc::RootId) {
+        self.heap.remove_root(id);
+    }
+
+    /// Marks what is reachable from the realm's roots, without freeing anything.
+    pub fn mark_reachable(&self) -> crate::runtime::heap::gc::MarkStats {
+        self.heap.mark_live(&[])
+    }
+
     pub fn set_instruction_limit(&mut self, limit: Option<u64>) {
         self.instruction_limit = limit;
     }
@@ -1942,5 +1958,54 @@ mod heap_limit_tests {
         );
         let error = result.expect_err("the run is terminated past the slack");
         assert!(error.to_string().contains("heap limit exceeded"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod gc_mark_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Silent;
+
+    impl HostHooks for Silent {
+        fn print(&self, _args: &[&str]) {}
+    }
+
+    #[test]
+    fn a_rooted_value_is_marked_until_it_is_unrooted() {
+        let mut realm = Realm::new();
+        let base = realm.mark_reachable().objects;
+        let value = Value::Object(realm.heap.alloc_object());
+        assert_eq!(realm.mark_reachable().objects, base, "an unreferenced object is not reachable");
+        let root = realm.root(&value);
+        assert_eq!(realm.mark_reachable().objects, base + 1, "a rooted object is reachable");
+        realm.unroot(root);
+        assert_eq!(realm.mark_reachable().objects, base);
+    }
+
+    #[test]
+    fn a_rooted_object_keeps_its_properties_and_prototype_reachable() {
+        let mut realm = Realm::new();
+        let base = realm.mark_reachable().objects;
+        let proto = realm.heap.alloc_object();
+        let object = realm.heap.alloc_object_with_prototype(Some(proto));
+        let child = realm.heap.alloc_object();
+        realm.heap.set_prop(object, "child", Value::Object(child));
+        let _root = realm.root(&Value::Object(object));
+        assert_eq!(realm.mark_reachable().objects, base + 3);
+    }
+
+    #[test]
+    fn script_garbage_is_not_marked() {
+        let host = Silent;
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "var keep = {}; for (var i = 0; i < 2000; i++) { var junk = { i: i, a: [i] }; }")
+            .expect("runs");
+        let stats = realm.mark_reachable();
+        assert!(stats.total_objects > 2000, "{stats:?}");
+        assert!(stats.objects < stats.total_objects / 10, "{stats:?}");
     }
 }
