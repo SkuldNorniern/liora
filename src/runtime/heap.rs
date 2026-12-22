@@ -126,6 +126,11 @@ pub struct Heap {
     /// with the primitive each wraps.
     wrapped_primitives: HashMap<usize, Value>,
     array_prototype_id: Option<usize>,
+    /// The prototype of the built-in iterator objects (`Map`, `Set`, array
+    /// iterators) and of generator objects, fixed at bootstrap so that a
+    /// script replacing the `Iterator` global does not change them.
+    iterator_instance_prototype_id: Option<usize>,
+    generator_prototype_id: Option<usize>,
     array_buffer_prototype_id: Option<usize>,
     typed_array_constructor_id: Option<usize>,
     typed_array_prototype_id: Option<usize>,
@@ -204,6 +209,8 @@ impl Default for Heap {
             method_builtins: std::collections::HashSet::new(),
             wrapped_primitives: HashMap::new(),
             array_prototype_id: None,
+            iterator_instance_prototype_id: None,
+            generator_prototype_id: None,
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,
             typed_array_prototype_id: None,

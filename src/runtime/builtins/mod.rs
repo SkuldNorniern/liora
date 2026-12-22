@@ -10,7 +10,6 @@ mod boolean;
 mod collections;
 mod compat;
 mod date;
-pub(crate) use iterator::generator_prototype_id;
 pub(crate) use date::PROTOTYPE_METHODS as DATE_PROTOTYPE_METHODS;
 mod dollar262;
 mod encode;

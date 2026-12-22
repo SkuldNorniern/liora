@@ -448,7 +448,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             }
         }
         Some(Value::Builtin(_)) => function_prototype_value(heap),
-        Some(Value::Generator(_)) => super::iterator::generator_prototype_id(heap).map_or(Value::Null, Value::Object),
+        Some(Value::Generator(_)) => heap.generator_prototype().map_or(Value::Null, Value::Object),
         _ => Value::Null,
     }
 }
@@ -842,6 +842,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 7, "generator objects have a prototype that inherits Symbol.iterator");
+    }
+
+    #[test]
+    fn iterator_objects_keep_their_prototype_when_iterator_global_is_replaced() {
+        let result = crate::driver::Driver::run(
+            "function main() { function Iter() {} Iter.prototype = {}; globalThis.Iterator = Iter; return Object.getPrototypeOf(new Map().entries()) === null ? 0 : 1; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1, "core-js replaces the Iterator global; built-in iterators must still inherit");
     }
 
     #[test]

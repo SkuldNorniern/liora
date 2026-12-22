@@ -83,6 +83,8 @@ impl Heap {
             Some(self.global_object_id),
             self.object_prototype_id,
             self.array_prototype_id,
+            self.iterator_instance_prototype_id,
+            self.generator_prototype_id,
             self.array_buffer_prototype_id,
             self.typed_array_constructor_id,
             self.typed_array_prototype_id,

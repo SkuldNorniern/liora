@@ -205,7 +205,7 @@ pub(crate) fn resolve_get_prop(
                 return found;
             }
             // Other keys come from the generator prototype chain (`Symbol.iterator`).
-            match builtins::generator_prototype_id(heap) {
+            match heap.generator_prototype() {
                 Some(proto_id) => heap.get_prop(proto_id, key),
                 None => or_prototype(Value::Undefined, "Object", key, heap),
             }

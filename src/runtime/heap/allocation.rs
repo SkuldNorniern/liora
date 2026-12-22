@@ -19,6 +19,21 @@ impl Heap {
             .unwrap_or(Value::Undefined)
     }
 
+    /// The prototype of built-in iterator objects, if bootstrap has made it.
+    pub fn iterator_instance_prototype(&self) -> Option<usize> {
+        self.iterator_instance_prototype_id
+    }
+
+    /// The prototype shared by all generator objects, if bootstrap has made it.
+    pub fn generator_prototype(&self) -> Option<usize> {
+        self.generator_prototype_id
+    }
+
+    pub(crate) fn set_iterator_prototypes(&mut self, iterator_instance: usize, generator: usize) {
+        self.iterator_instance_prototype_id = Some(iterator_instance);
+        self.generator_prototype_id = Some(generator);
+    }
+
     pub fn array_prototype_value(&self) -> Value {
         self.array_prototype_id
             .map(Value::Object)
