@@ -845,6 +845,15 @@ mod tests {
     }
 
     #[test]
+    fn strings_have_a_code_point_iterator() {
+        let result = crate::driver::Driver::run(
+            "function main() { let r = 0; if (typeof 'a'[Symbol.iterator] === 'function') r += 1; if (typeof String.prototype[Symbol.iterator] === 'function') r += 2; let n = 0; for (let c of 'a\\uD83D\\uDE00b') n++; if (n === 3) r += 4; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 7, "string primitives and String.prototype expose Symbol.iterator");
+    }
+
+    #[test]
     fn builtin_constructor_prototype_is_read_only() {
         let result = crate::driver::Driver::run(
             "function main() { let keep = RegExp.prototype; RegExp.prototype = {}; let r = 0; if (RegExp.prototype === keep) r += 1; if (!Object.getOwnPropertyDescriptor(RegExp, 'prototype').writable) r += 2; return r; }",

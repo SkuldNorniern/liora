@@ -954,3 +954,18 @@ pub fn raw(args: &[Value], heap: &mut Heap) -> Value {
     }
     Value::String(text)
 }
+
+/// `String.prototype[Symbol.iterator]()`: an iterator over the code points of `this`.
+pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let text = match args.first() {
+        Some(Value::String(s)) => Value::String(s.clone()),
+        Some(Value::Undefined | Value::Null) | None => {
+            return Err(BuiltinError::Throw(super::error::type_error(
+                &[Value::String("String.prototype[Symbol.iterator] called on null or undefined".to_string())],
+                ctx.heap,
+            )));
+        }
+        Some(other) => Value::String(other.to_string()),
+    };
+    super::iterator::get_iterator(&[text], ctx)
+}

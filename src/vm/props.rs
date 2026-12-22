@@ -312,6 +312,7 @@ pub(crate) fn primitive_string_method(key: &str) -> Value {
         "indexOf" => Value::Builtin(b("Array", "indexOf")),
         "lastIndexOf" => Value::Builtin(b("Array", "lastIndexOf")),
         "split" => Value::Builtin(b("String", "split")),
+        "Symbol.iterator" => Value::Builtin(b("String", "symbol_iterator")),
         "match" => Value::Builtin(b("String", "match")),
         "matchAll" => Value::Builtin(b("String", "matchAll")),
         "search" => Value::Builtin(b("String", "search")),

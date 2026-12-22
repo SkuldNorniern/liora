@@ -829,6 +829,11 @@ const BUILTINS: &[BuiltinDef] = &[
     // String 0..6 (methods)
     BuiltinDef {
         category: "String",
+        name: "symbol_iterator",
+        entry: BuiltinEntry::Throwing(string::symbol_iterator),
+    },
+    BuiltinDef {
+        category: "String",
         name: "split",
         entry: BuiltinEntry::Throwing(string::split_throwing),
     },

@@ -349,6 +349,7 @@ impl Heap {
             "toUpperCase",
             Value::Builtin(b("String", "toUpperCase")),
         );
+        self.set_prop(str_proto_id, "Symbol.iterator", Value::Builtin(b("String", "symbol_iterator")));
         self.set_prop(
             str_proto_id,
             "charAt",
