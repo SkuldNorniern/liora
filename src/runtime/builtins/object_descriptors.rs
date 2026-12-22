@@ -211,6 +211,20 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
     }
 }
 
+/// `Object.getOwnPropertySymbols(target)`: the symbol keys among the own keys.
+/// Core-js detects native symbols through this function, so it must exist.
+pub fn get_own_property_symbols(args: &[Value], heap: &mut Heap) -> Value {
+    let symbols_array_id = heap.alloc_array();
+    if let Some(Value::Object(id)) = args.first() {
+        for key in heap.own_keys(*id) {
+            if let Some(symbol_id) = heap.symbol_id_for_property_key(&key) {
+                heap.array_push(symbols_array_id, Value::Symbol(symbol_id));
+            }
+        }
+    }
+    Value::Array(symbols_array_id)
+}
+
 pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
     let names_array_id = heap.alloc_array();
     let target = args.first();

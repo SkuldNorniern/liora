@@ -83,6 +83,7 @@ impl Heap {
         self.set_prop(obj_id, "hasOwn", Value::Builtin(b("Object", "hasOwn")));
         self.set_prop(obj_id, "groupBy", Value::Builtin(b("Object", "groupBy")));
         self.set_prop(obj_id, "getOwnPropertyDescriptors", Value::Builtin(b("Object", "getOwnPropertyDescriptors")));
+        self.set_prop(obj_id, "getOwnPropertySymbols", Value::Builtin(b("Object", "getOwnPropertySymbols")));
         self.set_prop(obj_id, "is", Value::Builtin(b("Object", "is")));
         self.set_prop(
             obj_id,

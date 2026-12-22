@@ -1974,6 +1974,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "getOwnPropertySymbols",
+        entry: BuiltinEntry::Throwing(object::object_get_own_property_symbols),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "defineProperty",
         entry: BuiltinEntry::Throwing(object::object_descriptors::define_property_checked),
     },

@@ -660,6 +660,14 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
     object_descriptors::get_own_property_names(args, heap)
 }
 
+pub fn object_get_own_property_symbols(
+    args: &[Value],
+    ctx: &mut builtins::BuiltinContext<'_>,
+) -> Result<Value, builtins::BuiltinError> {
+    let target = require_object_coercible(args, ctx)?;
+    Ok(object_descriptors::get_own_property_symbols(&[target], ctx.heap))
+}
+
 pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
     object_descriptors::define_property(args, heap)
 }
@@ -815,6 +823,39 @@ mod tests {
             heap.get_prop(descriptor_id, "configurable"),
             Value::Bool(true)
         );
+    }
+
+    #[test]
+    fn get_own_property_symbols_finds_well_known_iterator_key() {
+        let result = crate::driver::Driver::run(
+            "function main() { let o = {}; o[Symbol.iterator] = 1; return Object.getOwnPropertySymbols(o)[0] === Symbol.iterator ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1, "core-js detects native symbols through getOwnPropertySymbols");
+    }
+
+    #[test]
+    fn get_own_property_symbols_lists_named_and_user_symbols() {
+        let mut heap = Heap::new();
+        let object_id = heap.alloc_object();
+        let iterator = heap.alloc_symbol(Some("Symbol.getOwnSymbolsTest".to_string()));
+        let user = heap.alloc_user_symbol(Some("mine".to_string()));
+        let iterator_key = heap.symbol_property_key(iterator);
+        let user_key = heap.symbol_property_key(user);
+        heap.set_prop(object_id, "x", Value::Int(1));
+        heap.set_prop(object_id, &iterator_key, Value::Int(2));
+        heap.set_prop(object_id, &user_key, Value::Int(3));
+        let Value::Array(symbols) = object_descriptors::get_own_property_symbols(&[Value::Object(object_id)], &mut heap) else {
+            panic!("expected array");
+        };
+        assert_eq!(heap.array_len(symbols), 2);
+        let listed: Vec<usize> = (0..2)
+            .filter_map(|i| match heap.get_array_prop(symbols, &i.to_string()) {
+                Value::Symbol(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert!(listed.contains(&iterator) && listed.contains(&user), "listed {listed:?}");
     }
 
     #[test]

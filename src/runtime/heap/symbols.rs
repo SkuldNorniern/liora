@@ -23,6 +23,22 @@ impl Heap {
         symbol_id
     }
 
+    /// The symbol a property key stands for (the inverse of `symbol_property_key`),
+    /// or `None` for an ordinary string key.
+    pub fn symbol_id_for_property_key(&self, key: &str) -> Option<usize> {
+        if let Some(rest) = key.strip_prefix("\u{1}sym") {
+            return rest.parse::<usize>().ok().filter(|id| self.user_symbols.contains(id));
+        }
+        if !key.starts_with("Symbol.") {
+            return None;
+        }
+        self.symbols
+            .iter()
+            .enumerate()
+            .find(|(id, description)| !self.user_symbols.contains(id) && description.as_deref() == Some(key))
+            .map(|(id, _)| id)
+    }
+
     pub fn symbol_description(&self, symbol_id: usize) -> Option<&str> {
         self.symbols
             .get(symbol_id)
