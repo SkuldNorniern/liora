@@ -845,6 +845,15 @@ mod tests {
     }
 
     #[test]
+    fn builtin_constructor_prototype_is_read_only() {
+        let result = crate::driver::Driver::run(
+            "function main() { let keep = RegExp.prototype; RegExp.prototype = {}; let r = 0; if (RegExp.prototype === keep) r += 1; if (!Object.getOwnPropertyDescriptor(RegExp, 'prototype').writable) r += 2; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 3, "a built-in constructor's prototype ignores sloppy assignment");
+    }
+
+    #[test]
     fn intrinsics_survive_replacing_their_globals() {
         let result = crate::driver::Driver::run(
             "function main() { let keep = { Object: Object, Function: Function, RegExp: RegExp, TypeError: TypeError, Map: Map, Set: Set }; function Fake() {} for (let k of ['Object', 'Function', 'RegExp', 'Error', 'TypeError', 'Map', 'Set', 'String', 'Date', 'Iterator', 'Promise', 'WeakMap']) { globalThis[k] = Fake; } let r = 0; if (keep.Object.getPrototypeOf({}) === keep.Object.prototype) r += 1; if (/a/ instanceof keep.RegExp) r += 2; if (keep.Object.getPrototypeOf(function () {}) === keep.Function.prototype) r += 4; try { null.x; } catch (e) { if (e instanceof keep.TypeError) r += 8; } if (new keep.Map() instanceof keep.Map) r += 16; if (({}).constructor === keep.Object) r += 32; if (keep.Object.getPrototypeOf(new keep.Set()) === keep.Set.prototype) r += 64; return r; }",

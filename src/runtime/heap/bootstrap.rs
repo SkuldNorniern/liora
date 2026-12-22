@@ -1558,6 +1558,13 @@ impl Heap {
             None => Vec::new(),
         };
         self.intrinsics.extend(entries);
+        // A built-in constructor's `prototype` is neither writable, enumerable nor configurable.
+        let constructors: Vec<usize> = self.intrinsics.values().copied().collect();
+        for id in constructors {
+            if self.object_has_own_property(id, "prototype") {
+                self.set_own_property_attrs(id, "prototype", 0);
+            }
+        }
     }
 
     /// The built-in global `name` as bootstrap made it, whatever a script has since done
