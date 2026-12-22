@@ -1099,7 +1099,9 @@ struct LowerCtx<'a> {
     functions: Option<&'a mut Vec<HirFunction>>,
     functions_base: u32,
     loop_stack: Vec<(HirBlockId, HirBlockId)>,
-    switch_break_stack: Vec<HirBlockId>,
+    /// Each enclosing switch's exit, with the loop depth when it was entered:
+    /// a loop entered after the switch owns the unlabeled `break`.
+    switch_break_stack: Vec<(HirBlockId, usize)>,
     /// The exit block of each enclosing loop and switch, outermost first.
     construct_exits: Vec<HirBlockId>,
     /// The `try` statements with a `finally` around the code being lowered.
@@ -3767,7 +3769,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             if let Some(label) = ctx.current_loop_label.take() {
                 ctx.label_map.insert(label, (exit_id, exit_id));
             }
-            ctx.switch_break_stack.push(exit_id);
+            ctx.switch_break_stack.push((exit_id, ctx.loop_stack.len()));
             ctx.construct_exits.push(exit_id);
             for (i, case) in s.cases.iter().enumerate() {
                 let next_id = if i + 1 < s.cases.len() {
@@ -3798,7 +3800,9 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 ctx.label_map.get(label).map(|(_, e)| *e).ok_or_else(|| {
                     LowerError::Unsupported(format!("unknown label '{}'", label), Some(b.span))
                 })?
-            } else if let Some(&switch_exit) = ctx.switch_break_stack.last() {
+            } else if let Some(&(switch_exit, switch_loop_depth)) = ctx.switch_break_stack.last()
+                && switch_loop_depth == ctx.loop_stack.len()
+            {
                 switch_exit
             } else if let Some((_, loop_exit)) = ctx.loop_stack.last() {
                 *loop_exit
@@ -9607,6 +9611,24 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 2, "switch case 2");
+    }
+
+    #[test]
+    fn unlabeled_break_in_loop_inside_switch_case_exits_the_loop() {
+        let result = crate::driver::Driver::run(
+            "function main() { let n = 0; switch (1) { case 1: for (let i = 0; i < 3; i++) { if (i === 1) break; n++; } n += 10; break; case 2: n = 99; } return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 11, "break inside the loop must not leave the switch");
+    }
+
+    #[test]
+    fn unlabeled_break_after_loop_inside_switch_case_exits_the_switch() {
+        let result = crate::driver::Driver::run(
+            "function main() { let n = 0; switch (1) { case 1: while (true) { break; } n = 5; break; case 2: n = 99; } return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 5, "a switch break after a finished loop still exits the switch");
     }
 
     #[test]
