@@ -1382,6 +1382,7 @@ pub fn interpret_program_with_heap_and_entry(
             trace_op(trace_pc, op);
         }
         heap_stats_tick(program, heap, &state);
+        gc_dry_run_tick(heap, &state);
 
         let stack_len_at_op = state.stack.len();
         let underflow_chunk = chunk_index;
@@ -5779,4 +5780,57 @@ fn heap_stats_tick(program: &Program, heap: &Heap, state: &RunState<'_>) {
             heap.stats_line()
         );
     }
+}
+
+/// With `LIORA_GC_DRY_RUN` set, marks the live values about every two seconds
+/// and prints the counts. Nothing is freed (docs/liora/gc.md, milestone 2).
+fn gc_dry_run_tick(heap: &Heap, state: &RunState<'_>) {
+    thread_local! {
+        static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ENABLED.get_or_init(|| std::env::var_os("LIORA_GC_DRY_RUN").is_some()) {
+        return;
+    }
+    let ticks = TICKS.with(|t| {
+        let n = t.get().wrapping_add(1);
+        t.set(n);
+        n
+    });
+    if ticks & ((1 << 20) - 1) != 0 {
+        return;
+    }
+    let now = std::time::Instant::now();
+    let due = LAST.with(|l| match l.get() {
+        Some(last) if now.duration_since(last).as_secs_f64() < 2.0 => false,
+        _ => {
+            l.set(Some(now));
+            true
+        }
+    });
+    if !due {
+        return;
+    }
+    let mut extra: Vec<Value> = state.stack.clone();
+    for frame in &state.frames {
+        extra.push(frame.this_value.clone());
+        extra.push(frame.new_target.clone());
+        if let Some(object) = frame.new_object {
+            extra.push(Value::Object(object));
+        }
+    }
+    extra.extend(state.pending_throw.iter().cloned());
+    extra.extend(state.pending_new_target.iter().cloned());
+    let stats = heap.mark_live(&extra);
+    eprintln!(
+        "[gc-dry] live objects={}/{} arrays={}/{} collections={} live_bytes={} allocated_bytes={}",
+        stats.objects,
+        stats.total_objects,
+        stats.arrays,
+        stats.total_arrays,
+        stats.collections,
+        stats.live_bytes,
+        stats.allocated_bytes
+    );
 }
