@@ -44,7 +44,21 @@ impl Heap {
 
     /// The cell for local `slot` of live frame `frame_id`, made on first use
     /// with `value`.
+    /// A function with captures whose code is already shared (no per-closure copy of the chunk).
+    pub fn alloc_shared_dynamic_function_with_captures(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Vec<DynamicCapture>) -> usize {
+        self.charge(Self::OBJECT_BYTES + Self::CAPTURE_BYTES * captures.len());
+        let dynamic_function_index = self.dynamic_chunks.len();
+        self.dynamic_chunks.push(chunk);
+        if dynamic_function_index < self.dynamic_captures.len() {
+            self.dynamic_captures[dynamic_function_index] = captures;
+        } else {
+            self.dynamic_captures.push(captures);
+        }
+        dynamic_function_index
+    }
+
     pub(crate) fn capture_cell_for(&mut self, frame_id: usize, frame_index: usize, slot: u32, value: Value) -> usize {
+        self.charge(Self::CAPTURE_CELL_BYTES);
         let cells = self.cells_by_frame.entry(frame_id).or_default();
         if let Some((_, cell)) = cells.iter().find(|(s, _)| *s == slot) {
             return *cell;
@@ -306,6 +320,7 @@ impl Heap {
 impl Heap {
     /// A new function value that runs the shared chunk `chunk`, with no captures.
     pub fn alloc_shared_dynamic_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>) -> usize {
+        self.charge(Self::OBJECT_BYTES);
         let index = self.dynamic_chunks.len();
         self.dynamic_chunks.push(chunk);
         if index < self.dynamic_captures.len() {

@@ -55,10 +55,13 @@ impl Heap {
     }
 
     /// Bytes charged for one object, array, accessor, property and element.
-    pub(crate) const OBJECT_BYTES: usize = 96;
-    pub(crate) const PROP_BYTES: usize = 48;
-    pub(crate) const ELEMENT_BYTES: usize = 16;
+    pub(crate) const OBJECT_BYTES: usize = 160;
+    pub(crate) const PROP_BYTES: usize = 96;
+    pub(crate) const ELEMENT_BYTES: usize = 32;
     pub(crate) const ACCESSOR_BYTES: usize = 96;
+    /// A closure's captured variable cell, and each capture record it keeps.
+    pub(crate) const CAPTURE_CELL_BYTES: usize = 64;
+    pub(crate) const CAPTURE_BYTES: usize = 96;
 
     /// Adds `bytes` to the approximate allocation count.
     #[inline]

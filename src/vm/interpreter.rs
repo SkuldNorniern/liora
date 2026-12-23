@@ -1426,7 +1426,8 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             Value::DynamicFunction(closure)
                         } else {
-                            let callee_chunk = callee_chunk.clone();
+                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };
+                            let callee_chunk: &BytecodeChunk = &shared_callee;
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
                             for capture_name in &callee_chunk.captured_names {
@@ -1476,8 +1477,8 @@ pub fn interpret_program_with_heap_and_entry(
                                     });
                                 }
                             }
-                            let dynamic_index = heap.alloc_dynamic_function_with_captures(
-                                callee_chunk,
+                            let dynamic_index = heap.alloc_shared_dynamic_function_with_captures(
+                                shared_callee,
                                 captured_slots,
                             );
                             Value::DynamicFunction(dynamic_index)
@@ -1523,7 +1524,8 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             Value::DynamicFunction(closure)
                         } else {
-                            let callee_chunk = callee_chunk.clone();
+                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };
+                            let callee_chunk: &BytecodeChunk = &shared_callee;
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
                             for capture_name in &callee_chunk.captured_names {
@@ -1573,8 +1575,8 @@ pub fn interpret_program_with_heap_and_entry(
                                     });
                                 }
                             }
-                            let dynamic_index = heap.alloc_dynamic_function_with_captures(
-                                callee_chunk,
+                            let dynamic_index = heap.alloc_shared_dynamic_function_with_captures(
+                                shared_callee,
                                 captured_slots,
                             );
                             Value::DynamicFunction(dynamic_index)

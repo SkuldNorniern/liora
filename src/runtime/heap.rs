@@ -340,7 +340,8 @@ impl Heap {
         let set_entries: usize = self.sets.iter().map(|t| t.index.len()).sum();
         let buffer_bytes: usize = self.array_buffers.values().map(|b| b.len()).sum();
         format!(
-            "objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
+            "charged={} objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
+            self.mem_bytes,
             self.objects.len(),
             props,
             self.arrays.len(),
