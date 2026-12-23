@@ -345,17 +345,54 @@ pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
     Value::String(JsStr::from(ch))
 }
 
+thread_local! {
+    /// The string `charAt` and `charCodeAt` last read, and whether it is ASCII. Holding the
+    /// string keeps its allocation alive, so a pointer match means the same text. A loop that reads
+    /// a long string one unit at a time then costs O(1) per read instead of a copy of the string.
+    static LAST_READ: std::cell::RefCell<Option<(JsStr, bool)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn is_ascii_cached(s: &JsStr) -> bool {
+    LAST_READ.with(|cell| {
+        let mut last = cell.borrow_mut();
+        if let Some((text, ascii)) = last.as_ref()
+            && JsStr::ptr_eq(text, s)
+        {
+            return *ascii;
+        }
+        let ascii = s.as_str().is_ascii();
+        *last = Some((s.clone(), ascii));
+        ascii
+    })
+}
+
+/// The UTF-16 unit at `index` of a string, without copying the string.
+fn unit_at(s: &JsStr, index: usize) -> Option<u16> {
+    if is_ascii_cached(s) {
+        return s.as_str().as_bytes().get(index).map(|b| u16::from(*b));
+    }
+    s.as_str().encode_utf16().nth(index)
+}
+
 pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
     let idx = args.get(1).map(to_number).unwrap_or(0.0);
     let i = if idx.is_nan() || idx.is_infinite() {
         0
     } else {
         idx as i32
+    };
+    if let Some(Value::String(x)) = args.first() {
+        if i < 0 {
+            return Value::String(JsStr::from(String::new()));
+        }
+        return match unit_at(x, i as usize) {
+            Some(unit) => Value::String(JsStr::from(String::from_utf16_lossy(&[unit]))),
+            None => Value::String(JsStr::from(String::new())),
+        };
+    }
+    let s = match args.first() {
+        Some(v) => v.to_string(),
+        None => String::new(),
     };
     let chars: Vec<u16> = s.encode_utf16().collect();
     let len = chars.len() as i32;
@@ -365,11 +402,6 @@ pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => return Value::Number(f64::NAN),
-    };
     let idx = args.get(1).map(to_number).unwrap_or(0.0);
     let i = if idx.is_nan() || idx.is_infinite() {
         0
@@ -379,6 +411,13 @@ pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
     if i < 0 {
         return Value::Number(f64::NAN);
     }
+    if let Some(Value::String(x)) = args.first() {
+        return Value::Number(unit_at(x, i as usize).map_or(f64::NAN, f64::from));
+    }
+    let s = match args.first() {
+        Some(v) => v.to_string(),
+        None => return Value::Number(f64::NAN),
+    };
     let chars: Vec<u16> = s.encode_utf16().collect();
     let code = chars.get(i as usize).map_or(f64::NAN, |u| *u as f64);
     Value::Number(code)
@@ -717,6 +756,24 @@ mod tests {
         let args = [Value::String(JsStr::from("hello".to_string())), Value::Int(1)];
         let result = char_code_at(&args, &mut heap);
         assert_eq!(result, Value::Number(101.0), "'e' has code 101");
+    }
+
+    #[test]
+    fn char_code_at_reads_a_long_string_unit_by_unit() {
+        let mut heap = Heap::new();
+        let text = Value::String(JsStr::from("a".repeat(200_000)));
+        let mut total = 0.0;
+        for i in 0..200_000 {
+            if let Value::Number(code) = char_code_at(&[text.clone(), Value::Int(i)], &mut heap) {
+                total += code;
+            }
+        }
+        assert_eq!(total, 97.0 * 200_000.0);
+        let mixed = Value::String(JsStr::from("é😀a".to_string()));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(1)], &mut heap), Value::Number(f64::from(0xD83Du16)));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(2)], &mut heap), Value::Number(f64::from(0xDE00u16)));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(3)], &mut heap), Value::Number(97.0));
+        assert!(matches!(char_code_at(&[mixed, Value::Int(4)], &mut heap), Value::Number(n) if n.is_nan()));
     }
 
     #[test]
