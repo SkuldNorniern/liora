@@ -117,6 +117,8 @@ pub struct Heap {
     pub(crate) constructing_builtin: bool,
     /// Script names by their text's address, for stack frames.
     pub(crate) script_names_by_text: HashMap<usize, (String, u32)>,
+    /// Script texts kept alive for as long as their address names them in `script_names_by_text`.
+    script_texts: Vec<std::rc::Rc<str>>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
     /// The next program entry is an indirect eval: its `this` is the global object.
@@ -211,6 +213,7 @@ impl Default for Heap {
             pending_construct_target: None,
             constructing_builtin: false,
             script_names_by_text: HashMap::new(),
+            script_texts: Vec::new(),
             direct_eval: false,
             indirect_eval_this: false,
             method_builtins: std::collections::HashSet::new(),

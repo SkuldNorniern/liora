@@ -176,7 +176,16 @@ pub fn function_constructor(
         None => return Ok(Value::Undefined),
     };
     let mut chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
-    crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
+    let text: std::rc::Rc<str> = std::rc::Rc::from(&wrapped[..]);
+    crate::ir::bytecode::attach_source(chunks.iter_mut(), &text);
+    // Frames in code made by the Function constructor name it; its body starts on line 2 of the wrapper.
+    for chunk in &chunks {
+        if let Some(source_text) = chunk.source_span.as_ref().and_then(|s| s.text.clone()) {
+            ctx.heap.script_names_by_text.insert(std::rc::Rc::as_ptr(&source_text) as *const u8 as usize, ("new Function".to_string(), 1));
+            ctx.heap.keep_script_text(source_text);
+        }
+    }
+    ctx.heap.keep_script_text(text);
     let global_funcs: Vec<(String, usize)> = funcs
         .iter()
         .enumerate()

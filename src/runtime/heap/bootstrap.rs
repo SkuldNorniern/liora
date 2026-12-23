@@ -1577,6 +1577,11 @@ impl Heap {
         }
     }
 
+    /// Keeps a script text alive, so its address stays unique while frames name it.
+    pub(crate) fn keep_script_text(&mut self, text: std::rc::Rc<str>) {
+        self.script_texts.push(text);
+    }
+
     /// The built-in global `name` as bootstrap made it, whatever a script has since done
     /// to the global binding. `undefined` for a name that is not a built-in object.
     pub fn intrinsic(&self, name: &str) -> Value {

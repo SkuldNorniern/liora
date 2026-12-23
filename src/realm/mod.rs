@@ -487,7 +487,15 @@ impl Realm {
         if let Some(name) = self.pending_script_name.take() {
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (name.clone(), line_offset));
-            self.script_names.push((std::rc::Rc::clone(&text), name));
+            self.script_names.push((std::rc::Rc::clone(&text), name.clone()));
+            // Functions keep the text they were parsed from: frames in them name the same script.
+            for function in &functions {
+                if let Some(source) = function.source_text.as_ref() {
+                    let key = std::rc::Rc::as_ptr(source) as *const u8 as usize;
+                    self.heap.script_names_by_text.insert(key, (name.clone(), line_offset));
+                    self.script_names.push((std::rc::Rc::clone(source), name.clone()));
+                }
+            }
         }
         for function in functions {
             std::rc::Rc::make_mut(&mut self.program.chunks).push_pending(crate::vm::PendingChunk {
@@ -2007,5 +2015,28 @@ mod gc_mark_tests {
         let stats = realm.mark_reachable();
         assert!(stats.total_objects > 2000, "{stats:?}");
         assert!(stats.objects < stats.total_objects / 10, "{stats:?}");
+    }
+}
+
+#[cfg(test)]
+mod frame_name_tests {
+    use super::*;
+
+    struct Quiet;
+    impl HostHooks for Quiet {
+        fn print(&self, _args: &[&str]) {}
+    }
+
+    #[test]
+    fn frames_keep_the_name_of_the_script_they_were_compiled_from() {
+        let mut realm = Realm::new();
+        let _ = realm.run_script_named(&Quiet, "a.js", "var f = function named() { throw new TypeError('x'); };\nvar g = () => { throw new TypeError('y'); };\nfunction h() { f(); }\nvar k = () => g();");
+        let _ = realm.run_script_named(&Quiet, "b.js", "h();");
+        let stack = realm.last_exception_stack().expect("a stack");
+        assert!(stack.contains("at named (a.js:1:"), "{stack}");
+        assert!(!stack.contains("<anonymous>"), "{stack}");
+        let _ = realm.run_script_named(&Quiet, "c.js", "var k2 = new Function('throw new TypeError(\"z\")');\nk2();");
+        let stack = realm.last_exception_stack().expect("a stack");
+        assert!(stack.contains("at new Function:1:"), "{stack}");
     }
 }
