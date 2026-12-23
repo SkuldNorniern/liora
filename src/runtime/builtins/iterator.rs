@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{BuiltinContext, BuiltinError};
 use crate::runtime::Value;
 
@@ -79,8 +80,8 @@ pub fn wrap_for_from(value: Value, ctx: &mut BuiltinContext) -> Result<Value, Bu
     let next_method = ctx.heap.get_prop(iterator_object_id, "next");
     if !super::is_callable_value(&next_method, ctx.heap) {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: object is not iterable".to_string(),
-        )));
+            JsStr::from("TypeError: object is not iterable".to_string(),
+        ))));
     }
 
     let wrapper_proto_id = ensure_wrap_for_valid_iterator_prototype(ctx);
@@ -109,22 +110,22 @@ pub fn wrap_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         Value::Object(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Iterator next called on non-object".to_string(),
-            )));
+                JsStr::from("TypeError: Iterator next called on non-object".to_string(),
+            ))));
         }
     };
 
     let iterator_target = ctx.heap.get_prop(wrapper_id, "__iter_wrapped_target");
     let Value::Object(iterator_object_id) = iterator_target else {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: invalid Iterator wrapper".to_string(),
-        )));
+            JsStr::from("TypeError: invalid Iterator wrapper".to_string(),
+        ))));
     };
     let next_method = ctx.heap.get_prop(wrapper_id, "__iter_wrapped_next");
     if !super::is_callable_value(&next_method, ctx.heap) {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: iterator.next is not callable".to_string(),
-        )));
+            JsStr::from("TypeError: iterator.next is not callable".to_string(),
+        ))));
     }
     Err(BuiltinError::Invoke {
         callee: next_method,
@@ -140,16 +141,16 @@ pub fn wrap_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Value::Object(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: invalid Iterator wrapper".to_string(),
-            )));
+                JsStr::from("TypeError: invalid Iterator wrapper".to_string(),
+            ))));
         }
     };
 
     let iterator_target = ctx.heap.get_prop(wrapper_id, "__iter_wrapped_target");
     let Value::Object(iterator_object_id) = iterator_target else {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: invalid Iterator wrapper".to_string(),
-        )));
+            JsStr::from("TypeError: invalid Iterator wrapper".to_string(),
+        ))));
     };
     let return_method = ctx.heap.get_prop(iterator_object_id, "return");
     if matches!(return_method, Value::Undefined) {
@@ -157,8 +158,8 @@ pub fn wrap_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     }
     if !super::is_callable_value(&return_method, ctx.heap) {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: iterator.return is not callable".to_string(),
-        )));
+            JsStr::from("TypeError: iterator.return is not callable".to_string(),
+        ))));
     }
 
     Err(BuiltinError::Invoke {
@@ -189,8 +190,8 @@ pub fn prototype_dispose(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     }
     if !super::is_callable_value(&return_method, ctx.heap) {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: iterator.return is not callable".to_string(),
-        )));
+            JsStr::from("TypeError: iterator.return is not callable".to_string(),
+        ))));
     }
 
     Err(BuiltinError::Invoke {
@@ -205,7 +206,7 @@ pub fn prototype_to_string_tag_get(
     _args: &[Value],
     _ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    Ok(Value::String("Iterator".to_string()))
+    Ok(Value::String(JsStr::from("Iterator".to_string())))
 }
 
 pub fn prototype_to_string_tag_set(
@@ -218,16 +219,16 @@ pub fn prototype_to_string_tag_set(
         Value::Object(object_id) => object_id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Iterator.prototype[@@toStringTag] setter called on non-object"
+                JsStr::from("TypeError: Iterator.prototype[@@toStringTag] setter called on non-object"
                     .to_string(),
-            )));
+            ))));
         }
     };
 
     if iterator_prototype_id(ctx) == Some(this_object_id) {
         return Err(BuiltinError::Throw(Value::String(
-            "TypeError: cannot assign Symbol.toStringTag on Iterator.prototype".to_string(),
-        )));
+            JsStr::from("TypeError: cannot assign Symbol.toStringTag on Iterator.prototype".to_string(),
+        ))));
     }
 
     ctx.heap.set_prop(
@@ -269,8 +270,8 @@ pub fn map_entries(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Some(Value::Map(id)) => *id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Map.prototype.entries called on non-Map".to_string(),
-            )));
+                JsStr::from("TypeError: Map.prototype.entries called on non-Map".to_string(),
+            ))));
         }
     };
     Ok(make_map_iterator(ctx, map_id, 0))
@@ -281,8 +282,8 @@ pub fn map_values(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
         Some(Value::Map(id)) => *id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Map.prototype.values called on non-Map".to_string(),
-            )));
+                JsStr::from("TypeError: Map.prototype.values called on non-Map".to_string(),
+            ))));
         }
     };
     Ok(make_map_iterator(ctx, map_id, 1))
@@ -293,8 +294,8 @@ pub fn map_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
         Some(Value::Map(id)) => *id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Map.prototype.keys called on non-Map".to_string(),
-            )));
+                JsStr::from("TypeError: Map.prototype.keys called on non-Map".to_string(),
+            ))));
         }
     };
     Ok(make_map_iterator(ctx, map_id, 2))
@@ -305,8 +306,8 @@ pub fn set_entries(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Some(Value::Set(id)) => *id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Set.prototype.entries called on non-Set".to_string(),
-            )));
+                JsStr::from("TypeError: Set.prototype.entries called on non-Set".to_string(),
+            ))));
         }
     };
     Ok(make_set_iterator_with_mode(ctx, set_id, true))
@@ -317,8 +318,8 @@ pub fn set_values(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
         Some(Value::Set(id)) => *id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: Set.prototype.values called on non-Set".to_string(),
-            )));
+                JsStr::from("TypeError: Set.prototype.values called on non-Set".to_string(),
+            ))));
         }
     };
     Ok(make_set_iterator(ctx, set_id))
@@ -334,8 +335,8 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     let val = args.first().cloned().unwrap_or(Value::Undefined);
     let not_iterable = |fallback: String| {
         BuiltinError::Throw(Value::String(match args.get(1) {
-            Some(Value::String(name)) => format!("TypeError: {name} is not iterable"),
-            _ => fallback,
+            Some(Value::String(name)) => format!("TypeError: {name} is not iterable").into(),
+            _ => fallback.into(),
         }))
     };
     match val {
@@ -383,7 +384,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
                     then: Box::new(|iterator, heap| match iterator {
                         Value::Object(_) | Value::Generator(_) => super::native_call::NativeStep::Done(iterator),
                         _ => super::native_call::NativeStep::Throw(super::error::type_error(
-                            &[Value::String("Result of the Symbol.iterator method is not an object".to_string())],
+                            &[Value::String(JsStr::from("Result of the Symbol.iterator method is not an object".to_string()))],
                             heap,
                         )),
                     }),
@@ -409,8 +410,8 @@ pub fn array_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
         Value::Object(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad array iterator".to_string(),
-            )));
+                JsStr::from("TypeError: bad array iterator".to_string(),
+            ))));
         }
     };
 
@@ -421,8 +422,8 @@ pub fn array_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
         Value::Array(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad array iterator state".to_string(),
-            )));
+                JsStr::from("TypeError: bad array iterator state".to_string(),
+            ))));
         }
     };
     let idx = match idx_val {
@@ -456,7 +457,7 @@ pub fn set_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
 /// The next live entry of a Map or Set iterator.
 fn collection_next(args: &[Value], ctx: &mut BuiltinContext, map: bool) -> Result<Value, BuiltinError> {
     let Some(Value::Object(iterator)) = args.first() else {
-        return Err(BuiltinError::Throw(Value::String("TypeError: bad collection iterator".to_string())));
+        return Err(BuiltinError::Throw(Value::String(JsStr::from("TypeError: bad collection iterator".to_string()))));
     };
     let iterator = *iterator;
     let position = match ctx.heap.get_prop(iterator, "__iter_idx") {
@@ -506,8 +507,8 @@ pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Value::Object(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad string iterator".to_string(),
-            )));
+                JsStr::from("TypeError: bad string iterator".to_string(),
+            ))));
         }
     };
 
@@ -518,8 +519,8 @@ pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Value::String(s) => s,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: bad string iterator state".to_string(),
-            )));
+                JsStr::from("TypeError: bad string iterator state".to_string(),
+            ))));
         }
     };
     let idx = match idx_val {
@@ -531,7 +532,7 @@ pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     let result_obj = ctx.heap.alloc_object();
     if idx < chars.len() {
         let ch = chars[idx].to_string();
-        ctx.heap.set_prop(result_obj, "value", Value::String(ch));
+        ctx.heap.set_prop(result_obj, "value", Value::String(JsStr::from(ch)));
         ctx.heap.set_prop(result_obj, "done", Value::Bool(false));
         ctx.heap
             .set_prop(obj_id, "__iter_idx", Value::Int((idx + 1) as i32));

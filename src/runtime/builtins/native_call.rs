@@ -3,6 +3,7 @@
 //! the interpreter. A builtin answers with [`NativeStep::Call`]: the VM calls
 //! the function like any other call and hands its result to the `then`
 //! continuation, which may ask for another call or finish.
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -169,7 +170,7 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
     let exotic = heap.get_prop(id, "Symbol.toPrimitive");
     if !matches!(exotic, Value::Undefined | Value::Null) {
         if !super::is_callable_value(&exotic, heap) {
-            return NativeStep::Throw(super::error::type_error(&[Value::String("Symbol.toPrimitive is not a function".to_string())], heap));
+            return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Symbol.toPrimitive is not a function".to_string()))], heap));
         }
         let name = match hint {
             Hint::Default => "default",
@@ -179,10 +180,10 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
         return NativeStep::Call {
             callee: exotic,
             this_arg: Value::Object(id),
-            args: vec![Value::String(name.to_string())],
+            args: vec![Value::String(JsStr::from(name.to_string()))],
             then: Box::new(move |result, heap| {
                 if is_object(&result) {
-                    return NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap));
+                    return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
                 }
                 then(result, heap)
             }),
@@ -211,7 +212,7 @@ fn is_object(value: &Value) -> bool {
 /// `valueOf`/`toString`, normally `Function.prototype.toString`.
 fn callable_to_primitive(value: Value, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
     let Some((name, rest)) = order.split_first() else {
-        return NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap));
+        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
     let method = crate::vm::props::resolve_get_prop(&value, name, None, heap);
     if !super::is_callable_value(&method, heap) {
@@ -229,7 +230,7 @@ fn callable_to_primitive(value: Value, order: &'static [&'static str], heap: &mu
 
 fn ordinary_to_primitive(id: usize, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
     let Some((name, rest)) = order.split_first() else {
-        return NativeStep::Throw(super::error::type_error(&[Value::String("Cannot convert object to primitive value".to_string())], heap));
+        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
     let method = heap.get_prop(id, name);
     if !super::is_callable_value(&method, heap) {
@@ -265,7 +266,7 @@ pub fn for_each_value(
 ) -> NativeStep {
     let direct: Option<Vec<Value>> = match &iterable {
         Value::Array(id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
-        Value::String(text) => Some(text.chars().map(|c| Value::String(c.to_string())).collect()),
+        Value::String(text) => Some(text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()),
         Value::Set(id) => Some(heap.set_values(*id)),
         Value::Map(id) => Some(
             heap.map_table(*id)
@@ -300,7 +301,7 @@ pub fn for_each_value(
         _ => Value::Undefined,
     };
     if !super::is_callable_value(&method, heap) {
-        return NativeStep::Throw(super::error::type_error(&[Value::String("object is not iterable".to_string())], heap));
+        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], heap));
     }
     NativeStep::Call {
         callee: method,
@@ -318,7 +319,7 @@ fn iterate_steps(
 ) -> NativeStep {
     let next = crate::vm::props::resolve_get_prop(&iterator, "next", None, heap);
     if !super::is_callable_value(&next, heap) {
-        return NativeStep::Throw(super::error::type_error(&[Value::String("iterator.next is not a function".to_string())], heap));
+        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("iterator.next is not a function".to_string()))], heap));
     }
     NativeStep::Call {
         callee: next,
@@ -326,7 +327,7 @@ fn iterate_steps(
         args: Vec::new(),
         then: Box::new(move |result, heap| {
             let Value::Object(result_id) = result else {
-                return NativeStep::Throw(super::error::type_error(&[Value::String("iterator result is not an object".to_string())], heap));
+                return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("iterator result is not an object".to_string()))], heap));
             };
             if super::is_truthy(&heap.get_prop(result_id, "done")) {
                 return NativeStep::Done(finish(heap));

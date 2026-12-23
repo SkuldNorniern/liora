@@ -1,4 +1,5 @@
 //! Symbol builtin: Symbol(description?), Symbol.for(key), Symbol.keyFor(sym).
+use crate::runtime::JsStr;
 
 use crate::runtime::{Heap, Value};
 
@@ -30,7 +31,7 @@ pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
         _ => return Value::Undefined,
     };
     heap.symbol_key_for(id)
-        .map(|s| Value::String(s.to_string()))
+        .map(|s| Value::String(JsStr::from(s.to_string())))
         .unwrap_or(Value::Undefined)
 }
 
@@ -38,9 +39,9 @@ pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
 pub fn symbol_to_string(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         Some(Value::Symbol(id)) => {
-            Value::String(format!("Symbol({})", heap.symbol_description(*id).unwrap_or_default()))
+            Value::String(JsStr::from(format!("Symbol({})", heap.symbol_description(*id).unwrap_or_default())))
         }
-        _ => Value::String("Symbol()".to_string()),
+        _ => Value::String(JsStr::from("Symbol()".to_string())),
     }
 }
 

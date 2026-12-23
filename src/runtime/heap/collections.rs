@@ -48,7 +48,7 @@ impl CollectionKey {
             Value::Int(n) => number(f64::from(*n)),
             Value::Number(n) => number(*n),
             Value::BigInt(text) => Self::BigInt(text.clone()),
-            Value::String(text) => Self::String(text.clone()),
+            Value::String(text) => Self::String(text.clone().into()),
             Value::Symbol(id) => Self::Symbol(*id),
             Value::Object(id) => Self::Object(*id),
             Value::Array(id) => Self::Array(*id),

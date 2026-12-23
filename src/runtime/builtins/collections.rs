@@ -1,5 +1,6 @@
 //! `Map`, `Set`, `WeakMap` and `WeakSet`: constructors, methods and
 //! iterators over the heap's keyed tables (`heap::collections`).
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -9,7 +10,7 @@ use crate::runtime::heap::collections::CollectionKey;
 use crate::runtime::{Heap, Value};
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
 fn map_id(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
@@ -56,10 +57,10 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
         ctx.heap,
         Rc::new(move |heap, entry| {
             let Some((key, value)) = entry_parts(&entry, heap) else {
-                return Err(error::type_error(&[Value::String("Iterator value is not an entry object".to_string())], heap));
+                return Err(error::type_error(&[Value::String(JsStr::from("Iterator value is not an entry object".to_string()))], heap));
             };
             if weak && !CollectionKey::can_be_held_weakly(&key) {
-                return Err(error::type_error(&[Value::String("Invalid value used as weak map key".to_string())], heap));
+                return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used as weak map key".to_string()))], heap));
             }
             heap.map_set(id, key, value);
             Ok(())
@@ -83,7 +84,7 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
         ctx.heap,
         Rc::new(move |heap, value| {
             if weak && !CollectionKey::can_be_held_weakly(&value) {
-                return Err(error::type_error(&[Value::String("Invalid value used in weak set".to_string())], heap));
+                return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used in weak set".to_string()))], heap));
             }
             heap.set_add(id, value);
             Ok(())

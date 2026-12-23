@@ -28,7 +28,7 @@ impl Heap {
             Value::Object(object_id) => {
                 let name = match self.get_prop(*object_id, "name") {
                     Value::String(name) => name,
-                    _ => String::new(),
+                    _ => String::new().into(),
                 };
                 let name_string = if name.is_empty() {
                     if let Value::Object(constructor_id) = self.get_prop(*object_id, "constructor")
@@ -37,12 +37,12 @@ impl Heap {
                             self.get_prop(constructor_id, "name")
                         {
                             if !constructor_name.is_empty() {
-                                constructor_name
+                                constructor_name.to_string()
                             } else {
-                                String::new()
+                                String::new().into()
                             }
                         } else {
-                            String::new()
+                            String::new().into()
                         }
                     } else if self.is_error_object(*object_id) {
                         "Error".to_string()
@@ -50,7 +50,7 @@ impl Heap {
                         String::new()
                     }
                 } else {
-                    name.clone()
+                    name.to_string()
                 };
                 let message_value = self.get_prop(*object_id, "message");
                 let message = match &message_value {
@@ -58,7 +58,7 @@ impl Heap {
                         if message_text == "undefined" {
                             String::new()
                         } else {
-                            message_text.clone()
+                            message_text.clone().into()
                         }
                     }
                     Value::Undefined | Value::Null => String::new(),

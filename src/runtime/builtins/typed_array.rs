@@ -1,6 +1,7 @@
 //! `ArrayBuffer`, the typed arrays and `DataView`. Bytes live in the heap
 //! (`heap::buffers`); a typed array's elements are read and written through
 //! its buffer, so views over one buffer share data.
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -10,11 +11,11 @@ use crate::runtime::heap::buffers::{DataViewRecord, ElementKind, TypedView, int_
 use crate::runtime::{Heap, Value};
 
 fn range_error(heap: &mut Heap, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::range_error(&[Value::String(message.to_string())], heap))
+    BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
 /// `ToIndex`: a non-negative integer no larger than 2^53 - 1.
@@ -470,7 +471,7 @@ pub fn join(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         Some(v) => v.to_string(),
     };
     let text: Vec<String> = elements(ctx.heap, view).iter().map(Value::to_string).collect();
-    Ok(Value::String(text.join(&separator)))
+    Ok(Value::String(JsStr::from(text.join(&separator))))
 }
 
 pub fn to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{BuiltinContext, BuiltinError, error};
 use crate::runtime::Value;
 use crate::runtime::bigint::BigInt;
@@ -11,7 +12,7 @@ fn value_arg(args: &[Value]) -> Value {
 }
 
 fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: &str) -> BuiltinError {
-    let args = [Value::String(message.to_string())];
+    let args = [Value::String(JsStr::from(message.to_string()))];
     let value = match kind {
         "RangeError" => error::range_error(&args, ctx.heap),
         "SyntaxError" => error::syntax_error(&args, ctx.heap),
@@ -100,7 +101,7 @@ pub fn bigint_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
     if !(2.0..=36.0).contains(&radix) {
         return Err(throw_error(ctx, "RangeError", "toString() radix must be between 2 and 36"));
     }
-    Ok(Value::String(x.to_radix(radix as u32)))
+    Ok(Value::String(JsStr::from(x.to_radix(radix as u32))))
 }
 
 /// `BigInt.prototype.valueOf()`.
@@ -123,8 +124,8 @@ pub fn unsupported_shared_array_buffer(
     _ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     Err(BuiltinError::Throw(Value::String(
-        "TypeError: SharedArrayBuffer is not supported".to_string(),
-    )))
+        JsStr::from("TypeError: SharedArrayBuffer is not supported".to_string(),
+    ))))
 }
 
 pub fn unsupported_disposable_stack(
@@ -132,8 +133,8 @@ pub fn unsupported_disposable_stack(
     _ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     Err(BuiltinError::Throw(Value::String(
-        "TypeError: DisposableStack is not supported".to_string(),
-    )))
+        JsStr::from("TypeError: DisposableStack is not supported".to_string(),
+    ))))
 }
 
 pub fn unsupported_suppressed_error(
@@ -141,8 +142,8 @@ pub fn unsupported_suppressed_error(
     _ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     Err(BuiltinError::Throw(Value::String(
-        "TypeError: SuppressedError is not supported".to_string(),
-    )))
+        JsStr::from("TypeError: SuppressedError is not supported".to_string(),
+    ))))
 }
 
 pub fn unsupported_atomics(
@@ -150,6 +151,6 @@ pub fn unsupported_atomics(
     _ctx: &mut BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     Err(BuiltinError::Throw(Value::String(
-        "TypeError: Atomics operation is not supported".to_string(),
-    )))
+        JsStr::from("TypeError: Atomics operation is not supported".to_string(),
+    ))))
 }

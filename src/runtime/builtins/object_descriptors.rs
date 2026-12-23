@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::builtins;
 use crate::runtime::builtins::internal;
 use crate::runtime::heap::property_map::attr;
@@ -189,7 +190,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                         let value = heap.get_prop(holder, "name");
                         return create_data_descriptor(value, false, false, true, heap);
                     }
-                    get_own_property_descriptor(&[Value::Object(holder), Value::String(key)], heap)
+                    get_own_property_descriptor(&[Value::Object(holder), Value::String(JsStr::from(key))], heap)
                 }
                 _ => Value::Undefined,
             }
@@ -202,7 +203,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 create_data_descriptor(Value::Int(len), false, false, true, heap)
             } else if key == "name" {
                 let name = builtins::name(*id);
-                create_data_descriptor(Value::String(name.to_string()), false, false, true, heap)
+                create_data_descriptor(Value::String(JsStr::from(name.to_string())), false, false, true, heap)
             } else {
                 Value::Undefined
             }
@@ -266,7 +267,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         _ => Vec::new(),
     };
     for name in names {
-        heap.array_push(names_array_id, Value::String(name));
+        heap.array_push(names_array_id, Value::String(JsStr::from(name)));
     }
     Value::Array(names_array_id)
 }
@@ -426,7 +427,7 @@ fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: 
 }
 
 fn type_error(heap: &mut Heap, message: String) -> crate::runtime::builtins::BuiltinError {
-    crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::type_error(&[Value::String(message)], heap))
+    crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::type_error(&[Value::String(JsStr::from(message))], heap))
 }
 
 /// `Object.defineProperty(target, key, descriptor)`.
@@ -476,7 +477,7 @@ pub fn define_properties_checked(args: &[Value], ctx: &mut crate::runtime::built
         (key, descriptor)
     }).collect();
     for (key, descriptor) in descriptors {
-        define_property_checked(&[target.clone(), Value::String(key), descriptor], ctx)?;
+        define_property_checked(&[target.clone(), Value::String(JsStr::from(key)), descriptor], ctx)?;
     }
     Ok(target)
 }
@@ -499,13 +500,13 @@ pub fn get_own_property_descriptors(
         .unwrap_or(&[])
         .iter()
         .map(|name| match name {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
+            Value::String(text) => text.to_string(),
+            other => other.to_string().into(),
         })
         .collect();
     let result = ctx.heap.alloc_object();
     for name in names {
-        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(name.clone())], ctx.heap);
+        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from(name.clone()))], ctx.heap);
         if !matches!(descriptor, Value::Undefined) {
             ctx.heap.set_prop(result, &name, descriptor);
         }

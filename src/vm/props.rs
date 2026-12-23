@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::builtins;
 use crate::runtime::{Heap, Value};
 
@@ -157,11 +158,11 @@ pub(crate) fn resolve_get_prop(
             if let Ok(idx) = key.parse::<usize>() {
                 // Indices count UTF-16 code units, as in JavaScript.
                 if s.is_ascii() {
-                    s.as_bytes().get(idx).map(|b| Value::String((*b as char).to_string())).unwrap_or(Value::Undefined)
+                    s.as_bytes().get(idx).map(|b| Value::String(JsStr::from((*b as char).to_string()))).unwrap_or(Value::Undefined)
                 } else {
                     s.encode_utf16()
                         .nth(idx)
-                        .map(|u| Value::String(String::from_utf16_lossy(&[u])))
+                        .map(|u| Value::String(JsStr::from(String::from_utf16_lossy(&[u]))))
                         .unwrap_or(Value::Undefined)
                 }
             } else {
@@ -180,7 +181,7 @@ pub(crate) fn resolve_get_prop(
             } else if key == "length" {
                 heap.static_function_lengths.get(*i).map(|n| Value::Int(*n as i32)).unwrap_or(Value::Int(0))
             } else if key == "name" {
-                Value::String(String::new())
+                Value::String(JsStr::from(String::new()))
             } else {
                 or_prototype(function_prototype_prop(key), "Function", key, heap)
             }
@@ -193,7 +194,7 @@ pub(crate) fn resolve_get_prop(
             } else if key == "length" {
                 heap.dynamic_chunks.get(*dyn_idx).map(|c| Value::Int(c.length as i32)).unwrap_or(Value::Int(0))
             } else if key == "name" {
-                Value::String(String::new())
+                Value::String(JsStr::from(String::new()))
             } else {
                 or_prototype(function_prototype_prop(key), "Function", key, heap)
             }
@@ -227,7 +228,7 @@ pub(crate) fn resolve_get_prop(
             "valueOf" => Value::Builtin(b("Symbol", "valueOf")),
             "description" => heap
                 .symbol_description(*id)
-                .map(|text| Value::String(text.to_string()))
+                .map(|text| Value::String(JsStr::from(text.to_string())))
                 .unwrap_or(Value::Undefined),
             _ => or_prototype(Value::Undefined, "Symbol", key, heap),
         },
@@ -287,7 +288,7 @@ fn builtin_prop(id: u16, key: &str, heap: &Heap) -> Value {
     }
     match key {
         "length" => Value::Int(builtins::length(id)),
-        "name" => Value::String(builtins::name(id).to_string()),
+        "name" => Value::String(JsStr::from(builtins::name(id).to_string())),
         "prototype" if builtins::name(id) == "ArrayBuffer" => heap.array_buffer_prototype_value(),
         "prototype" if is_typed_array_constructor(id) => heap.typed_array_prototype_value(),
         "BYTES_PER_ELEMENT" if is_typed_array_constructor(id) => Value::Int(8),

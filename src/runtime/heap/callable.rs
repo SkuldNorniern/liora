@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::Heap;
 use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::{DynamicCapture, Value};
@@ -366,7 +367,7 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(holder)
             && !object.props.contains_key("name")
         {
-            object.props.insert_with_attrs("name".to_string(), Value::String(name.to_string()), super::property_map::attr::CONFIGURABLE);
+            object.props.insert_with_attrs("name".to_string(), Value::String(JsStr::from(name.to_string())), super::property_map::attr::CONFIGURABLE);
         }
     }
 }

@@ -5,6 +5,7 @@
 //! A helper is an object whose hidden `__ih_*` slots hold its state. Its
 //! `next` and `return` run as continuations of [`NativeStep`], so the
 //! callbacks and the underlying iterator can be script.
+use crate::runtime::JsStr;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -47,7 +48,7 @@ fn is_object(value: &Value) -> bool {
 }
 
 fn type_error_value(heap: &mut Heap, message: &str) -> Value {
-    error::type_error(&[Value::String(message.to_string())], heap)
+    error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap)
 }
 
 fn throw_type_error(heap: &mut Heap, message: &str) -> NativeStep {
@@ -107,7 +108,7 @@ fn helper_prototype(heap: &mut Heap) -> Option<usize> {
     let ret = super::resolve("Iterator", "helperReturn")?;
     heap.set_prop(id, "next", Value::Builtin(next));
     heap.set_prop(id, "return", Value::Builtin(ret));
-    heap.set_prop(id, "Symbol.toStringTag", Value::String("Iterator Helper".to_string()));
+    heap.set_prop(id, "Symbol.toStringTag", Value::String(JsStr::from("Iterator Helper".to_string())));
     heap.set_prop(iterator_proto, "__ih_proto", Value::Object(id));
     Some(id)
 }

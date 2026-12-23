@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError};
 use crate::runtime::{AsyncGenKind, AsyncGenRequest, GeneratorStatus, Heap, PromiseState, Value};
@@ -9,8 +10,8 @@ pub fn next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         Value::Generator(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: not a generator".to_string(),
-            )));
+                JsStr::from("TypeError: not a generator".to_string(),
+            ))));
         }
     };
     if let Some(step) = async_request(gen_id, AsyncGenKind::Next, sent_value.clone(), ctx.heap) {
@@ -26,8 +27,8 @@ pub fn generator_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
         Value::Generator(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: not a generator".to_string(),
-            )));
+                JsStr::from("TypeError: not a generator".to_string(),
+            ))));
         }
     };
     if let Some(step) = async_request(gen_id, AsyncGenKind::Return, return_value.clone(), ctx.heap) {
@@ -49,8 +50,8 @@ pub fn generator_throw(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
         Value::Generator(id) => id,
         _ => {
             return Err(BuiltinError::Throw(Value::String(
-                "TypeError: not a generator".to_string(),
-            )));
+                JsStr::from("TypeError: not a generator".to_string(),
+            ))));
         }
     };
     if let Some(step) = async_request(gen_id, AsyncGenKind::Throw, thrown.clone(), ctx.heap) {

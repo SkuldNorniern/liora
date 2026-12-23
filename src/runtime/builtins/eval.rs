@@ -1,4 +1,5 @@
 //! eval(x) - Execute code string in global scope. Minimal implementation for test262.
+use crate::runtime::JsStr;
 use super::BuiltinContext;
 use crate::frontend::Parser;
 use crate::frontend::early_errors::{CheckOptions, check_with};
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let code = match args.first() {
         None => return Ok(Value::Undefined),
-        Some(Value::String(s)) => s.clone(),
+        Some(Value::String(s)) => s.to_string(),
         Some(v) => return Ok(v.clone()),
     };
     let wrapped = format!("function main() {{\n{}\n}}\n", code);
@@ -19,14 +20,14 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         Ok(s) => s,
         Err(_) => {
             return Err(super::BuiltinError::Throw(Value::String(
-                "SyntaxError: Invalid eval code".to_string(),
-            )));
+                JsStr::from("SyntaxError: Invalid eval code".to_string(),
+            ))));
         }
     };
     if check_with(&script, CheckOptions { allow_unknown_private_names: true }).is_err() {
         return Err(super::BuiltinError::Throw(Value::String(
-            "SyntaxError: Invalid eval code".to_string(),
-        )));
+            JsStr::from("SyntaxError: Invalid eval code".to_string(),
+        ))));
     }
     // An indirect eval's declarations belong to the global object; a direct
     // eval's belong to the calling function (the interpreter sets the flag).
@@ -58,8 +59,8 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         Ok(f) => f,
         Err(_) => {
             return Err(super::BuiltinError::Throw(Value::String(
-                "SyntaxError: Invalid eval code".to_string(),
-            )));
+                JsStr::from("SyntaxError: Invalid eval code".to_string(),
+            ))));
         }
     };
     let entry = funcs.iter().position(|f| f.name.as_deref() == Some("main"));
@@ -110,7 +111,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
                 ctx.heap.set_dynamic_function_prop(
                     dynamic_index,
                     "name",
-                    Value::String(name.clone()),
+                    Value::String(JsStr::from(name.clone())),
                 );
                 ctx.heap.set_prop(
                     global_object_id,
@@ -146,7 +147,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             Ok(Completion::Return(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
             Ok(Completion::Throw(v)) => Err(super::BuiltinError::Throw(v)),
             Ok(Completion::Normal(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
-            Err(e) => Err(super::BuiltinError::Throw(Value::String(e.to_string()))),
+            Err(e) => Err(super::BuiltinError::Throw(Value::String(JsStr::from(e.to_string())))),
         }
     })();
 

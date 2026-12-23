@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::builtins;
 use crate::runtime::{Heap, Value};
 use std::cmp::Ordering;
@@ -176,7 +177,7 @@ pub(crate) fn value_to_prop_key_with_heap(v: &Value, heap: &crate::runtime::Heap
 
 fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> String {
     match v {
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.to_string().into(),
         Value::Int(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
@@ -203,9 +204,9 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
         return v;
     }
     match (a, b) {
-        (Value::String(x), Value::String(y)) => Value::String(format!("{}{}", x, y)),
-        (Value::String(x), y) => Value::String(format!("{}{}", x, y)),
-        (x, Value::String(y)) => Value::String(format!("{}{}", x, y)),
+        (Value::String(x), Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
+        (Value::String(x), y) => Value::String(JsStr::from(format!("{}{}", x, y))),
+        (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
         (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 + y),
@@ -538,7 +539,7 @@ fn get_constructor_name(constructor: &Value, heap: &Heap) -> Option<String> {
     match constructor {
         Value::Object(id) => {
             if let Value::String(name) = heap.get_prop(*id, "name") {
-                return Some(name);
+                return Some(name.into());
             }
             for name in [
                 "Array",
@@ -575,16 +576,16 @@ mod tests {
     fn loose_eq_uses_js_style_string_number_coercion() {
         assert!(loose_eq(
             &Value::Int(42),
-            &Value::String(" 42 ".to_string())
+            &Value::String(JsStr::from(" 42 ".to_string()))
         ));
         assert!(loose_eq(
             &Value::Int(16),
-            &Value::String("0x10".to_string())
+            &Value::String(JsStr::from("0x10".to_string()))
         ));
-        assert!(loose_eq(&Value::Int(3), &Value::String("0b11".to_string())));
-        assert!(loose_eq(&Value::Int(8), &Value::String("0o10".to_string())));
-        assert!(loose_eq(&Value::Int(0), &Value::String("".to_string())));
-        assert!(!loose_eq(&Value::Int(1), &Value::String("0x".to_string())));
+        assert!(loose_eq(&Value::Int(3), &Value::String(JsStr::from("0b11".to_string()))));
+        assert!(loose_eq(&Value::Int(8), &Value::String(JsStr::from("0o10".to_string()))));
+        assert!(loose_eq(&Value::Int(0), &Value::String(JsStr::from("".to_string()))));
+        assert!(!loose_eq(&Value::Int(1), &Value::String(JsStr::from("0x".to_string()))));
     }
 }
 

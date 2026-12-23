@@ -1,4 +1,5 @@
 //! encodeURI, encodeURIComponent, decodeURI, decodeURIComponent - percent-encode/decode URI.
+use crate::runtime::JsStr;
 use super::{BuiltinError, to_prop_key};
 use crate::runtime::Value;
 
@@ -82,12 +83,12 @@ fn encode_uri(s: &str) -> String {
 
 pub fn encode_uri_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
     let s = args.first().map(to_prop_key).unwrap_or_default();
-    Value::String(encode_uri(&s))
+    Value::String(JsStr::from(encode_uri(&s)))
 }
 
 pub fn encode_uri_component_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
     let s = args.first().map(to_prop_key).unwrap_or_default();
-    Value::String(encode_uri_component(&s))
+    Value::String(JsStr::from(encode_uri_component(&s)))
 }
 
 fn hex_digit(b: u8) -> Option<u8> {
@@ -132,9 +133,9 @@ pub fn decode_uri_builtin(
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     let s = args.first().map(to_prop_key).unwrap_or_default();
-    decode_uri_impl(&s, false).map(Value::String).map_err(|_| {
+    decode_uri_impl(&s, false).map(|x| Value::String(x.into())).map_err(|_| {
         BuiltinError::Throw(super::error::uri_error(
-            &[Value::String("URI malformed".to_string())],
+            &[Value::String(JsStr::from("URI malformed".to_string()))],
             ctx.heap,
         ))
     })
@@ -145,9 +146,9 @@ pub fn decode_uri_component_builtin(
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, BuiltinError> {
     let s = args.first().map(to_prop_key).unwrap_or_default();
-    decode_uri_impl(&s, true).map(Value::String).map_err(|_| {
+    decode_uri_impl(&s, true).map(|x| Value::String(x.into())).map_err(|_| {
         BuiltinError::Throw(super::error::uri_error(
-            &[Value::String("URI malformed".to_string())],
+            &[Value::String(JsStr::from("URI malformed".to_string()))],
             ctx.heap,
         ))
     })
@@ -180,7 +181,7 @@ pub fn escape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value
         }
     }
 
-    Value::String(out)
+    Value::String(JsStr::from(out))
 }
 
 pub fn unescape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
@@ -226,7 +227,7 @@ pub fn unescape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Val
         i += ch.len_utf8();
     }
 
-    Value::String(String::from_utf16_lossy(&out_units))
+    Value::String(JsStr::from(String::from_utf16_lossy(&out_units)))
 }
 
 #[cfg(test)]
@@ -249,16 +250,16 @@ mod tests {
     #[test]
     fn legacy_escape_roundtrip_ascii() {
         let mut heap = crate::runtime::Heap::new();
-        let escaped = escape_builtin(&[Value::String("a b".to_string())], &mut heap);
-        assert_eq!(escaped, Value::String("a%20b".to_string()));
-        let unescaped = unescape_builtin(&[Value::String("a%20b".to_string())], &mut heap);
-        assert_eq!(unescaped, Value::String("a b".to_string()));
+        let escaped = escape_builtin(&[Value::String(JsStr::from("a b".to_string()))], &mut heap);
+        assert_eq!(escaped, Value::String(JsStr::from("a%20b".to_string())));
+        let unescaped = unescape_builtin(&[Value::String(JsStr::from("a%20b".to_string()))], &mut heap);
+        assert_eq!(unescaped, Value::String(JsStr::from("a b".to_string())));
     }
 
     #[test]
     fn legacy_escape_unicode_uses_u_prefix() {
         let mut heap = crate::runtime::Heap::new();
-        let escaped = escape_builtin(&[Value::String("\u{0100}".to_string())], &mut heap);
-        assert_eq!(escaped, Value::String("%u0100".to_string()));
+        let escaped = escape_builtin(&[Value::String(JsStr::from("\u{0100}".to_string()))], &mut heap);
+        assert_eq!(escaped, Value::String(JsStr::from("%u0100".to_string())));
     }
 }

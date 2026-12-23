@@ -1,13 +1,14 @@
 //! The `instanceof` operator. Lowered as `instanceofOp(value, target)` and
 //! then coerced to a boolean: a `Symbol.hasInstance` method is invoked, and
 //! otherwise the prototype-chain check runs.
+use crate::runtime::JsStr;
 
 use super::error;
 use super::{BuiltinContext, BuiltinError, is_callable_value};
 use crate::runtime::Value;
 
 fn type_error(ctx: &mut BuiltinContext, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], ctx.heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], ctx.heap))
 }
 
 pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

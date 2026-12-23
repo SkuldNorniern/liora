@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 #[cfg(test)]
 use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
@@ -752,9 +753,9 @@ fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String)
     heap.set_prop(
         object_id,
         "name",
-        Value::String(constructor_name.to_string()),
+        Value::String(JsStr::from(constructor_name.to_string())),
     );
-    heap.set_prop(object_id, "message", Value::String(message));
+    heap.set_prop(object_id, "message", Value::String(JsStr::from(message)));
     let constructor = heap.intrinsic(constructor_name);
     heap.set_prop(object_id, "constructor", constructor);
     Value::Object(object_id)
@@ -1880,7 +1881,7 @@ pub fn interpret_program_with_heap_and_entry(
                     | Value::BoundFunction(_, _, _) => "function",
                     Value::Generator(_) | Value::Promise(_) => "object",
                 };
-                state.stack.push(Value::String(s.to_string()));
+                state.stack.push(Value::String(JsStr::from(s.to_string())));
             }
 
             // ---- Bitwise ----
@@ -1948,7 +1949,7 @@ pub fn interpret_program_with_heap_and_entry(
                     Ok(result) => state.stack.push(Value::Bool(result)),
                     Err(msg) => {
                         // A TypeError the script can catch, like any other.
-                        let thrown = normalize_builtin_throw_value(heap, Value::String(msg));
+                        let thrown = normalize_builtin_throw_value(heap, Value::String(JsStr::from(msg)));
                         state.frames[frame_idx].pc = pc;
                         if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                             return Ok(completion);
@@ -4227,8 +4228,8 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         heap.last_throw_site = Some((line, column, snippet));
         let trace = stack_trace_lines(heap, program, state, chunk, pc);
         let shown = match thrown {
-            Value::String(text) => text.clone(),
-            other => format!("{other:?}"),
+            Value::String(text) => text.to_string(),
+            other => format!("{other:?}").into(),
         };
         heap.last_throw_stack = Some(format!("{shown}\n{}", trace.join("\n")));
         return;
@@ -4238,14 +4239,14 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         return;
     }
     heap.last_throw_site = Some((line, column, snippet.clone()));
-    heap.set_prop(*id, "sourceSnippet", Value::String(snippet.clone()));
+    heap.set_prop(*id, "sourceSnippet", Value::String(JsStr::from(snippet.clone())));
     heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
     heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
     let name = heap.get_prop(*id, "name");
     let message = heap.get_prop(*id, "message");
     let head = match (name, message) {
         (Value::String(name), Value::String(message)) if !message.is_empty() => format!("{name}: {message}"),
-        (Value::String(name), _) => name,
+        (Value::String(name), _) => name.into(),
         _ => "Error".to_string(),
     };
     let frames = stack_trace_lines(heap, program, state, chunk, pc);
@@ -4253,7 +4254,7 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     let stack = format!("{head}\n{trace}");
     heap.last_throw_stack = Some(stack.clone());
     if !heap.object_has_own_property(*id, "stack") {
-        heap.set_prop(*id, "stack", Value::String(stack));
+        heap.set_prop(*id, "stack", Value::String(JsStr::from(stack)));
     }
 }
 
@@ -4923,7 +4924,7 @@ impl ConstEntry {
             ConstEntry::Int(n) => i32::try_from(*n).map(Value::Int).unwrap_or(Value::Number(*n as f64)),
             ConstEntry::Float(n) => Value::Number(*n),
             ConstEntry::BigInt(s) => Value::BigInt(s.clone()),
-            ConstEntry::String(s) => Value::String(s.clone()),
+            ConstEntry::String(s) => Value::String(JsStr::from(s.clone())),
             ConstEntry::Null => Value::Null,
             ConstEntry::Undefined => Value::Undefined,
             ConstEntry::Function(i) => Value::Function(*i),
@@ -5499,7 +5500,7 @@ fn proxy_get(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(key.to_string());
+    let key_value = Value::String(JsStr::from(key.to_string()));
     proxy_operation(
         program,
         heap,
@@ -5525,7 +5526,7 @@ fn proxy_set(
     key: &str,
     value: &Value,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(key.to_string());
+    let key_value = Value::String(JsStr::from(key.to_string()));
     let written = value.clone();
     // An assignment is an expression: its value stays on the stack, as for accessors.
     if let Value::Object(proxy_id) = object {
@@ -5563,7 +5564,7 @@ fn proxy_has(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(key.to_string());
+    let key_value = Value::String(JsStr::from(key.to_string()));
     proxy_operation(
         program,
         heap,
@@ -5594,7 +5595,7 @@ fn proxy_delete(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(key.to_string());
+    let key_value = Value::String(JsStr::from(key.to_string()));
     proxy_operation(
         program,
         heap,

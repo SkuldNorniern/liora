@@ -324,7 +324,7 @@ pub(crate) fn uncaught(
         Value::Object(id) => match (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber")) {
             (Value::Int(line), Value::Int(column)) => {
                 let near = match heap.get_prop(*id, "sourceSnippet") {
-                    Value::String(text) => text,
+                    Value::String(text) => text.to_string(),
                     _ => String::new(),
                 };
                 Some((line.max(0) as u32, column.max(0) as u32, near))

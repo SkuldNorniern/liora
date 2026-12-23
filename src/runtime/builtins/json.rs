@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use std::rc::Rc;
 
 use super::native_call::{self, NativeStep};
@@ -7,13 +8,13 @@ use crate::runtime::{Heap, Value};
 pub fn parse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     // The text is ToString(argument): JSON.parse(null) parses "null".
     let s = match args.first() {
-        Some(Value::String(s)) => s.clone(),
+        Some(Value::String(s)) => s.to_string(),
         Some(other) => other.to_string(),
         None => "undefined".to_string(),
     };
     let value = match crate::runtime::json_parse(&s, ctx.heap) {
         Ok(v) => v,
-        Err(e) => return Err(BuiltinError::Throw(Value::String(e.message))),
+        Err(e) => return Err(BuiltinError::Throw(Value::String(JsStr::from(e.message)))),
     };
     let reviver = args.get(1).cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&reviver, ctx.heap) {
@@ -67,7 +68,7 @@ fn walk_step(mut stack: Vec<Walk>, reviver: Value, root: Value, heap: &mut Heap)
                 let value = holder_get(heap, &holder, &key);
                 let callee = reviver.clone();
                 let this_arg = holder.clone();
-                let args = vec![Value::String(key.clone()), value];
+                let args = vec![Value::String(JsStr::from(key.clone())), value];
                 return NativeStep::Call {
                     callee,
                     this_arg,
@@ -254,8 +255,8 @@ fn property_list(heap: &Heap, array_id: usize) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for value in heap.array_elements(array_id).unwrap_or(&[]) {
         let name = match value {
-            Value::String(s) => s.clone(),
-            Value::Int(n) => n.to_string(),
+            Value::String(s) => s.to_string(),
+            Value::Int(n) => n.to_string().into(),
             Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
             _ => continue,
         };
@@ -285,7 +286,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     let to_json = to_json_method(heap, value);
                     if is_callable_value(&to_json, heap) {
                         let this_arg = value.clone();
-                        let args = vec![Value::String(key.clone())];
+                        let args = vec![Value::String(JsStr::from(key.clone()))];
                         return NativeStep::Call {
                             callee: to_json,
                             this_arg,
@@ -303,7 +304,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     *stage = 2;
                     if let Some(replacer) = filter.replacer.clone() {
                         let this_arg = holder.clone();
-                        let args = vec![Value::String(key.clone()), value.clone()];
+                        let args = vec![Value::String(JsStr::from(key.clone())), value.clone()];
                         return NativeStep::Call {
                             callee: replacer,
                             this_arg,
@@ -325,8 +326,8 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                         Norm::Circular => {
                             return NativeStep::Throw(error::type_error(
                                 &[Value::String(
-                                    "Converting circular structure to JSON".to_string(),
-                                )],
+                                    JsStr::from("Converting circular structure to JSON".to_string(),
+                                ))],
                                 heap,
                             ));
                         }
@@ -408,7 +409,7 @@ fn complete(stack: &mut [Ser], result: Option<Value>, heap: &mut Heap) -> Option
 fn finish(root: Option<Value>, heap: &mut Heap, gap: &str) -> NativeStep {
     let text = match root {
         Some(value) => match crate::runtime::json_stringify(&value, heap) {
-            Ok(Some(s)) => Value::String(if gap.is_empty() { s } else { indent_json(&s, gap) }),
+            Ok(Some(s)) => Value::String(if gap.is_empty() { s.into() } else { indent_json(&s, gap).into() }),
             _ => Value::Undefined,
         },
         None => Value::Undefined,

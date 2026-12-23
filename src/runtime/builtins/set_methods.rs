@@ -3,6 +3,7 @@
 //! `isDisjointFrom`). The other argument is read as a set-like record: its
 //! `size`, `has` and `keys` are used, and `has` and the keys iterator may be
 //! script, so the methods run as continuations of [`NativeStep`].
+use crate::runtime::JsStr;
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -35,7 +36,7 @@ struct SetRecord {
 }
 
 fn thrown(heap: &mut Heap, kind: &str, message: &str) -> Value {
-    let text = Value::String(message.to_string());
+    let text = Value::String(JsStr::from(message.to_string()));
     match kind {
         "RangeError" => error::range_error(&[text], heap),
         _ => error::type_error(&[text], heap),

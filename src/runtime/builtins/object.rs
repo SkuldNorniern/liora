@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::to_prop_key_with_heap;
 use crate::runtime::builtins;
 use crate::runtime::builtins::internal;
@@ -38,7 +39,7 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
         Value::String(text) => text
             .encode_utf16()
             .enumerate()
-            .map(|(index, unit)| (index.to_string(), Value::String(String::from_utf16_lossy(&[unit]))))
+            .map(|(index, unit)| (index.to_string(), Value::String(JsStr::from(String::from_utf16_lossy(&[unit])))))
             .collect(),
         // A function's own enumerable properties (`length` and `name` are not).
         Value::Function(index) => heap
@@ -96,8 +97,8 @@ pub fn require_object_coercible(
     if matches!(value, Value::Undefined | Value::Null) {
         return Err(builtins::BuiltinError::Throw(super::error::type_error(
             &[Value::String(
-                "Cannot convert undefined or null to object".to_string(),
-            )],
+                JsStr::from("Cannot convert undefined or null to object".to_string(),
+            ))],
             ctx.heap,
         )));
     }
@@ -172,7 +173,7 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
         _ => Vec::new(),
     };
     for key in keys {
-        heap.array_push(arr_id, Value::String(key));
+        heap.array_push(arr_id, Value::String(JsStr::from(key)));
     }
     Value::Array(arr_id)
 }
@@ -199,7 +200,7 @@ fn values_or_entries(args: &[Value], ctx: &mut super::BuiltinContext, entries: b
 
 fn entry_pair(heap: &mut Heap, key: String, value: Value) -> Value {
     let pair_id = heap.alloc_array();
-    heap.array_push(pair_id, Value::String(key));
+    heap.array_push(pair_id, Value::String(JsStr::from(key)));
     heap.array_push(pair_id, value);
     Value::Array(pair_id)
 }
@@ -474,7 +475,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     if let Some(Value::Object(id)) = args.first()
         && let Value::String(tag) = heap.get_prop(*id, "Symbol.toStringTag")
     {
-        return Value::String(format!("[object {tag}]"));
+        return Value::String(JsStr::from(format!("[object {tag}]")));
     }
     let tag = match args.first() {
         Some(Value::Object(id)) if heap.wrapped_primitive(*id).is_some() => match heap.wrapped_primitive(*id) {
@@ -518,7 +519,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Promise(_)) => "Promise",
         None => "Object",
     };
-    Value::String(format!("[object {}]", tag))
+    Value::String(JsStr::from(format!("[object {}]", tag)))
 }
 
 /// `Object.prototype.valueOf`: the receiver itself.
@@ -691,7 +692,7 @@ mod tests {
     #[test]
     fn keys_and_own_names_of_string_list_indices() {
         let mut heap = Heap::new();
-        let text = Value::String("ab".to_string());
+        let text = Value::String(JsStr::from("ab".to_string()));
         let Value::Array(keys) = keys(&[text.clone()], &mut heap) else { panic!() };
         assert_eq!(heap.array_elements(keys).unwrap(), &[Value::String("0".into()), Value::String("1".into())]);
         let Value::Array(names) = super::object_descriptors::get_own_property_names(&[text], &mut heap) else { panic!() };
@@ -702,8 +703,8 @@ mod tests {
     fn to_string_tags_regexp_objects() {
         let mut heap = Heap::new();
         let re = heap.alloc_regexp();
-        heap.set_prop(re, "__regexp_pattern", Value::String("x".to_string()));
-        assert_eq!(to_string(&[Value::Object(re)], &mut heap), Value::String("[object RegExp]".to_string()));
+        heap.set_prop(re, "__regexp_pattern", Value::String(JsStr::from("x".to_string())));
+        assert_eq!(to_string(&[Value::Object(re)], &mut heap), Value::String(JsStr::from("[object RegExp]".to_string())));
     }
 
     #[test]
@@ -711,10 +712,10 @@ mod tests {
         let mut heap = Heap::new();
         let entries_id = heap.alloc_array();
         let pair1 = heap.alloc_array();
-        heap.array_push(pair1, Value::String("a".to_string()));
+        heap.array_push(pair1, Value::String(JsStr::from("a".to_string())));
         heap.array_push(pair1, Value::Int(1));
         let pair2 = heap.alloc_array();
-        heap.array_push(pair2, Value::String("b".to_string()));
+        heap.array_push(pair2, Value::String(JsStr::from("b".to_string())));
         heap.array_push(pair2, Value::Int(2));
         heap.array_push(entries_id, Value::Array(pair1));
         heap.array_push(entries_id, Value::Array(pair2));
@@ -733,14 +734,14 @@ mod tests {
         let map_id = crate::runtime::builtins::resolve("Array", "map").expect("map");
         assert_eq!(
             property_is_enumerable(
-                &[Value::Builtin(map_id), Value::String("name".to_string())],
+                &[Value::Builtin(map_id), Value::String(JsStr::from("name".to_string()))],
                 &mut heap,
             ),
             Value::Bool(false)
         );
         assert_eq!(
             property_is_enumerable(
-                &[Value::Builtin(map_id), Value::String("length".to_string())],
+                &[Value::Builtin(map_id), Value::String(JsStr::from("length".to_string()))],
                 &mut heap,
             ),
             Value::Bool(false)
@@ -754,7 +755,7 @@ mod tests {
         let descriptor = get_own_property_descriptor(
             &[
                 Value::Builtin(escape_id),
-                Value::String("length".to_string()),
+                Value::String(JsStr::from("length".to_string())),
             ],
             &mut heap,
         );
@@ -785,7 +786,7 @@ mod tests {
         let map_id = crate::runtime::builtins::resolve("Array", "map").expect("map");
         heap.set_prop(obj_id, "map", Value::Builtin(map_id));
         let descriptor = get_own_property_descriptor(
-            &[Value::Object(obj_id), Value::String("map".to_string())],
+            &[Value::Object(obj_id), Value::String(JsStr::from("map".to_string()))],
             &mut heap,
         );
         let descriptor_id = match descriptor {
@@ -802,9 +803,9 @@ mod tests {
     #[test]
     fn get_own_property_descriptor_for_function_name() {
         let mut heap = Heap::new();
-        heap.set_function_prop(0, "name", Value::String("fn".to_string()));
+        heap.set_function_prop(0, "name", Value::String(JsStr::from("fn".to_string())));
         let descriptor = get_own_property_descriptor(
-            &[Value::Function(0), Value::String("name".to_string())],
+            &[Value::Function(0), Value::String(JsStr::from("name".to_string()))],
             &mut heap,
         );
         let descriptor_id = match descriptor {
@@ -813,7 +814,7 @@ mod tests {
         };
         assert_eq!(
             heap.get_prop(descriptor_id, "value"),
-            Value::String("fn".to_string())
+            Value::String(JsStr::from("fn".to_string()))
         );
         assert_eq!(heap.get_prop(descriptor_id, "writable"), Value::Bool(false));
         assert_eq!(
@@ -948,9 +949,9 @@ mod tests {
         let first = heap.get_array_prop(names_array, "0");
         let second = heap.get_array_prop(names_array, "1");
         assert!(
-            (first == Value::String("x".to_string()) && second == Value::String("y".to_string()))
-                || (first == Value::String("y".to_string())
-                    && second == Value::String("x".to_string()))
+            (first == Value::String(JsStr::from("x".to_string())) && second == Value::String(JsStr::from("y".to_string())))
+                || (first == Value::String(JsStr::from("y".to_string()))
+                    && second == Value::String(JsStr::from("x".to_string())))
         );
     }
 
@@ -969,7 +970,7 @@ mod tests {
         let result = property_is_enumerable(
             &[
                 Value::Object(string_proto_id),
-                Value::String("big".to_string()),
+                Value::String(JsStr::from("big".to_string())),
             ],
             &mut heap,
         );
@@ -998,7 +999,7 @@ pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Res
         Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)) => None,
         _ => {
             return Err(builtins::BuiltinError::Throw(builtins::error::type_error(
-                &[Value::String("Object prototype may only be an Object or null".to_string())],
+                &[Value::String(JsStr::from("Object prototype may only be an Object or null".to_string()))],
                 ctx.heap,
             )));
         }
@@ -1019,8 +1020,8 @@ pub fn throw_type_error(
 ) -> Result<Value, super::BuiltinError> {
     Err(super::BuiltinError::Throw(super::error::type_error(
         &[Value::String(
-            "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them".to_string(),
-        )],
+            JsStr::from("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them".to_string(),
+        ))],
         ctx.heap,
     )))
 }

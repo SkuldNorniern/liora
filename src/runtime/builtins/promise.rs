@@ -5,6 +5,7 @@
 //!
 //! Builtins that close over values (resolving functions, combinator element
 //! functions) are bound builtins whose bound value packs what they need.
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -17,7 +18,7 @@ fn b(name: &str) -> u16 {
 }
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
 /// The promise id a method was called on: a promise value, or the id a
@@ -354,7 +355,7 @@ pub fn all_resolve_element(args: &[Value], ctx: &mut BuiltinContext) -> Result<V
 
 fn settled_record(heap: &mut Heap, status: &str, key: &str, value: Value) -> Value {
     let record = heap.alloc_object();
-    heap.set_prop(record, "status", Value::String(status.to_string()));
+    heap.set_prop(record, "status", Value::String(JsStr::from(status.to_string())));
     heap.set_prop(record, key, value);
     Value::Object(record)
 }

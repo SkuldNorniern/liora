@@ -3,6 +3,7 @@
 //! does. The elements are copied into a temporary array, the array method
 //! runs on it, and methods that mutate write the elements and `length`
 //! back.
+use crate::runtime::JsStr;
 
 use super::native_call::{self, NativeStep, NativeThen};
 use super::{BUILTINS, Builtin, BuiltinContext, BuiltinError, error, to_number};
@@ -56,7 +57,7 @@ pub(crate) fn read_array_like(object: usize, heap: &mut Heap, then: NativeThen) 
             let n = to_number(&length_value);
             let length = if n.is_finite() && n > 0.0 { n.trunc() as usize } else { 0 };
             if length > MAX_LENGTH {
-                return NativeStep::Throw(error::range_error(&[Value::String("array-like object is too long".to_string())], heap));
+                return NativeStep::Throw(error::range_error(&[Value::String(JsStr::from("array-like object is too long".to_string()))], heap));
             }
             read_elements(object, length, 0, Vec::with_capacity(length), then, heap)
         }),
@@ -107,7 +108,7 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
         }
         let heap: &mut Heap = ctx.heap;
         let temp = heap.alloc_array();
-        heap.array_splice(temp, text.chars().map(|c| Value::String(c.to_string())).collect());
+        heap.array_splice(temp, text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect());
         let mut call_args = args.to_vec();
         call_args[0] = Value::Array(temp);
         return Some(BUILTINS[index].entry.call(&call_args, ctx));
@@ -146,7 +147,7 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     let length = to_number(&heap.get_prop(object, "length"));
     let length = if length.is_finite() && length > 0.0 { length.trunc() as usize } else { 0 };
     if length > MAX_LENGTH {
-        return Err(BuiltinError::Throw(error::range_error(&[Value::String("array-like object is too long".to_string())], heap)));
+        return Err(BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from("array-like object is too long".to_string()))], heap)));
     }
     let values: Vec<Value> = (0..length).map(|i| heap.get_prop(object, &i.to_string())).collect();
     let temp = heap.alloc_array();

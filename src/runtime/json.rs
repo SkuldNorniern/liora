@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{Heap, Value};
 use std::collections::HashSet;
 
@@ -245,7 +246,7 @@ fn parse_value(s: &str, i: &mut usize, heap: &mut Heap) -> Result<Value, JsonPar
     match bytes[*i] {
         b'"' => {
             let str_val = parse_string(s, i)?;
-            Ok(Value::String(str_val))
+            Ok(Value::String(JsStr::from(str_val)))
         }
         b'{' => {
             *i += 1;
@@ -501,7 +502,7 @@ mod tests {
         let object_id = value.as_object_id().expect("object");
         assert_eq!(
             heap.get_prop(object_id, "text"),
-            Value::String("héllo ☕".to_string())
+            Value::String(JsStr::from("héllo ☕".to_string()))
         );
     }
 
@@ -512,7 +513,7 @@ mod tests {
         let object_id = value.as_object_id().expect("object");
         assert_eq!(
             heap.get_prop(object_id, "emoji"),
-            Value::String("😀".to_string())
+            Value::String(JsStr::from("😀".to_string()))
         );
     }
 

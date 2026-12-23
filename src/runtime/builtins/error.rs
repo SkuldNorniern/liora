@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
 
 fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
@@ -10,13 +11,13 @@ fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
     };
     let obj_id = heap.alloc_object_with_prototype(prototype);
     heap.record_error_object(obj_id);
-    heap.set_prop(obj_id, "message", Value::String(msg.clone()));
-    heap.set_prop(obj_id, "name", Value::String(constructor_name.to_string()));
+    heap.set_prop(obj_id, "message", Value::String(JsStr::from(msg.clone())));
+    heap.set_prop(obj_id, "name", Value::String(JsStr::from(constructor_name.to_string())));
     let constructor = heap.intrinsic(constructor_name);
     heap.set_prop(obj_id, "constructor", constructor);
     let frames = heap.pending_error_frames.take().unwrap_or_default();
     let stack = stack_text(&error_header(constructor_name, &msg), &frames);
-    heap.set_prop(obj_id, "stack", Value::String(stack));
+    heap.set_prop(obj_id, "stack", Value::String(JsStr::from(stack)));
     Value::Object(obj_id)
 }
 
@@ -36,14 +37,14 @@ pub fn capture_stack_trace(args: &[Value], heap: &mut Heap) -> Value {
         let id = *id;
         let name = match heap.get_prop(id, "name") {
             Value::String(name) => name,
-            _ => "Error".to_string(),
+            _ => "Error".to_string().into(),
         };
         let message = match heap.get_prop(id, "message") {
             Value::String(message) => message,
-            _ => String::new(),
+            _ => String::new().into(),
         };
         let stack = stack_text(&error_header(&name, &message), &frames);
-        heap.set_prop(id, "stack", Value::String(stack));
+        heap.set_prop(id, "stack", Value::String(JsStr::from(stack)));
     }
     Value::Undefined
 }
@@ -131,7 +132,7 @@ mod tests {
     #[test]
     fn error_constructor_sets_name_and_message() {
         let mut heap = Heap::new();
-        let v = error(&[Value::String("msg".to_string())], &mut heap);
+        let v = error(&[Value::String(JsStr::from("msg".to_string()))], &mut heap);
         if let Value::Object(id) = v {
             let name = heap.get_prop(id, "name");
             let msg = heap.get_prop(id, "message");
@@ -145,7 +146,7 @@ mod tests {
     #[test]
     fn reference_error_sets_constructor() {
         let mut heap = Heap::new();
-        let v = reference_error(&[Value::String("x".to_string())], &mut heap);
+        let v = reference_error(&[Value::String(JsStr::from("x".to_string()))], &mut heap);
         if let Value::Object(id) = v {
             let ctor = heap.get_prop(id, "constructor");
             let ref_err = heap.intrinsic("ReferenceError");
@@ -170,11 +171,11 @@ pub fn aggregate_error_value(heap: &mut Heap, errors: Value, message: &str) -> V
 /// as "Error" and a missing message as the empty string.
 pub fn error_to_string(args: &[Value], heap: &mut Heap) -> Value {
     let Some(Value::Object(id)) = args.first() else {
-        return Value::String("[object Error]".to_string());
+        return Value::String(JsStr::from("[object Error]".to_string()));
     };
     let text = |v: Value, default: &str| match v {
         Value::Undefined => default.to_string(),
-        Value::String(s) => s,
+        Value::String(s) => s.into(),
         other => crate::runtime::builtins::to_prop_key_with_heap(&other, heap),
     };
     let name = text(heap.get_prop(*id, "name"), "Error");
@@ -186,5 +187,5 @@ pub fn error_to_string(args: &[Value], heap: &mut Heap) -> Value {
     } else {
         format!("{name}: {message}")
     };
-    Value::String(out)
+    Value::String(out.into())
 }

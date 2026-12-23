@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{Heap, b};
 use crate::runtime::Value;
 use crate::runtime::builtins;
@@ -296,7 +297,7 @@ impl Heap {
         self.set_prop(
             math_id,
             "Symbol.toStringTag",
-            Value::String("Math".to_string()),
+            Value::String(JsStr::from("Math".to_string())),
         );
         self.set_prop(global_id, "Math", Value::Object(math_id));
 
@@ -554,7 +555,7 @@ impl Heap {
         self.set_prop(
             ref_err_id,
             "name",
-            Value::String("ReferenceError".to_string()),
+            Value::String(JsStr::from("ReferenceError".to_string())),
         );
         self.set_prop(
             ref_err_id,
@@ -564,7 +565,7 @@ impl Heap {
         self.set_prop(global_id, "ReferenceError", Value::Object(ref_err_id));
 
         let type_err_id = self.alloc_object();
-        self.set_prop(type_err_id, "name", Value::String("TypeError".to_string()));
+        self.set_prop(type_err_id, "name", Value::String(JsStr::from("TypeError".to_string())));
         self.set_prop(
             type_err_id,
             "__call__",
@@ -576,7 +577,7 @@ impl Heap {
         self.set_prop(
             range_err_id,
             "name",
-            Value::String("RangeError".to_string()),
+            Value::String(JsStr::from("RangeError".to_string())),
         );
         self.set_prop(
             range_err_id,
@@ -589,7 +590,7 @@ impl Heap {
         self.set_prop(
             syntax_err_id,
             "name",
-            Value::String("SyntaxError".to_string()),
+            Value::String(JsStr::from("SyntaxError".to_string())),
         );
         self.set_prop(
             syntax_err_id,
@@ -599,7 +600,7 @@ impl Heap {
         self.set_prop(global_id, "SyntaxError", Value::Object(syntax_err_id));
 
         let uri_err_id = self.alloc_object();
-        self.set_prop(uri_err_id, "name", Value::String("URIError".to_string()));
+        self.set_prop(uri_err_id, "name", Value::String(JsStr::from("URIError".to_string())));
         self.set_prop(
             uri_err_id,
             "__call__",
@@ -608,7 +609,7 @@ impl Heap {
         self.set_prop(global_id, "URIError", Value::Object(uri_err_id));
 
         let eval_err_id = self.alloc_object();
-        self.set_prop(eval_err_id, "name", Value::String("EvalError".to_string()));
+        self.set_prop(eval_err_id, "name", Value::String(JsStr::from("EvalError".to_string())));
         self.set_prop(
             eval_err_id,
             "__call__",
@@ -620,7 +621,7 @@ impl Heap {
         self.set_prop(
             aggregate_err_id,
             "name",
-            Value::String("AggregateError".to_string()),
+            Value::String(JsStr::from("AggregateError".to_string())),
         );
         self.set_prop(
             aggregate_err_id,
@@ -632,8 +633,8 @@ impl Heap {
         let error_proto_id = self.alloc_object();
         self.set_prop(err_id, "prototype", Value::Object(error_proto_id));
         self.set_prop(error_proto_id, "toString", Value::Builtin(b("Error", "toString")));
-        self.set_prop(error_proto_id, "name", Value::String("Error".to_string()));
-        self.set_prop(error_proto_id, "message", Value::String(String::new()));
+        self.set_prop(error_proto_id, "name", Value::String(JsStr::from("Error".to_string())));
+        self.set_prop(error_proto_id, "message", Value::String(JsStr::from(String::new())));
 
         let reference_error_proto_id = self.alloc_object();
         self.set_prototype(reference_error_proto_id, Some(error_proto_id));
@@ -732,72 +733,72 @@ impl Heap {
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren1",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren2",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren3",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren4",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren5",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren6",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren7",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren8",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_paren9",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_input",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_last_match",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_last_paren",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_left_context",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
             "__legacy_regexp_right_context",
-            Value::String(String::new()),
+            Value::String(JsStr::from(String::new())),
         );
         self.set_prop(
             regexp_id,
@@ -1060,7 +1061,7 @@ impl Heap {
         self.set_prop(func_id, "__call__", Value::Builtin(b("Global", "Function")));
         // Function.prototype is itself a function: its `name` is "" and its `length` is 0,
         // both read-only and configurable (so feature checks see them as own properties).
-        self.set_prop(func_proto_id, "name", Value::String(String::new()));
+        self.set_prop(func_proto_id, "name", Value::String(JsStr::from(String::new())));
         self.set_prop(func_proto_id, "length", Value::Int(0));
         self.set_own_property_attrs(func_proto_id, "name", super::property_map::attr::CONFIGURABLE);
         self.set_own_property_attrs(func_proto_id, "length", super::property_map::attr::CONFIGURABLE);
@@ -1184,7 +1185,7 @@ impl Heap {
         let iterator_id = self.alloc_object();
         self.set_prop(iterator_id, "__call__", Value::Builtin(b("Iterator", "constructor")));
         self.set_prop(iterator_id, "from", Value::Builtin(b("Iterator", "from")));
-        self.set_prop(iterator_id, "name", Value::String("Iterator".to_string()));
+        self.set_prop(iterator_id, "name", Value::String(JsStr::from("Iterator".to_string())));
         self.set_prop(iterator_id, "length", Value::Int(0));
         let iterator_proto_id = self.alloc_object();
         for helper_name in [
@@ -1206,7 +1207,7 @@ impl Heap {
         self.set_prop(
             iterator_proto_id,
             "Symbol.toStringTag",
-            Value::String("Iterator".to_string()),
+            Value::String(JsStr::from("Iterator".to_string())),
         );
         self.set_prop(iterator_proto_id, "constructor", Value::Object(iterator_id));
         self.set_prop(iterator_id, "prototype", Value::Object(iterator_proto_id));
@@ -1316,7 +1317,7 @@ impl Heap {
             self.set_prop(ctor, "__call__", Value::Builtin(b("TypedArray", kind.name())));
             self.set_prop(ctor, "prototype", Value::Object(proto));
             self.set_prop(ctor, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
-            self.set_prop(ctor, "name", Value::String(kind.name().to_string()));
+            self.set_prop(ctor, "name", Value::String(JsStr::from(kind.name().to_string())));
             self.set_prop(proto, "constructor", Value::Object(ctor));
             self.set_prop(proto, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
             self.set_typed_prototype(kind, proto);
@@ -1485,11 +1486,11 @@ impl Heap {
         self.set_prop(module_id, "exports", Value::Object(exports_id));
         self.set_prop(global_id, "module", Value::Object(module_id));
         self.set_prop(global_id, "exports", Value::Object(exports_id));
-        self.set_prop(global_id, "__dirname", Value::String(".".to_string()));
+        self.set_prop(global_id, "__dirname", Value::String(JsStr::from(".".to_string())));
         self.set_prop(
             global_id,
             "__filename",
-            Value::String("script.js".to_string()),
+            Value::String(JsStr::from("script.js".to_string())),
         );
     }
 
@@ -1547,7 +1548,7 @@ impl Heap {
             if !self.object_has_own_property(id, "__call__") || self.object_has_own_property(id, "name") {
                 continue;
             }
-            self.set_prop(id, "name", Value::String(name));
+            self.set_prop(id, "name", Value::String(JsStr::from(name)));
         }
     }
 }

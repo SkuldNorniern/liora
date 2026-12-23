@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{number_to_value, random_f64, to_number};
 use crate::runtime::{Heap, Value};
 
@@ -349,7 +350,7 @@ mod tests {
     fn floor_coerces_strings() {
         let mut heap = Heap::new();
         assert_eq!(
-            floor(&[Value::String("3.7".to_string())], &mut heap),
+            floor(&[Value::String(JsStr::from("3.7".to_string()))], &mut heap),
             Value::Int(3)
         );
     }

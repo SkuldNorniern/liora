@@ -5,6 +5,7 @@
 //! the realm's function table, so a function made by one script can be
 //! called from the next. Top-level declarations become global properties
 //! (see [`global_code`]).
+use crate::runtime::JsStr;
 
 pub(crate) mod global_code;
 pub mod module;
@@ -1186,7 +1187,7 @@ mod tests {
                 let Value::Object(id) = this else { return Err(Value::String("TypeError: receiver required".into())); };
                 let tag = heap.get_prop(*id, "tag").to_string();
                 match binding {
-                    1 => Ok(Value::String(format!("{tag}:{}", self.0.borrow()))),
+                    1 => Ok(Value::String(JsStr::from(format!("{tag}:{}", self.0.borrow())))),
                     2 => {
                         *self.0.borrow_mut() = args.first().map(Value::to_string).unwrap_or_default();
                         Ok(Value::Undefined)
@@ -1233,7 +1234,7 @@ mod tests {
                 let Value::Object(id) = this else { return Err(Value::String("TypeError: receiver required".into())); };
                 let tag = heap.get_prop(*id, "tag").to_string();
                 match binding {
-                    1 => Ok(Value::String(format!("{tag}:{}", self.0.borrow()))),
+                    1 => Ok(Value::String(JsStr::from(format!("{tag}:{}", self.0.borrow())))),
                     2 => {
                         let value = args.first().map(Value::to_string).unwrap_or_default();
                         if value == "bad" {
@@ -1536,7 +1537,7 @@ mod tests {
                 "function T(m) { var P = T.prototype; R = [Object.getPrototypeOf(this) === P, this instanceof T].join(','); }\nnew T('x');",
             )
             .expect("runs");
-        assert_eq!(realm.get_global("R"), Value::String("true,true".to_string()));
+        assert_eq!(realm.get_global("R"), Value::String(JsStr::from("true,true".to_string())));
     }
 
     #[test]

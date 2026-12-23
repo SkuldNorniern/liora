@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{BuiltinContext, BuiltinError, to_number, to_prop_key};
 use crate::runtime::{Heap, Value};
 
@@ -29,7 +30,7 @@ pub fn string(args: &[Value], heap: &mut Heap) -> Value {
         Some(value) => value.to_string(),
         None => String::new(),
     };
-    Value::String(arg)
+    Value::String(JsStr::from(arg))
 }
 
 pub fn includes(args: &[Value], _heap: &mut Heap) -> Value {
@@ -44,29 +45,29 @@ pub fn includes(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn trim(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(s.trim().to_string())
+    Value::String(JsStr::from(s.trim().to_string()))
 }
 
 pub fn to_lower_case(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(s.to_lowercase())
+    Value::String(JsStr::from(s.to_lowercase()))
 }
 
 pub fn to_upper_case(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(s.to_uppercase())
+    Value::String(JsStr::from(s.to_uppercase()))
 }
 
 pub fn starts_with(args: &[Value], _heap: &mut Heap) -> Value {
@@ -107,11 +108,11 @@ pub fn pad_start(args: &[Value], _heap: &mut Heap) -> Value {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| " ".to_string());
     if s.len() >= target_len {
-        return Value::String(s);
+        return Value::String(JsStr::from(s));
     }
     let needed = target_len - s.len();
     let pad_repeated: String = pad_str.chars().cycle().take(needed).collect();
-    Value::String(format!("{}{}", pad_repeated, s))
+    Value::String(JsStr::from(format!("{}{}", pad_repeated, s)))
 }
 
 pub fn pad_end(args: &[Value], _heap: &mut Heap) -> Value {
@@ -126,17 +127,17 @@ pub fn pad_end(args: &[Value], _heap: &mut Heap) -> Value {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| " ".to_string());
     if s.len() >= target_len {
-        return Value::String(s);
+        return Value::String(JsStr::from(s));
     }
     let needed = target_len - s.len();
     let pad_repeated: String = pad_str.chars().cycle().take(needed).collect();
-    Value::String(format!("{}{}", s, pad_repeated))
+    Value::String(JsStr::from(format!("{}{}", s, pad_repeated)))
 }
 
 pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
     let count = match args.get(1) {
@@ -149,7 +150,7 @@ pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
         count as i32
     };
     let n = n.max(0) as usize;
-    Value::String(s.repeat(n))
+    Value::String(JsStr::from(s.repeat(n)))
 }
 
 pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
@@ -165,7 +166,7 @@ pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
             s.push(c);
         }
     }
-    Value::String(s)
+    Value::String(JsStr::from(s))
 }
 
 fn match_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
@@ -324,8 +325,8 @@ pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 
 pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => return Value::Undefined,
     };
     let idx = args.get(1).map(to_number).unwrap_or(f64::NAN);
@@ -341,13 +342,13 @@ pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
         return Value::Undefined;
     }
     let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
-    Value::String(ch)
+    Value::String(JsStr::from(ch))
 }
 
 pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
     let idx = args.get(1).map(to_number).unwrap_or(0.0);
@@ -360,13 +361,13 @@ pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
     let len = chars.len() as i32;
     let pos = if i < 0 { (len + i).max(0) } else { i.min(len) };
     let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
-    Value::String(ch)
+    Value::String(JsStr::from(ch))
 }
 
 pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => return Value::Number(f64::NAN),
     };
     let idx = args.get(1).map(to_number).unwrap_or(0.0);
@@ -385,8 +386,8 @@ pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => return Value::Undefined,
     };
     let idx = args.get(1).map(to_number).unwrap_or(0.0);
@@ -421,18 +422,18 @@ pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
 
 fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
     let s = match receiver {
-        Value::String(x) => x.clone(),
-        _ => receiver.to_string(),
+        Value::String(x) => x.to_string(),
+        _ => receiver.to_string().into(),
     };
     let parts: Vec<Value> = match sep_val {
-        None | Some(Value::Undefined) => vec![Value::String(s.clone())],
+        None | Some(Value::Undefined) => vec![Value::String(JsStr::from(s.clone()))],
         Some(v) => {
             let sep = v.to_string();
             if sep.is_empty() {
-                s.chars().map(|c| Value::String(c.to_string())).collect()
+                s.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()
             } else {
                 s.split(&sep)
-                    .map(|p| Value::String(p.to_string()))
+                    .map(|p| Value::String(JsStr::from(p.to_string())))
                     .collect()
             }
         }
@@ -488,27 +489,27 @@ pub fn anchor(args: &[Value], _heap: &mut Heap) -> Value {
         .get(1)
         .map(|v| html_escape(&to_prop_key(v)))
         .unwrap_or_default();
-    Value::String(format!(r#"<a name="{}">{}</a>"#, name, s))
+    Value::String(JsStr::from(format!(r#"<a name="{}">{}</a>"#, name, s)))
 }
 
 pub fn big(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<big>{}</big>", s))
+    Value::String(JsStr::from(format!("<big>{}</big>", s)))
 }
 
 pub fn blink(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<blink>{}</blink>", s))
+    Value::String(JsStr::from(format!("<blink>{}</blink>", s)))
 }
 
 pub fn bold(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<b>{}</b>", s))
+    Value::String(JsStr::from(format!("<b>{}</b>", s)))
 }
 
 pub fn fixed(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<tt>{}</tt>", s))
+    Value::String(JsStr::from(format!("<tt>{}</tt>", s)))
 }
 
 pub fn fontcolor(args: &[Value], _heap: &mut Heap) -> Value {
@@ -517,7 +518,7 @@ pub fn fontcolor(args: &[Value], _heap: &mut Heap) -> Value {
         .get(1)
         .map(|v| html_escape(&to_prop_key(v)))
         .unwrap_or_default();
-    Value::String(format!(r#"<font color="{}">{}</font>"#, color, s))
+    Value::String(JsStr::from(format!(r#"<font color="{}">{}</font>"#, color, s)))
 }
 
 pub fn fontsize(args: &[Value], _heap: &mut Heap) -> Value {
@@ -526,12 +527,12 @@ pub fn fontsize(args: &[Value], _heap: &mut Heap) -> Value {
         .get(1)
         .map(|v| html_escape(&to_prop_key(v)))
         .unwrap_or_default();
-    Value::String(format!(r#"<font size="{}">{}</font>"#, size, s))
+    Value::String(JsStr::from(format!(r#"<font size="{}">{}</font>"#, size, s)))
 }
 
 pub fn italics(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<i>{}</i>", s))
+    Value::String(JsStr::from(format!("<i>{}</i>", s)))
 }
 
 pub fn link(args: &[Value], _heap: &mut Heap) -> Value {
@@ -540,33 +541,33 @@ pub fn link(args: &[Value], _heap: &mut Heap) -> Value {
         .get(1)
         .map(|v| html_escape(&to_prop_key(v)))
         .unwrap_or_default();
-    Value::String(format!(r#"<a href="{}">{}</a>"#, url, s))
+    Value::String(JsStr::from(format!(r#"<a href="{}">{}</a>"#, url, s)))
 }
 
 pub fn small(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<small>{}</small>", s))
+    Value::String(JsStr::from(format!("<small>{}</small>", s)))
 }
 
 pub fn strike(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<strike>{}</strike>", s))
+    Value::String(JsStr::from(format!("<strike>{}</strike>", s)))
 }
 
 pub fn sub(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<sub>{}</sub>", s))
+    Value::String(JsStr::from(format!("<sub>{}</sub>", s)))
 }
 
 pub fn sup(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
-    Value::String(format!("<sup>{}</sup>", s))
+    Value::String(JsStr::from(format!("<sup>{}</sup>", s)))
 }
 
 pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
     let start = args.get(1).map(to_number).unwrap_or(0.0);
@@ -594,13 +595,13 @@ pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
         .unwrap_or(len_i);
     let take_count = (count as usize).min(chars.len().saturating_sub(from));
     let result = String::from_utf16_lossy(&chars[from..from + take_count]);
-    Value::String(result)
+    Value::String(JsStr::from(result))
 }
 
 pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
     let string_value = match args.first() {
-        Some(Value::String(value)) => value.clone(),
-        Some(value) => value.to_string(),
+        Some(Value::String(value)) => value.to_string(),
+        Some(value) => value.to_string().into(),
         None => String::new(),
     };
     let chars: Vec<u16> = string_value.encode_utf16().collect();
@@ -634,25 +635,25 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
     };
 
     let result = String::from_utf16_lossy(&chars[from_index as usize..to_index as usize]);
-    Value::String(result)
+    Value::String(JsStr::from(result))
 }
 
 pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(s.trim_start().to_string())
+    Value::String(JsStr::from(s.trim_start().to_string()))
 }
 
 pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(s.trim_end().to_string())
+    Value::String(JsStr::from(s.trim_end().to_string()))
 }
 
 #[cfg(test)]
@@ -666,8 +667,8 @@ mod tests {
         assert_eq!(
             starts_with(
                 &[
-                    Value::String("hello".to_string()),
-                    Value::String("he".to_string())
+                    Value::String(JsStr::from("hello".to_string())),
+                    Value::String(JsStr::from("he".to_string()))
                 ],
                 &mut heap
             ),
@@ -676,8 +677,8 @@ mod tests {
         assert_eq!(
             starts_with(
                 &[
-                    Value::String("hello".to_string()),
-                    Value::String("lo".to_string())
+                    Value::String(JsStr::from("hello".to_string())),
+                    Value::String(JsStr::from("lo".to_string()))
                 ],
                 &mut heap
             ),
@@ -691,8 +692,8 @@ mod tests {
         assert_eq!(
             ends_with(
                 &[
-                    Value::String("hello".to_string()),
-                    Value::String("lo".to_string())
+                    Value::String(JsStr::from("hello".to_string())),
+                    Value::String(JsStr::from("lo".to_string()))
                 ],
                 &mut heap
             ),
@@ -701,8 +702,8 @@ mod tests {
         assert_eq!(
             ends_with(
                 &[
-                    Value::String("hello".to_string()),
-                    Value::String("he".to_string())
+                    Value::String(JsStr::from("hello".to_string())),
+                    Value::String(JsStr::from("he".to_string()))
                 ],
                 &mut heap
             ),
@@ -713,7 +714,7 @@ mod tests {
     #[test]
     fn char_code_at_returns_code_at_index() {
         let mut heap = Heap::new();
-        let args = [Value::String("hello".to_string()), Value::Int(1)];
+        let args = [Value::String(JsStr::from("hello".to_string())), Value::Int(1)];
         let result = char_code_at(&args, &mut heap);
         assert_eq!(result, Value::Number(101.0), "'e' has code 101");
     }
@@ -721,8 +722,8 @@ mod tests {
     #[test]
     fn split_honours_limit() {
         let mut heap = Heap::new();
-        let text = Value::String("a,b,c".to_string());
-        let sep = Value::String(",".to_string());
+        let text = Value::String(JsStr::from("a,b,c".to_string()));
+        let sep = Value::String(JsStr::from(",".to_string()));
         let Value::Array(all) = split_impl(&text, Some(&sep), usize::MAX, &mut heap) else { panic!() };
         assert_eq!(heap.array_elements(all).unwrap().len(), 3);
         let Value::Array(two) = split_impl(&text, Some(&sep), 2, &mut heap) else { panic!() };
@@ -734,7 +735,7 @@ mod tests {
     #[test]
     fn char_code_at_negative_index_returns_nan() {
         let mut heap = Heap::new();
-        let args = [Value::String("abc".to_string()), Value::Int(-1)];
+        let args = [Value::String(JsStr::from("abc".to_string())), Value::Int(-1)];
         let result = char_code_at(&args, &mut heap);
         assert!(matches!(result, Value::Number(n) if n.is_nan()));
     }
@@ -742,7 +743,7 @@ mod tests {
     #[test]
     fn char_code_at_out_of_range_returns_nan() {
         let mut heap = Heap::new();
-        let args = [Value::String("hi".to_string()), Value::Int(99)];
+        let args = [Value::String(JsStr::from("hi".to_string())), Value::Int(99)];
         let result = char_code_at(&args, &mut heap);
         assert!(matches!(result, Value::Number(n) if n.is_nan()));
     }
@@ -750,7 +751,7 @@ mod tests {
     #[test]
     fn code_point_at_basic_ascii() {
         let mut heap = Heap::new();
-        let args = [Value::String("hello".to_string()), Value::Int(1)];
+        let args = [Value::String(JsStr::from("hello".to_string())), Value::Int(1)];
         let result = code_point_at(&args, &mut heap);
         assert_eq!(result, Value::Number(101.0));
     }
@@ -758,8 +759,8 @@ mod tests {
     #[test]
     fn code_point_at_handles_surrogate_pairs() {
         let mut heap = Heap::new();
-        let at_start = [Value::String("😀".to_string()), Value::Int(0)];
-        let at_second_unit = [Value::String("😀".to_string()), Value::Int(1)];
+        let at_start = [Value::String(JsStr::from("😀".to_string())), Value::Int(0)];
+        let at_second_unit = [Value::String(JsStr::from("😀".to_string())), Value::Int(1)];
 
         assert_eq!(code_point_at(&at_start, &mut heap), Value::Number(128512.0));
         assert_eq!(
@@ -790,7 +791,7 @@ pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
 /// The receiver as a string (`this` is `args[0]`).
 fn this_text(args: &[Value]) -> String {
     match args.first() {
-        Some(Value::String(text)) => text.clone(),
+        Some(Value::String(text)) => text.to_string().into(),
         Some(other) => other.to_string(),
         None => String::new(),
     }
@@ -812,7 +813,7 @@ pub fn slice(args: &[Value], _heap: &mut Heap) -> Value {
     let chars: Vec<u16> = this_text(args).encode_utf16().collect();
     let start = relative_index(args.get(1), chars.len(), 0);
     let end = relative_index(args.get(2), chars.len(), chars.len());
-    Value::String(if start < end { String::from_utf16_lossy(&chars[start..end]) } else { String::new() })
+    Value::String(if start < end { String::from_utf16_lossy(&chars[start..end]).into() } else { String::new().into() })
 }
 
 fn search_position(args: &[Value], len: usize, default: usize) -> usize {
@@ -856,7 +857,7 @@ pub fn concat(args: &[Value], _heap: &mut Heap) -> Value {
     for part in args.iter().skip(1) {
         text.push_str(&part.to_string());
     }
-    Value::String(text)
+    Value::String(JsStr::from(text))
 }
 
 /// Compares by code points (no locale data): negative, zero or positive.
@@ -888,7 +889,7 @@ pub fn normalize(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
             )));
         }
     };
-    Ok(Value::String(normalized))
+    Ok(Value::String(JsStr::from(normalized)))
 }
 
 /// Strings here are always well-formed Unicode (no lone surrogates).
@@ -897,7 +898,7 @@ pub fn is_well_formed(_args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn to_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
-    Value::String(this_text(args))
+    Value::String(JsStr::from(this_text(args)))
 }
 
 /// `String.prototype.toString` / `valueOf`.
@@ -924,13 +925,13 @@ pub fn from_code_point(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             None if n.fract() == 0.0 && (0xD800 as f64..=0xDFFF as f64).contains(&n) => text.push('\u{FFFD}'),
             None => {
                 return Err(BuiltinError::Throw(super::error::range_error(
-                    &[Value::String(format!("Invalid code point {}", arg))],
+                    &[Value::String(JsStr::from(format!("Invalid code point {}", arg)))],
                     ctx.heap,
                 )));
             }
         }
     }
-    Ok(Value::String(text))
+    Ok(Value::String(JsStr::from(text)))
 }
 
 
@@ -940,18 +941,18 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
         Some(Value::String(s)) => Value::String(s.clone()),
         Some(Value::Undefined | Value::Null) | None => {
             return Err(BuiltinError::Throw(super::error::type_error(
-                &[Value::String("String.prototype[Symbol.iterator] called on null or undefined".to_string())],
+                &[Value::String(JsStr::from("String.prototype[Symbol.iterator] called on null or undefined".to_string()))],
                 ctx.heap,
             )));
         }
-        Some(other) => Value::String(other.to_string()),
+        Some(other) => Value::String(JsStr::from(other.to_string())),
     };
     super::iterator::get_iterator(&[text], ctx)
 }
 
 /// `String.raw`, reading `template.raw` and its elements through the property protocol.
 pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(Value::Object(template)) = args.first() else { return Ok(Value::String(String::new())) };
+    let Some(Value::Object(template)) = args.first() else { return Ok(Value::String(JsStr::from(String::new()))) };
     let template = *template;
     let substitutions: Vec<Value> = args.iter().skip(1).cloned().collect();
     let step = super::array_generic::read_value(
@@ -965,7 +966,7 @@ pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
                 Box::new(move |values, heap| super::native_call::NativeStep::Done(compose_raw(&values, &substitutions, heap))),
             ),
             Value::Array(_) => super::native_call::NativeStep::Done(compose_raw(&raw, &substitutions, heap)),
-            _ => super::native_call::NativeStep::Done(Value::String(String::new())),
+            _ => super::native_call::NativeStep::Done(Value::String(JsStr::from(String::new()))),
         }),
     );
     super::native_call::run(step, ctx.heap)
@@ -983,5 +984,5 @@ fn compose_raw(raw: &Value, substitutions: &[Value], heap: &Heap) -> Value {
             text.push_str(&sub.to_string());
         }
     }
-    Value::String(text)
+    Value::String(JsStr::from(text))
 }

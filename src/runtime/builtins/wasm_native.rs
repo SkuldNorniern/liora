@@ -4,6 +4,7 @@
 //! `wasm_prelude.js`) on top of these primitives. Values cross the boundary
 //! as tagged pairs `[tag, value]`: tag 0 i32 (number), 1 i64 (BigInt),
 //! 2 f32 (number), 3 f64 (number), 4 reference (null or a function address).
+use crate::runtime::JsStr;
 
 use super::{BuiltinContext, BuiltinError};
 use crate::runtime::Value;
@@ -100,7 +101,7 @@ fn tagged(val: Val, heap: &mut crate::runtime::Heap) -> Value {
 
 fn text(value: &Value) -> String {
     match value {
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.to_string().into(),
         other => other.to_string(),
     }
 }
@@ -139,7 +140,7 @@ pub fn compile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
     };
     Ok(match ctx.heap.wasm.compile(&bytes) {
         Ok(handle) => Value::Int(handle as i32),
-        Err(message) => Value::String(format!("CompileError: {message}")),
+        Err(message) => Value::String(JsStr::from(format!("CompileError: {message}"))),
     })
 }
 
@@ -155,7 +156,7 @@ pub fn module_info(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
             ImportDesc::Memory(_) => "memory",
             ImportDesc::Global(_) => "global",
         };
-        let mut entry = vec![Value::String(import.module.clone()), Value::String(import.name.clone()), Value::String(kind.into())];
+        let mut entry = vec![Value::String(JsStr::from(import.module.clone())), Value::String(JsStr::from(import.name.clone())), Value::String(kind.into())];
         if let ImportDesc::Func(t) = import.desc {
             let ty = module.types[t as usize].clone();
             let params = ty.params.iter().map(|v| Value::Int(tag_of(*v))).collect();
@@ -169,7 +170,7 @@ pub fn module_info(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
     }
     let mut exports = Vec::new();
     for export in &module.exports {
-        exports.push(array(ctx.heap, vec![Value::String(export.name.clone()), Value::String(kind_name(export.kind).into())]));
+        exports.push(array(ctx.heap, vec![Value::String(JsStr::from(export.name.clone())), Value::String(kind_name(export.kind).into())]));
     }
     let imports = array(ctx.heap, imports);
     let exports = array(ctx.heap, exports);
@@ -198,9 +199,9 @@ pub fn instantiate(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
     ctx.heap.wasm = store;
     Ok(match result {
         Ok(instance) => Value::Int(instance as i32),
-        Err(InstantiateError::Link(message)) => Value::String(format!("LinkError: {message}")),
-        Err(InstantiateError::Compile(message)) => Value::String(format!("CompileError: {message}")),
-        Err(InstantiateError::Trap(trap)) => Value::String(format!("RuntimeError: {trap}")),
+        Err(InstantiateError::Link(message)) => Value::String(JsStr::from(format!("LinkError: {message}"))),
+        Err(InstantiateError::Compile(message)) => Value::String(JsStr::from(format!("CompileError: {message}"))),
+        Err(InstantiateError::Trap(trap)) => Value::String(JsStr::from(format!("RuntimeError: {trap}"))),
     })
 }
 
@@ -216,7 +217,7 @@ pub fn exports(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
             ExternVal::Memory(a) => (2, a),
             ExternVal::Global(a) => (3, a),
         };
-        items.push(array(ctx.heap, vec![Value::String(name), Value::Int(kind), Value::Int(addr as i32)]));
+        items.push(array(ctx.heap, vec![Value::String(JsStr::from(name)), Value::Int(kind), Value::Int(addr as i32)]));
     }
     Ok(array(ctx.heap, items))
 }
@@ -264,7 +265,7 @@ pub fn run(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value> {
             let results = array(ctx.heap, items);
             Ok(array(ctx.heap, vec![Value::Int(0), results]))
         }
-        Outcome::Trap(trap) => Ok(array(ctx.heap, vec![Value::Int(1), Value::String(trap.to_string())])),
+        Outcome::Trap(trap) => Ok(array(ctx.heap, vec![Value::Int(1), Value::String(JsStr::from(trap.to_string()))])),
         Outcome::Host { host, args } => {
             ctx.heap.wasm.executions[handle] = Some(exec);
             let items: Vec<Value> = args.into_iter().map(|v| tagged(v, ctx.heap)).collect();

@@ -2,6 +2,7 @@
 //! `exec`/`test`, and the `String` methods `match`, `matchAll`, `search`,
 //! `replace`, `replaceAll` and `split`. Positions are character indices.
 //! Function replacers are called through [`native_call`](super::native_call).
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -11,16 +12,16 @@ use super::{BuiltinContext, BuiltinError, error, is_callable_value, to_number};
 use crate::runtime::{Heap, Value};
 
 fn syntax_error(heap: &mut Heap, message: String) -> BuiltinError {
-    BuiltinError::Throw(error::syntax_error(&[Value::String(message)], heap))
+    BuiltinError::Throw(error::syntax_error(&[Value::String(JsStr::from(message))], heap))
 }
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
 fn text_of(value: &Value) -> String {
     match value {
-        Value::String(text) => text.clone(),
+        Value::String(text) => text.to_string().into(),
         other => other.to_string(),
     }
 }
@@ -33,8 +34,8 @@ fn index_value(index: usize) -> Value {
 fn source_of(value: &Value, heap: &Heap) -> Option<(usize, String, String)> {
     let Value::Object(id) = value else { return None };
     match (heap.get_prop(*id, "__regexp_pattern"), heap.get_prop(*id, "__regexp_flags")) {
-        (Value::String(pattern), Value::String(flags)) => Some((*id, pattern, flags)),
-        (Value::String(pattern), _) => Some((*id, pattern, String::new())),
+        (Value::String(pattern), Value::String(flags)) => Some((*id, pattern.into(), flags.into())),
+        (Value::String(pattern), _) => Some((*id, pattern.into(), String::new())),
         _ => None,
     }
 }
@@ -78,8 +79,8 @@ fn install(id: usize, pattern: String, flags: String, heap: &mut Heap) {
     // an instance keeps only what those read.
     // `lastIndex` is writable only: not enumerable, not configurable.
     heap.define_own_data(id, "lastIndex", Value::Int(0), crate::runtime::heap::property_map::attr::WRITABLE);
-    heap.set_prop(id, "__regexp_pattern", Value::String(pattern));
-    heap.set_prop(id, "__regexp_flags", Value::String(flags));
+    heap.set_prop(id, "__regexp_pattern", Value::String(JsStr::from(pattern)));
+    heap.set_prop(id, "__regexp_flags", Value::String(JsStr::from(flags)));
 }
 
 /// The pattern an instance was made from.
@@ -193,7 +194,7 @@ fn exec_once(id: usize, regex: &Regex, text: &[char], heap: &mut Heap) -> Option
 }
 
 fn span_text(text: &[char], span: Option<(usize, usize)>) -> Value {
-    span.map(|(s, e)| Value::String(text[s..e].iter().collect())).unwrap_or(Value::Undefined)
+    span.map(|(s, e)| Value::String(text[s..e].iter().collect::<String>().into())).unwrap_or(Value::Undefined)
 }
 
 /// The match array: captures, `index`, `input`, `groups` and, with the `d`
@@ -204,7 +205,7 @@ fn match_array(text: &[char], input: &str, captures: &Captures, regex: &Regex, h
     heap.array_splice(id, values);
     let start = captures[0].map(|(s, _)| s).unwrap_or(0);
     heap.set_array_prop(id, "index", index_value(start));
-    heap.set_array_prop(id, "input", Value::String(input.to_string()));
+    heap.set_array_prop(id, "input", Value::String(JsStr::from(input.to_string())));
     let groups = groups_object(text, captures, regex, heap);
     heap.set_array_prop(id, "groups", groups);
     if regex.flags.has_indices {
@@ -409,7 +410,7 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
         let names = replacement.regex.as_ref().map(|r| r.names.clone()).unwrap_or_default();
         let pieces: Vec<String> =
             replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names)).collect();
-        return Ok(Value::String(assemble(&replacement, &pieces)));
+        return Ok(Value::String(JsStr::from(assemble(&replacement, &pieces))));
     }
     let replacement = Rc::new(replacement);
     let shared = replacement.clone();
@@ -422,7 +423,7 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
             let captures = &r.matches[n];
             let mut args: Vec<Value> = captures.iter().map(|span| span_text(&r.text, *span)).collect();
             args.push(index_value(captures[0].map(|(s, _)| s).unwrap_or(0)));
-            args.push(Value::String(r.input.clone()));
+            args.push(Value::String(JsStr::from(r.input.clone())));
             if let Some(regex) = &r.regex
                 && !regex.names.is_empty()
             {
@@ -434,7 +435,7 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
             pieces.push(text_of(&value));
             true
         }),
-        finish: Rc::new(move |_, pieces| Value::String(assemble(&replacement, &pieces))),
+        finish: Rc::new(move |_, pieces| Value::String(JsStr::from(assemble(&replacement, &pieces)))),
     };
     native_call::run(each.start(Vec::new(), heap), heap)
 }
@@ -458,7 +459,7 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
         // An empty input splits into nothing only when the separator
         // matches the empty string.
         if regex.exec_at(&text, 0).is_none() {
-            out.push(Value::String(String::new()));
+            out.push(Value::String(JsStr::from(String::new())));
         }
         let array = heap.alloc_array();
         heap.array_splice(array, out);
@@ -477,7 +478,7 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
             at = start + 1;
             continue;
         }
-        out.push(Value::String(text[last..start].iter().collect()));
+        out.push(Value::String(text[last..start].iter().collect::<String>().into()));
         if out.len() >= limit {
             break;
         }
@@ -494,7 +495,7 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
         at = if end == start { end + 1 } else { end };
     }
     if out.len() < limit {
-        out.push(Value::String(text[last..].iter().collect()));
+        out.push(Value::String(text[last..].iter().collect::<String>().into()));
     }
     let array = heap.alloc_array();
     heap.array_splice(array, out);
@@ -504,9 +505,9 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
 /// `RegExp.prototype.toString`: `/source/flags`.
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     let Some(Value::Object(id)) = args.first() else {
-        return Value::String("/(?:)/".to_string());
+        return Value::String(JsStr::from("/(?:)/".to_string()));
     };
     let pattern = text_of(&heap.get_prop(*id, "__regexp_pattern"));
     let stored = text_of(&heap.get_prop(*id, "__regexp_flags"));
-    Value::String(format!("/{}/{}", source_of_pattern(&pattern), canonical_flags(&stored)))
+    Value::String(JsStr::from(format!("/{}/{}", source_of_pattern(&pattern), canonical_flags(&stored))))
 }

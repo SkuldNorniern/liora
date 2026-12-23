@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -360,8 +361,8 @@ pub fn utc(args: &[Value], _heap: &mut Heap) -> Value {
 /// toUTCString formats. Returns NaN when the string is not understood.
 pub fn parse(args: &[Value], _heap: &mut Heap) -> Value {
     let text = match args.first() {
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
+        Some(Value::String(s)) => s.to_string(),
+        Some(other) => other.to_string().into(),
         None => return Value::Number(f64::NAN),
     };
     let t = parse_iso(text.trim()).or_else(|| parse_legacy(text.trim()));
@@ -649,7 +650,7 @@ fn date_string(t: f64) -> String {
 }
 
 fn invalid_date() -> Value {
-    Value::String("Invalid Date".to_string())
+    Value::String(JsStr::from("Invalid Date".to_string()))
 }
 
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
@@ -658,17 +659,17 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         None => return invalid_date(),
     };
     let f = fields(local_time(t));
-    Value::String(format!(
+    Value::String(JsStr::from(format!(
         "{} {} {}",
         date_string(t),
         clock_string(&f),
         zone_string(t)
-    ))
+    )))
 }
 
 pub fn to_date_string(args: &[Value], heap: &mut Heap) -> Value {
     match finite_time(args, heap) {
-        Some(t) => Value::String(date_string(t)),
+        Some(t) => Value::String(JsStr::from(date_string(t))),
         None => invalid_date(),
     }
 }
@@ -677,7 +678,7 @@ pub fn to_time_string(args: &[Value], heap: &mut Heap) -> Value {
     match finite_time(args, heap) {
         Some(t) => {
             let f = fields(local_time(t));
-            Value::String(format!("{} {}", clock_string(&f), zone_string(t)))
+            Value::String(JsStr::from(format!("{} {}", clock_string(&f), zone_string(t))))
         }
         None => invalid_date(),
     }
@@ -689,14 +690,14 @@ pub fn to_utc_string(args: &[Value], heap: &mut Heap) -> Value {
         None => return invalid_date(),
     };
     let f = fields(t);
-    Value::String(format!(
+    Value::String(JsStr::from(format!(
         "{}, {:02} {} {} {} GMT",
         weekday_name(f.weekday as i64),
         f.date,
         month_name(f.month + 1),
         year_string(f.year),
         clock_string(&f)
-    ))
+    )))
 }
 
 pub fn to_gmt_string(args: &[Value], heap: &mut Heap) -> Value {
@@ -709,14 +710,14 @@ pub fn to_iso_string(args: &[Value], heap: &mut Heap) -> Value {
         None => return invalid_date(),
     };
     let f = fields(t);
-    Value::String(format!(
+    Value::String(JsStr::from(format!(
         "{}-{:02}-{:02}T{}.{:03}Z",
         iso_year_string(f.year),
         f.month + 1,
         f.date,
         clock_string(&f),
         f.millis
-    ))
+    )))
 }
 
 pub fn to_json(args: &[Value], heap: &mut Heap) -> Value {
@@ -740,7 +741,7 @@ pub fn to_locale_string(args: &[Value], heap: &mut Heap) -> Value {
     match finite_time(args, heap) {
         Some(t) => {
             let f = fields(local_time(t));
-            Value::String(format!("{}, {}", locale_date(&f), locale_time(&f)))
+            Value::String(JsStr::from(format!("{}, {}", locale_date(&f), locale_time(&f))))
         }
         None => invalid_date(),
     }
@@ -748,14 +749,14 @@ pub fn to_locale_string(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn to_locale_date_string(args: &[Value], heap: &mut Heap) -> Value {
     match finite_time(args, heap) {
-        Some(t) => Value::String(locale_date(&fields(local_time(t)))),
+        Some(t) => Value::String(JsStr::from(locale_date(&fields(local_time(t))))),
         None => invalid_date(),
     }
 }
 
 pub fn to_locale_time_string(args: &[Value], heap: &mut Heap) -> Value {
     match finite_time(args, heap) {
-        Some(t) => Value::String(locale_time(&fields(local_time(t)))),
+        Some(t) => Value::String(JsStr::from(locale_time(&fields(local_time(t))))),
         None => invalid_date(),
     }
 }

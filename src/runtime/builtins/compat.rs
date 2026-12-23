@@ -1,4 +1,5 @@
 //! Node-compat stubs. Opt-in via --compat. Stubs only; no real module resolution.
+use crate::runtime::JsStr;
 
 use crate::runtime::{Heap, Value};
 
@@ -16,7 +17,7 @@ mod tests {
     #[test]
     fn require_returns_object() {
         let mut heap = Heap::new();
-        let result = require(&[Value::String("fs".to_string())], &mut heap);
+        let result = require(&[Value::String(JsStr::from("fs".to_string()))], &mut heap);
         assert!(matches!(result, Value::Object(_)));
     }
 }

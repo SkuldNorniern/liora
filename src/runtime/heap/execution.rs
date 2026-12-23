@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::Heap;
 use crate::runtime::{GeneratorState, Job, PromiseRecord, PromiseState, Reaction, Value};
 
@@ -82,7 +83,7 @@ impl Heap {
         record.resolved = true;
         if value == Value::Promise(id) {
             let error = crate::runtime::builtins::error::type_error(
-                &[Value::String("Chaining cycle detected for promise".to_string())],
+                &[Value::String(JsStr::from("Chaining cycle detected for promise".to_string()))],
                 self,
             );
             self.settle(id, PromiseState::Rejected(error));

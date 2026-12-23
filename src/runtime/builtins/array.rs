@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{strict_eq, to_number};
 use crate::runtime::{Heap, Value};
 
@@ -345,7 +346,7 @@ pub fn slice(args: &[Value], heap: &mut Heap) -> Value {
             })
             .unwrap_or(len) as usize;
         let end = end.max(start);
-        Value::String(s[start..end].to_string())
+        Value::String(JsStr::from(s[start..end].to_string()))
     } else if let Value::Array(id) = receiver {
         let elements: Vec<Value> = heap
             .array_elements(*id)
@@ -403,11 +404,11 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
         None => return Value::Undefined,
     };
     if let Value::String(s) = receiver {
-        let mut out = s.clone();
+        let mut out = s.to_string();
         for v in args.iter().skip(1) {
             out.push_str(&v.to_string());
         }
-        Value::String(out)
+        Value::String(JsStr::from(out))
     } else if let Value::Array(arr_id) = receiver {
         // (value, is_hole): concat keeps the holes of each operand as holes.
         let mut to_push: Vec<(Value, bool)> = Vec::new();
@@ -606,7 +607,7 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
     let Value::Array(id) = arr else {
         return Value::Undefined;
     };
-    Value::String(join_elements(heap, *id, &sep, &mut Vec::new()))
+    Value::String(JsStr::from(join_elements(heap, *id, &sep, &mut Vec::new())))
 }
 
 /// `join`: `undefined` and `null` are empty, nested arrays join with
@@ -907,7 +908,7 @@ pub fn array_from(args: &[Value], heap: &mut Heap) -> Value {
             }
             Value::String(s) => {
                 for c in s.chars() {
-                    heap.array_push(arr_id, Value::String(c.to_string()));
+                    heap.array_push(arr_id, Value::String(JsStr::from(c.to_string())));
                 }
             }
             Value::Object(obj_id) => {
@@ -980,7 +981,7 @@ pub fn array_create_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> 
     if let [_, single @ (Value::Int(_) | Value::Number(_))] = args {
         let n = to_number(single);
         if !(n.fract() == 0.0 && (0.0..=4_294_967_295.0).contains(&n)) {
-            return Err(super::BuiltinError::Throw(super::error::range_error(&[Value::String("Invalid array length".to_string())], ctx.heap)));
+            return Err(super::BuiltinError::Throw(super::error::range_error(&[Value::String(JsStr::from("Invalid array length".to_string()))], ctx.heap)));
         }
     }
     Ok(array_create(args, ctx.heap))

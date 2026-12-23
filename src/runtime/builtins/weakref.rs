@@ -1,6 +1,7 @@
 //! `WeakRef` and `FinalizationRegistry`. Nothing is collected while a script
 //! runs, so a `WeakRef` always derefs to its target and cleanup callbacks never
 //! run; the registry still tracks unregister tokens.
+use crate::runtime::JsStr;
 
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, strict_eq};
 use crate::runtime::Value;
@@ -10,7 +11,7 @@ const CLEANUP: &str = "__liora_cleanup__";
 const TOKENS: &str = "__liora_unregister_tokens__";
 
 fn type_error(ctx: &mut BuiltinContext, message: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(&[Value::String(message.to_string())], ctx.heap))
+    BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], ctx.heap))
 }
 
 /// Whether a value can be held weakly: an object or a non-registered symbol.

@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::builtins::regexp_ops;
 use crate::runtime::{Heap, Value};
 
@@ -42,8 +43,8 @@ fn ensure_legacy_receiver(receiver: &Value, heap: &mut Heap) -> Result<usize, Bu
         (Value::Object(receiver_id), Some(regexp_id)) if *receiver_id == regexp_id => Ok(regexp_id),
         _ => Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "RegExp legacy accessor receiver must be RegExp".to_string(),
-            )],
+                JsStr::from("RegExp legacy accessor receiver must be RegExp".to_string(),
+            ))],
             heap,
         ))),
     }
@@ -59,7 +60,7 @@ fn legacy_set_slot(args: &[Value], slot_key: &str, heap: &mut Heap) -> Result<Va
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
     let regexp_id = ensure_legacy_receiver(&receiver, heap)?;
     let new_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    heap.set_prop(regexp_id, slot_key, Value::String(new_value.to_string()));
+    heap.set_prop(regexp_id, slot_key, Value::String(JsStr::from(new_value.to_string())));
     Ok(Value::Undefined)
 }
 
@@ -80,7 +81,7 @@ fn accessor_receiver(args: &[Value], name: &str, heap: &mut Heap) -> Result<Acce
         }
     }
     Err(BuiltinError::Throw(error::type_error(
-        &[Value::String(format!("RegExp.prototype.{name} getter called on a non-RegExp receiver"))],
+        &[Value::String(JsStr::from(format!("RegExp.prototype.{name} getter called on a non-RegExp receiver")))],
         heap,
     )))
 }
@@ -133,9 +134,9 @@ pub fn get_source(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
     match accessor_receiver(args, "source", ctx.heap)? {
         AccessorReceiver::Instance(id) => {
             let pattern = regexp_ops::stored_pattern(id, ctx.heap);
-            Ok(Value::String(regexp_ops::source_of_pattern(&pattern)))
+            Ok(Value::String(JsStr::from(regexp_ops::source_of_pattern(&pattern))))
         }
-        AccessorReceiver::Prototype => Ok(Value::String("(?:)".to_string())),
+        AccessorReceiver::Prototype => Ok(Value::String(JsStr::from("(?:)".to_string()))),
     }
 }
 
@@ -143,9 +144,9 @@ pub fn get_flags(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
     match accessor_receiver(args, "flags", ctx.heap)? {
         AccessorReceiver::Instance(id) => {
             let stored = regexp_ops::stored_flags(id, ctx.heap);
-            Ok(Value::String(regexp_ops::canonical_flags(&stored)))
+            Ok(Value::String(JsStr::from(regexp_ops::canonical_flags(&stored))))
         }
-        AccessorReceiver::Prototype => Ok(Value::String(String::new())),
+        AccessorReceiver::Prototype => Ok(Value::String(JsStr::from(String::new()))),
     }
 }
 
@@ -272,8 +273,8 @@ pub fn symbol_split(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
 
 pub fn escape(args: &[Value], _heap: &mut Heap) -> Value {
     let s = match args.first() {
-        Some(Value::String(x)) => x.clone(),
-        Some(v) => v.to_string(),
+        Some(Value::String(x)) => x.to_string(),
+        Some(v) => v.to_string().into(),
         None => String::new(),
     };
     let mut out = String::with_capacity(s.len() * 2);
@@ -284,5 +285,5 @@ pub fn escape(args: &[Value], _heap: &mut Heap) -> Value {
             out.push(c);
         }
     }
-    Value::String(out)
+    Value::String(JsStr::from(out))
 }

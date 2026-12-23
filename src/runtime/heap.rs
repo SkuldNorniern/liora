@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::Value;
 use super::state::{DynamicCapture, GeneratorState, PromiseRecord};
 use crate::ir::bytecode::BytecodeChunk;
@@ -285,8 +286,8 @@ mod tests {
     fn format_thrown_value_error_like_object() {
         let mut heap = Heap::new();
         let obj = heap.alloc_object();
-        heap.set_prop(obj, "name", Value::String("Test262Error".to_string()));
-        heap.set_prop(obj, "message", Value::String("expected true".to_string()));
+        heap.set_prop(obj, "name", Value::String(JsStr::from("Test262Error".to_string())));
+        heap.set_prop(obj, "message", Value::String(JsStr::from("expected true".to_string())));
         let value = Value::Object(obj);
         assert_eq!(
             heap.format_thrown_value(&value),
@@ -301,7 +302,7 @@ mod tests {
         heap.set_prop(
             constructor_id,
             "name",
-            Value::String("CustomError".to_string()),
+            Value::String(JsStr::from("CustomError".to_string())),
         );
         let object_id = heap.alloc_object();
         heap.set_prop(object_id, "constructor", Value::Object(constructor_id));
@@ -313,7 +314,7 @@ mod tests {
     fn format_thrown_value_plain_object_fallback() {
         let mut heap = Heap::new();
         let constructor_id = heap.alloc_object();
-        heap.set_prop(constructor_id, "name", Value::String("".to_string()));
+        heap.set_prop(constructor_id, "name", Value::String(JsStr::from("".to_string())));
         let object_id = heap.alloc_object();
         heap.set_prop(object_id, "constructor", Value::Object(constructor_id));
         let value = Value::Object(object_id);

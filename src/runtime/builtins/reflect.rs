@@ -1,4 +1,5 @@
 //! Reflect builtin stubs for test262. apply throws; get/construct implement [[Get]]/[[Construct]].
+use crate::runtime::JsStr;
 
 use super::native_call::{self, NativeStep};
 use super::{
@@ -32,8 +33,8 @@ fn builtin_prop_value(id: u16, key: &str) -> Option<Value> {
     match key {
         "length" => Some(Value::Int(crate::runtime::builtins::length(id))),
         "name" => Some(Value::String(
-            crate::runtime::builtins::name(id).to_string(),
-        )),
+            JsStr::from(crate::runtime::builtins::name(id).to_string(),
+        ))),
         _ => None,
     }
 }
@@ -71,7 +72,7 @@ fn require_object(target: &Value, function: &str, heap: &mut Heap) -> Result<(),
         | Value::BoundFunction(..) | Value::BoundBuiltin(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)
         | Value::Promise(_) | Value::Generator(_) => Ok(()),
         _ => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(format!("Reflect.{function} called on non-object"))],
+            &[Value::String(JsStr::from(format!("Reflect.{function} called on non-object")))],
             heap,
         ))),
     }
@@ -123,9 +124,9 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     if a.len() < 3 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.apply requires 3 arguments (target, thisArgument, argumentsList)"
+                JsStr::from("Reflect.apply requires 3 arguments (target, thisArgument, argumentsList)"
                     .to_string(),
-            )],
+            ))],
             ctx.heap,
         )));
     }
@@ -143,8 +144,8 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     if !is_callable {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.apply: target is not callable".to_string(),
-            )],
+                JsStr::from("Reflect.apply: target is not callable".to_string(),
+            ))],
             ctx.heap,
         )));
     }
@@ -166,8 +167,8 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     let apply_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.apply: argumentsList must be an object".to_string(),
-            )],
+                JsStr::from("Reflect.apply: argumentsList must be an object".to_string(),
+            ))],
             ctx.heap,
         ))
     })?;
@@ -203,8 +204,8 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     let target = a.first().ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.construct requires at least 2 arguments".to_string(),
-            )],
+                JsStr::from("Reflect.construct requires at least 2 arguments".to_string(),
+            ))],
             ctx.heap,
         ))
     })?;
@@ -212,8 +213,8 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     let construct_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.construct: argumentsList must be an object".to_string(),
-            )],
+                JsStr::from("Reflect.construct: argumentsList must be an object".to_string(),
+            ))],
             ctx.heap,
         ))
     })?;
@@ -221,7 +222,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     let new_target = a.get(2).cloned().unwrap_or_else(|| target.clone());
     if !is_callable_value(&new_target, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("Reflect.construct: newTarget is not a constructor".to_string())],
+            &[Value::String(JsStr::from("Reflect.construct: newTarget is not a constructor".to_string()))],
             ctx.heap,
         )));
     }
@@ -265,13 +266,13 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                         Err(invoke @ BuiltinError::Invoke { .. }) => Err(invoke),
                         Err(BuiltinError::Invoke { .. }) => {
                             Err(BuiltinError::Throw(Value::String(
-                                "Reflect.construct: constructor returned Invoke".to_string(),
-                            )))
+                                JsStr::from("Reflect.construct: constructor returned Invoke".to_string(),
+                            ))))
                         }
                         Err(BuiltinError::ResumeGenerator { .. }) => {
                             Err(BuiltinError::Throw(Value::String(
-                                "Reflect.construct: cannot construct generator".to_string(),
-                            )))
+                                JsStr::from("Reflect.construct: cannot construct generator".to_string(),
+                            ))))
                         }
                     }
                 }
@@ -292,8 +293,8 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                 }),
                 _ => Err(BuiltinError::Throw(error::type_error(
                     &[Value::String(
-                        "Reflect.construct: target is not a constructor".to_string(),
-                    )],
+                        JsStr::from("Reflect.construct: target is not a constructor".to_string(),
+                    ))],
                     ctx.heap,
                 ))),
             }
@@ -314,16 +315,16 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             }
             Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
             Err(BuiltinError::Invoke { .. }) => Err(BuiltinError::Throw(Value::String(
-                "Reflect.construct: nested construct".to_string(),
-            ))),
+                JsStr::from("Reflect.construct: nested construct".to_string(),
+            )))),
             Err(BuiltinError::ResumeGenerator { .. }) => Err(BuiltinError::Throw(Value::String(
-                "Reflect.construct: cannot construct generator".to_string(),
-            ))),
+                JsStr::from("Reflect.construct: cannot construct generator".to_string(),
+            )))),
         },
         _ => Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.construct: target is not a constructor".to_string(),
-            )],
+                JsStr::from("Reflect.construct: target is not a constructor".to_string(),
+            ))],
             ctx.heap,
         ))),
     }
@@ -388,7 +389,7 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
     if !matches!(descriptor, Value::Object(_)) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("Property description must be an object".to_string())],
+            &[Value::String(JsStr::from("Property description must be an object".to_string()))],
             ctx.heap,
         )));
     }
@@ -396,7 +397,7 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
         key,
         ctx.heap,
         Box::new(move |key, heap| {
-            let _ = super::object::define_property(&[target, Value::String(key), descriptor], heap);
+            let _ = super::object::define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap);
             NativeStep::Done(Value::Bool(true))
         }),
     );
@@ -411,8 +412,8 @@ pub fn reflect_get_own_property_descriptor(
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.getOwnPropertyDescriptor requires 2 arguments".to_string(),
-            )],
+                JsStr::from("Reflect.getOwnPropertyDescriptor requires 2 arguments".to_string(),
+            ))],
             ctx.heap,
         )));
     }
@@ -424,8 +425,8 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.has requires 2 arguments".to_string(),
-            )],
+                JsStr::from("Reflect.has requires 2 arguments".to_string(),
+            ))],
             ctx.heap,
         )));
     }
@@ -435,10 +436,10 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         Value::Object(id) => Ok(Value::Bool(ctx.heap.object_has_property(*id, &key))),
         Value::Array(id) => Ok(Value::Bool(ctx.heap.array_has_property(*id, &key))),
         Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
-            crate::vm::ops::in_check(&a[1], &target, ctx.heap).map(Value::Bool).map_err(|message| BuiltinError::Throw(Value::String(message)))
+            crate::vm::ops::in_check(&a[1], &target, ctx.heap).map(Value::Bool).map_err(|message| BuiltinError::Throw(Value::String(JsStr::from(message))))
         }
         _ => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("Reflect.has called on non-object".to_string())],
+            &[Value::String(JsStr::from("Reflect.has called on non-object".to_string()))],
             ctx.heap,
         ))),
     }
@@ -460,7 +461,7 @@ pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Res
         Some(Value::Null) => None,
         _ => {
             return Err(BuiltinError::Throw(error::type_error(
-                &[Value::String("Reflect.setPrototypeOf: prototype must be an object or null".to_string())],
+                &[Value::String(JsStr::from("Reflect.setPrototypeOf: prototype must be an object or null".to_string()))],
                 ctx.heap,
             )));
         }
@@ -483,16 +484,16 @@ pub fn reflect_delete_property(
     if a.len() < 2 {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.deleteProperty requires 2 arguments".to_string(),
-            )],
+                JsStr::from("Reflect.deleteProperty requires 2 arguments".to_string(),
+            ))],
             ctx.heap,
         )));
     }
     let target = a.first().ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
-                "Reflect.deleteProperty: target required".to_string(),
-            )],
+                JsStr::from("Reflect.deleteProperty: target required".to_string(),
+            ))],
             ctx.heap,
         ))
     })?;
@@ -580,7 +581,7 @@ mod tests {
         let obj_id = heap.alloc_object();
         heap.set_prop(obj_id, "x", Value::Int(42));
         let mut ctx = BuiltinContext { heap: &mut heap, program: None };
-        let args = [Value::Object(obj_id), Value::String("x".to_string())];
+        let args = [Value::Object(obj_id), Value::String(JsStr::from("x".to_string()))];
         let r = reflect_get(&args, &mut ctx);
         assert!(r.is_ok(), "reflect_get failed: {:?}", r);
         let v = r.unwrap();
@@ -601,7 +602,7 @@ mod tests {
         let mut heap = Heap::new();
         let error_ctor = heap.intrinsic("Error");
         let args_array = heap.alloc_array();
-        heap.array_push(args_array, Value::String("test message".to_string()));
+        heap.array_push(args_array, Value::String(JsStr::from("test message".to_string())));
         let mut ctx = BuiltinContext { heap: &mut heap, program: None };
         let args = [error_ctor, Value::Array(args_array)];
         let r = reflect_construct(&args, &mut ctx);

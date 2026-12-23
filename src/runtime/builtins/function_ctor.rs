@@ -1,6 +1,7 @@
 //! Function constructor: new Function(arg1, arg2, ..., body) - creates function from string.
 //! Uses eval internally. Last argument is body, preceding are param names.
 //! Returns Value::DynamicFunction so the created function can be invoked in the caller's context.
+use crate::runtime::JsStr;
 
 use super::{BuiltinContext, BuiltinError, error, html_comments, to_prop_key};
 use crate::frontend::{Parser, check_early_errors};
@@ -11,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 fn invalid_function_syntax_error(heap: &mut crate::runtime::Heap) -> BuiltinError {
     BuiltinError::Throw(error::syntax_error(
-        &[Value::String("Invalid function body".to_string())],
+        &[Value::String(JsStr::from("Invalid function body".to_string()))],
         heap,
     ))
 }
@@ -63,7 +64,7 @@ fn init_dynamic_function_metadata(
     ctx.heap.set_dynamic_function_prop(
         dynamic_index,
         "name",
-        Value::String("anonymous".to_string()),
+        Value::String(JsStr::from("anonymous".to_string())),
     );
     let clamped_length = parameter_count.min(i32::MAX as usize) as i32;
     ctx.heap
@@ -130,7 +131,7 @@ pub fn function_constructor(
             }
             Ok(Completion::Throw(v)) => Err(BuiltinError::Throw(v)),
             Ok(Completion::Normal(v)) => Ok(v),
-            Err(e) => Err(BuiltinError::Throw(Value::String(e.to_string()))),
+            Err(e) => Err(BuiltinError::Throw(Value::String(JsStr::from(e.to_string())))),
         };
     }
     let body = html_comments::normalize_function_constructor_source(
@@ -222,7 +223,7 @@ pub fn function_constructor(
         }
         Ok(Completion::Throw(v)) => Err(BuiltinError::Throw(v)),
         Ok(Completion::Normal(v)) => Ok(v),
-        Err(e) => Err(BuiltinError::Throw(Value::String(e.to_string()))),
+        Err(e) => Err(BuiltinError::Throw(Value::String(JsStr::from(e.to_string())))),
     }
 }
 

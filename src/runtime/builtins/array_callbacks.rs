@@ -6,6 +6,7 @@
 //! An array-like's `length` can be huge while it holds a few elements, so
 //! the methods visit the indices that are present, as the spec's
 //! `HasProperty` checks do, and never reserve memory by `length`.
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ fn element(heap: &Heap, receiver: &Value, index: usize) -> Value {
             .array_elements(*id)
             .and_then(|elements| elements.get(index).cloned())
             .unwrap_or(Value::Undefined),
-        Value::String(text) => text.chars().nth(index).map(|c| Value::String(c.to_string())).unwrap_or(Value::Undefined),
+        Value::String(text) => text.chars().nth(index).map(|c| Value::String(JsStr::from(c.to_string()))).unwrap_or(Value::Undefined),
         Value::Object(id) => heap.get_prop(*id, &index.to_string()),
         _ => Value::Undefined,
     }
@@ -60,7 +61,7 @@ fn index_value(index: usize) -> Value {
 
 fn not_callable(heap: &mut Heap, method: &str) -> BuiltinError {
     BuiltinError::Throw(error::type_error(
-        &[Value::String(format!("Array.prototype.{method}: callback is not a function"))],
+        &[Value::String(JsStr::from(format!("Array.prototype.{method}: callback is not a function")))],
         heap,
     ))
 }
@@ -70,7 +71,7 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
     if matches!(receiver, Value::Undefined | Value::Null) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(format!("Array.prototype.{method} called on null or undefined"))],
+            &[Value::String(JsStr::from(format!("Array.prototype.{method} called on null or undefined")))],
             heap,
         )));
     }
@@ -247,7 +248,7 @@ fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &str, right: bo
         Some(initial) if args.len() > 2 => (initial.clone(), 0),
         _ if length == 0 => {
             return Err(BuiltinError::Throw(error::type_error(
-                &[Value::String("Reduce of empty array with no initial value".to_string())],
+                &[Value::String(JsStr::from("Reduce of empty array with no initial value".to_string()))],
                 ctx.heap,
             )));
         }
@@ -404,7 +405,7 @@ fn comparator(args: &[Value], heap: &mut Heap, method: &str) -> Result<Option<Va
         None | Some(Value::Undefined) => Ok(None),
         Some(callback) if is_callable_value(callback, heap) => Ok(Some(callback.clone())),
         Some(_) => Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(format!("Array.prototype.{method}: the comparison function must be either a function or undefined"))],
+            &[Value::String(JsStr::from(format!("Array.prototype.{method}: the comparison function must be either a function or undefined")))],
             heap,
         ))),
     }
@@ -462,7 +463,7 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
     let this_arg = args.get(2).cloned().unwrap_or(Value::Undefined);
     if !matches!(map_fn, Value::Undefined) && !is_callable_value(&map_fn, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("Array.from: when provided, the second argument must be a function".to_string())],
+            &[Value::String(JsStr::from("Array.from: when provided, the second argument must be a function".to_string()))],
             ctx.heap,
         )));
     }
@@ -477,7 +478,7 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
             Value::Object(id) => {
                 let method = ctx.heap.get_prop(*id, "Symbol.iterator");
                 if !is_callable_value(&method, ctx.heap) {
-                    return Err(BuiltinError::Throw(error::type_error(&[Value::String("object is not iterable".to_string())], ctx.heap)));
+                    return Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], ctx.heap)));
                 }
                 NativeStep::Call {
                     callee: method,
@@ -598,11 +599,11 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     if matches!(source, Value::Undefined | Value::Null) {
         // The optional third argument is the spread expression's source text.
         let text = match args.get(2) {
-            Some(Value::String(name)) => name.clone(),
-            _ => source.to_string(),
+            Some(Value::String(name)) => name.to_string(),
+            _ => source.to_string().into(),
         };
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String(format!("{text} is not iterable"))],
+            &[Value::String(JsStr::from(format!("{text} is not iterable")))],
             ctx.heap,
         )));
     }
@@ -623,7 +624,7 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
 fn from_iterator_mapped(iterator: Value, map_fn: Value, this_arg: Value, collected: usize, index: usize, heap: &mut Heap) -> NativeStep {
     let next = crate::vm::props::resolve_get_prop(&iterator, "next", None, heap);
     if !is_callable_value(&next, heap) {
-        return NativeStep::Throw(error::type_error(&[Value::String("iterator.next is not a function".to_string())], heap));
+        return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("iterator.next is not a function".to_string()))], heap));
     }
     let on_throw = iterator.clone();
     NativeStep::Call {
@@ -632,7 +633,7 @@ fn from_iterator_mapped(iterator: Value, map_fn: Value, this_arg: Value, collect
         args: Vec::new(),
         then: Box::new(move |result, heap| {
             let Value::Object(result_id) = result else {
-                return NativeStep::Throw(error::type_error(&[Value::String("iterator result is not an object".to_string())], heap));
+                return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("iterator result is not an object".to_string()))], heap));
             };
             if is_truthy(&heap.get_prop(result_id, "done")) {
                 return NativeStep::Done(Value::Array(collected));

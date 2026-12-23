@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{number_to_value, to_number, to_prop_key};
 use crate::runtime::{Heap, Value};
 
@@ -17,7 +18,7 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
     let n = match value {
         Value::Array(id) => {
             let text = super::array::join_elements(heap, *id, ",", &mut Vec::new());
-            to_number(&Value::String(text))
+            to_number(&Value::String(JsStr::from(text)))
         }
         _ => to_number(value),
     };
@@ -193,16 +194,16 @@ pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> R
             Some(Value::Number(n)) => crate::runtime::value::number_to_js_string(*n),
             other => other.map(to_prop_key).unwrap_or_default(),
         };
-        return Ok(Value::String(text));
+        return Ok(Value::String(JsStr::from(text)));
     }
     if !(2..=36).contains(&radix) {
         return Err(super::BuiltinError::Throw(super::error::range_error(
-            &[Value::String("toString() radix must be between 2 and 36".to_string())],
+            &[Value::String(JsStr::from("toString() radix must be between 2 and 36".to_string()))],
             ctx.heap,
         )));
     }
     let n = args.first().map(to_number).unwrap_or(f64::NAN);
-    Ok(Value::String(to_radix_string(n, radix as u32)))
+    Ok(Value::String(JsStr::from(to_radix_string(n, radix as u32))))
 }
 
 /// A number in another base: integer digits exactly, then up to 52
@@ -270,7 +271,7 @@ fn this_number(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<f64, s
 }
 
 fn throw_error(message: &str, ctx: &mut super::BuiltinContext, type_error: bool) -> super::BuiltinError {
-    let args = [Value::String(message.to_string())];
+    let args = [Value::String(JsStr::from(message.to_string()))];
     let error = if type_error {
         super::error::type_error(&args, ctx.heap)
     } else {
@@ -345,7 +346,7 @@ pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResul
         return Err(throw_error("toFixed() digits argument must be between 0 and 100", ctx, false));
     }
     if !x.is_finite() || x.abs() >= 1e21 {
-        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+        return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     }
     let fraction_digits = fraction_digits as usize;
     let (digits, int_len) = exact_fixed_digits(x.abs());
@@ -361,7 +362,7 @@ pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResul
         out.push('.');
         out.push_str(frac_part);
     }
-    Ok(Value::String(out))
+    Ok(Value::String(JsStr::from(out)))
 }
 
 /// `Number.prototype.toExponential(fractionDigits)`.
@@ -369,7 +370,7 @@ pub fn to_exponential(args: &[Value], ctx: &mut super::BuiltinContext) -> Builti
     let x = this_number(args, ctx)?;
     let fraction_arg = optional_number_arg(args, 1);
     if !x.is_finite() {
-        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+        return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     }
     let sign = if x < 0.0 { "-" } else { "" };
     let abs = x.abs();
@@ -378,10 +379,10 @@ pub fn to_exponential(args: &[Value], ctx: &mut super::BuiltinContext) -> Builti
         let text = format!("{abs:e}");
         let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
         let exponent: i32 = exponent.parse().unwrap_or(0);
-        return Ok(Value::String(format!(
+        return Ok(Value::String(JsStr::from(format!(
             "{sign}{mantissa}{}",
             exponent_suffix(exponent)
-        )));
+        ))));
     };
     let fraction_digits = to_integer(fraction_arg);
     if !(0.0..=100.0).contains(&fraction_digits) {
@@ -403,18 +404,18 @@ pub fn to_exponential(args: &[Value], ctx: &mut super::BuiltinContext) -> Builti
         out.push_str(&text[1..]);
     }
     out.push_str(&exponent_suffix(exponent));
-    Ok(Value::String(out))
+    Ok(Value::String(JsStr::from(out)))
 }
 
 /// `Number.prototype.toPrecision(precision)`.
 pub fn to_precision(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
     let x = this_number(args, ctx)?;
     let Some(precision) = optional_number_arg(args, 1) else {
-        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+        return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     };
     let precision = to_integer(precision);
     if !x.is_finite() {
-        return Ok(Value::String(crate::runtime::value::number_to_js_string(x)));
+        return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     }
     if !(1.0..=100.0).contains(&precision) {
         return Err(throw_error("toPrecision() argument must be between 1 and 100", ctx, false));
@@ -453,7 +454,7 @@ pub fn to_precision(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinR
     } else {
         format!("0.{}{}", "0".repeat((-exponent - 1) as usize), text)
     };
-    Ok(Value::String(format!("{sign}{body}")))
+    Ok(Value::String(JsStr::from(format!("{sign}{body}"))))
 }
 
 /// `Number.prototype.toLocaleString()` for en-US: grouped integer digits and up to
@@ -461,11 +462,11 @@ pub fn to_precision(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinR
 pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
     let x = this_number(args, ctx)?;
     if x.is_nan() {
-        return Ok(Value::String("NaN".to_string()));
+        return Ok(Value::String(JsStr::from("NaN".to_string())));
     }
     let sign = if x < 0.0 { "-" } else { "" };
     if x.is_infinite() {
-        return Ok(Value::String(format!("{sign}\u{221e}")));
+        return Ok(Value::String(JsStr::from(format!("{sign}\u{221e}"))));
     }
     let shortest = format!("{}", x.abs());
     let (int_text, frac_text) = shortest.split_once('.').unwrap_or((&shortest, ""));
@@ -489,7 +490,7 @@ pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Buil
         out.push('.');
         out.push_str(frac_part);
     }
-    Ok(Value::String(out))
+    Ok(Value::String(JsStr::from(out)))
 }
 
 #[cfg(test)]
@@ -532,7 +533,7 @@ mod tests {
             Value::Bool(false)
         );
         assert_eq!(
-            is_integer(&[Value::String("1".to_string())], &mut heap),
+            is_integer(&[Value::String(JsStr::from("1".to_string()))], &mut heap),
             Value::Bool(false)
         );
     }
@@ -579,7 +580,7 @@ mod tests {
             Value::Bool(true)
         );
         assert_eq!(
-            number_is_finite(&[Value::String("1".to_string())], &mut heap),
+            number_is_finite(&[Value::String(JsStr::from("1".to_string()))], &mut heap),
             Value::Bool(false)
         );
     }
@@ -596,7 +597,7 @@ mod tests {
             Value::Bool(false)
         );
         assert_eq!(
-            global_is_finite(&[Value::String("1".to_string())], &mut heap),
+            global_is_finite(&[Value::String(JsStr::from("1".to_string()))], &mut heap),
             Value::Bool(true)
         );
     }
@@ -605,11 +606,11 @@ mod tests {
     fn parse_int_invalid_or_invalid_radix_returns_nan() {
         let mut heap = Heap::new();
         assert!(matches!(
-            parse_int(&[Value::String("foo".to_string())], &mut heap),
+            parse_int(&[Value::String(JsStr::from("foo".to_string()))], &mut heap),
             Value::Number(number) if number.is_nan()
         ));
         assert!(matches!(
-            parse_int(&[Value::String("10".to_string()), Value::Int(1)], &mut heap),
+            parse_int(&[Value::String(JsStr::from("10".to_string())), Value::Int(1)], &mut heap),
             Value::Number(number) if number.is_nan()
         ));
     }
@@ -618,7 +619,7 @@ mod tests {
     fn parse_int_respects_hex_prefix_with_default_radix() {
         let mut heap = Heap::new();
         assert_eq!(
-            parse_int(&[Value::String("0x10".to_string())], &mut heap),
+            parse_int(&[Value::String(JsStr::from("0x10".to_string()))], &mut heap),
             Value::Int(16)
         );
     }
@@ -627,11 +628,11 @@ mod tests {
     fn parse_float_handles_infinity_and_invalid_exponent_suffix() {
         let mut heap = Heap::new();
         assert_eq!(
-            parse_float(&[Value::String("Infinity".to_string())], &mut heap),
+            parse_float(&[Value::String(JsStr::from("Infinity".to_string()))], &mut heap),
             Value::Number(f64::INFINITY)
         );
         assert_eq!(
-            parse_float(&[Value::String("1e".to_string())], &mut heap),
+            parse_float(&[Value::String(JsStr::from("1e".to_string()))], &mut heap),
             Value::Int(1)
         );
     }
@@ -640,11 +641,11 @@ mod tests {
     fn number_coercion_handles_trimmed_and_empty_strings() {
         let mut heap = Heap::new();
         assert_eq!(
-            number(&[Value::String(" 42 ".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from(" 42 ".to_string()))], &mut heap),
             Value::Int(42)
         );
         assert_eq!(
-            number(&[Value::String("".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from("".to_string()))], &mut heap),
             Value::Int(0)
         );
     }
@@ -653,19 +654,19 @@ mod tests {
     fn number_coercion_handles_prefixed_radix_literals() {
         let mut heap = Heap::new();
         assert_eq!(
-            number(&[Value::String("0x10".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from("0x10".to_string()))], &mut heap),
             Value::Int(16)
         );
         assert_eq!(
-            number(&[Value::String("0b11".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from("0b11".to_string()))], &mut heap),
             Value::Int(3)
         );
         assert_eq!(
-            number(&[Value::String("0o10".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from("0o10".to_string()))], &mut heap),
             Value::Int(8)
         );
         assert!(matches!(
-            number(&[Value::String("0x".to_string())], &mut heap),
+            number(&[Value::String(JsStr::from("0x".to_string()))], &mut heap),
             Value::Number(number) if number.is_nan()
         ));
     }
@@ -680,7 +681,7 @@ mod tests {
     #[test]
     fn number_constructor_preserves_negative_zero() {
         let mut heap = Heap::new();
-        let value = number(&[Value::String("-0".to_string())], &mut heap);
+        let value = number(&[Value::String(JsStr::from("-0".to_string()))], &mut heap);
         assert!(
             matches!(value, Value::Number(number) if number == 0.0 && number.is_sign_negative())
         );

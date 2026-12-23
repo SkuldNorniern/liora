@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use super::{Heap, HostAccessor};
 use crate::runtime::Value;
 use crate::runtime::builtins::internal;
@@ -187,7 +188,7 @@ impl Heap {
             let units: Vec<u16> = text.encode_utf16().collect();
             for (index, unit) in units.iter().enumerate() {
                 let key = index.to_string();
-                self.set_prop(object_id, &key, Value::String(String::from_utf16_lossy(&[*unit])));
+                self.set_prop(object_id, &key, Value::String(JsStr::from(String::from_utf16_lossy(&[*unit]))));
                 self.set_own_property_attrs(object_id, &key, attr::ENUMERABLE);
             }
             self.set_prop(object_id, "length", Value::Int(units.len() as i32));

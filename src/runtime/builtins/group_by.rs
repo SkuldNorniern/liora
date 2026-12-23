@@ -2,6 +2,7 @@
 //! The items are collected first, then the callback runs on each one in
 //! order; the groups are gathered in a Map table keyed by the callback's
 //! result (as a property key for `Object.groupBy`).
+use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
@@ -32,13 +33,13 @@ fn group_by(args: &[Value], ctx: &mut BuiltinContext, keying: Keying) -> Result<
     let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
     if matches!(items, Value::Undefined | Value::Null) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("groupBy called on null or undefined".to_string())],
+            &[Value::String(JsStr::from("groupBy called on null or undefined".to_string()))],
             ctx.heap,
         )));
     }
     if !is_callable_value(&callback, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
-            &[Value::String("groupBy: callback is not a function".to_string())],
+            &[Value::String(JsStr::from("groupBy: callback is not a function".to_string()))],
             ctx.heap,
         )));
     }
@@ -85,7 +86,7 @@ fn group(heap: &mut Heap, pairs: Vec<(Value, Value)>, keying: Keying) -> Value {
     let table = heap.alloc_map();
     for (element, key) in pairs {
         let key = match keying {
-            Keying::Property => Value::String(value_to_prop_key_with_heap(&key, heap)),
+            Keying::Property => Value::String(JsStr::from(value_to_prop_key_with_heap(&key, heap))),
             Keying::Value => match key {
                 Value::Number(n) if n == 0.0 => Value::Int(0),
                 other => other,
@@ -107,7 +108,7 @@ fn group(heap: &mut Heap, pairs: Vec<(Value, Value)>, keying: Keying) -> Value {
             let object = heap.alloc_object_with_prototype(None);
             let keys: Vec<(String, Value)> = heap
                 .map_table(table)
-                .map(|t| t.iter().filter_map(|(k, v)| match k { Value::String(s) => Some((s.clone(), v.clone())), _ => None }).collect())
+                .map(|t| t.iter().filter_map(|(k, v)| match k { Value::String(s) => Some((s.to_string(), v.clone())), _ => None }).collect())
                 .unwrap_or_default();
             for (key, group) in keys {
                 heap.set_prop(object, &key, group);

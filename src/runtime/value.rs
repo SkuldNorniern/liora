@@ -1,3 +1,90 @@
+use std::fmt;
+use std::ops::Deref;
+use std::rc::Rc;
+
+/// Immutable, cheaply clonable JavaScript string text (UTF-8 backed).
+/// Cloning bumps a reference count; the bytes are shared.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct JsStr(Rc<str>);
+
+impl JsStr {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether two handles share the same allocation.
+    pub fn ptr_eq(a: &JsStr, b: &JsStr) -> bool {
+        Rc::ptr_eq(&a.0, &b.0)
+    }
+}
+
+impl Deref for JsStr {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for JsStr {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::borrow::Borrow<str> for JsStr {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for JsStr {
+    fn from(s: String) -> Self {
+        JsStr(Rc::from(s))
+    }
+}
+
+impl From<&String> for JsStr {
+    fn from(s: &String) -> Self {
+        JsStr(Rc::from(s.as_str()))
+    }
+}
+
+impl From<&str> for JsStr {
+    fn from(s: &str) -> Self {
+        JsStr(Rc::from(s))
+    }
+}
+
+impl From<JsStr> for String {
+    fn from(s: JsStr) -> String {
+        s.0.to_string()
+    }
+}
+
+impl fmt::Display for JsStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for JsStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.0, f)
+    }
+}
+
+impl PartialEq<str> for JsStr {
+    fn eq(&self, other: &str) -> bool {
+        &*self.0 == other
+    }
+}
+
+impl PartialEq<&str> for JsStr {
+    fn eq(&self, other: &&str) -> bool {
+        &*self.0 == *other
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Undefined,
@@ -6,7 +93,7 @@ pub enum Value {
     Int(i32),
     Number(f64),
     BigInt(String),
-    String(String),
+    String(JsStr),
     Symbol(usize),
     Object(usize),
     Array(usize),
@@ -287,4 +374,28 @@ pub fn f64_to_int32(n: f64) -> i32 {
     }
     let wrapped = n.trunc().rem_euclid(4_294_967_296.0);
     (if wrapped >= 2_147_483_648.0 { wrapped - 4_294_967_296.0 } else { wrapped }) as i32
+}
+
+#[cfg(test)]
+mod js_str_tests {
+    use super::{JsStr, Value};
+
+    #[test]
+    fn cloning_a_string_value_shares_the_text() {
+        let a = Value::String(JsStr::from("shared text"));
+        let b = a.clone();
+        match (&a, &b) {
+            (Value::String(x), Value::String(y)) => assert!(JsStr::ptr_eq(x, y)),
+            _ => panic!("expected strings"),
+        }
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn string_payload_derefs_to_text() {
+        let s = JsStr::from(String::from("abc"));
+        assert_eq!(s.len(), 3);
+        assert_eq!(&*s, "abc");
+        assert_eq!(s.to_string(), "abc");
+    }
 }

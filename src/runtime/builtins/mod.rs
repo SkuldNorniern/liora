@@ -2,6 +2,7 @@
 //!
 //! IDs 0..=MAX_BUILTIN_ID are sequential indices into BUILTINS.
 //! See submodules: host, object, array, string, number, boolean, error, math, json, map, set.
+use crate::runtime::JsStr;
 
 mod array;
 mod array_callbacks;
@@ -194,7 +195,7 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
 
 pub(crate) fn to_prop_key(v: &Value) -> String {
     match v {
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.to_string().into(),
         Value::Int(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::BigInt(s) => s.clone(),
@@ -2758,8 +2759,8 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         Some(i) => i,
         None => {
             return Err(BuiltinError::Throw(Value::String(
-                "invalid builtin id".to_string(),
-            )));
+                JsStr::from("invalid builtin id".to_string(),
+            ))));
         }
     };
     if let Some(result) = array_generic::call(idx, args, ctx) {
@@ -2795,12 +2796,12 @@ mod tests {
     fn dispatch_regexp_escape() {
         let mut heap = Heap::new();
         let mut ctx = BuiltinContext { heap: &mut heap, program: None };
-        let args = [crate::runtime::Value::String(".".to_string())];
+        let args = [crate::runtime::Value::String(JsStr::from(".".to_string()))];
         let id = resolve("RegExp", "escape").expect("RegExp.escape");
         let r = dispatch(id, &args, &mut ctx);
         assert!(r.is_ok(), "dispatch failed: {:?}", r);
         let v = r.unwrap();
-        let expected = crate::runtime::Value::String("\\.".to_string());
+        let expected = crate::runtime::Value::String(JsStr::from("\\.".to_string()));
         assert_eq!(v, expected, "RegExp.escape(\".\") should return \"\\.\"");
     }
 

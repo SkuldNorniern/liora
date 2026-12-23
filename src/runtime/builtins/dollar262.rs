@@ -1,4 +1,5 @@
 //! test262 $262 host object stubs. Minimal implementation for harness-dependent tests.
+use crate::runtime::JsStr;
 
 use super::BuiltinContext;
 use crate::runtime::Value;
@@ -62,7 +63,7 @@ mod tests {
     fn eval_script_delegates_to_eval() {
         let mut heap = Heap::new();
         let mut ctx = BuiltinContext { heap: &mut heap, program: None };
-        let args = [Value::String("return 1 + 2".to_string())];
+        let args = [Value::String(JsStr::from("return 1 + 2".to_string()))];
         let result = eval_script(&args, &mut ctx);
         assert!(result.is_ok());
         let v = result.unwrap();

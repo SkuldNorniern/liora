@@ -88,8 +88,8 @@ pub(crate) fn call_via_host(binding: u32, this: &Value, args: &[Value], heap: &m
                 // SAFETY: as below.
                 let host = unsafe { &*ptr };
                 let text = |index: usize| match args.get(index) {
-                    Some(Value::String(s)) => s.clone(),
-                    _ => String::new(),
+                    Some(Value::String(s)) => s.to_string(),
+                    _ => String::new().into(),
                 };
                 let id = match args.get(2) {
                     Some(Value::Int(n)) => *n as u32,

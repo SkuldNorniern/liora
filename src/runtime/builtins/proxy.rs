@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use crate::runtime::builtins::internal;
 use crate::runtime::{Heap, Value};
 
@@ -207,7 +208,7 @@ pub fn get_own_property_descriptor(
         }
     }
     Ok(super::object::get_own_property_descriptor(
-        &[target, Value::String(key)],
+        &[target, Value::String(JsStr::from(key))],
         ctx.heap,
     ))
 }
@@ -230,7 +231,7 @@ pub fn define_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             });
         }
     }
-    let _ = super::object::define_property(&[target, Value::String(key), descriptor], ctx.heap);
+    let _ = super::object::define_property(&[target, Value::String(JsStr::from(key)), descriptor], ctx.heap);
     Ok(Value::Bool(true))
 }
 
@@ -257,7 +258,7 @@ fn is_revoked(target: &Value, heap: &Heap) -> bool {
 fn ensure_live(target: &Value, ctx: &mut BuiltinContext, operation: &str) -> Result<(), BuiltinError> {
     if is_revoked(target, ctx.heap) {
         let message = format!("Cannot perform '{operation}' on a proxy that has been revoked");
-        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(message)], ctx.heap)));
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
     }
     Ok(())
 }
@@ -342,7 +343,7 @@ pub(crate) fn trapped_call(
     match ctx.heap.proxy_handler_value(proxy_id) {
         Some(Value::Null) => {
             let message = format!("Cannot perform '{trap}' on a proxy that has been revoked");
-            Err(BuiltinError::Throw(super::error::type_error(&[Value::String(message)], ctx.heap)))
+            Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)))
         }
         Some(handler @ Value::Object(handler_id)) => {
             let callee = ctx.heap.get_prop(handler_id, trap);
