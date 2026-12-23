@@ -201,7 +201,7 @@ impl Heap {
     }
 
     fn set_own(&mut self, dynamic: bool, index: usize, key: &str, value: Value) {
-        self.touch_all_props();
+        self.touch_prop_key(key);
         let id = self.function_object_mut(dynamic, index);
         if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
             return;
@@ -221,7 +221,7 @@ impl Heap {
     }
 
     pub fn set_function_prop(&mut self, func_index: usize, key: &str, value: Value) {
-        self.touch_all_props();
+        self.touch_prop_key(key);
         self.set_own(false, func_index, key, value);
     }
 
@@ -243,7 +243,7 @@ impl Heap {
     }
 
     pub fn set_dynamic_function_prop(&mut self, dynamic_function_index: usize, key: &str, value: Value) {
-        self.touch_all_props();
+        self.touch_prop_key(key);
         self.set_own(true, dynamic_function_index, key, value);
     }
 
@@ -309,14 +309,14 @@ impl Heap {
     }
 
     pub fn delete_function_prop(&mut self, function_index: usize, key: &str) {
-        self.touch_all_props();
+        self.touch_prop_key(key);
         if let Some(id) = self.function_object(false, function_index) {
             self.delete_prop(id, key);
         }
     }
 
     pub fn delete_dynamic_function_prop(&mut self, index: usize, key: &str) {
-        self.touch_all_props();
+        self.touch_prop_key(key);
         if let Some(id) = self.function_object(true, index) {
             self.delete_prop(id, key);
         }
@@ -368,7 +368,7 @@ impl Heap {
     /// Gives a new closure the name its source declares: a read-only `name`
     /// (configurable, not writable), unless the holder already has one.
     pub fn define_declared_name(&mut self, dynamic_index: usize, name: &str) {
-        self.touch_all_props();
+        self.touch_prop_key(name);
         let holder = self.function_object_mut(true, dynamic_index);
         if let Some(object) = self.objects.get_mut(holder)
             && !object.props.contains_key("name")

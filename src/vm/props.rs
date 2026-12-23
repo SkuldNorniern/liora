@@ -1,5 +1,6 @@
 use crate::runtime::JsStr;
 use crate::runtime::builtins;
+use crate::runtime::heap::prop_key_hash;
 use crate::runtime::{Heap, Value};
 
 fn b(category: &str, name: &str) -> u16 {
@@ -20,17 +21,15 @@ fn cacheable(is_array: bool, key: &str) -> bool {
 }
 
 #[inline(always)]
-fn slot_index(obj_id: usize, is_array: bool, key: &str) -> usize {
-    let mut h = (obj_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(is_array);
-    for byte in key.bytes() {
-        h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    }
-    ((h >> 20) as usize) & (CACHE_SLOTS - 1)
+fn slot_index(obj_id: usize, is_array: bool, hash: u64) -> usize {
+    let mixed = hash ^ (obj_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(is_array);
+    ((mixed >> 29) as usize) & (CACHE_SLOTS - 1)
 }
 
 struct Slot {
     obj_id: usize,
     is_array: bool,
+    key_hash: u64,
     key: Box<str>,
     bucket_epoch: u64,
     global_epoch: u64,
@@ -41,6 +40,7 @@ fn empty_slot() -> Slot {
     Slot {
         obj_id: usize::MAX,
         is_array: false,
+        key_hash: 0,
         key: Box::from(""),
         bucket_epoch: 0,
         global_epoch: 0,
@@ -48,11 +48,17 @@ fn empty_slot() -> Slot {
     }
 }
 
-/// Per-state cache of own and inherited property reads on objects and arrays. An entry
+/// Per-heap cache of own and inherited property reads on objects and arrays. An entry
 /// is valid while the heap's epochs for its key bucket and the global epoch are unchanged
 /// (every write goes through a heap mutator that bumps them).
 pub(crate) struct GetPropCache {
     slots: Vec<Slot>,
+}
+
+impl std::fmt::Debug for GetPropCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GetPropCache")
+    }
 }
 
 impl GetPropCache {
@@ -67,9 +73,11 @@ impl GetPropCache {
         if !cacheable(is_array, key) {
             return if is_array { heap.get_array_prop(obj_id, key) } else { heap.get_prop(obj_id, key) };
         }
-        let (bucket_epoch, global_epoch) = heap.prop_epochs_for(key);
-        let slot = &mut self.slots[slot_index(obj_id, is_array, key)];
+        let hash = prop_key_hash(key);
+        let (bucket_epoch, global_epoch) = heap.prop_epochs_for_hash(hash);
+        let slot = &mut self.slots[slot_index(obj_id, is_array, hash)];
         if slot.obj_id == obj_id
+            && slot.key_hash == hash
             && slot.is_array == is_array
             && slot.bucket_epoch == bucket_epoch
             && slot.global_epoch == global_epoch
@@ -92,6 +100,7 @@ impl GetPropCache {
         };
         slot.obj_id = obj_id;
         slot.is_array = is_array;
+        slot.key_hash = hash;
         slot.key = Box::from(key);
         slot.bucket_epoch = bucket_epoch;
         slot.global_epoch = global_epoch;
@@ -100,7 +109,7 @@ impl GetPropCache {
     }
 
     pub fn invalidate(&mut self, obj_id: usize, is_array: bool, key: &str) {
-        let slot = &mut self.slots[slot_index(obj_id, is_array, key)];
+        let slot = &mut self.slots[slot_index(obj_id, is_array, prop_key_hash(key))];
         if slot.obj_id == obj_id && slot.is_array == is_array && *slot.key == *key {
             slot.value = None;
         }

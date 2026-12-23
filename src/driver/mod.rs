@@ -1057,6 +1057,12 @@ function main() { var r = 0; var p = bad(); p.catch(function () { r = 1; }); ret
             ("function main() { function F() {} F.prototype.m = 1; var o = new F(); var a = o.m; F.prototype.m = 2; return a * 10 + o.m; }", 12),
             // A hot loop keeps returning the current value.
             ("function main() { var s = 0; var o = {x: 2}; for (var i = 0; i < 10; i++) { s += o.x; } return s; }", 20),
+            // Writes made by built-ins (they go through the same heap mutators).
+            ("function main() { var o = {x: 1}; var a = o.x; Object.defineProperty(o, 'x', {value: 5}); return a * 10 + o.x; }", 15),
+            ("function main() { var o = {x: 1}; var a = o.x; Object.assign(o, {x: 3}); return a * 10 + o.x; }", 13),
+            ("function main() { var P = {v: 1}; var c = Object.create(P); var a = c.v; Reflect.set(P, 'v', 4); return a * 10 + c.v; }", 14),
+            ("function main() { var P = {v: 1}; var c = Object.create(P); var a = c.v; Object.defineProperty(P, 'v', {value: 6}); return a * 10 + c.v; }", 16),
+            ("function main() { var o = {x: 1}; var a = o.x; Object.setPrototypeOf(o, {x: 9}); delete o.x; return a * 10 + o.x; }", 19),
         ];
         for (source, expected) in cases {
             assert_eq!(Driver::run(source).ok(), Some(expected), "{source}");

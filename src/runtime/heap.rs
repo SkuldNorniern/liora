@@ -54,6 +54,9 @@ pub struct Heap {
     /// any lookup (prototype changes, function holders, builtin deletes).
     pub(crate) prop_epochs: Vec<u64>,
     pub(crate) prop_epoch_all: u64,
+    /// Property reads cached by the interpreter. Entries are checked against the epochs
+    /// above, so one cache serves every interpreter entry on this heap.
+    pub(crate) getprop_cache: std::cell::RefCell<crate::vm::props::GetPropCache>,
     /// Whether the out-of-memory RangeError was already thrown in this heap.
     pub(crate) oom_signalled: bool,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -182,6 +185,7 @@ impl Default for Heap {
             mem_bytes: 0,
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
+            getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
             oom_signalled: false,
             interrupt: None,
             objects: Vec::new(),
@@ -266,7 +270,7 @@ impl Heap {
     /// Records a write to property `key` for the property cache.
     #[inline]
     pub(crate) fn touch_prop_key(&mut self, key: &str) {
-        let bucket = prop_epoch_bucket(key);
+        let bucket = prop_epoch_bucket(prop_key_hash(key));
         self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
     }
 
@@ -275,25 +279,30 @@ impl Heap {
         self.prop_epoch_all = self.prop_epoch_all.wrapping_add(1);
     }
 
-    /// The epochs a cached lookup of `key` depends on: (bucket epoch, global epoch).
-    #[inline]
-    pub(crate) fn prop_epochs_for(&self, key: &str) -> (u64, u64) {
-        (self.prop_epochs[prop_epoch_bucket(key)], self.prop_epoch_all)
+    /// The epochs a cached lookup of a key with this hash depends on: (bucket epoch, global epoch).
+    #[inline(always)]
+    pub(crate) fn prop_epochs_for_hash(&self, hash: u64) -> (u64, u64) {
+        (self.prop_epochs[prop_epoch_bucket(hash)], self.prop_epoch_all)
     }
 }
 
 /// Number of key buckets in the property-cache epoch table.
 pub(crate) const PROP_EPOCH_BUCKETS: usize = 512;
 
-/// FNV-1a over the key bytes, folded to a bucket index.
-#[inline]
-pub(crate) fn prop_epoch_bucket(key: &str) -> usize {
+/// FNV-1a over the key bytes: the hash the property cache and the epoch table share.
+#[inline(always)]
+pub(crate) fn prop_key_hash(key: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in key.bytes() {
         h ^= u64::from(byte);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
-    (h as usize) & (PROP_EPOCH_BUCKETS - 1)
+    h
+}
+
+#[inline(always)]
+pub(crate) fn prop_epoch_bucket(hash: u64) -> usize {
+    (hash as usize) & (PROP_EPOCH_BUCKETS - 1)
 }
 
 #[cfg(test)]

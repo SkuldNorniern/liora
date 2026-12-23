@@ -47,7 +47,6 @@ struct RunState<'a> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     chunks_stack: Vec<Rc<BytecodeChunk>>,
-    getprop_cache: GetPropCache,
     /// The `new.target` the next call made by `super(...)` passes on.
     pending_new_target: Option<Value>,
     /// Set by `DefineNext`: the next `SetProp`/`SetPropDyn` defines the property (class members) rather than assigning it.
@@ -351,7 +350,7 @@ fn set_object_property_with_arguments_mapping(
     }
     let had_own_property = heap.object_has_own_property(object_id, key);
     if invalidate_cache {
-        state.getprop_cache.invalidate(object_id, false, key);
+        heap.getprop_cache.borrow_mut().invalidate(object_id, false, key);
     }
     heap.set_prop(object_id, key, value.clone());
     if had_own_property {
@@ -1233,7 +1232,6 @@ pub fn interpret_program_with_heap_and_entry(
             is_async: entry_chunk.is_async,
         }],
         chunks_stack: Vec::new(),
-        getprop_cache: GetPropCache::new(),
         tiering: JitTiering::new(
             program.chunks.len(),
             enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none() && heap.interrupt.is_none(),
@@ -1970,7 +1968,7 @@ pub fn interpret_program_with_heap_and_entry(
                 }
                 let result = match &obj_val {
                     Value::Object(id) => {
-                        state.getprop_cache.invalidate(*id, false, &key_str);
+                        heap.getprop_cache.borrow_mut().invalidate(*id, false, &key_str);
                         if heap.deletion_allowed(*id, &key_str) {
                             heap.delete_prop(*id, &key_str);
                             true
@@ -1991,7 +1989,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                     }
                     Value::Array(id) => {
-                        state.getprop_cache.invalidate(*id, true, &key_str);
+                        heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                         if key_str == "length" {
                             false
                         } else {
@@ -2370,7 +2368,6 @@ pub fn interpret_program_with_heap_and_entry(
                 }
                 match builtin_result {
                     Ok(BuiltinResult::Push(v)) => {
-                        state.getprop_cache.invalidate_all();
                         state.stack.push(v);
                     }
                     Ok(BuiltinResult::Throw(v)) => {
@@ -2442,7 +2439,6 @@ pub fn interpret_program_with_heap_and_entry(
                         let call_argc = argc + usize::from(with_receiver);
                         match execute_builtin(builtin_id, call_argc, &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
-                                state.getprop_cache.invalidate_all();
                                 state.stack.push(v);
                             }
                             Ok(BuiltinResult::Throw(v)) => {
@@ -2639,7 +2635,6 @@ pub fn interpret_program_with_heap_and_entry(
                             &mut ctx,
                         ) {
                             Ok(BuiltinResult::Push(v)) => {
-                                state.getprop_cache.invalidate_all();
                                 state.stack.push(v);
                             }
                             Ok(BuiltinResult::Throw(v)) => {
@@ -2690,7 +2685,6 @@ pub fn interpret_program_with_heap_and_entry(
                             match execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx)
                             {
                                 Ok(BuiltinResult::Push(v)) => {
-                                    state.getprop_cache.invalidate_all();
                                     state.stack.push(v);
                                 }
                                 Ok(BuiltinResult::Throw(v)) => {
@@ -2891,7 +2885,6 @@ pub fn interpret_program_with_heap_and_entry(
                         let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                         match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                             Ok(BuiltinResult::Push(v)) => {
-                                state.getprop_cache.invalidate_all();
                                 state.stack.push(v);
                             }
                             Ok(BuiltinResult::Throw(v)) => {
@@ -3050,7 +3043,6 @@ pub fn interpret_program_with_heap_and_entry(
                             match outcome
                             {
                                 Ok(BuiltinResult::Push(v)) => {
-                                    state.getprop_cache.invalidate_all();
                                     let constructed = if matches!(
                                         v,
                                         Value::Object(_)
@@ -3220,7 +3212,10 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
-                    let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
+                    let result = {
+                        let mut cache = heap.getprop_cache.borrow_mut();
+                        resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
+                    };
                     state.stack.push(result);
                 }
             }
@@ -3300,8 +3295,8 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                         }
                         Value::Array(id) => {
-                            state.getprop_cache.invalidate(*id, true, &key_str);
-                            state.getprop_cache.invalidate(*id, true, "length");
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
                             if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
@@ -3458,8 +3453,8 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                         }
                         Value::Array(id) => {
-                            state.getprop_cache.invalidate(*id, true, &key_str);
-                            state.getprop_cache.invalidate(*id, true, "length");
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
                             if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
@@ -3557,7 +3552,10 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
-                    let result = resolve_get_prop(&obj, &key_str, Some(&mut state.getprop_cache), heap);
+                    let result = {
+                        let mut cache = heap.getprop_cache.borrow_mut();
+                        resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
+                    };
                     state.stack.push(result);
                 }
             }
@@ -3644,8 +3642,8 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                         }
                         Value::Array(id) => {
-                            state.getprop_cache.invalidate(*id, true, &key_str);
-                            state.getprop_cache.invalidate(*id, true, "length");
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
+                            heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
                             if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
@@ -4107,7 +4105,6 @@ fn continue_chain(
     mut next: Next,
 ) -> Result<Option<Completion>, VmError> {
     // Native continuations may write properties through the heap directly.
-    state.getprop_cache.invalidate_all();
     loop {
         let step = match next {
             Next::Step(step) => step,
@@ -4311,7 +4308,6 @@ fn apply_invoke_once(
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                 match execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
-                        state.getprop_cache.invalidate_all();
                         state.stack.push(v);
                         return Ok(None);
                     }
@@ -4512,7 +4508,6 @@ fn apply_invoke_once(
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                 match execute_builtin(*builtin_id, call_args.len(), &mut state.stack, &mut ctx) {
                     Ok(BuiltinResult::Push(v)) => {
-                        state.getprop_cache.invalidate_all();
                         state.stack.push(v);
                         return Ok(None);
                     }
@@ -4580,7 +4575,6 @@ fn apply_invoke_once(
                     ctx.heap.constructing_builtin = false;
                     match outcome {
                         Ok(BuiltinResult::Push(v)) => {
-                            state.getprop_cache.invalidate_all();
                             state.stack.push(v);
                             return Ok(None);
                         }
