@@ -14,6 +14,69 @@ pub struct Lexer<'a> {
     prev_token_type: Option<TokenType>,
 }
 
+/// The length of a template's substitution: `source` up to the `}` that ends it, past the braces
+/// in its strings, comments, regular expressions and nested templates.
+pub(crate) fn substitution_len(source: &str) -> usize {
+    let bytes = source.as_bytes();
+    let mut at = 0;
+    let mut depth = 0;
+    // Whether an operand came last, so that `/` divides.
+    let mut operand = false;
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
+            b'}' if depth == 0 => return at,
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            b'"' | b'\'' => {
+                at += 1;
+                while bytes.get(at).is_some_and(|b| *b != byte) {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'`' => {
+                at += 1;
+                while bytes.get(at).is_some_and(|b| *b != b'`') {
+                    match bytes[at] {
+                        b'\\' => at += 2,
+                        b'$' if bytes.get(at + 1) == Some(&b'{') => at += 3 + source.get(at + 2..).map_or(0, substitution_len),
+                        _ => at += 1,
+                    }
+                }
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                while bytes.get(at + 1).is_some_and(|b| *b != b'\n') {
+                    at += 1;
+                }
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'*') => at += 3 + source.get(at + 2..).and_then(|rest| rest.find("*/")).unwrap_or(source.len()),
+            b'/' if !operand => {
+                at += 1;
+                let mut class = false;
+                while bytes.get(at).is_some_and(|b| class || *b != b'/') {
+                    match bytes[at] {
+                        b'\\' => at += 1,
+                        b'[' => class = true,
+                        b']' => class = false,
+                        _ => {}
+                    }
+                    at += 1;
+                }
+            }
+            _ => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            let word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || b >= 0x80;
+            operand = word(byte) || matches!(byte, b')' | b']' | b'}' | b'"' | b'\'' | b'`');
+            if word(byte) && !bytes.get(at + 1).copied().is_some_and(word) {
+                let start = bytes[..at].iter().rposition(|b| !word(*b)).map_or(0, |i| i + 1);
+                operand = !matches!(&bytes[start..=at], b"return" | b"typeof" | b"case" | b"in" | b"of" | b"void" | b"delete" | b"await" | b"yield" | b"else" | b"do" | b"new" | b"instanceof" | b"throw");
+            }
+        }
+        at += 1;
+    }
+    source.len()
+}
+
 impl Lexer<'_> {
     pub fn new(source: String) -> Self {
         Self::from_shared(source.into())
@@ -572,18 +635,11 @@ impl Lexer<'_> {
                 self.advance();
                 lexeme.push(self.current_char.unwrap());
                 self.advance();
-                let mut brace_count = 1;
-                while let Some(ch) = self.current_char {
+                let start = self.position.byte_offset as usize;
+                let end = start + substitution_len(&self.source[start..]) + 1;
+                while let Some(ch) = self.current_char.filter(|_| (self.position.byte_offset as usize) < end) {
                     lexeme.push(ch);
                     self.advance();
-                    if ch == '{' {
-                        brace_count += 1;
-                    } else if ch == '}' {
-                        brace_count -= 1;
-                        if brace_count == 0 {
-                            break;
-                        }
-                    }
                 }
             } else {
                 lexeme.push(ch);

@@ -20,6 +20,18 @@ fn string_html_receiver(args: &[Value]) -> String {
     args.first().map(to_prop_key).unwrap_or_default()
 }
 
+/// `__liora_template(place)`: the strings of the tagged template at `place`, once it has run;
+/// `__liora_template(place, strings, raw)` makes them.
+pub fn template_strings(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(Value::Int(place)) = args.first() else { return Value::Undefined };
+    let place = *place as i64;
+    if let (Some(Value::Array(strings)), Some(raw)) = (args.get(1), args.get(2)) {
+        heap.set_array_prop(*strings, "raw", raw.clone());
+        heap.template_strings.insert(place, Value::Array(*strings));
+    }
+    heap.template_strings.get(&place).cloned().unwrap_or(Value::Undefined)
+}
+
 pub fn string(args: &[Value], heap: &mut Heap) -> Value {
     let arg = match args.first() {
         Some(Value::BigInt(digits)) => digits.clone(),
@@ -1009,8 +1021,15 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
 
 /// `String.raw`, reading `template.raw` and its elements through the property protocol.
 pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(Value::Object(template)) = args.first() else { return Ok(Value::String(JsStr::from(String::new()))) };
-    let template = *template;
+    let template = match args.first() {
+        // A tagged template's strings.
+        Some(Value::Array(strings)) => {
+            let raw = ctx.heap.get_array_prop(*strings, "raw");
+            return Ok(compose_raw(&raw, args.get(1..).unwrap_or_default(), ctx.heap));
+        }
+        Some(Value::Object(template)) => *template,
+        _ => return Ok(Value::String(JsStr::from(String::new()))),
+    };
     let substitutions: Vec<Value> = args.iter().skip(1).cloned().collect();
     let step = super::array_generic::read_value(
         template,

@@ -1820,6 +1820,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Global",
+        name: "__liora_template",
+        entry: BuiltinEntry::Normal(string::template_strings),
+    },
+    BuiltinDef {
+        category: "Global",
         name: "encodeURIComponent",
         entry: BuiltinEntry::Normal(encode::encode_uri_component_builtin),
     },

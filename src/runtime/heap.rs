@@ -88,6 +88,8 @@ pub struct Heap {
     array_props: Vec<property_map::PropertyMap>,
     /// The indices of each array's holes (missing elements), for arrays that have any.
     array_holes: HashMap<usize, arrays::HoleSet>,
+    /// The strings arrays of the tagged templates that ran, by place in the source.
+    pub(crate) template_strings: HashMap<i64, Value>,
     maps: Vec<collections::Table>,
     sets: Vec<collections::Table>,
     dates: Vec<f64>,
@@ -208,6 +210,7 @@ impl Default for Heap {
             arrays: Vec::new(),
             array_props: Vec::new(),
             array_holes: HashMap::new(),
+            template_strings: HashMap::new(),
             maps: Vec::new(),
             sets: Vec::new(),
             dates: Vec::new(),

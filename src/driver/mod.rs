@@ -1996,3 +1996,33 @@ mod function_prototype_name_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tagged_template_tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_gets_the_strings_and_the_values() {
+        assert_eq!(
+            Driver::run(
+                r#"function main() {
+  function tag(strings) { return { strings: strings, values: Array.prototype.slice.call(arguments, 1) }; }
+  function once(n) { return tag`a${n}\n${{ b: '}' }.b}c`; }
+  var one = once(1), two = once(2);
+  var ok = 0;
+  if (one.strings === two.strings) ok += 1;
+  if (one.strings.length === 3 && one.strings[1] === '\n' && one.strings.raw[1] === '\\n') ok += 10;
+  if (one.values[0] === 1 && two.values[0] === 2 && one.values[1] === '}') ok += 100;
+  if (String.raw`x\n${7}` === 'x\\n7') ok += 1000;
+  if (tag`\u`.strings[0] === undefined) ok += 10000;
+  var holder = { v: 5, tag: function () { return this.v; } };
+  if (holder.tag`x` === 5) ok += 100000;
+  if (`a${[1, 2].map(function (n) { return `<${n}>`; }).join('')}` === 'a<1><2>') ok += 1000000;
+  return ok;
+}"#
+            )
+            .ok(),
+            Some(1111111)
+        );
+    }
+}

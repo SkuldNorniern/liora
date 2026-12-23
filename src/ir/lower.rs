@@ -29,6 +29,7 @@ const GLOBAL_NAMES: &[&str] = &[
     "console",
     "print",
     "__liora_meta",
+    "__liora_template",
     "ReferenceError",
     "TypeError",
     "RangeError",
@@ -8430,6 +8431,16 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 }
                 ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                     builtin: b("Global", "encodeURI"),
+                    argc: e.args.len() as u32,
+                    span: e.span,
+                });
+            }
+            Expression::Identifier(id) if id.name == "__liora_template" => {
+                for arg in &e.args {
+                    compile_call_arg(arg, ctx, e.span)?;
+                }
+                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
+                    builtin: b("Global", "__liora_template"),
                     argc: e.args.len() as u32,
                     span: e.span,
                 });

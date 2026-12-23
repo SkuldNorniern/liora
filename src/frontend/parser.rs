@@ -73,6 +73,98 @@ fn combine_surrogate_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>
     char::from_u32(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
 }
 
+/// The texts of a template literal, as written with line ends made `\n`, and the source of the
+/// substitutions between them.
+fn split_template(raw: &str) -> (Vec<String>, Vec<String>) {
+    let inner = raw.strip_prefix('`').and_then(|s| s.strip_suffix('`')).unwrap_or(raw);
+    let (mut texts, mut sources) = (Vec::new(), Vec::new());
+    let mut text = String::new();
+    let mut at = 0;
+    while let Some(ch) = inner[at..].chars().next() {
+        at += ch.len_utf8();
+        match ch {
+            '\\' => {
+                text.push(ch);
+                if let Some(next) = inner[at..].chars().next().filter(|next| *next != '\r') {
+                    text.push(next);
+                    at += next.len_utf8();
+                }
+            }
+            '\r' => {
+                text.push('\n');
+                if inner[at..].starts_with('\n') {
+                    at += 1;
+                }
+            }
+            '$' if inner[at..].starts_with('{') => {
+                at += 1;
+                let length = super::lexer::substitution_len(&inner[at..]);
+                sources.push(inner[at..at + length].to_string());
+                texts.push(std::mem::take(&mut text));
+                at = (at + length + 1).min(inner.len());
+            }
+            _ => text.push(ch),
+        }
+    }
+    texts.push(text);
+    (texts, sources)
+}
+
+/// The value of a template's text, or `None` when it has an escape that is not one.
+fn cook(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next()? {
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            'b' => out.push('\x08'),
+            'f' => out.push('\x0C'),
+            'v' => out.push('\x0B'),
+            '0' if !chars.peek().is_some_and(char::is_ascii_digit) => out.push('\0'),
+            '0'..='9' => return None,
+            'x' => {
+                let (high, low) = (chars.next()?.to_digit(16)?, chars.next()?.to_digit(16)?);
+                out.push(char::from_u32(high * 16 + low)?);
+            }
+            'u' if chars.next_if_eq(&'{').is_some() => {
+                let mut code = 0u32;
+                let mut digits = 0;
+                loop {
+                    match chars.next()? {
+                        '}' if digits > 0 => break,
+                        c => code = code.checked_mul(16)?.checked_add(c.to_digit(16)?).filter(|code| *code <= 0x10FFFF)?,
+                    }
+                    digits += 1;
+                }
+                match char::from_u32(code) {
+                    Some(c) => out.push(c),
+                    None => out.push_str(&format!("\\u{{{code:x}}}")),
+                }
+            }
+            'u' => {
+                let digits: String = chars.by_ref().take(4).collect();
+                if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
+                let code = u32::from_str_radix(&digits, 16).ok()?;
+                match char::from_u32(code).or_else(|| combine_surrogate_escape(&mut chars, code)) {
+                    Some(c) => out.push(c),
+                    None => out.push_str(&format!("\\u{digits}")),
+                }
+            }
+            '\n' | '\u{2028}' | '\u{2029}' => {}
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
 fn process_string_escapes(raw: &str) -> String {
     let mut result = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -1680,144 +1772,73 @@ impl Parser {
         Ok(None)
     }
 
-    fn parse_template_literal(&mut self, raw: &str, span: Span) -> Result<Expression, ParseError> {
-        let inner = raw
-            .strip_prefix('`')
-            .and_then(|s| s.strip_suffix('`'))
-            .unwrap_or(raw);
-
-        let mut parts: Vec<Expression> = Vec::new();
-        let mut text_buf = String::new();
-        let mut chars = inner.chars().peekable();
-
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                match chars.next() {
-                    None => text_buf.push('\\'),
-                    Some('n') => text_buf.push('\n'),
-                    Some('r') => text_buf.push('\r'),
-                    Some('t') => text_buf.push('\t'),
-                    Some('b') => text_buf.push('\x08'),
-                    Some('f') => text_buf.push('\x0C'),
-                    Some('v') => text_buf.push('\x0B'),
-                    Some('0') => {
-                        if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            text_buf.push('\\');
-                            text_buf.push('0');
-                        } else {
-                            text_buf.push('\0');
-                        }
-                    }
-                    Some('x') => {
-                        let h1 = chars.next();
-                        let h2 = chars.next();
-                        if let (Some(a), Some(b)) = (
-                            h1.and_then(|c| c.to_digit(16)),
-                            h2.and_then(|c| c.to_digit(16)),
-                        ) {
-                            let cp = (a << 4) | b;
-                            // SAFETY: cp is <= 0xFF, always a valid Unicode scalar
-                            text_buf.push(char::from_u32(cp).unwrap());
-                        } else {
-                            text_buf.push('x');
-                            if let Some(a) = h1 {
-                                text_buf.push(a);
-                            }
-                            if let Some(b) = h2 {
-                                text_buf.push(b);
-                            }
-                        }
-                    }
-                    Some('u') => {
-                        if chars.peek() == Some(&'{') {
-                            chars.next();
-                            let mut hex = String::new();
-                            for c in chars.by_ref() {
-                                if c == '}' {
-                                    break;
-                                }
-                                hex.push(c);
-                            }
-                            if let Ok(cp) = u32::from_str_radix(&hex, 16) {
-                                if let Some(c) = char::from_u32(cp) {
-                                    text_buf.push(c);
-                                } else {
-                                    text_buf.push_str("\\u{");
-                                    text_buf.push_str(&hex);
-                                    text_buf.push('}');
-                                }
-                            } else {
-                                text_buf.push_str("\\u{");
-                                text_buf.push_str(&hex);
-                                text_buf.push('}');
-                            }
-                        } else {
-                            let digits: String = chars.by_ref().take(4).collect();
-                            if digits.len() == 4 {
-                                if let Ok(cp) = u32::from_str_radix(&digits, 16) {
-                                    if let Some(c) = char::from_u32(cp) {
-                                        text_buf.push(c);
-                                    } else if let Some(c) = combine_surrogate_escape(&mut chars, cp) {
-                                        text_buf.push(c);
-                                    } else {
-                                        text_buf.push_str("\\u");
-                                        text_buf.push_str(&digits);
-                                    }
-                                } else {
-                                    text_buf.push_str("\\u");
-                                    text_buf.push_str(&digits);
-                                }
-                            } else {
-                                text_buf.push_str("\\u");
-                                text_buf.push_str(&digits);
-                            }
-                        }
-                    }
-                    Some('\n') => {}
-                    Some('\r') => {
-                        chars.next_if_eq(&'\n');
-                    }
-                    Some(c) => text_buf.push(c),
-                }
-            } else if ch == '$' && chars.peek() == Some(&'{') {
-                chars.next();
-                if !text_buf.is_empty() {
-                    parts.push(Expression::Literal(LiteralExpr {
-                        id: self.next_id(),
-                        span,
-                        value: LiteralValue::String(std::mem::take(&mut text_buf)),
-                    }));
-                }
-                let mut expr_src = String::new();
-                let mut brace_count = 1;
-                for ch in chars.by_ref() {
-                    if ch == '{' {
-                        brace_count += 1;
-                        expr_src.push(ch);
-                    } else if ch == '}' {
-                        brace_count -= 1;
-                        if brace_count == 0 {
-                            break;
-                        }
-                        expr_src.push(ch);
-                    } else {
-                        expr_src.push(ch);
-                    }
-                }
-                let mut inner_parser = Parser::new(&expr_src);
-                let inner_expr = inner_parser.parse_expression()?;
-                parts.push(inner_expr);
-            } else {
-                text_buf.push(ch);
-            }
+    /// A substitution of a template, as an expression of the function around it.
+    fn parse_substitution(&mut self, source: &str) -> Result<Expression, ParseError> {
+        let mut inner = Parser::new(source);
+        inner.next_id = self.next_id;
+        inner.generator_depth = self.generator_depth;
+        inner.async_depth = self.async_depth;
+        inner.arrow_count = self.arrow_count;
+        let expr = inner.parse_expression()?;
+        if inner.current().is_some_and(|t| t.token_type != TokenType::Eof) {
+            return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "unexpected token in a template substitution".to_string(), span: None });
         }
+        self.next_id = inner.next_id;
+        self.arrow_count = inner.arrow_count;
+        self.dynamic_imports.append(&mut inner.dynamic_imports);
+        Ok(expr)
+    }
 
-        if !text_buf.is_empty() {
-            parts.push(Expression::Literal(LiteralExpr {
-                id: self.next_id(),
-                span,
-                value: LiteralValue::String(text_buf),
+    fn string_literal(&mut self, value: String, span: Span) -> Expression {
+        Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(value) })
+    }
+
+    /// The arguments of a call by a tagged template: its strings, the same array each time the
+    /// place runs, then the substitutions.
+    fn tagged_template_args(&mut self, raw: &str, span: Span) -> Result<Vec<CallArg>, ParseError> {
+        static NEXT_PLACE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+        let (texts, sources) = split_template(raw);
+        let place = NEXT_PLACE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (mut cooked, mut plain) = (Vec::with_capacity(texts.len()), Vec::with_capacity(texts.len()));
+        for text in texts {
+            cooked.push(ArrayElement::Expr(match cook(&text) {
+                Some(value) => self.string_literal(value, span),
+                None => {
+                    let zero = Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::Int(0) });
+                    Expression::Unary(UnaryExpr { id: self.next_id(), span, op: UnaryOp::Void, argument: Box::new(zero) })
+                }
             }));
+            plain.push(ArrayElement::Expr(self.string_literal(text, span)));
+        }
+        let strings = |parser: &mut Self, extra: Vec<Expression>| {
+            let place = Expression::Literal(LiteralExpr { id: parser.next_id(), span, value: LiteralValue::Int(place) });
+            let callee = Expression::Identifier(IdentifierExpr { id: parser.next_id(), span, name: "__liora_template".to_string() });
+            let args = std::iter::once(place).chain(extra).map(CallArg::Expr).collect();
+            Expression::Call(CallExpr { id: parser.next_id(), span, callee: Box::new(callee), args })
+        };
+        let known = strings(self, Vec::new());
+        let lists = [cooked, plain].map(|elements| Expression::ArrayLiteral(ArrayLiteralExpr { id: self.next_id(), span, elements })).to_vec();
+        let made = strings(self, lists);
+        let first = Expression::Binary(BinaryExpr { id: self.next_id(), span, op: BinaryOp::NullishCoalescing, left: Box::new(known), right: Box::new(made) });
+        let mut args = vec![CallArg::Expr(first)];
+        for source in sources {
+            args.push(CallArg::Expr(self.parse_substitution(&source)?));
+        }
+        Ok(args)
+    }
+
+    fn parse_template_literal(&mut self, raw: &str, span: Span) -> Result<Expression, ParseError> {
+        let (texts, sources) = split_template(raw);
+        let mut sources = sources.into_iter();
+        let mut parts: Vec<Expression> = Vec::new();
+        for text in texts {
+            let text = cook(&text).ok_or_else(|| ParseError { code: ErrorCode::ParseUnexpectedToken, message: "invalid escape sequence in template".to_string(), span: Some(span) })?;
+            if !text.is_empty() {
+                parts.push(self.string_literal(text, span));
+            }
+            if let Some(source) = sources.next() {
+                parts.push(self.parse_substitution(&source)?);
+            }
         }
 
         if parts.is_empty() {
@@ -3822,13 +3843,13 @@ impl Parser {
                 let template_span = template_token.span;
                 let raw = template_token.lexeme.to_string();
                 self.advance();
-                let template_expr = self.parse_template_literal(&raw, template_span)?;
+                let args = self.tagged_template_args(&raw, template_span)?;
                 let span = expr.span().merge(template_span);
                 expr = Expression::Call(CallExpr {
                     id: self.next_id(),
                     span,
                     callee: Box::new(expr),
-                    args: vec![CallArg::Expr(template_expr)],
+                    args,
                 });
             } else if matches!(
                 self.current().map(|t| &t.token_type),
@@ -6372,7 +6393,7 @@ mod tests {
         let script = parse_ok("tag`hello ${name}`;");
         if let Statement::Expression(expr_stmt) = &script.body[0] {
             if let Expression::Call(call) = expr_stmt.expression.as_ref() {
-                assert_eq!(call.args.len(), 1);
+                assert_eq!(call.args.len(), 2);
                 return;
             }
         }
