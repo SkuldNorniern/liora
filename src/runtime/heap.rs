@@ -106,7 +106,8 @@ pub struct Heap {
     pub(crate) next_root: u64,
     /// Builtins that are plain functions (`parseInt`, `JSON.stringify`,
     /// `Array.isArray`): called as values, they get no `this` argument.
-    static_builtins: std::collections::HashSet<u16>,
+    /// Indexed by builtin id: whether calls leave the receiver out.
+    static_builtins: Vec<bool>,
     /// Symbols made by `Symbol()` (see `symbol_property_key`).
     user_symbols: std::collections::HashSet<usize>,
     /// Where the last throw happened: (line, column, the source there), from the
@@ -153,6 +154,7 @@ pub struct Heap {
     array_buffer_prototype_id: Option<usize>,
     typed_array_constructor_id: Option<usize>,
     typed_array_prototype_id: Option<usize>,
+    string_prototype_id: std::cell::Cell<Option<usize>>,
     regexp_prototype_id: Option<usize>,
     /// The object holding a function's own properties, made on first
     /// use, by (closure?, index).
@@ -218,7 +220,7 @@ impl Default for Heap {
             global_object_id: 0,
             roots: HashMap::new(),
             next_root: 1,
-            static_builtins: std::collections::HashSet::new(),
+            static_builtins: Vec::new(),
             user_symbols: std::collections::HashSet::new(),
             last_throw_site: None,
             last_interrupt: None,
@@ -240,6 +242,7 @@ impl Default for Heap {
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,
             typed_array_prototype_id: None,
+            string_prototype_id: std::cell::Cell::new(None),
             regexp_prototype_id: None,
             function_objects: HashMap::new(),
             deleted_builtin_props: HashMap::new(),

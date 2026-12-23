@@ -50,6 +50,18 @@ impl Heap {
         self.get_prop(self.global_object_id, name)
     }
 
+    /// `String.prototype`: `String.prototype` itself can never be replaced.
+    #[inline(always)]
+    pub(crate) fn string_prototype(&self) -> Option<usize> {
+        if self.string_prototype_id.get().is_none()
+            && let Value::Object(constructor) = self.intrinsic("String")
+            && let Value::Object(prototype) = self.get_prop(constructor, "prototype")
+        {
+            self.string_prototype_id.set(Some(prototype));
+        }
+        self.string_prototype_id.get()
+    }
+
     pub fn global_object(&self) -> usize {
         self.global_object_id
     }

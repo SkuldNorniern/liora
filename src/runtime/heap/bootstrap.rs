@@ -1440,8 +1440,10 @@ impl Heap {
                 }
             }
         }
-        self.static_builtins = statics.difference(&methods).copied().collect();
-        self.static_builtins.extend(receiverless_hooks);
+        self.static_builtins = vec![false; builtins::MAX_BUILTIN_ID + 1];
+        for id in statics.difference(&methods).copied().chain(receiverless_hooks) {
+            self.static_builtins[usize::from(id)] = true;
+        }
         let global = self.global_object_id;
         let mut method_builtins = HashSet::new();
         for (id, object) in self.objects.iter().enumerate() {
@@ -1470,7 +1472,7 @@ impl Heap {
     /// Whether a call of this builtin as a value passes `this` first.
     #[inline]
     pub fn builtin_takes_receiver(&self, id: u16) -> bool {
-        !self.static_builtins.contains(&id)
+        !self.static_builtins.get(usize::from(id)).copied().unwrap_or(false)
     }
 
     pub fn init_compat_globals(&mut self) {

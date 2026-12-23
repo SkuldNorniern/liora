@@ -22,8 +22,10 @@ fn cacheable(is_array: bool, key: &str) -> bool {
 
 #[inline(always)]
 fn slot_index(obj_id: usize, is_array: bool, hash: u64) -> usize {
-    let mixed = hash ^ (obj_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(is_array);
-    ((mixed >> 29) as usize) & (CACHE_SLOTS - 1)
+    // Short names differ only in the hash's low and top bits: the last multiply
+    // spreads both into the bits used.
+    let mixed = hash ^ (hash >> 32) ^ (obj_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(is_array);
+    (mixed.wrapping_mul(0xD6E8_FEB8_6659_FD93) >> 52) as usize & (CACHE_SLOTS - 1)
 }
 
 struct Slot {
@@ -149,13 +151,29 @@ impl Heap {
     pub(crate) fn cached_read(&self, obj: &Value, key: &str) -> Option<Value> {
         let (id, is_array) = match obj {
             Value::Object(id) => (*id, false),
+            Value::Array(id) if key == "length" => return Some(Value::Int(self.array_len(*id) as i32)),
             Value::Array(id) => (*id, true),
+            Value::String(text) if key == "length" => return text.is_ascii().then(|| Value::Int(text.len() as i32)),
+            // A string has no named properties of its own but `length`.
+            Value::String(_) if key.as_bytes().first().is_some_and(|b| !b.is_ascii_digit()) => (self.string_prototype()?, false),
             _ => return None,
         };
         let mut cache = self.getprop_cache.borrow_mut();
         let (slot, _) = cache.valid(id, is_array, key, self)?;
         crate::vm::profile::bump(crate::vm::profile::Counter::CacheHit);
-        slot.value.clone()
+        slot.value.clone().filter(|value| !matches!((obj, value), (Value::String(_), Value::Undefined)))
+    }
+
+    /// A global's value through the cache; accessors are never kept there.
+    pub(crate) fn read_global(&self, name: &str) -> Value {
+        let id = self.global_object();
+        if let Some(value) = self.cached_read(&Value::Object(id), name) {
+            return value;
+        }
+        if self.host_accessor(id, name).is_some() || self.js_accessor(id, name).is_some() {
+            return self.get_global(name);
+        }
+        self.getprop_cache.borrow_mut().get(id, false, name, self)
     }
 
     /// Stores into an own writable data property the cache knows. Returns whether it did.
@@ -260,6 +278,16 @@ pub(crate) fn resolve_get_prop(
                         .unwrap_or(Value::Undefined)
                 }
             } else {
+                if let Some(cache) = cache
+                    && let Some(proto) = heap.string_prototype()
+                    && heap.host_accessor(proto, key).is_none()
+                    && heap.js_accessor(proto, key).is_none()
+                {
+                    let found = cache.get(proto, false, key, heap);
+                    if !matches!(found, Value::Undefined) {
+                        return found;
+                    }
+                }
                 or_prototype(|| primitive_string_method(key), "String", key, heap)
             }
         }
@@ -511,6 +539,36 @@ pub(crate) fn primitive_set_method(key: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_names_get_their_own_cache_slots() {
+        let slots: std::collections::HashSet<usize> =
+            (b'a'..=b'z').map(|c| super::slot_index(7, false, crate::runtime::heap::prop_key_hash(&char::from(c).to_string()))).collect();
+        assert!(slots.len() >= 24, "{} slots for 26 names", slots.len());
+    }
+
+    #[test]
+    fn array_elements_and_string_members_read_fast_stay_right() {
+        let source = r#"
+            var out = [], a = [1, , 3], s = 'abc', i;
+            for (i = 0; i < 4; i++) { a[i] = a[i] || 'h' + i; }
+            out.push(a.join(), a.length, 1 in [1, , 3]);
+            var b = [1, , 3]; b[0] = 9; out.push(1 in b, b[1]); b[1] = 5; out.push(1 in b, b[1], b[-1], b[7]);
+            a.length = 1; out.push(a.length, a[1]);
+            for (i = 0; i < 3; i++) out.push(s.charCodeAt(i), s.length, s.nope);
+            String.prototype.nope = 1; out.push(s.nope); delete String.prototype.nope; out.push(s.nope);
+            var keep = String.prototype.charCodeAt; String.prototype.charCodeAt = function () { return 'mine'; };
+            out.push(s.charCodeAt(0)); String.prototype.charCodeAt = keep; out.push(s.charCodeAt(0));
+            out.push('한글'.length, '한'.charCodeAt(0));
+            globalThis.result = out.join('|');
+        "#;
+        let mut realm = crate::realm::Realm::new();
+        realm.run_script(&crate::host::CliHost, source).expect("script runs");
+        assert_eq!(
+            realm.get_global("result").to_string(),
+            "1,h1,3,h3|4|false|false||true|5|||1||97|3||98|3||99|3||1||mine|97|2|54620"
+        );
+    }
+
     #[test]
     fn cached_reads_and_writes_follow_every_change() {
         let source = r#"

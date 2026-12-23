@@ -1,24 +1,28 @@
 //! The instructions that touch only the operand stack and the running frame's
-//! locals, run in one tight loop. Anything else, or an operand type that may
-//! run script or fail, is left for the interpreter's main loop.
+//! locals, and property access the caches answer, run in one tight loop.
+//! Anything else, or an operand that may run script or fail, is left for the
+//! interpreter's main loop.
 
 use super::ops::{
     add_values, gt_values, gte_values, int_add, int_mul, int_rem, int_sub, is_nullish, is_truthy, loose_eq, lt_values,
     lte_values, mul_values, strict_eq, sub_values,
 };
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::Value;
+use crate::runtime::{Heap, Value};
 
 fn numeric(value: &Value) -> bool {
     matches!(value, Value::Int(_) | Value::Number(_))
 }
 
-/// Runs at most `budget` instructions from `pc`. Returns where it stopped and
+/// Runs at most `budget` instructions from `pc`. `assigns` is false when the
+/// next store defines a property instead of assigning it. Returns where it stopped and
 /// how many it ran; the instruction there has not started.
 pub(super) fn run(
     stack: &mut Vec<Value>,
+    heap: &mut Heap,
     chunk: &BytecodeChunk,
     this: &Value,
+    assigns: bool,
     stack_base: usize,
     num_locals: usize,
     mut pc: usize,
@@ -84,6 +88,20 @@ pub(super) fn run(
             binary!(value)
         }};
     }
+    // The string constant named by the 1, 2 or 4 byte operand at `pc + 1`.
+    macro_rules! name {
+        ($size:expr) => {{
+            let index = match $size {
+                1 => byte(pc + 1).map(usize::from),
+                2 => short(pc + 1).map(usize::from),
+                _ => word(pc + 1).map(|index| index as u32 as usize),
+            };
+            match index.and_then(|index| chunk.constants.get(index)) {
+                Some(ConstEntry::String(name)) => name,
+                _ => break,
+            }
+        }};
+    }
     let mut left = budget;
     while left > 0 {
         let Some(op) = byte(pc) else { break };
@@ -104,6 +122,10 @@ pub(super) fn run(
                     Some(ConstEntry::Undefined) => Value::Undefined,
                     Some(ConstEntry::Null) => Value::Null,
                     Some(ConstEntry::Float(n)) => Value::Number(*n),
+                    Some(ConstEntry::Global(name)) => match heap.cached_read(&Value::Object(heap.global_object()), name) {
+                        Some(value) => value,
+                        None => break,
+                    },
                     _ => break,
                 };
                 stack.push(value);
@@ -239,6 +261,78 @@ pub(super) fn run(
                     if matches!(op, 0x30 | 0x64) { !is_truthy(&value) } else { is_nullish(&value) }
                 };
                 pc = if taken { to } else { from };
+            }
+            // CheckGlobal and the read that follows it
+            0x4a..=0x4c => {
+                let size = 1 << (op - 0x4a);
+                let name = name!(size);
+                let read = match byte(pc + 1 + size) {
+                    Some(0x52) => 2,
+                    Some(0x57) => 3,
+                    _ => 5,
+                };
+                match heap.cached_read(&Value::Object(heap.global_object()), name) {
+                    Some(value) if !matches!(value, Value::Undefined) => stack.push(value),
+                    _ => break,
+                }
+                pc += 1 + size + read;
+            }
+            // GetProp
+            0x52 | 0x57 | 0x48 => {
+                let size = match op {
+                    0x52 => 1,
+                    0x57 => 2,
+                    _ => 4,
+                };
+                let name = name!(size);
+                if stack.len() <= floor {
+                    break;
+                }
+                let Some(top) = stack.last_mut() else { break };
+                let Some(value) = heap.cached_read(top, name) else { break };
+                *top = value;
+                pc += 1 + size;
+            }
+            // SetProp: the value stays on the stack.
+            0x53 | 0x58 | 0x49 => {
+                let size = match op {
+                    0x53 => 1,
+                    0x58 => 2,
+                    _ => 4,
+                };
+                let name = name!(size);
+                let (value, object) = pair!();
+                if !assigns || !heap.cached_write(object, name, value) {
+                    break;
+                }
+                stack.pop();
+                pc += 1 + size;
+            }
+            // GetPropDyn
+            0x54 => {
+                let (object, key) = pair!();
+                let value = match key {
+                    Value::String(name) => heap.cached_read(object, name),
+                    _ => heap.element(object, key),
+                };
+                let Some(value) = value else { break };
+                stack.pop();
+                if let Some(top) = stack.last_mut() {
+                    *top = value;
+                }
+                pc += 1;
+            }
+            // SetPropDyn
+            0x55 => {
+                let [below @ .., object, key, value] = stack.as_slice() else { break };
+                if below.len() < floor || !assigns || !heap.replace_element(object, key, value) {
+                    break;
+                }
+                if let Some(value) = stack.pop() {
+                    stack.truncate(stack.len() - 2);
+                    stack.push(value);
+                }
+                pc += 1;
             }
             _ => break,
         }

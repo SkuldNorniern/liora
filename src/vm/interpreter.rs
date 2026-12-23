@@ -1386,8 +1386,10 @@ pub fn interpret_program_with_heap_and_entry(
             let budget = CHECK_INTERVAL_MASK - (loop_counter & CHECK_INTERVAL_MASK);
             let (stop, ran) = super::simple_ops::run(
                 &mut state.stack,
+                heap,
                 chunk,
                 &state.frames[frame_idx].this_value,
+                !state.define_next,
                 stack_base,
                 num_locals,
                 pc,
@@ -1437,7 +1439,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let idx = read_u8(code, pc) as usize;
                 pc += 1;
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
-                    ConstEntry::Global(name) => heap.get_global(name),
+                    ConstEntry::Global(name) => heap.read_global(name),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
@@ -1535,7 +1537,7 @@ pub fn interpret_program_with_heap_and_entry(
                     v
                 };
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
-                    ConstEntry::Global(name) => heap.get_global(name),
+                    ConstEntry::Global(name) => heap.read_global(name),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
@@ -5627,6 +5629,9 @@ fn proxy_get(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
+    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+        return Ok(ProxyOutcome::NotProxy);
+    }
     let (proxy, target) = forwarded_proxy(heap, object, "get");
     if let Some(target) = target
         && let Some(getter) = heap.host_getter(target, key).or_else(|| heap.accessor_getter(target, key))
@@ -5666,15 +5671,13 @@ fn proxy_set(
     key: &str,
     value: &Value,
 ) -> Result<ProxyOutcome, VmError> {
+    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+        return Ok(ProxyOutcome::NotProxy);
+    }
     let key_value = Value::String(JsStr::from(key.to_string()));
     let written = value.clone();
     // An assignment is an expression: its value stays on the stack, as for accessors.
-    if let Value::Object(proxy_id) = object {
-        if !heap.is_proxy_object(*proxy_id) {
-            return Ok(ProxyOutcome::NotProxy);
-        }
-        state.stack.push(written.clone());
-    }
+    state.stack.push(written.clone());
     let (proxy, target) = forwarded_proxy(heap, object, "set");
     if let Some(target) = target
         && let Some(setter) = heap.host_setter(target, key).or_else(|| heap.js_accessor(target, key).map(|(_, setter)| setter))

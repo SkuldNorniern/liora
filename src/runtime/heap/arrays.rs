@@ -122,6 +122,32 @@ impl Heap {
         self.array_holes.get(&array_id).is_some_and(|holes| holes.contains(index))
     }
 
+    /// An array element read by a number key, when the array has it in place.
+    #[inline(always)]
+    pub(crate) fn element(&self, obj: &Value, key: &Value) -> Option<Value> {
+        let (Value::Array(id), Value::Int(index)) = (obj, key) else { return None };
+        self.arrays.get(*id)?.get(usize::try_from(*index).ok()?).cloned()
+    }
+
+    /// Replaces an array element in place. Returns whether it did; a hole is left
+    /// to the full path.
+    #[inline(always)]
+    pub(crate) fn replace_element(&mut self, obj: &Value, key: &Value, value: &Value) -> bool {
+        let (Value::Array(id), Value::Int(index)) = (obj, key) else { return false };
+        let Ok(index) = usize::try_from(*index) else { return false };
+        if self.array_has_holes(*id) {
+            return false;
+        }
+        let Some(slot) = self.arrays.get_mut(*id).and_then(|elements| elements.get_mut(index)) else { return false };
+        *slot = value.clone();
+        true
+    }
+
+    #[inline(always)]
+    pub(crate) fn array_has_holes(&self, array_id: usize) -> bool {
+        !self.array_holes.is_empty() && self.array_holes.contains_key(&array_id)
+    }
+
     /// Marks one index of an array as a hole.
     pub fn array_mark_hole(&mut self, array_id: usize, index: usize) {
         self.array_holes.entry(array_id).or_default().insert_range(index, index + 1);
