@@ -208,7 +208,10 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 Value::Undefined
             }
         }
-        _ => Value::Undefined,
+        other => match heap.exotic_object(other) {
+            Some(own) => get_own_property_descriptor(&[Value::Object(own), Value::String(JsStr::from(key))], heap),
+            None => Value::Undefined,
+        },
     }
 }
 
@@ -216,8 +219,12 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
 /// Core-js detects native symbols through this function, so it must exist.
 pub fn get_own_property_symbols(args: &[Value], heap: &mut Heap) -> Value {
     let symbols_array_id = heap.alloc_array();
-    if let Some(Value::Object(id)) = args.first() {
-        for key in heap.own_keys(*id) {
+    let holder = args.first().and_then(|target| match target {
+        Value::Object(id) => Some(*id),
+        other => heap.exotic_object(other),
+    });
+    if let Some(id) = holder {
+        for key in heap.own_keys(id) {
             if let Some(symbol_id) = heap.symbol_id_for_property_key(&key) {
                 heap.array_push(symbols_array_id, Value::Symbol(symbol_id));
             }
@@ -264,7 +271,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
             }
             keys
         }
-        _ => Vec::new(),
+        other => heap.exotic_object(other).map(|id| visible_object_property_names(heap, id)).unwrap_or_default(),
     };
     for name in names {
         heap.array_push(names_array_id, Value::String(JsStr::from(name)));
@@ -450,6 +457,13 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
             let holder = ctx.heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), index);
             let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
             define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            Ok(target)
+        }
+        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            if let Some(own) = ctx.heap.exotic_object_mut(&target) {
+                define_own_property(own, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            }
             Ok(target)
         }
         Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => {

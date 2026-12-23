@@ -136,6 +136,9 @@ impl Heap {
     }
 
     fn visit(&self, value: &Value, marker: &mut Marker) {
+        if let Some(own) = self.exotic_object(value) {
+            marker.work.push(Value::Object(own));
+        }
         match value {
             Value::Object(id) => self.visit_object(*id, marker),
             Value::Array(id) => {

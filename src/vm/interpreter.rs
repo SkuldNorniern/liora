@@ -2016,7 +2016,7 @@ pub fn interpret_program_with_heap_and_entry(
                             true
                         }
                     }
-                    _ => true,
+                    other => heap.exotic_object(other).is_none_or(|id| heap.delete_prop(id, &key_str)),
                 };
                 state.stack.push(Value::Bool(result));
             }
@@ -3318,7 +3318,9 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) => {}
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                            heap.set_exotic_prop(&obj, &key_str, value.clone())
+                        }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => {
                             heap.set_dynamic_function_prop(*i, &key_str, value.clone())
@@ -3476,7 +3478,9 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) => {}
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                            heap.set_exotic_prop(&obj, &key_str, value.clone())
+                        }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         _ => {}
@@ -3665,7 +3669,9 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) => {}
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                            heap.set_exotic_prop(&obj, &key_str, value.clone())
+                        }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         _ => {}

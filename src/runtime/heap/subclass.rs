@@ -16,6 +16,7 @@ pub(crate) fn exotic_key(value: &Value) -> Option<ExoticKey> {
         Value::Set(id) => Some((2, *id)),
         Value::Date(id) => Some((3, *id)),
         Value::Promise(id) => Some((4, *id)),
+        Value::Generator(id) => Some((5, *id)),
         _ => None,
     }
 }
@@ -55,11 +56,51 @@ impl Heap {
                 other => {
                     if let Some(key) = exotic_key(other) {
                         self.exotic_prototypes.insert(key, proto);
+                        if let Some(&own) = self.exotic_objects.get(&key) {
+                            self.set_prototype(own, Some(proto));
+                        }
                     }
                 }
             }
         }
         result
+    }
+}
+
+impl Heap {
+    /// The object holding the own properties a script put on a Map, Set,
+    /// Date, Promise or generator, if it has any. Arrays keep their own.
+    pub fn exotic_object(&self, value: &Value) -> Option<usize> {
+        if self.exotic_objects.is_empty() || matches!(value, Value::Array(_)) {
+            return None;
+        }
+        self.exotic_objects.get(&exotic_key(value)?).copied()
+    }
+
+    /// The same object, made now if needed.
+    pub fn exotic_object_mut(&mut self, value: &Value) -> Option<usize> {
+        if matches!(value, Value::Array(_)) {
+            return None;
+        }
+        let key = exotic_key(value)?;
+        if let Some(&id) = self.exotic_objects.get(&key) {
+            return Some(id);
+        }
+        let prototype = self.exotic_prototypes.get(&key).copied();
+        let id = self.alloc_object_with_prototype(prototype);
+        self.exotic_objects.insert(key, id);
+        Some(id)
+    }
+
+    /// Whether a script put `key` on the value itself.
+    pub fn exotic_has_own(&self, value: &Value, key: &str) -> bool {
+        self.exotic_object(value).is_some_and(|id| self.object_has_own_property(id, key))
+    }
+
+    pub fn set_exotic_prop(&mut self, value: &Value, key: &str, new: Value) {
+        if let Some(id) = self.exotic_object_mut(value) {
+            self.set_prop(id, key, new);
+        }
     }
 }
 

@@ -108,11 +108,18 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 }
                 return NativeStep::Done(heap.get_prop(*id, &key));
             }
+            if let Some(holder) = heap.property_holder(&target)
+                && let Some((getter, _)) = heap.js_accessor(holder, &key)
+            {
+                if matches!(getter, Value::Undefined) {
+                    return NativeStep::Done(Value::Undefined);
+                }
+                return NativeStep::Call { callee: getter, this_arg: receiver, args: Vec::new(), then: Box::new(|value, _| NativeStep::Done(value)) };
+            }
             NativeStep::Done(match &target {
                 Value::Array(id) => heap.get_array_prop(*id, &key),
                 Value::Builtin(id) => builtin_prop_value(*id, &key).unwrap_or(Value::Undefined),
-                Value::Function(index) => heap.get_function_prop(*index, &key),
-                _ => Value::Undefined,
+                other => crate::vm::props::resolve_get_prop(other, &key, None, heap),
             })
         }),
     );
@@ -373,7 +380,17 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     heap.set_function_prop(*index, &key, value);
                     true
                 }
-                _ => false,
+                Value::DynamicFunction(index) => {
+                    heap.set_dynamic_function_prop(*index, &key, value);
+                    true
+                }
+                other => match heap.exotic_object_mut(other) {
+                    Some(id) => {
+                        heap.set_prop(id, &key, value);
+                        true
+                    }
+                    None => false,
+                },
             };
             NativeStep::Done(Value::Bool(stored))
         }),
@@ -435,7 +452,8 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     match &target {
         Value::Object(id) => Ok(Value::Bool(ctx.heap.object_has_property(*id, &key))),
         Value::Array(id) => Ok(Value::Bool(ctx.heap.array_has_property(*id, &key))),
-        Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
+        Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _)
+        | Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
             crate::vm::ops::in_check(&a[1], &target, ctx.heap).map(Value::Bool).map_err(|message| BuiltinError::Throw(Value::String(JsStr::from(message))))
         }
         _ => Err(BuiltinError::Throw(error::type_error(
@@ -501,7 +519,7 @@ pub fn reflect_delete_property(
     let heap = &mut ctx.heap;
     let deleted = match target {
         Value::Object(id) => heap.delete_prop(*id, &key),
-        _ => false,
+        other => heap.exotic_object(other).is_some_and(|id| heap.delete_prop(id, &key)),
     };
     Ok(Value::Bool(deleted))
 }

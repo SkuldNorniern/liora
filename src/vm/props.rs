@@ -131,6 +131,11 @@ pub(crate) fn resolve_get_prop(
     cache: Option<&mut GetPropCache>,
     heap: &Heap,
 ) -> Value {
+    if let Some(own) = heap.exotic_object(obj)
+        && heap.object_has_own_property(own, key)
+    {
+        return heap.get_prop(own, key);
+    }
     // Map, Set, Date and Promise values created by a subclass: look the key
     // up on the subclass prototype first (Arrays do this in `get_array_prop`).
     if key != "size"

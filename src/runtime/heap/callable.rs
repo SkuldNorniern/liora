@@ -189,6 +189,9 @@ impl Heap {
                     _ => None,
                 })
             }
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                self.exotic_object(value).or_else(|| self.exotic_prototype(value))
+            }
             _ => None,
         }
     }

@@ -50,7 +50,10 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
             .function_object(true, *index)
             .map(|id| own_enumerable_entries(heap, &Value::Object(id)))
             .unwrap_or_default(),
-        _ => Vec::new(),
+        other => heap
+            .exotic_object(other)
+            .map(|id| own_enumerable_entries(heap, &Value::Object(id)))
+            .unwrap_or_default(),
     }
 }
 pub(super) fn visible_object_property_names(heap: &Heap, object_id: usize) -> Vec<String> {
@@ -72,7 +75,8 @@ fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -
                 || (is_typed_array_constructor(*id)
                     && (key == "prototype" || key == "BYTES_PER_ELEMENT"))
         }
-        _ => false,
+        Some(other) => heap.exotic_has_own(other, key),
+        None => false,
     }
 }
 
@@ -170,7 +174,8 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
         // A function's `length` and `name` are not enumerable.
         Some(Value::Function(index)) => heap.function_object(false, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
         Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
-        _ => Vec::new(),
+        Some(other) => heap.exotic_object(other).map(|id| visible_object_keys(heap, id)).unwrap_or_default(),
+        None => Vec::new(),
     };
     for key in keys {
         heap.array_push(arr_id, Value::String(JsStr::from(key)));
@@ -189,7 +194,7 @@ fn values_or_entries(args: &[Value], ctx: &mut super::BuiltinContext, entries: b
         return super::native_call::run(step, ctx.heap);
     }
     let arr_id = ctx.heap.alloc_array();
-    if matches!(target, Value::Array(_) | Value::String(_) | Value::Function(_) | Value::DynamicFunction(_)) {
+    if !matches!(target, Value::Undefined | Value::Null) {
         for (key, value) in own_enumerable_entries(ctx.heap, &target) {
             let item = if entries { entry_pair(ctx.heap, key, value) } else { value };
             ctx.heap.array_push(arr_id, item);
@@ -275,7 +280,7 @@ fn store_own_value(target: &Value, key: &str, value: Value, heap: &mut Heap) {
         Value::Array(id) => heap.set_array_prop(*id, key, value),
         Value::Function(index) => heap.set_function_prop(*index, key, value),
         Value::DynamicFunction(index) => heap.set_dynamic_function_prop(*index, key, value),
-        _ => {}
+        other => heap.set_exotic_prop(other, key, value),
     }
 }
 
@@ -287,7 +292,7 @@ pub fn assign(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, 
         Some(v) => v.clone(),
         None => return Ok(Value::Undefined),
     };
-    if !matches!(target, Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_)) {
+    if !matches!(target, Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_)) && ctx.heap.exotic_object_mut(&target).is_none() {
         return Ok(target);
     }
     let mut pairs: Vec<(Value, String, Option<Value>)> = Vec::new();
@@ -414,8 +419,8 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Function(function_index)) => {
             key != "name" && heap.function_has_own_property(*function_index, &key)
         }
-        Some(Value::Builtin(_)) => false,
-        _ => false,
+        Some(other) => heap.exotic_object(other).is_some_and(|id| object_own_property_is_enumerable(id, &key, heap)),
+        None => false,
     };
     Value::Bool(result)
 }

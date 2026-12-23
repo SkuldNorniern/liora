@@ -926,6 +926,50 @@ function later() {}"
     }
 
     #[test]
+    fn maps_sets_dates_and_promises_keep_own_properties() {
+        assert_eq!(
+            Driver::run(
+                "class Counted extends Map {
+  #hidden = 5;
+  constructor(n) { super(); this.n = n; }
+  get twice() { return this.n * 2; }
+  set level(v) { this.n = v; }
+  hidden() { return this.#hidden; }
+}
+function Old() { var self = Reflect.construct(Map, [], this.constructor) || this; self.size2 = 3; return self; }
+Old.prototype = Object.create(Map.prototype, { constructor: { value: Old } });
+function main() {
+  var bad = [];
+  var ok = function (name, value) { if (!value) bad.push(name); };
+  [new Map(), new Set(), new Date(0), Promise.resolve(1), new WeakMap()].forEach(function (v, i) {
+    v.x = 7; v['y' + i] = 8;
+    ok('get' + i, v.x === 7 && v['y' + i] === 8);
+    ok('in' + i, 'x' in v && !('z' in v) && v.hasOwnProperty('x'));
+    ok('keys' + i, Object.keys(v).join() === 'x,y' + i);
+    ok('delete' + i, delete v.x && v.x === undefined && !('x' in v));
+    Object.defineProperty(v, 'half', { get: function () { return 0.5; }, configurable: true });
+    ok('accessor' + i, v.half === 0.5 && Object.keys(v).length === 1);
+    ok('reflect' + i, Reflect.set(v, 'q', 1) && Reflect.get(v, 'q') === 1 && Reflect.has(v, 'q'));
+    ok('assign' + i, Object.assign(v, { w: 2 }).w === 2);
+  });
+  var m = new Map([[1, 2]]); m.x = 1;
+  ok('entries', m.size === 1 && m.get(1) === 2 && m.get('x') === undefined && new Map().x === undefined);
+  var c = new Counted(4);
+  ok('field', c.n === 4 && c.hidden() === 5 && c instanceof Counted);
+  ok('getter', c.twice === 8 && c['twice'] === 8);
+  c.level = 6; ok('setter', c.n === 6);
+  c.set('k', 'v'); ok('subclass map', c.size === 1 && c.get('k') === 'v');
+  ok('old style', new Old().size2 === 3 && new Old() instanceof Old);
+  if (bad.length) throw new Error(bad.join(' '));
+  return 1;
+}"
+            )
+            .map_err(|error| error.to_string()),
+            Ok(1)
+        );
+    }
+
+    #[test]
     fn array_expando_properties_are_copied_and_listed() {
         assert_eq!(
             Driver::run(

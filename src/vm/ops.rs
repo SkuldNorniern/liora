@@ -482,11 +482,13 @@ fn function_has_property(function: &Value, key: &str, heap: &Heap) -> bool {
 
 pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, String> {
     let key_str = value_to_prop_key_with_heap(key, heap);
+    if heap.exotic_has_own(obj, &key_str) {
+        return Ok(true);
+    }
     match obj {
         Value::Object(id) => Ok(heap.object_has_property(*id, &key_str)),
         Value::Array(id) => Ok(heap.array_has_property(*id, &key_str)),
-        Value::Map(_) => Ok(!matches!(super::props::primitive_map_method(&key_str), Value::Undefined) || key_str == "size"),
-        Value::Set(_) => Ok(key_str == "size" || !matches!(super::props::resolve_get_prop(obj, &key_str, None, heap), Value::Undefined)),
+        Value::Map(_) | Value::Set(_) => Ok(key_str == "size" || !matches!(super::props::resolve_get_prop(obj, &key_str, None, heap), Value::Undefined)),
         Value::Function(_) | Value::DynamicFunction(_) => Ok(function_has_property(obj, &key_str, heap)),
 
         Value::Builtin(id) => {

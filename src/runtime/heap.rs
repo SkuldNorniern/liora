@@ -98,6 +98,8 @@ pub struct Heap {
     /// Prototypes of Maps, Sets, Dates, Promises and Arrays bound as `this`
     /// by a derived constructor (see `subclass.rs`).
     exotic_prototypes: HashMap<subclass::ExoticKey, usize>,
+    /// Own properties of the same values (see `exotic_object`).
+    exotic_objects: HashMap<subclass::ExoticKey, usize>,
     global_object_id: usize,
     /// Values the embedder keeps alive across script runs (see `Realm::root`).
     pub(crate) roots: HashMap<u64, Value>,
@@ -212,6 +214,7 @@ impl Default for Heap {
             symbol_key_registry: HashMap::new(),
             error_object_ids: HashSet::new(),
             exotic_prototypes: HashMap::new(),
+            exotic_objects: HashMap::new(),
             global_object_id: 0,
             roots: HashMap::new(),
             next_root: 1,
