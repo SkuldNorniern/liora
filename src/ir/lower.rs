@@ -10499,7 +10499,7 @@ mod tests {
     #[test]
     fn lower_string_char_at() {
         let result = crate::driver::Driver::run(
-            "function main() { if (\"hello\".charAt(0) !== \"h\") return 0; if (\"hello\".charAt(4) !== \"o\") return 0; if (\"hello\".charAt(99) !== \"\") return 0; if (\"hello\".charAt(-1) !== \"o\") return 0; return 1; }",
+            "function main() { if (\"hello\".charAt(0) !== \"h\") return 0; if (\"hello\".charAt(4) !== \"o\") return 0; if (\"hello\".charAt(99) !== \"\") return 0; if (\"hello\".charAt(-1) !== \"\") return 0; return 1; }",
         )
         .expect("run");
         assert_eq!(result, 1, "String.charAt");
