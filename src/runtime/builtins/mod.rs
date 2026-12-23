@@ -2639,6 +2639,16 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "setPrototypeOf",
         entry: BuiltinEntry::Throwing(proxy::reflect_set_prototype_of),
     },
+    BuiltinDef {
+        category: "Boolean",
+        name: "toString",
+        entry: BuiltinEntry::Throwing(number::primitive_to_string),
+    },
+    BuiltinDef {
+        category: "Boolean",
+        name: "valueOf",
+        entry: BuiltinEntry::Normal(number::primitive_value_of),
+    },
 ];
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
@@ -2684,6 +2694,7 @@ pub fn length(id: u16) -> i32 {
         ("Object", "toString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
         ("Object", _) => 1,
         ("Number", "toLocaleString") => 0,
+        ("Number", "valueOf" | "primitiveValueOf") => 0,
         ("Number", _) => 1,
         ("String", "split" | "replace" | "replaceAll" | "slice" | "substring" | "substr") => 2,
         ("String", "trim" | "trimStart" | "trimEnd" | "toLowerCase" | "toUpperCase" | "big" | "blink" | "bold"

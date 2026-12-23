@@ -540,8 +540,8 @@ impl Heap {
         self.set_prop(bool_id, "__call__", Value::Builtin(b("Type", "Boolean")));
         self.set_prop(bool_id, "prototype", Value::Object(bool_proto_id));
         self.set_prop(bool_proto_id, "constructor", Value::Object(bool_id));
-        self.set_prop(bool_proto_id, "toString", Value::Builtin(b("Number", "primitiveToString")));
-        self.set_prop(bool_proto_id, "valueOf", Value::Builtin(b("Number", "primitiveValueOf")));
+        self.set_prop(bool_proto_id, "toString", Value::Builtin(b("Boolean", "toString")));
+        self.set_prop(bool_proto_id, "valueOf", Value::Builtin(b("Boolean", "valueOf")));
         self.set_prop(global_id, "Boolean", Value::Object(bool_id));
 
         let err_id = self.alloc_object();
