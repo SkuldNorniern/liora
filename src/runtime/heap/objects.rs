@@ -45,7 +45,7 @@ impl Heap {
         let mut current = Some(object_id);
         while let Some(id) = current {
             if let Some(accessor) = self.host_accessors.get(&id).and_then(|keys| keys.get(key)) {
-                return Some(*accessor);
+                return (!self.has_own_before(&self.js_accessors, object_id, id, |keys| keys.contains_key(key))).then_some(*accessor);
             }
             let object = self.objects.get(id)?;
             if object.props.contains_key(key) {
@@ -56,10 +56,58 @@ impl Heap {
         None
     }
 
+    /// Whether an object on the prototype chain from `first` up to, not
+    /// including, `last` has an entry in `table` that `holds` accepts.
+    fn has_own_before<T>(&self, table: &std::collections::HashMap<usize, T>, first: usize, last: usize, holds: impl Fn(&T) -> bool) -> bool {
+        let mut current = Some(first);
+        while let Some(id) = current.filter(|id| *id != last) {
+            if table.get(&id).is_some_and(&holds) {
+                return true;
+            }
+            current = self.objects.get(id).and_then(|object| object.prototype);
+        }
+        false
+    }
+
+    /// The getter and setter functions behind a host accessor.
+    fn host_accessor_functions(&mut self, host: HostAccessor, key: &str) -> (Value, Value) {
+        let get = host.get.map_or(Value::Undefined, |binding| self.alloc_host_function(binding, &format!("get {key}"), 0));
+        let set = host.set.map_or(Value::Undefined, |binding| self.alloc_host_function(binding, &format!("set {key}"), 1));
+        (get, set)
+    }
+
+    /// The host getter a read of `key` on `object_id` finds, as a function.
+    pub fn host_getter(&mut self, object_id: usize, key: &str) -> Option<Value> {
+        let host = self.host_accessor(object_id, key)?;
+        Some(self.host_accessor_functions(HostAccessor { get: host.get, set: None }, key).0)
+    }
+
+    /// The host setter a write of `key` on `object_id` finds, as a function.
+    pub fn host_setter(&mut self, object_id: usize, key: &str) -> Option<Value> {
+        let host = self.host_accessor(object_id, key)?;
+        Some(self.host_accessor_functions(HostAccessor { get: None, set: host.set }, key).1)
+    }
+
+    /// Turns an own host accessor into a script accessor, so it can be redefined.
+    pub fn release_host_accessor(&mut self, object_id: usize, key: &str) {
+        if self.own_host_accessor(object_id, key).is_some() {
+            self.define_js_accessor(object_id, key, None, None);
+        }
+    }
+
+    fn take_host_accessor(&mut self, object_id: usize, key: &str) -> Option<HostAccessor> {
+        self.host_accessors.get_mut(&object_id).and_then(|keys| keys.remove(key))
+    }
+
     /// Makes `key` on `object_id` an accessor property. A `None` half keeps
     /// what was defined before, so a getter and a setter can come separately.
-    pub fn define_js_accessor(&mut self, object_id: usize, key: &str, get: Option<Value>, set: Option<Value>) {
+    pub fn define_js_accessor(&mut self, object_id: usize, key: &str, mut get: Option<Value>, mut set: Option<Value>) {
         self.touch_prop_key(key);
+        if let Some(host) = self.take_host_accessor(object_id, key) {
+            let (host_get, host_set) = self.host_accessor_functions(host, key);
+            get = get.or(Some(host_get));
+            set = set.or(Some(host_set));
+        }
         self.charge(Self::ACCESSOR_BYTES + Self::PROP_BYTES + key.len());
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
@@ -88,7 +136,7 @@ impl Heap {
         let mut current = Some(object_id);
         while let Some(id) = current {
             if let Some(found) = self.js_accessors.get(&id).and_then(|keys| keys.get(key)) {
-                return Some(found.clone());
+                return (!self.has_own_before(&self.host_accessors, object_id, id, |keys| keys.contains_key(key))).then(|| found.clone());
             }
             let object = self.objects.get(id)?;
             if object.props.contains_key(key) {
@@ -147,6 +195,9 @@ impl Heap {
                     .unwrap_or(attr::ENUMERABLE | attr::CONFIGURABLE),
             );
         }
+        if self.own_host_accessor(object_id, key).is_some() {
+            return Some(attr::ENUMERABLE | attr::CONFIGURABLE);
+        }
         self.objects.get(object_id)?.props.attrs(key)
     }
 
@@ -164,6 +215,7 @@ impl Heap {
     /// Defines an own data property with exactly these attributes.
     pub fn define_own_data(&mut self, object_id: usize, key: &str, value: Value, attrs: u8) {
         self.touch_prop_key(key);
+        self.take_host_accessor(object_id, key);
         self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert_with_attrs(key.to_string(), value, attrs);
@@ -427,7 +479,7 @@ impl Heap {
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {
         self.touch_prop_key(key);
-        let accessor = self.delete_js_accessor(object_id, key);
+        let accessor = self.delete_js_accessor(object_id, key) | self.take_host_accessor(object_id, key).is_some();
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key).is_some() || accessor
         } else {

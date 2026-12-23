@@ -1234,6 +1234,48 @@ mod tests {
     }
 
     #[test]
+    fn script_accessors_take_over_host_accessors() {
+        struct Named;
+        impl HostHooks for Named {
+            fn print(&self, _: &[&str]) {}
+            fn call(&self, binding: u32, _: &Value, _: &[Value], _: &mut Heap) -> Result<Value, Value> {
+                Ok(Value::String(JsStr::from(if binding == 1 { "host" } else { "set" })))
+            }
+        }
+        let mut realm = Realm::new();
+        let prototype = realm.heap_mut().alloc_object();
+        for key in ["near", "own", "half", "gone", "data", "read"] {
+            realm.heap_mut().define_host_accessor(prototype, key, Some(1), Some(2));
+        }
+        realm.set_global("proto", Value::Object(prototype));
+        realm.run_script(&Named, r#"
+            var got = [];
+            function Near() {}
+            Near.prototype = Object.create(proto, { near: { get: function () { return 'mine'; }, set: function (v) { this.kept = v; }, configurable: true } });
+            var near = new Near();
+            near.near = 'v';
+            got.push(near.near, near.kept, near['ne' + 'ar'], near.own);
+            var plain = Object.create(proto);
+            Object.defineProperty(plain, 'own', { get: function () { return 'instance'; }, configurable: true });
+            got.push(plain.own);
+            Object.defineProperty(proto, 'own', { get: function () { return 'replaced'; } });
+            got.push(near.own, plain.own);
+            Object.defineProperty(proto, 'half', { set: function (v) { this.half2 = v; } });
+            near.half = 7;
+            got.push(near.half, near.half2);
+            got.push(delete proto.gone, near.gone, 'gone' in proto);
+            Object.defineProperty(proto, 'data', { value: 5 });
+            got.push(near.data);
+            got.push(Reflect.get(near, 'read'), new Proxy(near, {}).read);
+            var result = got.join();
+        "#).unwrap();
+        assert_eq!(
+            realm.get_global("result").to_string(),
+            "mine,v,mine,host,instance,replaced,instance,host,7,true,,false,5,host,host"
+        );
+    }
+
+    #[test]
     fn host_accessors_read_and_write_through_the_host_on_inheriting_objects() {
         struct Stored(RefCell<String>);
         impl HostHooks for Stored {

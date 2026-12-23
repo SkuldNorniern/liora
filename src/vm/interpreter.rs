@@ -5564,6 +5564,22 @@ fn proxy_operation(
     }
 }
 
+/// The innermost proxy that `object` passes the operation to when the outer
+/// ones have no `trap`, and the plain object behind it if it has none either.
+fn forwarded_proxy(heap: &Heap, object: &Value, trap: &str) -> (Value, Option<usize>) {
+    let mut proxy = object.clone();
+    while let Value::Object(id) = proxy
+        && heap.is_proxy_object(id)
+        && let ProxyRoute::Forward(Value::Object(target)) = proxy_route(heap, id, trap)
+    {
+        if !heap.is_proxy_object(target) {
+            return (proxy, Some(target));
+        }
+        proxy = Value::Object(target);
+    }
+    (proxy, None)
+}
+
 /// `proxy[key]` read: the `get` trap, else the target's property.
 fn proxy_get(
     program: &Program,
@@ -5574,6 +5590,19 @@ fn proxy_get(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
+    let (proxy, target) = forwarded_proxy(heap, object, "get");
+    if let Some(target) = target
+        && let Some(getter) = heap.host_getter(target, key).or_else(|| heap.accessor_getter(target, key))
+    {
+        if matches!(getter, Value::Undefined) {
+            state.stack.push(Value::Undefined);
+            return Ok(ProxyOutcome::Handled);
+        }
+        return Ok(match invoke_accessor(program, heap, state, chunk, trace_pc, getter, object.clone(), Vec::new(), false)? {
+            Some(completion) => ProxyOutcome::Finished(completion),
+            None => ProxyOutcome::Handled,
+        });
+    }
     let key_value = Value::String(JsStr::from(key.to_string()));
     proxy_operation(
         program,
@@ -5581,7 +5610,7 @@ fn proxy_get(
         state,
         chunk,
         trace_pc,
-        object,
+        &proxy,
         "get",
         vec![key_value, object.clone()],
         false,
@@ -5609,13 +5638,23 @@ fn proxy_set(
         }
         state.stack.push(written.clone());
     }
+    let (proxy, target) = forwarded_proxy(heap, object, "set");
+    if let Some(target) = target
+        && let Some(setter) = heap.host_setter(target, key).or_else(|| heap.js_accessor(target, key).map(|(_, setter)| setter))
+        && !matches!(setter, Value::Undefined)
+    {
+        return Ok(match invoke_accessor(program, heap, state, chunk, trace_pc, setter, object.clone(), vec![written], true)? {
+            Some(completion) => ProxyOutcome::Finished(completion),
+            None => ProxyOutcome::Handled,
+        });
+    }
     proxy_operation(
         program,
         heap,
         state,
         chunk,
         trace_pc,
-        object,
+        &proxy,
         "set",
         vec![key_value, written.clone(), object.clone()],
         true,

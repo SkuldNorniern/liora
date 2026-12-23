@@ -367,6 +367,7 @@ fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: 
         }
     }
     let bit = |on: bool, flag: u8| if on { flag } else { 0 };
+    heap.release_host_accessor(object_id, key);
     let Some(current) = heap.own_property_attrs(object_id, key) else {
         if !heap.is_extensible(object_id) {
             return Err(format!("Cannot define property {key}, object is not extensible"));

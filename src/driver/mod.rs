@@ -1207,6 +1207,17 @@ function main() {
     }
 
     #[test]
+    fn proxies_without_traps_run_target_accessors() {
+        let source = r#"function main() {
+  class Box { get v() { return this.w * 2; } set v(x) { this.w = x; } }
+  var box = new Box(), p = new Proxy(new Proxy(box, {}), {});
+  p.v = 4;
+  return [p.v, p.w, p["v"], box.w].join(" ");
+}"#;
+        assert_eq!(Driver::run_to_string(source).unwrap(), "8 4 8 4");
+    }
+
+    #[test]
     fn dunder_proto_is_an_accessor_on_object_prototype() {
         assert_eq!(
             Driver::run(

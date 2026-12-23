@@ -89,7 +89,7 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         ctx.heap,
         Box::new(move |key, heap| {
             if let Value::Object(id) = &target {
-                if let Some((getter, _)) = heap.js_accessor(*id, &key) {
+                if let Some(getter) = heap.host_getter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(getter, _)| getter)) {
                     if matches!(getter, Value::Undefined) {
                         return NativeStep::Done(Value::Undefined);
                     }
@@ -350,7 +350,7 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         ctx.heap,
         Box::new(move |key, heap| {
             if let Value::Object(id) = &target {
-                if let Some((_, setter)) = heap.js_accessor(*id, &key) {
+                if let Some(setter) = heap.host_setter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(_, setter)| setter)) {
                     if matches!(setter, Value::Undefined) {
                         return NativeStep::Done(Value::Bool(false));
                     }
