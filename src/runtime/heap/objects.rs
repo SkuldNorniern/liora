@@ -58,6 +58,7 @@ impl Heap {
     /// Makes `key` on `object_id` an accessor property. A `None` half keeps
     /// what was defined before, so a getter and a setter can come separately.
     pub fn define_js_accessor(&mut self, object_id: usize, key: &str, get: Option<Value>, set: Option<Value>) {
+        self.touch_prop_key(key);
         self.charge(Self::ACCESSOR_BYTES + Self::PROP_BYTES + key.len());
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
@@ -126,6 +127,7 @@ impl Heap {
 
     /// Removes an own accessor; true if there was one.
     pub fn delete_js_accessor(&mut self, object_id: usize, key: &str) -> bool {
+        self.touch_prop_key(key);
         if let Some(attrs) = self.accessor_attrs.get_mut(&object_id) {
             attrs.remove(key);
         }
@@ -149,6 +151,7 @@ impl Heap {
 
     /// Changes an own property's attributes.
     pub fn set_own_property_attrs(&mut self, object_id: usize, key: &str, attrs: u8) {
+        self.touch_prop_key(key);
         use super::property_map::attr;
         if self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key)) {
             self.accessor_attrs.entry(object_id).or_default().insert(key.to_string(), attrs & !attr::WRITABLE);
@@ -159,6 +162,7 @@ impl Heap {
 
     /// Defines an own data property with exactly these attributes.
     pub fn define_own_data(&mut self, object_id: usize, key: &str, value: Value, attrs: u8) {
+        self.touch_prop_key(key);
         self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert_with_attrs(key.to_string(), value, attrs);
@@ -291,6 +295,7 @@ impl Heap {
     /// Marks built-in methods and `constructor` links non-enumerable, as
     /// the standard defines them; called once the global objects exist.
     pub(crate) fn hide_builtin_methods(&mut self) {
+        self.touch_all_props();
         use super::property_map::attr;
         for object in &mut self.objects {
             let keys: Vec<String> = object
@@ -308,6 +313,7 @@ impl Heap {
     /// `Object.freeze` (`frozen`) or `Object.seal`: no new properties, none
     /// configurable, and when frozen none writable.
     pub fn seal_object(&mut self, object_id: usize, frozen: bool) {
+        self.touch_all_props();
         use super::property_map::attr;
         let accessor_keys: Vec<String> = self.js_accessors.get(&object_id).map(|k| k.keys().cloned().collect()).unwrap_or_default();
         for key in accessor_keys {
@@ -388,6 +394,7 @@ impl Heap {
     }
 
     pub fn set_prop(&mut self, object_id: usize, key: &str, value: Value) {
+        self.touch_prop_key(key);
         if !self.typed_views.is_empty()
             && let Some(view) = self.typed_views.get(&object_id).copied()
             && let Some(index) = super::buffers::index_key(key)
@@ -403,6 +410,7 @@ impl Heap {
     }
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {
+        self.touch_prop_key(key);
         let accessor = self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key).is_some() || accessor

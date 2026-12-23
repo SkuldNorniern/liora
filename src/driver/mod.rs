@@ -1031,6 +1031,39 @@ function main() { var r = 0; var p = bad(); p.catch(function () { r = 1; }); ret
     }
 
     #[test]
+    fn cached_property_reads_see_every_later_write() {
+        let cases = [
+            // A write to the prototype after a miss on the child.
+            ("function main() { var o = {}; var a = o.x; Object.prototype.x = 7; var b = o.x; delete Object.prototype.x; return (a === undefined && b === 7) ? 1 : 0; }", 1),
+            // An own write shadows the inherited value read earlier.
+            ("function main() { var P = {v: 1}; var c = Object.create(P); var a = c.v; c.v = 2; return a * 10 + c.v; }", 12),
+            // Deleting the shadowing own property exposes the prototype again.
+            ("function main() { var P = {v: 1}; var c = Object.create(P); c.v = 2; var a = c.v; delete c.v; return a * 10 + c.v; }", 21),
+            // Changing the prototype link.
+            ("function main() { var P = {v: 1}, Q = {v: 5}; var c = Object.create(P); var a = c.v; Object.setPrototypeOf(c, Q); return a * 10 + c.v; }", 15),
+            // An accessor defined on the prototype after a read.
+            ("function main() { var P = {}; var c = Object.create(P); var a = c.v; Object.defineProperty(P, 'v', {get: function () { return 9; }}); return (a === undefined ? 1 : 0) * 100 + c.v; }", 109),
+            // An accessor replacing an own data property after a read.
+            ("function main() { var o = {v: 1}; var a = o.v; Object.defineProperty(o, 'v', {get: function () { return 5; }}); return a * 10 + o.v; }", 15),
+            // Deleting an inherited property from the prototype.
+            ("function main() { var P = {v: 4}; var c = Object.create(P); var a = c.v; delete P.v; return a * 10 + (c.v === undefined ? 1 : 0); }", 41),
+            // Named properties on arrays.
+            ("function main() { var arr = [1]; var a = arr.foo; arr.foo = 3; return (a === undefined ? 1 : 0) * 10 + arr.foo; }", 13),
+            // Replacing a built-in method that an array read through the prototype.
+            ("function main() { var arr = []; var f = arr.push; Array.prototype.push = function () { return 42; }; return arr.push(1); }", 42),
+            // A write to one object does not leak into another object with the same key.
+            ("function main() { var a = {x: 1}; var b = {x: 2}; var r = a.x; b.x = 5; return a.x * 10 + b.x; }", 15),
+            // Prototype methods of constructed objects change under the cache.
+            ("function main() { function F() {} F.prototype.m = 1; var o = new F(); var a = o.m; F.prototype.m = 2; return a * 10 + o.m; }", 12),
+            // A hot loop keeps returning the current value.
+            ("function main() { var s = 0; var o = {x: 2}; for (var i = 0; i < 10; i++) { s += o.x; } return s; }", 20),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(Driver::run(source).ok(), Some(expected), "{source}");
+        }
+    }
+
+    #[test]
     fn derived_classes_run_their_fields_on_every_construction_shape() {
         assert_eq!(
             Driver::run(

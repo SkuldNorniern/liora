@@ -49,6 +49,11 @@ pub struct Heap {
     pub(crate) max_bytes: Option<usize>,
     /// Approximate bytes allocated so far (objects, properties, elements, string data).
     pub(crate) mem_bytes: usize,
+    /// Property-cache validity: one epoch per key bucket, bumped by every write to a key
+    /// in that bucket (see `touch_prop_key`), and a global epoch for writes that can change
+    /// any lookup (prototype changes, function holders, builtin deletes).
+    pub(crate) prop_epochs: Vec<u64>,
+    pub(crate) prop_epoch_all: u64,
     /// Whether the out-of-memory RangeError was already thrown in this heap.
     pub(crate) oom_signalled: bool,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -175,6 +180,8 @@ impl Default for Heap {
             remaining_steps: None,
             max_bytes: None,
             mem_bytes: 0,
+            prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
+            prop_epoch_all: 0,
             oom_signalled: false,
             interrupt: None,
             objects: Vec::new(),
@@ -255,6 +262,38 @@ impl Heap {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Records a write to property `key` for the property cache.
+    #[inline]
+    pub(crate) fn touch_prop_key(&mut self, key: &str) {
+        let bucket = prop_epoch_bucket(key);
+        self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
+    }
+
+    /// Records a write that may change lookups of any key.
+    pub(crate) fn touch_all_props(&mut self) {
+        self.prop_epoch_all = self.prop_epoch_all.wrapping_add(1);
+    }
+
+    /// The epochs a cached lookup of `key` depends on: (bucket epoch, global epoch).
+    #[inline]
+    pub(crate) fn prop_epochs_for(&self, key: &str) -> (u64, u64) {
+        (self.prop_epochs[prop_epoch_bucket(key)], self.prop_epoch_all)
+    }
+}
+
+/// Number of key buckets in the property-cache epoch table.
+pub(crate) const PROP_EPOCH_BUCKETS: usize = 512;
+
+/// FNV-1a over the key bytes, folded to a bucket index.
+#[inline]
+pub(crate) fn prop_epoch_bucket(key: &str) -> usize {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in key.bytes() {
+        h ^= u64::from(byte);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    (h as usize) & (PROP_EPOCH_BUCKETS - 1)
 }
 
 #[cfg(test)]

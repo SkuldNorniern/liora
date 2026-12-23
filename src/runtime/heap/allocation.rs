@@ -218,6 +218,7 @@ impl Heap {
     }
 
     pub fn set_prototype(&mut self, object_id: usize, prototype: Option<usize>) {
+        self.touch_all_props();
         if self.objects.get(object_id).is_none() {
             return;
         }

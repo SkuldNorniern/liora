@@ -6,74 +6,74 @@ fn b(category: &str, name: &str) -> u16 {
     builtins::resolve(category, name).expect("primitive method builtins are registered in BUILTINS")
 }
 
-const CACHE_SLOTS: usize = 8;
+const CACHE_SLOTS: usize = 4096;
+
+/// Lookups the cache must not serve: array `length` and element indices follow element
+/// writes, which the property epochs do not track. `length` is excluded for every receiver
+/// because an array in the prototype chain changes its length without touching any key.
+#[inline(always)]
+fn cacheable(is_array: bool, key: &str) -> bool {
+    if key == "length" {
+        return false;
+    }
+    !(is_array && key.as_bytes().first().is_some_and(|b| b.is_ascii_digit()))
+}
+
+#[inline(always)]
+fn slot_index(obj_id: usize, is_array: bool, key: &str) -> usize {
+    let mut h = (obj_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(is_array);
+    for byte in key.bytes() {
+        h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    ((h >> 20) as usize) & (CACHE_SLOTS - 1)
+}
 
 struct Slot {
     obj_id: usize,
     is_array: bool,
-    key_len: usize,
-    key_hash: u64,
-    key: String,
+    key: Box<str>,
+    bucket_epoch: u64,
+    global_epoch: u64,
     value: Option<Value>,
-}
-
-#[inline(always)]
-fn slot_hash(obj_id: usize, is_array: bool, key: &str) -> usize {
-    obj_id
-        .wrapping_mul(31)
-        .wrapping_add(is_array as usize)
-        .wrapping_mul(31)
-        .wrapping_add(key.len())
-        .wrapping_add(
-            key.bytes()
-                .take(4)
-                .map(|b| b as usize)
-                .fold(0usize, |a, b| a.wrapping_add(b)),
-        )
-}
-
-#[inline(always)]
-fn key_hash(key: &str) -> u64 {
-    (key.len() as u64).wrapping_add(
-        key.bytes()
-            .take(8)
-            .map(|b| b as u64)
-            .fold(0u64, |a, b| a.wrapping_add(b)),
-    )
 }
 
 fn empty_slot() -> Slot {
     Slot {
         obj_id: usize::MAX,
         is_array: false,
-        key_len: 0,
-        key_hash: 0,
-        key: String::new(),
+        key: Box::from(""),
+        bucket_epoch: 0,
+        global_epoch: 0,
         value: None,
     }
 }
 
+/// Per-state cache of own and inherited property reads on objects and arrays. An entry
+/// is valid while the heap's epochs for its key bucket and the global epoch are unchanged
+/// (every write goes through a heap mutator that bumps them).
 pub(crate) struct GetPropCache {
-    slots: [Slot; CACHE_SLOTS],
+    slots: Vec<Slot>,
 }
 
 impl GetPropCache {
     pub fn new() -> Self {
         Self {
-            slots: std::array::from_fn(|_| empty_slot()),
+            slots: (0..CACHE_SLOTS).map(|_| empty_slot()).collect(),
         }
     }
 
     #[inline(always)]
     pub fn get(&mut self, obj_id: usize, is_array: bool, key: &str, heap: &Heap) -> Value {
-        let idx = slot_hash(obj_id, is_array, key) & (CACHE_SLOTS - 1);
-        let slot = &mut self.slots[idx];
-        let kh = key_hash(key);
+        if !cacheable(is_array, key) {
+            return if is_array { heap.get_array_prop(obj_id, key) } else { heap.get_prop(obj_id, key) };
+        }
+        let (bucket_epoch, global_epoch) = heap.prop_epochs_for(key);
+        let slot = &mut self.slots[slot_index(obj_id, is_array, key)];
         if slot.obj_id == obj_id
             && slot.is_array == is_array
-            && slot.key_len == key.len()
-            && slot.key_hash == kh
-            && slot.key == key
+            && slot.bucket_epoch == bucket_epoch
+            && slot.global_epoch == global_epoch
+            && *slot.key == *key
             && let Some(ref v) = slot.value
         {
             crate::vm::profile::bump(crate::vm::profile::Counter::CacheHit);
@@ -92,17 +92,16 @@ impl GetPropCache {
         };
         slot.obj_id = obj_id;
         slot.is_array = is_array;
-        slot.key_len = key.len();
-        slot.key_hash = kh;
-        slot.key = key.to_string();
+        slot.key = Box::from(key);
+        slot.bucket_epoch = bucket_epoch;
+        slot.global_epoch = global_epoch;
         slot.value = Some(result.clone());
         result
     }
 
     pub fn invalidate(&mut self, obj_id: usize, is_array: bool, key: &str) {
-        let idx = slot_hash(obj_id, is_array, key) & (CACHE_SLOTS - 1);
-        let slot = &mut self.slots[idx];
-        if slot.obj_id == obj_id && slot.is_array == is_array && slot.key == key {
+        let slot = &mut self.slots[slot_index(obj_id, is_array, key)];
+        if slot.obj_id == obj_id && slot.is_array == is_array && *slot.key == *key {
             slot.value = None;
         }
     }

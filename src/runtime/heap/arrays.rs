@@ -167,6 +167,7 @@ impl Heap {
     }
 
     pub fn delete_array_prop(&mut self, array_id: usize, key: &str) {
+        self.touch_prop_key(key);
         if key == "length" {
             return;
         }
@@ -183,6 +184,7 @@ impl Heap {
     }
 
     pub fn set_array_prop(&mut self, array_id: usize, key: &str, value: Value) {
+        self.touch_prop_key(key);
         if let Some(elements) = self.arrays.get_mut(array_id) {
             if key == "length" {
                 if let Value::Int(length_value) = value

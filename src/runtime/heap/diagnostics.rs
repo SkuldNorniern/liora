@@ -3,6 +3,7 @@ use crate::runtime::Value;
 
 impl Heap {
     pub fn delete_builtin_prop(&mut self, builtin_id: u16, key: &str) {
+        self.touch_all_props();
         self.deleted_builtin_props
             .entry(builtin_id)
             .or_default()
