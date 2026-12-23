@@ -339,9 +339,21 @@ impl Heap {
         let map_entries: usize = self.maps.iter().map(|t| t.index.len()).sum();
         let set_entries: usize = self.sets.iter().map(|t| t.index.len()).sum();
         let buffer_bytes: usize = self.array_buffers.values().map(|b| b.len()).sum();
+        let prop_string_bytes: usize = self.objects.iter().map(|o| o.props.iter().map(|(k, v)| k.len() + Self::value_bytes(v)).sum::<usize>()).sum();
+        let array_string_bytes: usize = self.arrays.iter().map(|a| a.iter().map(Self::value_bytes).sum::<usize>()).sum();
+        let prop_capacity: usize = self.objects.iter().map(|o| o.props.capacity_hint()).sum();
         format!(
-            "charged={} objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
+            "charged={} string_bytes={} prop_cap={} script_text_bytes={} unique_chunk_code_bytes={} dyn_chunks={} dyn_captures={} capture_cells={} cells_by_frame={} function_objects={} objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
             self.mem_bytes,
+            prop_string_bytes + array_string_bytes,
+            prop_capacity,
+            self.script_texts.iter().map(|t| t.len()).sum::<usize>(),
+            { let mut seen = std::collections::HashSet::new(); self.dynamic_chunks.iter().filter(|c| seen.insert(std::rc::Rc::as_ptr(c) as usize)).map(|c| c.code.len()).sum::<usize>() },
+            self.dynamic_chunks.len(),
+            self.dynamic_captures.iter().map(|c| c.len()).sum::<usize>(),
+            self.capture_cells.len(),
+            self.cells_by_frame.values().map(|c| c.len()).sum::<usize>(),
+            self.function_objects.len(),
             self.objects.len(),
             props,
             self.arrays.len(),

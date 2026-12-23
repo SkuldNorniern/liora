@@ -115,6 +115,11 @@ impl PropertyMap {
         Some(value)
     }
 
+    /// Capacity of the entry table (bytes are not counted here; entries are).
+    pub fn capacity_hint(&self) -> usize {
+        self.entries.capacity()
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
