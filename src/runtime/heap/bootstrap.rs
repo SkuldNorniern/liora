@@ -913,6 +913,15 @@ impl Heap {
                 let implementation = if category == "Set" && *method == "keys" { "values" } else { method };
                 self.set_prop(proto, method, Value::Builtin(b(category, implementation)));
             }
+            // The default iterator is the same function object as `values` (Set) or `entries` (Map).
+            match name {
+                "Set" => self.set_prop(proto, "Symbol.iterator", Value::Builtin(b("Set", "values"))),
+                "Map" => self.set_prop(proto, "Symbol.iterator", Value::Builtin(b("Map", "entries"))),
+                _ => {}
+            }
+            if name == "Map" || name == "Set" {
+                self.define_js_accessor(proto, "size", Some(Value::Builtin(b(category, "get_size"))), Some(Value::Undefined));
+            }
             self.set_prop(ctor, "__call__", Value::Builtin(b(construct.0, construct.1)));
             self.set_prop(ctor, "prototype", Value::Object(proto));
             self.set_prop(proto, "constructor", Value::Object(ctor));

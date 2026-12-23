@@ -1070,6 +1070,16 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(regexp::get_sticky),
     },
     BuiltinDef {
+        category: "Map",
+        name: "get_size",
+        entry: BuiltinEntry::Throwing(collections::map_get_size),
+    },
+    BuiltinDef {
+        category: "Set",
+        name: "get_size",
+        entry: BuiltinEntry::Throwing(collections::set_get_size),
+    },
+    BuiltinDef {
         category: "RegExp",
         name: "get_hasIndices",
         entry: BuiltinEntry::Throwing(regexp::get_has_indices),

@@ -217,3 +217,15 @@ pub fn set_for_each(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     for_each(Value::Set(id), args, ctx, "Set.prototype.forEach")
 }
 
+
+/// `get Map.prototype.size`.
+pub fn map_get_size(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = map_id(args, ctx.heap, "size")?;
+    Ok(Value::Int(ctx.heap.map_size(id) as i32))
+}
+
+/// `get Set.prototype.size`.
+pub fn set_get_size(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = set_id(args, ctx.heap, "size")?;
+    Ok(Value::Int(ctx.heap.set_size(id) as i32))
+}
