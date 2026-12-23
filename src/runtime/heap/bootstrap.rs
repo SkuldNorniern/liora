@@ -1158,7 +1158,9 @@ impl Heap {
             Value::Builtin(b("Reflect", "getOwnPropertyDescriptor")),
         );
         self.set_prop(reflect_id, "has", Value::Builtin(b("Reflect", "has")));
-        self.set_prop(reflect_id, "ownKeys", Value::Builtin(b("Reflect", "ownKeys")));
+        for name in ["ownKeys", "getPrototypeOf", "isExtensible", "preventExtensions"] {
+            self.set_prop(reflect_id, name, Value::Builtin(b("Reflect", name)));
+        }
         self.set_prop(reflect_id, "setPrototypeOf", Value::Builtin(b("Reflect", "setPrototypeOf")));
         self.set_prop(
             reflect_id,

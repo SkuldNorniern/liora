@@ -542,6 +542,16 @@ pub fn value_of(args: &[Value], _heap: &mut Heap) -> Value {
 
 /// `Object.prototype.isPrototypeOf(v)`: whether the receiver is on `v`'s
 /// prototype chain.
+pub fn is_prototype_of_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    match args {
+        [this, value, ..] if super::proxy::is_proxy_object(value, ctx.heap) => {
+            super::native_call::run(super::instanceof::on_chain(value.clone(), this.clone()), ctx.heap)
+        }
+        _ => Ok(is_prototype_of(args, ctx.heap)),
+    }
+}
+
+/// The same for a value that is no proxy.
 pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     let Some(this) = args.first().cloned() else { return Value::Bool(false) };
     let Some(mut current) = args.get(1).cloned() else { return Value::Bool(false) };

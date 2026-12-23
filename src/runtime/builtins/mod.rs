@@ -726,7 +726,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "isPrototypeOf",
-        entry: BuiltinEntry::Normal(object::is_prototype_of),
+        entry: BuiltinEntry::Throwing(object::is_prototype_of_op),
     },
     BuiltinDef {
         category: "Object",
@@ -2763,6 +2763,9 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "ownKeys",
         entry: BuiltinEntry::Throwing(proxy::reflect_own_keys),
     },
+    BuiltinDef { category: "Reflect", name: "getPrototypeOf", entry: BuiltinEntry::Throwing(reflect::reflect_get_prototype_of) },
+    BuiltinDef { category: "Reflect", name: "isExtensible", entry: BuiltinEntry::Throwing(reflect::reflect_is_extensible) },
+    BuiltinDef { category: "Reflect", name: "preventExtensions", entry: BuiltinEntry::Throwing(reflect::reflect_prevent_extensions) },
     BuiltinDef {
         category: "Reflect",
         name: "setPrototypeOf",
@@ -2880,7 +2883,7 @@ pub fn length(id: u16) -> i32 {
         ("Reflect", "set" | "apply" | "defineProperty") => 3,
         ("Reflect", "get" | "construct" | "getOwnPropertyDescriptor" | "has" | "deleteProperty"
             | "setPrototypeOf") => 2,
-        ("Reflect", "ownKeys") => 1,
+        ("Reflect", "ownKeys" | "getPrototypeOf" | "isExtensible" | "preventExtensions") => 1,
         ("Reflect", _) => 0,
         ("Function", "apply") => 2,
         ("Function", "toString") => 0,

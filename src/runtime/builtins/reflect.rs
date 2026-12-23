@@ -482,6 +482,25 @@ pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
     Ok(super::object::object_descriptors::get_own_property_names(&[target], ctx.heap))
 }
 
+pub fn reflect_get_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    require_object(args.first().unwrap_or(&Value::Undefined), "getPrototypeOf", ctx.heap)?;
+    super::proxy::object_get_prototype_of(args, ctx)
+}
+
+pub fn reflect_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    require_object(args.first().unwrap_or(&Value::Undefined), "isExtensible", ctx.heap)?;
+    super::proxy::object_is_extensible(args, ctx)
+}
+
+/// `Reflect.preventExtensions(target)`: whether the target accepts no more properties.
+pub fn reflect_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    require_object(args.first().unwrap_or(&Value::Undefined), "preventExtensions", ctx.heap)?;
+    super::proxy::trapped_call(args, ctx, "preventExtensions", &|a, c| {
+        super::object::prevent_extensions(a, c.heap);
+        Ok(Value::Bool(true))
+    })
+}
+
 /// `Reflect.setPrototypeOf(target, proto)`: true when the prototype is set.
 pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);

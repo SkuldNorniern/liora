@@ -4,6 +4,8 @@
 use crate::runtime::JsStr;
 
 use super::error;
+use super::native_call::{self, NativeStep};
+use super::proxy::is_proxy_object;
 use super::{BuiltinContext, BuiltinError, is_callable_value};
 use crate::runtime::Value;
 
@@ -44,5 +46,30 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             new_object: None,
         });
     }
+    if is_proxy_object(&value, ctx.heap) {
+        let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
+        let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap);
+        return native_call::run(on_chain(value, prototype), ctx.heap);
+    }
     Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, ctx.heap)))
+}
+
+/// Whether `prototype` is on the chain of the proxy `value`, whose traps may run script.
+pub(super) fn on_chain(value: Value, prototype: Value) -> NativeStep {
+    NativeStep::Call {
+        callee: Value::Builtin(super::resolve("Object", "getPrototypeOf").unwrap_or_default()),
+        this_arg: Value::Undefined,
+        args: vec![value],
+        then: Box::new(move |parent, heap| {
+            if matches!(parent, Value::Null | Value::Undefined) {
+                NativeStep::Done(Value::Bool(false))
+            } else if super::object::same_value(&parent, &prototype) {
+                NativeStep::Done(Value::Bool(true))
+            } else if is_proxy_object(&parent, heap) {
+                on_chain(parent, prototype)
+            } else {
+                NativeStep::Done(super::object::is_prototype_of(&[prototype, parent], heap))
+            }
+        }),
+    }
 }

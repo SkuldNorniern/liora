@@ -1575,6 +1575,22 @@ function main() {
     }
 
     #[test]
+    fn proxies_take_part_in_prototype_checks() {
+        let r = Driver::run(
+            r#"function main() {
+                class A {} class B extends A {}
+                var p = new Proxy(Object.create(B.prototype), {}), trapped = new Proxy({}, { getPrototypeOf() { return A.prototype; } });
+                var frozen = {};
+                return [p instanceof A, p instanceof B, new Proxy(p, {}) instanceof A, trapped instanceof A, !(trapped instanceof B),
+                    A.prototype.isPrototypeOf(p), new Proxy([], {}) instanceof Array, !(new Proxy({}, {}) instanceof Array),
+                    Reflect.getPrototypeOf(p) === B.prototype, Reflect.isExtensible(frozen), Reflect.preventExtensions(frozen), !Reflect.isExtensible(frozen)
+                ].filter(Boolean).length;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 12);
+    }
+
+    #[test]
     fn built_in_iterators_have_their_own_prototypes() {
         let r = Driver::run(
             r#"function main() {
