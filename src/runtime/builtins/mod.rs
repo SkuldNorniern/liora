@@ -89,7 +89,7 @@ fn parse_prefixed_integer(text: &str, radix: u32) -> Option<f64> {
 }
 
 pub fn string_to_number(text: &str) -> f64 {
-    let text = text.trim();
+    let text = text.trim_matches(regex_engine::is_space);
     if text.is_empty() {
         return 0.0;
     }

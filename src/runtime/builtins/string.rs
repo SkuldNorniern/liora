@@ -49,7 +49,7 @@ pub fn trim(args: &[Value], _heap: &mut Heap) -> Value {
         Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(JsStr::from(s.trim().to_string()))
+    Value::String(JsStr::from(s.trim_matches(super::regex_engine::is_space).to_string()))
 }
 
 pub fn to_lower_case(args: &[Value], _heap: &mut Heap) -> Value {
@@ -683,7 +683,7 @@ pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
         Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(JsStr::from(s.trim_start().to_string()))
+    Value::String(JsStr::from(s.trim_start_matches(super::regex_engine::is_space).to_string()))
 }
 
 pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
@@ -692,7 +692,7 @@ pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
         Some(v) => v.to_string().into(),
         None => String::new(),
     };
-    Value::String(JsStr::from(s.trim_end().to_string()))
+    Value::String(JsStr::from(s.trim_end_matches(super::regex_engine::is_space).to_string()))
 }
 
 #[cfg(test)]

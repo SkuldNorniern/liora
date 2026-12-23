@@ -27,7 +27,7 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn parse_int(args: &[Value], _heap: &mut Heap) -> Value {
     let input = args.first().map(to_prop_key).unwrap_or_default();
-    let input = input.trim_start();
+    let input = input.trim_start_matches(super::regex_engine::is_space);
 
     let (input, sign) = if let Some(stripped) = input.strip_prefix('-') {
         (stripped, -1.0)
@@ -99,7 +99,7 @@ pub fn global_is_finite(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn parse_float(args: &[Value], _heap: &mut Heap) -> Value {
     let input = args.first().map(to_prop_key).unwrap_or_default();
-    let input = input.trim_start();
+    let input = input.trim_start_matches(super::regex_engine::is_space);
 
     if input.starts_with("-Infinity") {
         return number_to_value(f64::NEG_INFINITY);
