@@ -163,9 +163,9 @@ pub(crate) fn resolve_get_prop(
             }
         }
         Value::Map(id) if key == "size" => Value::Int(heap.map_size(*id) as i32),
-        Value::Map(_) => or_prototype(primitive_map_method(key), "Map", key, heap),
+        Value::Map(_) => or_prototype(|| primitive_map_method(key), "Map", key, heap),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
-        Value::Set(_) => or_prototype(primitive_set_method(key), "Set", key, heap),
+        Value::Set(_) => or_prototype(|| primitive_set_method(key), "Set", key, heap),
         Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.encode_utf16().count() } as i32),
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
@@ -179,12 +179,12 @@ pub(crate) fn resolve_get_prop(
                         .unwrap_or(Value::Undefined)
                 }
             } else {
-                or_prototype(primitive_string_method(key), "String", key, heap)
+                or_prototype(|| primitive_string_method(key), "String", key, heap)
             }
         }
-        Value::Date(_) => or_prototype(primitive_date_method(key), "Date", key, heap),
-        Value::Number(_) | Value::Int(_) => or_prototype(primitive_number_method(key), "Number", key, heap),
-        Value::Bool(_) => or_prototype(primitive_bool_method(key), "Boolean", key, heap),
+        Value::Date(_) => or_prototype(|| primitive_date_method(key), "Date", key, heap),
+        Value::Number(_) | Value::Int(_) => or_prototype(|| primitive_number_method(key), "Number", key, heap),
+        Value::Bool(_) => or_prototype(|| primitive_bool_method(key), "Boolean", key, heap),
         Value::Function(i) => {
             let own = heap.get_function_prop(*i, key);
             // `name` and `length` are the function's own, even when Function.prototype has its own.
@@ -196,7 +196,7 @@ pub(crate) fn resolve_get_prop(
             } else if key == "name" {
                 Value::String(JsStr::from(String::new()))
             } else {
-                or_prototype(function_prototype_prop(key), "Function", key, heap)
+                or_prototype(|| function_prototype_prop(key), "Function", key, heap)
             }
         }
         Value::DynamicFunction(dyn_idx) => {
@@ -209,15 +209,20 @@ pub(crate) fn resolve_get_prop(
             } else if key == "name" {
                 Value::String(JsStr::from(String::new()))
             } else {
-                or_prototype(function_prototype_prop(key), "Function", key, heap)
+                or_prototype(|| function_prototype_prop(key), "Function", key, heap)
             }
         }
         // The object of a bound function inherits from its target's prototype.
         Value::BoundFunction(bound) => heap.get_prop(bound.object, key),
         Value::BoundBuiltin(_, _, _) => {
-            or_prototype(function_prototype_prop(key), "Function", key, heap)
+            or_prototype(|| function_prototype_prop(key), "Function", key, heap)
         }
-        Value::Builtin(id) => or_prototype(builtin_prop(*id, key, heap), "Function", key, heap),
+        // A builtin's own properties come before what it inherits.
+        Value::Builtin(id) if !matches!(key, "call" | "apply" | "bind" | "toString") => match builtin_prop(*id, key, heap) {
+            Value::Undefined => or_prototype(|| Value::Undefined, "Function", key, heap),
+            own => own,
+        },
+        Value::Builtin(id) => or_prototype(|| builtin_prop(*id, key, heap), "Function", key, heap),
         Value::Generator(gen_id) => {
             let found = generator_prop(*gen_id, key);
             if !matches!(found, Value::Undefined) {
@@ -226,17 +231,17 @@ pub(crate) fn resolve_get_prop(
             // Other keys come from the generator prototype chain (`Symbol.iterator`).
             match heap.generator_prototype() {
                 Some(proto_id) => heap.get_prop(proto_id, key),
-                None => or_prototype(Value::Undefined, "Object", key, heap),
+                None => or_prototype(|| Value::Undefined, "Object", key, heap),
             }
         }
-        Value::Promise(promise_id) => or_prototype(promise_prop(*promise_id, key), "Promise", key, heap),
+        Value::Promise(promise_id) => or_prototype(|| promise_prop(*promise_id, key), "Promise", key, heap),
         Value::BigInt(_) => {
             let found = match key {
                 "toString" | "toLocaleString" => Value::Builtin(b("BigInt", if key == "toString" { "toString" } else { "toLocaleString" })),
                 "valueOf" => Value::Builtin(b("BigInt", "valueOf")),
                 _ => Value::Undefined,
             };
-            or_prototype(found, "BigInt", key, heap)
+            or_prototype(|| found, "BigInt", key, heap)
         }
         Value::Symbol(id) => match key {
             "toString" => Value::Builtin(b("Symbol", "toString")),
@@ -245,26 +250,25 @@ pub(crate) fn resolve_get_prop(
                 .symbol_description(*id)
                 .map(|text| Value::String(JsStr::from(text.to_string())))
                 .unwrap_or(Value::Undefined),
-            _ => or_prototype(Value::Undefined, "Symbol", key, heap),
+            _ => or_prototype(|| Value::Undefined, "Symbol", key, heap),
         },
         _ => Value::Undefined,
     }
 }
 
-/// What a primitive inherits: its fast-path method, else the property on
-/// the constructor's prototype object (and on up to `Object.prototype`),
-/// so methods scripts add to `String.prototype` and friends are found.
-fn or_prototype(found: Value, constructor: &str, key: &str, heap: &Heap) -> Value {
-    if !matches!(found, Value::Undefined) {
-        return found;
+/// What a primitive or function inherits: the property on its constructor's
+/// prototype object (and on up to `Object.prototype`), so methods a script
+/// adds or replaces there are used. `builtin` answers what is not stored there.
+fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, heap: &Heap) -> Value {
+    if let Value::Object(ctor) = heap.intrinsic(constructor)
+        && let Value::Object(proto) = heap.get_prop(ctor, "prototype")
+    {
+        let found = heap.get_prop(proto, key);
+        if found != Value::Undefined {
+            return found;
+        }
     }
-    match heap.intrinsic(constructor) {
-        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
-            Value::Object(proto) => heap.get_prop(proto, key),
-            _ => Value::Undefined,
-        },
-        _ => Value::Undefined,
-    }
+    builtin()
 }
 
 fn generator_prop(gen_id: usize, key: &str) -> Value {

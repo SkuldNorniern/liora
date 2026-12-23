@@ -215,6 +215,20 @@ mod tests {
     use crate::runtime::builtins::{BuiltinContext, resolve};
 
     #[test]
+    fn replaced_prototype_methods_are_used() {
+        let source = r#"function main() {
+            var bind = Function.prototype.bind, seen = 0;
+            Function.prototype.bind = function () { seen++; return bind.apply(this, arguments); };
+            String.prototype.trim = function () { return 'mine'; };
+            Number.prototype.toFixed = function () { return 'fixed'; };
+            Promise.prototype.then = function () { return 'then'; };
+            (function () {}).bind(); Math.max.bind(null); [].slice.bind([]);
+            return [seen, ' x '.trim(), (1).toFixed(2), Promise.resolve(1).then(), Math.max.name, Math.max.length].join(' ');
+        }"#;
+        assert_eq!(crate::driver::Driver::run_to_string(source).unwrap(), "3 mine fixed then max 2");
+    }
+
+    #[test]
     fn bound_functions_are_objects_of_their_own() {
         let source = r#"function main() {
             function f(a, b) { return [this && this.q, a, b].join(); }
