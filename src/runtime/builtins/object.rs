@@ -845,6 +845,12 @@ mod tests {
     }
 
     #[test]
+    fn inherited_call_slot_does_not_make_an_object_callable() {
+        let result = crate::driver::Driver::run("function main() { let o = Object.create(Math.max); let r = 0; if (typeof o === 'object') r += 1; try { o(1); } catch (e) { r += 2; } return r; }").expect("run");
+        assert_eq!(result, 3, "an object only inheriting a builtin's call slot is not callable");
+    }
+
+    #[test]
     fn json_parse_converts_its_argument_to_a_string() {
         let result = crate::driver::Driver::run("function main() { return JSON.parse(null) === null && JSON.parse(12) === 12 ? 1 : 0; }").expect("run");
         assert_eq!(result, 1, "JSON.parse applies ToString to its argument");

@@ -347,6 +347,10 @@ impl Heap {
         }
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {
+            // Only an object itself is callable: `__call__` is never inherited.
+            if key == "__call__" && id != object_id {
+                break;
+            }
             if let Some(object) = self.objects.get(id) {
                 if let Some(value) = object.props.get(key) {
                     return value.clone();
