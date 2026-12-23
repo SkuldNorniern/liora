@@ -153,6 +153,11 @@ impl Realm {
         &mut self.heap
     }
 
+    /// Approximate bytes this realm's heap has allocated (see `Heap::allocated_bytes`).
+    pub fn allocated_bytes(&self) -> usize {
+        self.heap.allocated_bytes()
+    }
+
     pub fn get_global(&self, name: &str) -> Value {
         self.heap.get_global(name)
     }
@@ -608,6 +613,15 @@ mod tests {
             realm.run_script(&host, script).expect("script runs");
         }
         lines.take()
+    }
+
+    #[test]
+    fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        let before = realm.allocated_bytes();
+        realm.run_script(&host, "var big = []; for (var i = 0; i < 1000; i++) big.push({ i: i });").expect("script runs");
+        assert!(realm.allocated_bytes() > before + 1000 * 64, "{before} -> {}", realm.allocated_bytes());
     }
 
     #[test]
