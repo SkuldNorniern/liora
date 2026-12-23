@@ -6,7 +6,7 @@ use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
-use super::native_call::{self, Each};
+use super::native_call::{self, Each, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, name as builtin_name, to_number};
 use crate::runtime::heap::buffers::{DataViewRecord, ElementKind, TypedView, int_or_number};
 use crate::runtime::{Heap, Value};
@@ -844,34 +844,39 @@ fn element_equal(element: &Value, search: &Value, zero: bool) -> bool {
 fn search(args: &[Value], ctx: &mut BuiltinContext, method: &str, backwards: bool, includes: bool) -> Result<Value, BuiltinError> {
     let target = validate(args, ctx.heap, method)?;
     let len = target.length;
-    let not_found = if includes { Value::Bool(false) } else { Value::Int(-1) };
     if len == 0 {
-        return Ok(not_found);
+        return Ok(if includes { Value::Bool(false) } else { Value::Int(-1) });
     }
     let needle = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let found = if backwards {
-        let n = match args.get(2) {
-            None => len as f64 - 1.0,
-            Some(v) => to_integer(v),
-        };
-        if n == f64::NEG_INFINITY {
-            return Ok(not_found);
-        }
-        let k = if n >= 0.0 { n.min(len as f64 - 1.0) } else { len as f64 + n };
-        if k < 0.0 {
+    let view = target.view;
+    // `fromIndex` converts through script when it is an object; the element
+    // reads after that see a detached buffer as `undefined`, as the spec says.
+    let from_arg = if args.len() > 2 { Some(args[2].clone()) } else { None };
+    let finish = move |n: f64, heap: &mut Heap| -> Value {
+        let found = if backwards {
+            let k = if n >= 0.0 { n.min(len as f64 - 1.0) } else { len as f64 + n };
+            if k < 0.0 {
+                None
+            } else {
+                (0..=k as usize).rev().find(|i| element_equal(&heap.typed_get(view, *i), &needle, false))
+            }
+        } else if n == f64::INFINITY {
             None
         } else {
-            (0..=k as usize).rev().find(|i| element_equal(&ctx.heap.typed_get(target.view, *i), &needle, false))
-        }
-    } else {
-        let n = to_integer(args.get(2).unwrap_or(&Value::Undefined));
-        if n == f64::INFINITY {
-            return Ok(not_found);
-        }
-        let k = if n >= 0.0 { n.min(len as f64) as usize } else { (len as f64 + n).max(0.0) as usize };
-        (k..len).find(|i| element_equal(&ctx.heap.typed_get(target.view, *i), &needle, includes))
+            let k = if n >= 0.0 { n.min(len as f64) as usize } else { (len as f64 + n).max(0.0) as usize };
+            (k..len).find(|i| element_equal(&heap.typed_get(view, *i), &needle, includes))
+        };
+        if includes { Value::Bool(found.is_some()) } else { found.map(int_or_number).unwrap_or(Value::Int(-1)) }
     };
-    Ok(if includes { Value::Bool(found.is_some()) } else { found.map(int_or_number).unwrap_or(Value::Int(-1)) })
+    let default_index = if backwards { len as f64 - 1.0 } else { 0.0 };
+    let step = match from_arg {
+        None => NativeStep::Done(finish(default_index, ctx.heap)),
+        Some(value) => native_call::to_primitive(value, native_call::Hint::Number, ctx.heap, Box::new(move |primitive, heap| {
+            let n = to_integer(&primitive);
+            NativeStep::Done(finish(n, heap))
+        })),
+    };
+    native_call::run(step, ctx.heap)
 }
 
 pub fn index_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
