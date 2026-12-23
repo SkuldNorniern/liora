@@ -457,6 +457,12 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
         Value::Function(index) | Value::DynamicFunction(index) => {
             let holder = ctx.heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), index);
             let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            // `length` and `name` are virtual until redefined: store them with
+            // their default attributes (configurable, read-only) first.
+            if (key == "length" || key == "name") && !ctx.heap.object_has_own_property(holder, &key) {
+                let value = crate::vm::props::resolve_get_prop(&target, &key, None, ctx.heap);
+                ctx.heap.define_own_data(holder, &key, value, attr::CONFIGURABLE);
+            }
             define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
             Ok(target)
         }

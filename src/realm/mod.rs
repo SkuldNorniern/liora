@@ -642,6 +642,15 @@ mod tests {
     }
 
     #[test]
+    fn function_length_can_be_redefined_more_than_once() {
+        let lines = run(&["function foo() {}
+             Object.defineProperty(foo, 'length', { value: undefined });
+             Object.defineProperty(foo, 'length', { value: null });
+             print(String(foo.length) + ' ' + foo.bind(null, 1).length);"]);
+        assert_eq!(lines, vec!["null 0"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();
