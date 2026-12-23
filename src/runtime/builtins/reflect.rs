@@ -148,6 +148,21 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
+    if let Value::Object(list_id) = args_array {
+        let (callee, this_value) = (target.clone(), this_arg.clone());
+        let step = super::array_generic::read_array_like(
+            list_id,
+            ctx.heap,
+            Box::new(move |values, heap| {
+                let list = match values {
+                    Value::Array(id) => heap.array_elements(id).map(<[Value]>::to_vec).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                super::native_call::NativeStep::Call { callee, this_arg: this_value, args: list, then: Box::new(|result, _| super::native_call::NativeStep::Done(result)) }
+            }),
+        );
+        return super::native_call::run(step, ctx.heap);
+    }
     let apply_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(

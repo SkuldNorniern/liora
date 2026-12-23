@@ -1369,7 +1369,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "raw",
-        entry: BuiltinEntry::Normal(string::raw),
+        entry: BuiltinEntry::Throwing(string::raw_throwing),
     },
     BuiltinDef {
         category: "String",

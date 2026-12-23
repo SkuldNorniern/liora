@@ -933,27 +933,6 @@ pub fn from_code_point(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     Ok(Value::String(text))
 }
 
-/// `String.raw(template, ...substitutions)`.
-pub fn raw(args: &[Value], heap: &mut Heap) -> Value {
-    let Some(Value::Object(template)) = args.first() else { return Value::String(String::new()) };
-    let raw = heap.get_prop(*template, "raw");
-    let parts: Vec<String> = match raw {
-        Value::Array(id) => (0..heap.array_len(id)).map(|i| heap.get_array_prop(id, &i.to_string()).to_string()).collect(),
-        Value::Object(id) => {
-            let len = super::to_number(&heap.get_prop(id, "length")).max(0.0) as usize;
-            (0..len).map(|i| heap.get_prop(id, &i.to_string()).to_string()).collect()
-        }
-        _ => Vec::new(),
-    };
-    let mut text = String::new();
-    for (i, part) in parts.iter().enumerate() {
-        text.push_str(part);
-        if i + 1 < parts.len() && let Some(sub) = args.get(i + 1) {
-            text.push_str(&sub.to_string());
-        }
-    }
-    Value::String(text)
-}
 
 /// `String.prototype[Symbol.iterator]()`: an iterator over the code points of `this`.
 pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -968,4 +947,41 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
         Some(other) => Value::String(other.to_string()),
     };
     super::iterator::get_iterator(&[text], ctx)
+}
+
+/// `String.raw`, reading `template.raw` and its elements through the property protocol.
+pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(Value::Object(template)) = args.first() else { return Ok(Value::String(String::new())) };
+    let template = *template;
+    let substitutions: Vec<Value> = args.iter().skip(1).cloned().collect();
+    let step = super::array_generic::read_value(
+        template,
+        "raw",
+        ctx.heap,
+        Box::new(move |raw, heap| match raw {
+            Value::Object(id) => super::array_generic::read_array_like(
+                id,
+                heap,
+                Box::new(move |values, heap| super::native_call::NativeStep::Done(compose_raw(&values, &substitutions, heap))),
+            ),
+            Value::Array(_) => super::native_call::NativeStep::Done(compose_raw(&raw, &substitutions, heap)),
+            _ => super::native_call::NativeStep::Done(Value::String(String::new())),
+        }),
+    );
+    super::native_call::run(step, ctx.heap)
+}
+
+fn compose_raw(raw: &Value, substitutions: &[Value], heap: &Heap) -> Value {
+    let parts: Vec<String> = match raw {
+        Value::Array(id) => heap.array_elements(*id).map(|e| e.iter().map(|v| v.to_string()).collect()).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let mut text = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        text.push_str(part);
+        if i + 1 < parts.len() && let Some(sub) = substitutions.get(i) {
+            text.push_str(&sub.to_string());
+        }
+    }
+    Value::String(text)
 }

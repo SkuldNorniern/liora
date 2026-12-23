@@ -845,6 +845,15 @@ mod tests {
     }
 
     #[test]
+    fn array_likes_read_length_and_elements_through_getters() {
+        let result = crate::driver::Driver::run(
+            "function main() { let p = { get length() { return 2; } }; let b = Object.create(p); b[0] = 'c'; b[1] = 'd'; let r = 0; if (Array.from(b).join(',') === 'c,d') r += 1; if (Array.prototype.join.call(b, '-') === 'c-d') r += 2; if (Array.prototype.map.call(b, function (x) { return x + '!'; }).join(',') === 'c!,d!') r += 4; if (String.raw({ raw: b }) === 'cd') r += 8; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 15, "array-likes with an inherited getter length read through the property protocol");
+    }
+
+    #[test]
     fn array_from_closes_the_iterator_when_the_mapper_throws() {
         let result = crate::driver::Driver::run(
             "function main() { let closed = 0; let it = { next() { return { done: false, value: 1 }; }, return() { closed = 1; return {}; }, [Symbol.iterator]() { return this; } }; try { Array.from(it, function () { throw 2; }); } catch (e) {} return closed; }",

@@ -102,6 +102,22 @@ pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
     }
     let this_arg = args.get(1).cloned().unwrap_or(Value::Undefined);
     let args_array = args.get(2).cloned().unwrap_or(Value::Undefined);
+    if let Value::Object(list_id) = args_array {
+        // An array-like argument list: its elements are read through the property protocol.
+        let (callee, this_value) = (target.clone(), this_arg);
+        let step = super::array_generic::read_array_like(
+            list_id,
+            ctx.heap,
+            Box::new(move |values, heap| {
+                let list = match values {
+                    Value::Array(id) => heap.array_elements(id).map(<[Value]>::to_vec).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                super::native_call::NativeStep::Call { callee, this_arg: this_value, args: list, then: Box::new(|result, _| super::native_call::NativeStep::Done(result)) }
+            }),
+        );
+        return super::native_call::run(step, ctx.heap);
+    }
     let apply_args = if matches!(args_array, Value::Null | Value::Undefined) {
         vec![]
     } else {

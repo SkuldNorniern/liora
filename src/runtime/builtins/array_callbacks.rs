@@ -507,8 +507,10 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
             then_map,
         )
     } else {
-        let items = super::array::array_from(&[source], ctx.heap);
-        native_call::NativeStep::Done(items)
+        match source {
+            Value::Object(id) => super::array_generic::read_array_like(id, ctx.heap, Box::new(|values, _| native_call::NativeStep::Done(values))),
+            other => native_call::NativeStep::Done(super::array::array_from(&[other], ctx.heap)),
+        }
     };
     if matches!(map_fn, Value::Undefined) {
         return native_call::run(step, ctx.heap);

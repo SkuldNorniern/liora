@@ -4,6 +4,7 @@
 //! runs on it, and methods that mutate write the elements and `length`
 //! back.
 
+use super::native_call::{self, NativeStep, NativeThen};
 use super::{BUILTINS, Builtin, BuiltinContext, BuiltinError, error, to_number};
 use crate::runtime::{Heap, Value};
 use std::sync::OnceLock;
@@ -30,7 +31,9 @@ fn kind_of(index: usize) -> Option<Kind> {
                     match def.name {
                         "push" | "pop" | "shift" | "unshift" | "reverse" | "splice" | "fill" | "copyWithin" => Some(Kind::Mutates),
                         "slice" | "concat" | "indexOf" | "lastIndexOf" | "includes" | "join" | "toString" | "at" | "flat"
-                        | "toReversed" | "toSpliced" | "with" | "keys" | "values" | "entries" | "toLocaleString" => Some(Kind::Reads),
+                        | "toReversed" | "toSpliced" | "with" | "keys" | "values" | "entries" | "toLocaleString" | "map" | "forEach"
+                        | "filter" | "reduce" | "reduceRight" | "some" | "every" | "find" | "findIndex" | "findLast" | "findLastIndex"
+                        | "flatMap" | "toSorted" => Some(Kind::Reads),
                         _ => None,
                     }
                 })
@@ -39,6 +42,57 @@ fn kind_of(index: usize) -> Option<Kind> {
         .get(index)
         .copied()
         .flatten()
+}
+
+/// Reads `object.length` and its elements through the property protocol: an accessor
+/// (a getter found along the prototype chain) is called, other properties are read
+/// directly. `then` receives the elements in order.
+pub(crate) fn read_array_like(object: usize, heap: &mut Heap, then: NativeThen) -> NativeStep {
+    read_value(
+        object,
+        "length",
+        heap,
+        Box::new(move |length_value, heap| {
+            let n = to_number(&length_value);
+            let length = if n.is_finite() && n > 0.0 { n.trunc() as usize } else { 0 };
+            if length > MAX_LENGTH {
+                return NativeStep::Throw(error::range_error(&[Value::String("array-like object is too long".to_string())], heap));
+            }
+            read_elements(object, length, 0, Vec::with_capacity(length), then, heap)
+        }),
+    )
+}
+
+pub(crate) fn read_value(object: usize, key: &str, heap: &mut Heap, then: NativeThen) -> NativeStep {
+    match heap.accessor_getter(object, key).filter(|g| !matches!(g, Value::Undefined)) {
+        Some(getter) => NativeStep::Call { callee: getter, this_arg: Value::Object(object), args: Vec::new(), then },
+        None => {
+            let value = heap.get_prop(object, key);
+            then(value, heap)
+        }
+    }
+}
+
+fn read_elements(object: usize, length: usize, mut index: usize, mut values: Vec<Value>, then: NativeThen, heap: &mut Heap) -> NativeStep {
+    while index < length {
+        let key = index.to_string();
+        if let Some(getter) = heap.accessor_getter(object, &key).filter(|g| !matches!(g, Value::Undefined)) {
+            return NativeStep::Call {
+                callee: getter,
+                this_arg: Value::Object(object),
+                args: Vec::new(),
+                then: Box::new(move |value, heap| {
+                    values.push(value);
+                    read_elements(object, length, index + 1, values, then, heap)
+                }),
+            };
+        }
+        values.push(heap.get_prop(object, &key));
+        index += 1;
+    }
+    let temp = heap.alloc_array();
+    heap.array_splice(temp, values);
+    then(Value::Array(temp), heap)
 }
 
 /// Runs builtin `index` on an array-like receiver, when it is one of the
@@ -66,6 +120,29 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
 
 fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let heap: &mut Heap = ctx.heap;
+    if kind == Kind::Reads {
+        // Read the elements through the property protocol (getters included), then
+        // run the same method on a temporary array: the continuation is a call to it.
+        let method = index as u16;
+        let rest = args[1..].to_vec();
+        let step = read_array_like(
+            object,
+            heap,
+            Box::new(move |values, heap| {
+                let temp = match values {
+                    Value::Array(id) => id,
+                    _ => heap.alloc_array(),
+                };
+                NativeStep::Call {
+                    callee: Value::Builtin(method),
+                    this_arg: Value::Array(temp),
+                    args: rest,
+                    then: Box::new(|result, _| NativeStep::Done(result)),
+                }
+            }),
+        );
+        return native_call::run(step, heap);
+    }
     let length = to_number(&heap.get_prop(object, "length"));
     let length = if length.is_finite() && length > 0.0 { length.trunc() as usize } else { 0 };
     if length > MAX_LENGTH {
@@ -78,16 +155,14 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     call_args[0] = Value::Array(temp);
     let result = BUILTINS[index].entry.call(&call_args, ctx)?;
     let heap: &mut Heap = ctx.heap;
-    if kind == Kind::Mutates {
-        let after = heap.array_elements(temp).map(<[Value]>::to_vec).unwrap_or_default();
-        for (i, value) in after.iter().enumerate() {
-            heap.set_prop(object, &i.to_string(), value.clone());
-        }
-        for i in after.len()..length {
-            heap.delete_prop(object, &i.to_string());
-        }
-        heap.set_prop(object, "length", i32::try_from(after.len()).map(Value::Int).unwrap_or(Value::Number(after.len() as f64)));
+    let after = heap.array_elements(temp).map(<[Value]>::to_vec).unwrap_or_default();
+    for (i, value) in after.iter().enumerate() {
+        heap.set_prop(object, &i.to_string(), value.clone());
     }
+    for i in after.len()..length {
+        heap.delete_prop(object, &i.to_string());
+    }
+    heap.set_prop(object, "length", i32::try_from(after.len()).map(Value::Int).unwrap_or(Value::Number(after.len() as f64)));
     // Methods that return their receiver return the array-like itself.
     Ok(if result == Value::Array(temp) { Value::Object(object) } else { result })
 }
