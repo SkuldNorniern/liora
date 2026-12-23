@@ -213,7 +213,7 @@ fn binary_op_precedence(op: BinaryOp) -> u8 {
 
 pub struct Parser {
     source: std::rc::Rc<str>,
-    tokens: Vec<Token>,
+    tokens: super::token_list::TokenList,
     pos: usize,
     next_id: u32,
     recursion_depth: u32,
@@ -235,10 +235,11 @@ pub struct Parser {
 impl Parser {
     pub fn new(source: &str) -> Self {
         let mut lexer = Lexer::new(source.to_string());
-        let mut tokens: Vec<Token> = lexer.tokenize();
-        // `of` is an identifier except at the separator in a for-of head.
-        for token in &mut tokens {
+        let mut tokens = super::token_list::TokenList::default();
+        while let Some(mut token) = lexer.next_in_stream() {
+            // `of` is an identifier except at the separator in a for-of head.
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
+            tokens.push(token);
         }
         Self {
             source: std::rc::Rc::from(source),
@@ -477,8 +478,8 @@ impl Parser {
             return false;
         }
         let target = std::mem::discriminant(&token_type);
-        self.tokens[start_index..end_index_exclusive]
-            .iter()
+        self.tokens
+            .range(start_index, end_index_exclusive)
             .any(|token| std::mem::discriminant(&token.token_type) == target)
     }
 
@@ -1212,9 +1213,9 @@ impl Parser {
         }
         let outer_generator = self.generator_depth > 0;
         let outer_async = self.async_depth > 0;
-        let tokens = &self.tokens[start.min(self.tokens.len())..end.min(self.tokens.len())];
-        for (index, token) in tokens.iter().enumerate() {
-            if index > 0 && tokens[index - 1].token_type == TokenType::Dot {
+        let mut after_dot = false;
+        for token in self.tokens.range(start, end) {
+            if std::mem::replace(&mut after_dot, token.token_type == TokenType::Dot) {
                 continue;
             }
             let word = token.lexeme.as_str();
@@ -3928,7 +3929,7 @@ impl Parser {
             }
             fresh.push(token);
         };
-        self.tokens.splice(self.pos..=synced, fresh);
+        self.tokens.replace(self.pos, synced, fresh);
         self.paren_matches = None;
     }
 

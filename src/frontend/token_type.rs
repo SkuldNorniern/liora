@@ -196,7 +196,7 @@ pub enum TokenType {
     OptionalChaining,
     NullishCoalescing,
     Eof,
-    Error(String),
+    Error(Box<String>),
 }
 
 impl TokenType {

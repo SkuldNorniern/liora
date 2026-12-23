@@ -208,7 +208,7 @@ impl Lexer<'_> {
             let bad = self.current_char.unwrap_or('\\');
             self.advance();
             return Token::new(
-                TokenType::Error(format!("Unexpected character: {}", bad)),
+                TokenType::Error(Box::new(format!("Unexpected character: {}", bad))),
                 bad.to_string(),
                 Span::from_text(start_pos, &bad.to_string()),
             );
@@ -339,7 +339,7 @@ impl Lexer<'_> {
                         {
                             let span = Span::from_text(start_pos, &raw_for_span);
                             return Token::new(
-                                TokenType::Error("invalid numeric separator".to_string()),
+                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                                 raw_for_span.clone(),
                                 span,
                             );
@@ -357,7 +357,7 @@ impl Lexer<'_> {
                         {
                             let span = Span::from_text(start_pos, &raw_for_span);
                             return Token::new(
-                                TokenType::Error("invalid numeric separator".to_string()),
+                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                                 raw_for_span.clone(),
                                 span,
                             );
@@ -375,7 +375,7 @@ impl Lexer<'_> {
                         {
                             let span = Span::from_text(start_pos, &raw_for_span);
                             return Token::new(
-                                TokenType::Error("invalid numeric separator".to_string()),
+                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                                 raw_for_span.clone(),
                                 span,
                             );
@@ -390,7 +390,7 @@ impl Lexer<'_> {
                         {
                             let span = Span::from_text(start_pos, &raw_for_span);
                             return Token::new(
-                                TokenType::Error("invalid numeric separator".to_string()),
+                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                                 raw_for_span.clone(),
                                 span,
                             );
@@ -404,7 +404,7 @@ impl Lexer<'_> {
         {
             let span = Span::from_text(start_pos, &raw_for_span);
             return Token::new(
-                TokenType::Error("invalid numeric separator".to_string()),
+                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                 raw_for_span.clone(),
                 span,
             );
@@ -429,7 +429,7 @@ impl Lexer<'_> {
             {
                 let span = Span::from_text(start_pos, &raw_for_span);
                 return Token::new(
-                    TokenType::Error("invalid numeric separator".to_string()),
+                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
                     raw_for_span.clone(),
                     span,
                 );
@@ -457,7 +457,7 @@ impl Lexer<'_> {
             {
                 let span = Span::from_text(start_pos, &raw_for_span);
                 return Token::new(
-                    TokenType::Error("invalid numeric separator".to_string()),
+                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
                     raw_for_span.clone(),
                     span,
                 );
@@ -482,7 +482,7 @@ impl Lexer<'_> {
         {
             let span = Span::from_text(start_pos, &raw_for_span);
             return Token::new(
-                TokenType::Error("invalid numeric separator".to_string()),
+                TokenType::Error(Box::new("invalid numeric separator".to_string())),
                 raw_for_span.clone(),
                 span,
             );
@@ -508,7 +508,7 @@ impl Lexer<'_> {
             {
                 let span = Span::from_text(start_pos, &raw_for_span);
                 return Token::new(
-                    TokenType::Error("invalid numeric separator".to_string()),
+                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
                     raw_for_span.clone(),
                     span,
                 );
@@ -907,7 +907,7 @@ impl Lexer<'_> {
                     self.advance();
                     let span = Span::from_text(start_pos, &ch.to_string());
                     Token::new(
-                        TokenType::Error(format!("Unexpected character: {}", ch)),
+                        TokenType::Error(Box::new(format!("Unexpected character: {}", ch))),
                         ch.to_string(),
                         span,
                     )
@@ -926,18 +926,21 @@ impl Lexer<'_> {
     }
 
     pub fn tokenize(&mut self) -> Vec<Token> {
-        // About one token per three to four source bytes: sizing the vector up
-        // front avoids copying a multi-megabyte token list on every regrowth.
-        let mut tokens = Vec::with_capacity(self.source.len() / 4 + 16);
-        loop {
-            let token = self.next_token();
-            if token.token_type == TokenType::Eof {
-                break;
-            }
-            self.prev_token_type = Some(token.token_type.clone());
+        let mut tokens = Vec::new();
+        while let Some(token) = self.next_in_stream() {
             tokens.push(token);
         }
         tokens
+    }
+
+    /// The next token of a whole-source scan, `None` at the end.
+    pub(crate) fn next_in_stream(&mut self) -> Option<Token> {
+        let token = self.next_token();
+        if token.token_type == TokenType::Eof {
+            return None;
+        }
+        self.prev_token_type = Some(token.token_type.clone());
+        Some(token)
     }
 }
 

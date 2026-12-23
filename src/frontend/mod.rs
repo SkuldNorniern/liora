@@ -3,6 +3,7 @@ pub mod early_errors;
 mod html_comments;
 pub mod lexer;
 pub mod parser;
+mod token_list;
 pub mod token_type;
 pub mod trie;
 
