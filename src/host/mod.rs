@@ -103,6 +103,9 @@ pub(crate) fn call_converting(binding: u32, this: Value, args: Vec<Value>, heap:
     };
     let value = args[index].clone();
     to_primitive(value, Hint::String, heap, Box::new(move |text, heap| {
+        if matches!(text, Value::Symbol(_)) {
+            return NativeStep::Throw(error);
+        }
         let mut args = args;
         args[index] = Value::String(text.to_string().into());
         call_converting(binding, this, args, heap)
