@@ -3056,6 +3056,20 @@ impl Parser {
         Ok(expr)
     }
 
+    /// Early error: only identifiers and member expressions can be assigned to
+    /// (destructuring literals too, for plain `=`).
+    fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
+        match target {
+            Expression::Identifier(_) | Expression::Member(_) => Ok(()),
+            Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) if allow_pattern => Ok(()),
+            _ => Err(ParseError {
+                code: ErrorCode::EarlyInvalidAssignmentTarget,
+                message: "invalid assignment target".to_string(),
+                span: Some(target.span()),
+            }),
+        }
+    }
+
     fn parse_assignment_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
         let mut expr = self.parse_expression_prec(2)?;
         if self.optional(TokenType::In) {
@@ -3159,6 +3173,7 @@ impl Parser {
                 Some(TokenType::Assign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, true)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
                     if let Expression::Identifier(target) = &left {
@@ -3175,6 +3190,7 @@ impl Parser {
                 Some(TokenType::PlusAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3195,6 +3211,7 @@ impl Parser {
                 Some(TokenType::ExponentAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3215,6 +3232,7 @@ impl Parser {
                 Some(TokenType::MinusAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3235,6 +3253,7 @@ impl Parser {
                 Some(TokenType::MultiplyAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3255,6 +3274,7 @@ impl Parser {
                 Some(TokenType::DivideAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3275,6 +3295,7 @@ impl Parser {
                 Some(TokenType::ModuloAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3295,6 +3316,7 @@ impl Parser {
                 Some(TokenType::LeftShiftAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3315,6 +3337,7 @@ impl Parser {
                 Some(TokenType::RightShiftAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3335,6 +3358,7 @@ impl Parser {
                 Some(TokenType::BitwiseAndAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3355,6 +3379,7 @@ impl Parser {
                 Some(TokenType::BitwiseXorAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3375,6 +3400,7 @@ impl Parser {
                 Some(TokenType::BitwiseOrAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3395,6 +3421,7 @@ impl Parser {
                 Some(TokenType::UnsignedRightShiftAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3415,6 +3442,7 @@ impl Parser {
                 Some(TokenType::LogicalOrAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
                     if let Expression::Identifier(target) = &left {
@@ -3432,6 +3460,7 @@ impl Parser {
                 Some(TokenType::LogicalAndAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
                     if let Expression::Identifier(target) = &left {
@@ -3449,6 +3478,7 @@ impl Parser {
                 Some(TokenType::NullishAssign) => {
                     self.end_recursion();
                     let left_span = left.span();
+                    self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
                     if let Expression::Identifier(target) = &left {
@@ -4527,6 +4557,15 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_assignment_targets_are_early_errors() {
+        for source in ["f() = 1;", "this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;"] {
+            let err = Parser::new(source).parse().err().expect(source);
+            assert_eq!(err.code, ErrorCode::EarlyInvalidAssignmentTarget, "{source}");
+        }
+        parse_ok("a.b = 1; [a, b] = c; ({a} = c); a ||= 1;");
+    }
     #[test]
     fn arrow_parameters_use_the_formal_binding_grammar() {
         for source in [

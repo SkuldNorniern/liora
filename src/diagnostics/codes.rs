@@ -46,6 +46,8 @@ pub enum ErrorCode {
     EarlyContinueOutsideIteration,
     /// Strict reserved word used as binding/param
     EarlyStrictReserved,
+    /// Assignment to something other than an identifier, member or pattern
+    EarlyInvalidAssignmentTarget,
 
     // Bytecode / driver (LIORA-BC-xxx)
     /// No function to compile
@@ -116,7 +118,8 @@ impl ErrorCode {
             | Self::EarlyBreakOutsideIteration
             | Self::EarlyContinueUnknownLabel
             | Self::EarlyContinueOutsideIteration
-            | Self::EarlyStrictReserved => ErrorCategory::Early,
+            | Self::EarlyStrictReserved
+            | Self::EarlyInvalidAssignmentTarget => ErrorCategory::Early,
             Self::BcNoFunction => ErrorCategory::Bytecode,
             Self::RunNoMain
             | Self::RunUncaughtException
@@ -154,6 +157,7 @@ impl ErrorCode {
             Self::EarlyContinueUnknownLabel => "LIORA-EARLY-006",
             Self::EarlyContinueOutsideIteration => "LIORA-EARLY-007",
             Self::EarlyStrictReserved => "LIORA-EARLY-008",
+            Self::EarlyInvalidAssignmentTarget => "LIORA-EARLY-009",
 
             Self::BcNoFunction => "LIORA-BC-001",
 
