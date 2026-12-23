@@ -480,6 +480,12 @@ impl Lexer<'_> {
             return Token::new(TokenType::BigInt, lexeme, span);
         }
 
+        // `0x1f.toString()`: only a decimal number has a fraction or an exponent.
+        if matches!(lexeme.as_bytes().get(1), Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O')) {
+            let span = Span::from_text(start_pos, &raw_for_span);
+            return Token::new(TokenType::Number, lexeme, span);
+        }
+
         if self.current_char == Some('.') {
             lexeme.push('.');
             raw_for_span.push('.');
@@ -1053,6 +1059,7 @@ mod tests {
 
     #[test]
     fn lexer_numbers() {
+        assert_eq!(Lexer::new("0x1f.toString()".to_string()).tokenize().len(), Lexer::new("a.toString()".to_string()).tokenize().len());
         let source = "42 3.14 0x10 0b1010 0o755".to_string();
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize();

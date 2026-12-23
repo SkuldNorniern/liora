@@ -228,8 +228,8 @@ impl Realm {
         url: Option<&str>,
         failure: Option<String>,
     ) -> Result<(), DriverError> {
-        let url = url.map_or("undefined".to_string(), js_string_literal);
-        let failure = failure.map_or("undefined".to_string(), |text| js_string_literal(&text));
+        let url = url.map_or("undefined".to_string(), module::js_string);
+        let failure = failure.map_or("undefined".to_string(), |text| module::js_string(&crate::diagnostics::without_colors(&text)));
         self.run_script(host, &format!("__liora_settle({id}, {url}, {failure});"))
     }
 
@@ -302,50 +302,19 @@ impl Realm {
         self.heap.last_throw_stack.clone()
     }
 
-    /// can fetch them before [`Realm::run_modules`].
+    /// The specifiers the module `source` imports statically, so the embedder can fetch them
+    /// before [`Realm::run_modules`]. What `import()` names is asked for when it runs.
     pub fn module_requests(source: &str) -> Result<Vec<String>, DriverError> {
         let mut parser = crate::frontend::Parser::new(source);
         let parsed = parser
             .parse_module()
             .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
-        let mut requests = module::requests(&parsed);
-        for specifier in parser.dynamic_import_specifiers() {
-            if !requests.contains(specifier) {
-                requests.push(specifier.clone());
-            }
-        }
-        Ok(requests)
+        Ok(module::requests(&parsed))
     }
 
-    /// Maps the `import()` specifiers of classic scripts to the URLs of modules
-    /// already linked in this realm (see [`Realm::run_modules`]).
-    pub fn map_script_imports<H: HostHooks + 'static>(
-        &mut self,
-        host: &H,
-        pairs: &[(String, String)],
-    ) -> Result<(), DriverError> {
-        let mut script = String::new();
-        for (specifier, url) in pairs {
-            script.push_str(&format!(
-                "__liora_import_map[{}] = {};\n",
-                js_string_literal(specifier),
-                js_string_literal(url)
-            ));
-        }
-        if script.is_empty() {
-            return Ok(());
-        }
-        self.run_script(host, &script)
-    }
-
-    /// The literal specifiers of `import()` calls in a classic script, so the
-    /// embedder can load them before running it.
-    pub fn script_import_requests(source: &str) -> Result<Vec<String>, DriverError> {
-        let mut parser = crate::frontend::Parser::new(source);
-        parser
-            .parse()
-            .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
-        Ok(parser.dynamic_import_specifiers().to_vec())
+    /// The URLs of the modules linked in this realm.
+    pub fn linked_modules(&self) -> &std::collections::HashSet<String> {
+        &self.modules
     }
 
     /// Whether the module at `url` has been linked in this realm already.
@@ -365,15 +334,21 @@ impl Realm {
         self.ensure_helpers(host)?;
         self.install_intl(host)?;
         let by_url: std::collections::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
-        // Post-order over modules this realm has not linked yet.
-        let mut order: Vec<&ModuleSource> = Vec::new();
+        // Post-order over modules this realm has not linked yet. Each is parsed once.
+        struct Parsed<'a> {
+            module: &'a ModuleSource,
+            text: std::rc::Rc<str>,
+            program: crate::frontend::Module,
+            requests: Vec<String>,
+        }
+        let mut order: Vec<Parsed> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         fn visit<'a>(
             url: &str,
             by_url: &std::collections::HashMap<&str, &'a ModuleSource>,
             linked: &std::collections::HashSet<String>,
             seen: &mut std::collections::HashSet<String>,
-            order: &mut Vec<&'a ModuleSource>,
+            order: &mut Vec<Parsed<'a>>,
         ) -> Result<(), DriverError> {
             if linked.contains(url) || !seen.insert(url.to_string()) {
                 return Ok(());
@@ -381,20 +356,18 @@ impl Realm {
             let Some(module) = by_url.get(url) else {
                 return Err(module_error(format!("module '{url}' was not loaded")));
             };
-            let statics = module::requests(
-                &crate::frontend::Parser::new(&module.source)
-                    .parse_module()
-                    .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?,
-            );
-            for specifier in Realm::module_requests(&module.source)? {
-                match module.resolved.get(&specifier) {
+            let mut parser = crate::frontend::Parser::new(&module.source);
+            let program = parser
+                .parse_module()
+                .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
+            let requests = module::requests(&program);
+            for specifier in &requests {
+                match module.resolved.get(specifier) {
                     Some(resolved) => visit(resolved, by_url, linked, seen, order)?,
-                    // An `import()` the host did not load rejects when it runs.
-                    None if !statics.contains(&specifier) => {}
                     None => return Err(module_error(format!("cannot resolve '{specifier}' from '{url}'"))),
                 }
             }
-            order.push(module);
+            order.push(Parsed { module, text: parser.source_text(), program, requests });
             Ok(())
         }
         visit(entry, &by_url, &self.modules, &mut seen, &mut order)?;
@@ -404,24 +377,18 @@ impl Realm {
 
         let mut functions = Vec::new();
         let mut plan = Vec::new();
-        for module in &order {
-            let mut parser = crate::frontend::Parser::new(&module.source);
-            let parsed = parser
-                .parse_module()
-                .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
+        for Parsed { module, text, program, requests } in order {
             // The module's functions carry this text: frames in it name the URL.
-            let text = parser.source_text();
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
             self.script_names.push((text, module.url.clone()));
-            check_module_early_errors(&parsed, &module.source)?;
-            let requests = module::requests(&parsed);
-            let (function, is_async) = module::wrap(parsed).map_err(module_error)?;
+            check_module_early_errors(&program, &module.source)?;
+            let (function, is_async) = module::wrap(program).map_err(module_error)?;
             functions.push(Some(function));
-            plan.push((*module, requests, is_async));
+            plan.push((module, requests, is_async));
         }
         let script = module::graph_script(&plan);
-        for module in &order {
+        for (module, _, _) in &plan {
             self.modules.insert(module.url.clone());
         }
         self.run_script_spliced_at(host, &script, 0, |body| {
@@ -1605,9 +1572,9 @@ mod tests {
         let host = Capture(lines.clone());
         let mut realm = Realm::new();
         realm.run_native_script(&host, "console.log(typeof __liora_dynamic_import);").expect("native runs");
-        realm.run_script(&host, "console.log(typeof __liora_dynamic_import, typeof __liora_import_map);").expect("runs");
-        realm.run_script_named(&host, "page.js", "console.log(typeof __liora_dynamic_import, typeof __liora_import_map); import('/x.js').catch(function (e) { console.log('rej', e.name); });").expect("runs");
-        assert_eq!(lines.take(), ["function", "function object", "function object", "rej TypeError"]);
+        realm.run_script(&host, "console.log(typeof __liora_dynamic_import);").expect("runs");
+        realm.run_script_named(&host, "page.js", "console.log(typeof __liora_dynamic_import); import('/x.js').catch(function (e) { console.log('rej', e.name); });").expect("runs");
+        assert_eq!(lines.take(), ["function", "function", "function", "rej TypeError"]);
     }
 
     #[test]
@@ -1893,10 +1860,7 @@ mod tests {
             )
             .expect("dep runs");
         realm
-            .map_script_imports(&host, &[("./dep.js".to_string(), "https://example.test/dep.js".to_string())])
-            .expect("mapped");
-        realm
-            .run_script(&host, "import('./dep.js').then(function (ns) { console.log('classic', ns.value); });")
+            .run_script(&host, "import('https://example.test/dep.js').then(function (ns) { console.log('classic', ns.value); });")
             .expect("runs");
         assert_eq!(lines.take(), ["classic 7"]);
     }
@@ -1933,7 +1897,8 @@ mod tests {
             &[
                 (
                     "https://example.test/dir/main.js",
-                    "console.log(import.meta.url);
+                    "import './dep.js';
+                     console.log(import.meta.url);
                      import('./dep.js').then(function (ns) { console.log('dep', ns.value); });
                      import('./missing.js').catch(function (e) { console.log('missing', e instanceof TypeError); });",
                     &[("./dep.js", "https://example.test/dir/dep.js")],
@@ -2052,24 +2017,6 @@ console.log('slow');", &[]),
             ]
         );
     }
-}
-
-/// A JavaScript string literal for `text`.
-fn js_string_literal(text: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\n"),
-            '\r' => out.push_str("\r"),
-            '\u{2028}' => out.push_str("\\u2028"),
-            '\u{2029}' => out.push_str("\\u2029"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 #[cfg(test)]

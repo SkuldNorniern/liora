@@ -179,7 +179,7 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     ))
 }
 
-fn js_string(text: &str) -> String {
+pub fn js_string(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
@@ -736,16 +736,15 @@ pub const HELPERS: &str = r#"
     });
   }, writable: true, configurable: true });
   define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
-  define(globalThis, '__liora_import_map', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_done', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_pending', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_next_request', { value: 1, writable: true, configurable: true });
   define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
     var key = String(specifier);
     var referrer = meta && meta.url ? meta.url : '';
-    var table = meta && meta.resolve ? meta.resolve : globalThis.__liora_import_map;
-    var url = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
-    var ns = url === undefined ? undefined : globalThis.__liora_modules[url];
+    var table = meta && meta.resolve;
+    var url = table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+    var ns = globalThis.__liora_modules[url];
     if (ns) {
       // The namespace is delivered once the module (and any top-level await) has run.
       var done = globalThis.__liora_done[url];
