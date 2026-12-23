@@ -16,6 +16,8 @@ pub struct BytecodeChunk {
     pub mapped_arguments_slots: Vec<Option<u32>>,
     pub captured_names: Vec<String>,
     pub rest_param_index: Option<u32>,
+    /// The first locals, which take the arguments; further arguments have no local.
+    pub param_slots: u32,
     pub handlers: Vec<ExceptionHandler>,
     pub arguments_slot: Option<u32>,
     pub is_generator: bool,
@@ -196,6 +198,7 @@ mod tests {
             mapped_arguments_slots: vec![],
             captured_names: vec![],
             rest_param_index: None,
+            param_slots: 0,
             handlers: vec![],
             arguments_slot: None,
             is_generator: false,

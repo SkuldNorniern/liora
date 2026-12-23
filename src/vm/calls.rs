@@ -159,7 +159,7 @@ pub(crate) fn setup_callee_locals(
             }
         }
         None => {
-            let copy_len = args.len().min(locals.len());
+            let copy_len = args.len().min(chunk.param_slots as usize).min(locals.len());
             if copy_len > 0 {
                 locals[..copy_len].clone_from_slice(&args[..copy_len]);
             }

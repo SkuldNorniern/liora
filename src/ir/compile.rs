@@ -409,6 +409,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             mapped_arguments_slots: mapped_arguments_slots(func),
             captured_names: func.captured_names.clone(),
             rest_param_index: func.rest_param_index,
+            param_slots: func.params.len() as u32,
             handlers,
             arguments_slot: func
                 .named_locals

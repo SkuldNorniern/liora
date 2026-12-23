@@ -540,6 +540,24 @@ pub(crate) fn primitive_set_method(key: &str) -> Value {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn extra_arguments_stay_out_of_locals() {
+        let source = r#"
+            var out = [];
+            (() => { let a, b; out.push(a, b); })(5, 6);
+            (function (x) { var y; function g() { return y; } out.push(x, y, g(), arguments.length, arguments[1]); })(1, 2);
+            (function* () { let a; out.push(a); yield; })(5).next();
+            class C { constructor() { let a; out.push(a); } } new C(4);
+            [1].forEach(() => { let z; out.push(z); });
+            (({ p, q }, [r], s = 3, ...t) => { let u; out.push(p + q + r + s, t.length, u); })({ p: 1, q: 2 }, [4], undefined, 7, 8, 9);
+            new Function('a', 'var b; globalThis.made = [a, b].join("/")')(1, 2);
+            globalThis.result = out.map(String).concat(made).join();
+        "#;
+        let mut realm = crate::realm::Realm::new();
+        realm.run_script(&crate::host::CliHost, source).expect("script runs");
+        assert_eq!(realm.get_global("result").to_string(), "undefined,undefined,1,undefined,undefined,2,2,undefined,undefined,undefined,10,3,undefined,1/");
+    }
+
+    #[test]
     fn short_names_get_their_own_cache_slots() {
         let slots: std::collections::HashSet<usize> =
             (b'a'..=b'z').map(|c| super::slot_index(7, false, crate::runtime::heap::prop_key_hash(&char::from(c).to_string()))).collect();
