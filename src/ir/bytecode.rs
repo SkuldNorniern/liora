@@ -219,7 +219,7 @@ impl BytecodeChunk {
                 _ => text,
             },
         };
-        let name: String = text.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+        let name: String = text.chars().enumerate().take_while(|(i, c)| (*i == 0 && *c == '#') || c.is_alphanumeric() || *c == '_' || *c == '$').map(|(_, c)| c).collect();
         (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
     }
 }

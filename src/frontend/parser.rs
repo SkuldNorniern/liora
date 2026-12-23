@@ -1380,7 +1380,7 @@ impl Parser {
             } else if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
                 self.advance();
                 // Keyed as `#name`, as `obj.#name` accesses it, apart from `name`.
-                let private_name = format!("#{}", self.expect_property_name()?.lexeme);
+                let private_name = format!("__liora_#{}", self.expect_property_name()?.lexeme);
                 ClassMemberKey::PrivateIdent(private_name)
             } else {
                 let name = self.parse_property_key_name()?;
@@ -3840,7 +3840,7 @@ impl Parser {
                     if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
                         self.advance();
                         let private_tok = self.expect_property_name()?;
-                        (format!("#{}", private_tok.lexeme), private_tok.span)
+                        (format!("__liora_#{}", private_tok.lexeme), private_tok.span)
                     } else {
                         let prop_tok = self.expect_property_name()?;
                         (prop_tok.lexeme.to_string(), prop_tok.span)

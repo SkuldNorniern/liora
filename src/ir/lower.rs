@@ -9998,6 +9998,15 @@ mod tests {
     }
 
     #[test]
+    fn private_members_are_hidden_from_reflection() {
+        let result = crate::driver::Driver::run(
+            "function main() { class C { #x = 1; y = 2; #m() {} } var c = new C(); return Object.keys(c).length * 100 + JSON.stringify(c).length * 10 + (Object.prototype.hasOwnProperty.call(c, '#x') ? 1 : 0); }",
+        )
+        .expect("run");
+        assert_eq!(result, 1 * 100 + 7 * 10, "only y is visible");
+    }
+
+    #[test]
     fn lower_yield_star_delegates_next_and_throw() {
         let result = crate::driver::Driver::run(
             "function main() { function* c() { yield 7; return 9; } function* o() { var r = yield* c(); return r; } var g = o(); var a = g.next().value; var b = g.next(); return a * 10 + b.value; }",

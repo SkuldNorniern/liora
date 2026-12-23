@@ -298,7 +298,7 @@ fn check_class(
     for member in &body.members {
         match &member.key {
             ClassMemberKey::PrivateIdent(private) => {
-                if private == "#constructor" {
+                if private == "__liora_#constructor" {
                     error(errors, ErrorCode::EarlyStrictReserved, member.span, "'#constructor' is not a valid private name");
                 }
                 let kind = match &member.kind {
@@ -503,8 +503,13 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
     scope.leave_function();
 }
 
+/// Private names are keyed `__liora_#name` (see the parser).
+fn is_private_name(name: &str) -> bool {
+    name.starts_with("__liora_#")
+}
+
 fn is_private_member(expression: &Expression) -> bool {
-    matches!(expression, Expression::Member(m) if matches!(&m.property, MemberProperty::Identifier(p) if p.starts_with('#')))
+    matches!(expression, Expression::Member(m) if matches!(&m.property, MemberProperty::Identifier(p) if is_private_name(p)))
 }
 
 /// Strict code rejects a call as an assignment or update target; sloppy code
@@ -617,7 +622,7 @@ fn check_expression(
         }
         Expression::Member(member) => {
             if let MemberProperty::Identifier(property) = &member.property
-                && property.starts_with('#')
+                && is_private_name(property)
             {
                 if matches!(&*member.object, Expression::Super(_)) {
                     error(errors, ErrorCode::EarlyStrictReserved, member.span, "private names cannot be accessed through super");
