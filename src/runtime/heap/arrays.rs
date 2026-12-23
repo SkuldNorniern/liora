@@ -222,9 +222,6 @@ impl Heap {
     pub fn array_push(&mut self, array_id: usize, value: Value) {
         self.charge(Self::ELEMENT_BYTES + Self::value_bytes(&value));
         if let Some(elements) = self.arrays.get_mut(array_id) {
-            if elements.is_empty() {
-                elements.reserve(4096);
-            }
             elements.push(value);
         }
     }
@@ -381,5 +378,18 @@ impl Heap {
         self.arrays
             .get(array_id)
             .map(|elements| elements.as_slice())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::runtime::{Heap, Value};
+
+    #[test]
+    fn a_one_element_array_keeps_no_large_spare_room() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        heap.array_push(array, Value::Int(1));
+        assert!(heap.arrays[array].capacity() <= 16);
     }
 }
