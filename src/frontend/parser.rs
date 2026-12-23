@@ -3051,6 +3051,28 @@ impl Parser {
         Ok(expr)
     }
 
+    /// The `=` and compound assignment operators.
+    fn is_assignment_token(token: &TokenType) -> bool {
+        matches!(
+            token,
+            TokenType::Assign
+                | TokenType::PlusAssign
+                | TokenType::MinusAssign
+                | TokenType::MultiplyAssign
+                | TokenType::DivideAssign
+                | TokenType::ModuloAssign
+                | TokenType::ExponentAssign
+                | TokenType::LeftShiftAssign
+                | TokenType::RightShiftAssign
+                | TokenType::UnsignedRightShiftAssign
+                | TokenType::BitwiseAndAssign
+                | TokenType::BitwiseOrAssign
+                | TokenType::BitwiseXorAssign
+                | TokenType::LogicalAndAssign
+                | TokenType::NullishAssign
+        )
+    }
+
     /// Early error: only identifiers and member expressions can be assigned to
     /// (destructuring literals too, for plain `=`).
     fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
@@ -3139,6 +3161,11 @@ impl Parser {
         }
 
         loop {
+            // An assignment binds looser than every operator, so inside an
+            // operand it ends the operand: `a + b = 1` is `(a + b) = 1`.
+            if min_prec > 2 && self.current().is_some_and(|t| Self::is_assignment_token(&t.token_type)) {
+                break;
+            }
             let op = match self.current().map(|t| &t.token_type) {
                 Some(TokenType::Comma) => BinaryOp::Comma,
                 Some(TokenType::Plus) => BinaryOp::Add,
@@ -4556,11 +4583,11 @@ mod tests {
 
     #[test]
     fn invalid_assignment_targets_are_early_errors() {
-        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;"] {
+        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;", "a + b = 1;", "a || b = 1;", "-a = 1;"] {
             let err = Parser::new(source).parse().err().expect(source);
             assert_eq!(err.code, ErrorCode::EarlyInvalidAssignmentTarget, "{source}");
         }
-        parse_ok("a.b = 1; [a, b] = c; ({a} = c); a ||= 1;");
+        parse_ok("a.b = 1; [a, b] = c; ({a} = c); a ||= 1; x ? y : z = 1; a = b = c; a, b = 1;");
     }
 
     #[test]
