@@ -48,6 +48,20 @@ impl Heap {
             | Value::Set(_)
             | Value::Date(_)
             | Value::Promise(_) => {}
+            // A function keeps a prototype its maker gave it (callable instances do).
+            Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(_) => {
+                let shared = match self.intrinsic("Function") {
+                    Value::Object(function) => self.get_prop(function, "prototype").as_object_id(),
+                    _ => None,
+                };
+                if let Some(holder) = self.function_holder(&result)
+                    && self.get_proto(holder).is_none_or(|proto| Some(proto) == shared)
+                    && let Some(proto) = self.explicit_prototype(current)
+                {
+                    self.set_prototype(holder, Some(proto));
+                }
+                return result;
+            }
             _ => return current.clone(),
         }
         if let Some(proto) = self.explicit_prototype(current) {

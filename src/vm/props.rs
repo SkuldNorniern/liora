@@ -540,6 +540,35 @@ pub(crate) fn primitive_set_method(key: &str) -> Value {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_function_returned_through_super_becomes_this() {
+        let source = r#"
+            var out = [];
+            function Callable(name) {
+                var proto = this.constructor.prototype, value = proto[name];
+                var apply = function () { return value.apply(apply, arguments); };
+                Object.setPrototypeOf(apply, proto);
+                return apply;
+            }
+            class Processor extends Callable {
+                constructor() { super('copy'); this.x = 1; }
+                copy(n) { return 'copied ' + (this.x + n); }
+                freeze() { this.frozen = true; return this; }
+            }
+            var p = new Processor().freeze();
+            out.push(typeof p, p(1), p.frozen, p instanceof Processor);
+            class Base { constructor() { return () => 'arrow'; } }
+            class Kid extends Base { constructor() { super(); this.y = 2; } }
+            var k = new Kid(); out.push(typeof k, k(), k.y);
+            class F extends Function { twice() { return this() * 2; } }
+            out.push(new F('return 21').twice(), k instanceof Kid, k instanceof Object, [] instanceof Object, k instanceof Function);
+            globalThis.result = out.join();
+        "#;
+        let mut realm = crate::realm::Realm::new();
+        realm.run_script(&crate::host::CliHost, source).expect("script runs");
+        assert_eq!(realm.get_global("result").to_string(), "function,copied 2,true,true,function,arrow,2,42,true,true,true,true");
+    }
+
+    #[test]
     fn extra_arguments_stay_out_of_locals() {
         let source = r#"
             var out = [];

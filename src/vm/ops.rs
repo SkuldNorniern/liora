@@ -366,7 +366,12 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
 #[cold]
 pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) -> bool {
     let constructor = if let Value::BoundFunction(bound) = constructor { &bound.target } else { constructor };
-    if let Some(start) = heap.exotic_prototype(value)
+    let start = match value {
+        Value::Function(index) => heap.function_object(false, *index).and_then(|id| heap.get_proto(id)),
+        Value::DynamicFunction(index) => heap.function_object(true, *index).and_then(|id| heap.get_proto(id)),
+        _ => heap.exotic_prototype(value),
+    };
+    if let Some(start) = start
         && let Some(target) = constructor_prototype_id(constructor, heap)
         && proto_chain_reaches(start, target, heap)
     {
@@ -375,6 +380,20 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
     let constructor_name = get_constructor_name(constructor, heap);
     match (value, constructor_name.as_deref()) {
         (Value::Array(_), Some("Array")) => true,
+        (
+            Value::Array(_)
+            | Value::Map(_)
+            | Value::Set(_)
+            | Value::Date(_)
+            | Value::Promise(_)
+            | Value::Generator(_)
+            | Value::Function(_)
+            | Value::DynamicFunction(_)
+            | Value::Builtin(_)
+            | Value::BoundBuiltin(_, _, _)
+            | Value::BoundFunction(_),
+            Some("Object"),
+        ) => true,
         (Value::Map(_), Some("Map")) => true,
         (Value::Set(_), Some("Set")) => true,
         (Value::Date(_), Some("Date")) => true,
