@@ -366,12 +366,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "slice",
-        entry: BuiltinEntry::Normal(array::slice),
+        entry: BuiltinEntry::Normal(array::slice_keeping_subclass),
     },
     BuiltinDef {
         category: "Array",
         name: "concat",
-        entry: BuiltinEntry::Normal(array::concat),
+        entry: BuiltinEntry::Normal(array::concat_keeping_subclass),
     },
     BuiltinDef {
         category: "Array",

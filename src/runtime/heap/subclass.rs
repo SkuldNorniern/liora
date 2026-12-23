@@ -246,6 +246,15 @@ impl Heap {
     /// Gives `to` the prototype `from` has when `from` is a subclass instance
     /// (approximates `this.constructor[Symbol.species]` for derived promises).
     pub(crate) fn inherit_exotic_prototype(&mut self, from: &Value, to: &Value) {
+        if let Value::Array(_) = to {
+            // An array whose constructor is still `Array` makes plain arrays.
+            let made_by = |heap: &Self, proto: usize| heap.get_prop(proto, "constructor");
+            let Value::Object(plain) = self.array_prototype_value() else { return };
+            match (from, self.exotic_prototype(from)) {
+                (Value::Array(_), Some(proto)) if made_by(self, proto) != made_by(self, plain) => {}
+                _ => return,
+            }
+        }
         if let (Some(proto), Some(key)) = (self.exotic_prototype(from), exotic_key(to)) {
             self.exotic_prototypes.insert(key, proto);
         }

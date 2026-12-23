@@ -163,6 +163,8 @@ pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
         }
         let indices = visited(heap, &receiver, length);
         let positions = indices.clone();
+        // The result keeps the receiver's subclass (approximating its species).
+        let source = receiver.clone();
         let each = Each {
             callee,
             this_arg,
@@ -173,16 +175,19 @@ pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
                 true
             }),
             finish: Rc::new(move |heap, out| {
-                if out.len() == length {
-                    return new_array(heap, out.into_iter().map(|(_, value)| value).collect());
-                }
-                // Holes stay holes: only the visited indices are set.
-                let id = heap.alloc_array();
-                for (index, value) in out {
-                    heap.set_array_prop(id, &index.to_string(), value);
-                }
-                heap.set_array_prop(id, "length", index_value(length));
-                Value::Array(id)
+                let result = if out.len() == length {
+                    new_array(heap, out.into_iter().map(|(_, value)| value).collect())
+                } else {
+                    // Holes stay holes: only the visited indices are set.
+                    let id = heap.alloc_array();
+                    for (index, value) in out {
+                        heap.set_array_prop(id, &index.to_string(), value);
+                    }
+                    heap.set_array_prop(id, "length", index_value(length));
+                    Value::Array(id)
+                };
+                heap.inherit_exotic_prototype(&source, &result);
+                result
             }),
         };
         each.start(Vec::with_capacity(reserve(length)), heap)
@@ -196,6 +201,7 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
         if let Err(step) = callable_step(&callee, heap, "filter") {
             return step;
         }
+        let source = receiver.clone();
         let indices = visited(heap, &receiver, length);
         let build = element_args(receiver, indices.clone());
         // The value the callback saw is the one kept.
@@ -218,7 +224,11 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
                 }
                 true
             }),
-            finish: Rc::new(|heap, out| new_array(heap, out)),
+            finish: Rc::new(move |heap, out| {
+                let result = new_array(heap, out);
+                heap.inherit_exotic_prototype(&source, &result);
+                result
+            }),
         };
         each.start(Vec::new(), heap)
     }));

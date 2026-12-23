@@ -323,6 +323,25 @@ pub fn array_with(args: &[Value], heap: &mut Heap) -> Value {
     Value::Array(new_id)
 }
 
+/// `slice` on an array subclass instance: the result keeps the subclass
+/// (approximating its species).
+pub fn slice_keeping_subclass(args: &[Value], heap: &mut Heap) -> Value {
+    let result = slice(args, heap);
+    if let Some(receiver) = args.first() {
+        heap.inherit_exotic_prototype(receiver, &result);
+    }
+    result
+}
+
+/// `concat` on an array subclass instance: the result keeps the subclass.
+pub fn concat_keeping_subclass(args: &[Value], heap: &mut Heap) -> Value {
+    let result = concat(args, heap);
+    if let Some(receiver) = args.first() {
+        heap.inherit_exotic_prototype(receiver, &result);
+    }
+    result
+}
+
 pub fn slice(args: &[Value], heap: &mut Heap) -> Value {
     let receiver = match args.first() {
         Some(v) => v,

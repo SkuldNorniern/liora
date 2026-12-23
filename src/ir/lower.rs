@@ -9930,6 +9930,20 @@ mod tests {
     }
 
     #[test]
+    fn array_results_keep_the_subclass() {
+        let result = crate::driver::Driver::run(
+            "function main() { class A extends Array {} var a = new A(); a.push(1, 2, 3); return (a.slice(1) instanceof A ? 1 : 0) + (a.concat([4]) instanceof A ? 2 : 0) + (a.map(function (x) { return x; }) instanceof A ? 4 : 0) + (a.filter(function (x) { return x > 1; }) instanceof A ? 8 : 0) + (a.filter(function (x) { return x > 1; }).length * 16); }",
+        )
+        .expect("run");
+        assert_eq!(result, 15 + 32, "slice, concat, map and filter keep the subclass");
+        let result = crate::driver::Driver::run(
+            "function main() { var own = Object.create(Array.prototype); var a = [1, 2]; Object.setPrototypeOf(a, own); return Object.getPrototypeOf(a.map(function (x) { return x; })) === Array.prototype ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1, "a patched prototype alone makes plain arrays");
+    }
+
+    #[test]
     fn lower_array_pattern_closes_iterator_on_abrupt_completion() {
         let counting = "var it = { [Symbol.iterator]() { return { next() { return { value: undefined, done: false }; }, return() { log = log + 1; return {}; } }; } };";
         let cases = [
