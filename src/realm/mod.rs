@@ -651,6 +651,16 @@ mod tests {
     }
 
     #[test]
+    fn reflect_construct_takes_a_bound_function_as_target() {
+        let lines = run(&["function T(a, b) { this.sum = a + b; this.nt = new.target === T; }
+             var B = T.bind(null, 1);
+             var r = Reflect.construct(B, [2]);
+             print(r.sum + ' ' + r.nt);"]);
+        assert_eq!(lines, vec!["3 true"]);
+    }
+
+    #[test]
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

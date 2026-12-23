@@ -208,7 +208,7 @@ fn is_object_result(value: &Value) -> bool {
 
 pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let a = args;
-    let target = a.first().ok_or_else(|| {
+    let first = a.first().ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
                 JsStr::from("Reflect.construct requires at least 2 arguments".to_string(),
@@ -217,7 +217,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         ))
     })?;
     let args_array = a.get(1).cloned().unwrap_or(Value::Undefined);
-    let construct_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
+    let mut construct_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
                 JsStr::from("Reflect.construct: argumentsList must be an object".to_string(),
@@ -226,7 +226,19 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         ))
     })?;
     // The new object inherits from `newTarget.prototype` (default: target).
-    let new_target = a.get(2).cloned().unwrap_or_else(|| target.clone());
+    let mut target = first.clone();
+    let mut new_target = a.get(2).cloned().unwrap_or_else(|| first.clone());
+    // A bound function constructs as its target, with its bound arguments
+    // first; as `new.target` it stands for that target.
+    while let Value::BoundFunction(bound) = target.clone() {
+        construct_args.splice(0..0, bound.args.iter().cloned());
+        if let (Value::BoundFunction(nt), Value::BoundFunction(t)) = (&new_target, &target)
+            && std::rc::Rc::ptr_eq(nt, t)
+        {
+            new_target = bound.target.clone();
+        }
+        target = bound.target.clone();
+    }
     if !is_callable_value(&new_target, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(JsStr::from("Reflect.construct: newTarget is not a constructor".to_string()))],
@@ -259,7 +271,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             result
         }
     };
-    match target {
+    match &target {
         Value::Object(obj_id) => {
             let ctor = ctx.heap.get_prop(*obj_id, "__call__");
             match ctor {
