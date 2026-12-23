@@ -103,7 +103,20 @@ impl Heap {
         self.exotic_object(value).is_some_and(|id| self.object_has_own_property(id, key))
     }
 
+    /// Whether a store to `key` on `value` may happen. Builtin constructors
+    /// never take one; a bound function's own properties follow their attributes.
+    pub fn exotic_store_allowed(&self, value: &Value, key: &str) -> bool {
+        match value {
+            Value::Builtin(_) => false,
+            Value::BoundFunction(bound) => self.assignment_allowed(bound.object, key),
+            _ => true,
+        }
+    }
+
     pub fn set_exotic_prop(&mut self, value: &Value, key: &str, new: Value) {
+        if !self.exotic_store_allowed(value, key) {
+            return;
+        }
         if let Some(id) = self.exotic_object_mut(value) {
             self.set_prop(id, key, new);
         }

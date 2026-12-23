@@ -631,6 +631,17 @@ mod tests {
     }
 
     #[test]
+    fn bound_function_respects_non_writable_own_properties() {
+        let lines = run(&["function f() {}
+             var b = f.bind(null);
+             Object.defineProperty(b, 'x', { value: 1, writable: false });
+             b.x = 2;
+             var strict = (function () { 'use strict'; try { b.x = 3; return 'no'; } catch (e) { return e.name; } })();
+             print(b.x + ' ' + strict);"]);
+        assert_eq!(lines, vec!["1 TypeError"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

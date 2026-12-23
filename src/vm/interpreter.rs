@@ -3395,7 +3395,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) if chunk.is_strict => {
+                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
@@ -3568,7 +3568,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) if chunk.is_strict => {
+                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
@@ -3774,7 +3774,7 @@ pub fn interpret_program_with_heap_and_entry(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) if chunk.is_strict => {
+                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
