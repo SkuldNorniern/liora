@@ -29,6 +29,7 @@ impl Heap {
     /// Objects inheriting from `object_id` see it too. A missing setter
     /// ignores writes, as for a getter-only accessor in sloppy code.
     pub fn define_host_accessor(&mut self, object_id: usize, key: &str, get: Option<u32>, set: Option<u32>) {
+        self.touch_prop_key(key);
         self.host_accessors
             .entry(object_id)
             .or_default()
@@ -407,6 +408,21 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert(key.to_string(), value);
         }
+    }
+
+    /// Whether `key` is an own writable data property that no host accessor covers.
+    pub(crate) fn has_plain_writable(&self, object_id: usize, key: &str) -> bool {
+        self.objects.get(object_id).and_then(|object| object.props.attrs(key)).is_some_and(|attrs| attrs & super::property_map::attr::WRITABLE != 0)
+            && self.host_accessor(object_id, key).is_none()
+    }
+
+    /// Replaces the value of an own property, if there is one. The caller records the write.
+    #[inline]
+    pub(crate) fn replace_own_value(&mut self, object_id: usize, key: &str, value: Value) -> bool {
+        self.charge(Self::value_bytes(&value));
+        let Some(slot) = self.objects.get_mut(object_id).and_then(|object| object.props.get_mut(key)) else { return false };
+        *slot = value;
+        true
     }
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {

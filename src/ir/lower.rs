@@ -5791,101 +5791,12 @@ fn compile_load_global_identifier(
     throw_on_missing: bool,
     ctx: &mut LowerCtx<'_>,
 ) {
-    if !throw_on_missing {
-        op(
-            ctx,
-            HirOp::LoadConst {
-                value: HirConst::Global("globalThis".to_string()),
-                span,
-            },
-        );
-        op(
-            ctx,
-            HirOp::GetProp {
-                key: name.to_string(),
-                span,
-            },
-        );
-        return;
+    if throw_on_missing {
+        op(ctx, HirOp::CheckGlobal { key: name.to_string(), span });
+    } else {
+        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
     }
-
-    let cond_slot = alloc_slot(ctx);
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::String(name.to_string()),
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Global("globalThis".to_string()),
-            span,
-        },
-    );
-    op(ctx, HirOp::In { span });
-    op(
-        ctx,
-        HirOp::StoreLocal {
-            id: cond_slot,
-            span,
-        },
-    );
-
-    let found_block = new_block(ctx, span);
-    let miss_block = new_block(ctx, span);
-    let merge_block = new_block(ctx, span);
-    set_term(
-        ctx,
-        HirTerminator::Branch {
-            cond: cond_slot,
-            then_block: found_block,
-            else_block: miss_block,
-        },
-    );
-
-    ctx.current_block = found_block as usize;
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Global("globalThis".to_string()),
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::GetProp {
-            key: name.to_string(),
-            span,
-        },
-    );
-    set_term(
-        ctx,
-        HirTerminator::Jump {
-            target: merge_block,
-        },
-    );
-
-    ctx.current_block = miss_block as usize;
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::String(format!("{} is not defined", name)),
-            span,
-        },
-    );
-    op(
-        ctx,
-        HirOp::CallBuiltin {
-            builtin: b("Error", "ReferenceError"),
-            argc: 1,
-            span,
-        },
-    );
-    set_term(ctx, HirTerminator::Throw { span });
-
-    ctx.current_block = merge_block as usize;
+    op(ctx, HirOp::GetProp { key: name.to_string(), span });
 }
 
 fn compile_identifier_without_capture_alloc(

@@ -77,7 +77,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } => {
                 1
             }
-            HirOp::GetProp { .. } | HirOp::SetProp { .. } => {
+            HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => {
                 let n = const_operand_size(idx);
                 idx += 1;
                 n
@@ -125,7 +125,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::Global(s) => ConstEntry::Global(s.clone()),
                     });
                 }
-                HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } => {
+                HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } => {
                     constants.push(ConstEntry::String(key.clone()));
                 }
                 _ => {}
@@ -137,7 +137,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
         let mut n = 0;
         for op in &block.ops {
             match op {
-                HirOp::LoadConst { .. } | HirOp::GetProp { .. } | HirOp::SetProp { .. } => n += 1,
+                HirOp::LoadConst { .. } | HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => n += 1,
                 _ => {}
             }
         }
@@ -241,6 +241,11 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::NewObject { .. } => code.push(Opcode::NewObject as u8),
                 HirOp::NewObjectWithProto { .. } => code.push(Opcode::NewObjectWithProto as u8),
                 HirOp::NewArray { .. } => code.push(Opcode::NewArray as u8),
+                HirOp::CheckGlobal { .. } => {
+                    let idx = const_idx;
+                    const_idx += 1;
+                    emit_const_op(&mut code, idx, Opcode::CheckGlobal, Opcode::CheckGlobal16, Opcode::CheckGlobal32);
+                }
                 HirOp::GetProp { .. } => {
                     let idx = const_idx;
                     const_idx += 1;

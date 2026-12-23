@@ -156,6 +156,11 @@ pub enum HirOp {
     NewArray {
         span: Span,
     },
+    /// Pushes the global object, or throws a ReferenceError when it has no `key`; a `GetProp` of `key` follows.
+    CheckGlobal {
+        key: String,
+        span: Span,
+    },
     GetProp {
         key: String,
         span: Span,
@@ -288,6 +293,7 @@ impl HirOp {
             Self::NewObject { span, .. } |
             Self::NewObjectWithProto { span, .. } |
             Self::NewArray { span, .. } |
+            Self::CheckGlobal { span, .. } |
             Self::GetProp { span, .. } |
             Self::SetProp { span, .. } |
             Self::GetPropDyn { span, .. } |

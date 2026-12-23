@@ -353,6 +353,7 @@ fn set_object_property_with_arguments_mapping(
         heap.getprop_cache.borrow_mut().invalidate(object_id, false, key);
     }
     heap.set_prop(object_id, key, value.clone());
+    heap.note_written(object_id, key, value);
     if had_own_property {
         sync_mapped_local_from_arguments(
             state, chunk, stack_base, num_locals, object_id, key, value,
@@ -3139,10 +3140,51 @@ pub fn interpret_program_with_heap_and_entry(
             0x51 => {
                 state.stack.push(Value::Array(heap.alloc_array()));
             }
+            0x4A..=0x4C => {
+                let key_idx = match op {
+                    0x4A => read_u8(code, pc) as usize,
+                    0x4B => read_u16(code, pc) as usize,
+                    _ => read_u32(code, pc) as usize,
+                };
+                pc += 1 << (op - 0x4A);
+                let Some(ConstEntry::String(name)) = constants.get(key_idx) else {
+                    return Err(VmError::InvalidConstIndex(key_idx));
+                };
+                let global = Value::Object(heap.global_object());
+                if let Some(value) = heap.cached_read(&global, name)
+                    && value != Value::Undefined
+                {
+                    // The read that follows is answered already.
+                    pc += match code.get(pc) {
+                        Some(0x52) => 2,
+                        Some(0x57) => 3,
+                        _ => 5,
+                    };
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
+                state.frames[frame_idx].pc = pc;
+                if !heap.object_has_property(heap.global_object(), name) {
+                    let thrown = create_native_error(heap, "ReferenceError", format!("{name} is not defined"));
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+                state.stack.push(global);
+            }
             0x52 => {
                 let key_idx = read_u8(code, pc) as usize;
                 pc += 1;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
+                if let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && let Some(value) = heap.cached_read(&obj, key)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
                 let key_str = match constants
                     .get(key_idx)
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
@@ -3223,6 +3265,14 @@ pub fn interpret_program_with_heap_and_entry(
                 pc += 1;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let value = state.stack.pop().ok_or_else(underflow)?;
+                if !state.define_next
+                    && let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && heap.cached_write(&obj, key, &value)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
                 let key_str = match constants
                     .get(key_idx)
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
@@ -3332,6 +3382,13 @@ pub fn interpret_program_with_heap_and_entry(
             0x54 => {
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
+                if let Value::String(key) = &key
+                    && let Some(value) = heap.cached_read(&obj, key)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
                 let key_str = value_to_prop_key_with_heap(&key, heap);
                 state.frames[frame_idx].pc = pc;
                 match proxy_get(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str)? {
@@ -3382,7 +3439,13 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, heap);
-                    let result = resolve_get_prop(&obj, &key_str, None, heap);
+                    // Few distinct names are worth caching; long or numeric ones rarely repeat.
+                    let result = if matches!(obj, Value::Object(_)) && matches!(key, Value::String(_)) && key_str.len() <= 32 {
+                        let mut cache = heap.getprop_cache.borrow_mut();
+                        resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
+                    } else {
+                        resolve_get_prop(&obj, &key_str, None, heap)
+                    };
                     state.stack.push(result);
                 }
             }
@@ -3498,6 +3561,13 @@ pub fn interpret_program_with_heap_and_entry(
                     v
                 };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
+                if let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && let Some(value) = heap.cached_read(&obj, key)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
                 let key_str = match constants
                     .get(key_idx)
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
@@ -3574,6 +3644,14 @@ pub fn interpret_program_with_heap_and_entry(
                 };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let value = state.stack.pop().ok_or_else(underflow)?;
+                if !state.define_next
+                    && let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && heap.cached_write(&obj, key, &value)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    state.stack.push(value);
+                    continue;
+                }
                 let key_str = match constants
                     .get(key_idx)
                     .ok_or(VmError::InvalidConstIndex(key_idx))?

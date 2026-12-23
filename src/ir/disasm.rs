@@ -96,6 +96,13 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 let const_val = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
                 format!("  {:04}  PushConst32  {}  ; {}", line_start, idx, const_val)
             }
+            0x4A..=0x4C => {
+                let width = 1 << (op - 0x4A);
+                let idx = code.get(pc..pc + width).unwrap_or(&[]).iter().rev().fold(0, |n, b| n << 8 | *b as usize);
+                pc += width;
+                let key = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
+                format!("  {:04}  CheckGlobal  {}  ; {}", line_start, idx, key)
+            }
             x if x == Opcode::GetProp32 as u8 || x == Opcode::SetProp32 as u8 => {
                 let idx = code.get(pc..pc + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).unwrap_or(0);
                 pc += 4;

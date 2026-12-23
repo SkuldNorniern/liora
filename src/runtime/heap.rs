@@ -277,6 +277,12 @@ impl Heap {
         self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
     }
 
+    #[inline(always)]
+    pub(crate) fn touch_prop_hash(&mut self, hash: u64) {
+        let bucket = prop_epoch_bucket(hash);
+        self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
+    }
+
     /// Records a write that may change lookups of any key.
     pub(crate) fn touch_all_props(&mut self) {
         self.prop_epoch_all = self.prop_epoch_all.wrapping_add(1);

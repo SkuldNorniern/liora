@@ -34,6 +34,8 @@ struct Slot {
     bucket_epoch: u64,
     global_epoch: u64,
     value: Option<Value>,
+    /// The receiver's own writable data property: a write may store straight into it.
+    writable: bool,
 }
 
 fn empty_slot() -> Slot {
@@ -45,6 +47,7 @@ fn empty_slot() -> Slot {
         bucket_epoch: 0,
         global_epoch: 0,
         value: None,
+        writable: false,
     }
 }
 
@@ -105,7 +108,24 @@ impl GetPropCache {
         slot.bucket_epoch = bucket_epoch;
         slot.global_epoch = global_epoch;
         slot.value = Some(result.clone());
+        slot.writable = false;
         result
+    }
+
+    /// The slot for a key when its entry is still valid.
+    #[inline(always)]
+    fn valid(&mut self, obj_id: usize, is_array: bool, key: &str, heap: &Heap) -> Option<(&mut Slot, u64)> {
+        let hash = prop_key_hash(key);
+        let (bucket_epoch, global_epoch) = heap.prop_epochs_for_hash(hash);
+        let slot = &mut self.slots[slot_index(obj_id, is_array, hash)];
+        (slot.obj_id == obj_id
+            && slot.key_hash == hash
+            && slot.is_array == is_array
+            && slot.bucket_epoch == bucket_epoch
+            && slot.global_epoch == global_epoch
+            && slot.value.is_some()
+            && *slot.key == *key)
+            .then_some((slot, hash))
     }
 
     pub fn invalidate(&mut self, obj_id: usize, is_array: bool, key: &str) {
@@ -119,6 +139,67 @@ impl GetPropCache {
         for slot in &mut self.slots {
             slot.value = None;
         }
+    }
+}
+
+impl Heap {
+    /// A cached read. Entries are only made after the proxy and accessor checks, and defining
+    /// either makes them stale, so a hit needs none of those checks.
+    #[inline(always)]
+    pub(crate) fn cached_read(&self, obj: &Value, key: &str) -> Option<Value> {
+        let (id, is_array) = match obj {
+            Value::Object(id) => (*id, false),
+            Value::Array(id) => (*id, true),
+            _ => return None,
+        };
+        let mut cache = self.getprop_cache.borrow_mut();
+        let (slot, _) = cache.valid(id, is_array, key, self)?;
+        crate::vm::profile::bump(crate::vm::profile::Counter::CacheHit);
+        slot.value.clone()
+    }
+
+    /// Stores into an own writable data property the cache knows. Returns whether it did.
+    #[inline(always)]
+    pub(crate) fn cached_write(&mut self, obj: &Value, key: &str, value: &Value) -> bool {
+        let Value::Object(id) = obj else { return false };
+        let hash = {
+            let mut cache = self.getprop_cache.borrow_mut();
+            match cache.valid(*id, false, key, self) {
+                Some((slot, hash)) if slot.writable => hash,
+                _ => return false,
+            }
+        };
+        if !self.replace_own_value(*id, key, value.clone()) {
+            return false;
+        }
+        self.touch_prop_hash(hash);
+        self.remember_write(*id, key, hash, value);
+        true
+    }
+
+    /// Caches an own property just written, when later writes may skip the checks.
+    /// Index keys are left out: `arguments` and typed arrays give them meaning.
+    pub(crate) fn note_written(&self, id: usize, key: &str, value: &Value) {
+        if key == "length" || key.as_bytes().first().is_none_or(u8::is_ascii_digit) || !self.has_plain_writable(id, key) {
+            return;
+        }
+        self.remember_write(id, key, prop_key_hash(key), value);
+    }
+
+    fn remember_write(&self, id: usize, key: &str, hash: u64, value: &Value) {
+        let (bucket_epoch, global_epoch) = self.prop_epochs_for_hash(hash);
+        let mut cache = self.getprop_cache.borrow_mut();
+        let slot = &mut cache.slots[slot_index(id, false, hash)];
+        if *slot.key != *key {
+            slot.key = Box::from(key);
+        }
+        slot.obj_id = id;
+        slot.is_array = false;
+        slot.key_hash = hash;
+        slot.bucket_epoch = bucket_epoch;
+        slot.global_epoch = global_epoch;
+        slot.value = Some(value.clone());
+        slot.writable = true;
     }
 }
 
@@ -425,5 +506,38 @@ pub(crate) fn primitive_set_method(key: &str) -> Value {
         "entries" => Value::Builtin(b("Set", "entries")),
         "values" | "keys" | "Symbol.iterator" => Value::Builtin(b("Set", "values")),
         _ => Value::Undefined,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cached_reads_and_writes_follow_every_change() {
+        let source = r#"
+            var out = [], o = { x: 0 }, kid = Object.create(o);
+            for (var i = 0; i < 5; i++) { o.x = o.x + 1; if (kid.x !== o.x) out.push('stale child'); }
+            out.push(o.x);
+            Object.freeze(o); o.x = 9; out.push(o.x);
+            var p = { x: 1 }; p.x = 2; p.x = 3;
+            Object.defineProperty(p, 'x', { get: function () { return 'got'; }, set: function (v) { out.push('set ' + v); }, configurable: true });
+            out.push(p.x); p.x = 4;
+            delete p.x; out.push(p.x); p.x = 5; out.push(p.x);
+            var q = { x: 1 }; q.x = 2; Object.defineProperty(q, 'x', { writable: false }); q.x = 3; out.push(q.x);
+            var r = {}; r.y = 1; r.y = 2; Object.setPrototypeOf(r, { y: 7, z: 8 }); delete r.y; out.push(r.y + r.z);
+            (function (a) { arguments[0] = 1; arguments[0] = 2; out.push(a); a = 3; out.push(arguments[0]); })(0);
+            var t = new Uint8Array(2); t[0] = 300; t[0] = 301; out.push(t[0]);
+            try { missing; } catch (e) { out.push(e.name + ': ' + e.message); }
+            globalThis.later = undefined; out.push(typeof later, later);
+            Object.defineProperty(globalThis, 'lazy', { get: function () { return i++; }, configurable: true }); out.push(lazy, lazy);
+            delete globalThis.later; try { later; } catch (e) { out.push(e.message); }
+            globalThis.result = out.join('|');
+        "#;
+        let mut realm = crate::realm::Realm::new();
+        realm.run_script(&crate::host::CliHost, source).expect("script runs");
+        let crate::runtime::Value::String(result) = realm.get_global("result") else { panic!("no result") };
+        assert_eq!(
+            &*result,
+            "5|5|got|set 4||5|2|15|2|3|45|ReferenceError: missing is not defined|undefined||5|6|later is not defined"
+        );
     }
 }

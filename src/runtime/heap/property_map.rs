@@ -5,6 +5,7 @@
 
 use crate::runtime::Value;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 const INDEXED_FROM: usize = 12;
 
@@ -22,7 +23,28 @@ pub mod attr {
 #[derive(Clone, Debug, Default)]
 pub struct PropertyMap {
     entries: Vec<(String, Value, u8)>,
-    index: Option<HashMap<String, usize>>,
+    index: Option<HashMap<String, usize, BuildHasherDefault<KeyHasher>>>,
+}
+
+/// Hashes a property name: short keys, looked up constantly.
+#[derive(Clone, Debug, Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(word)).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+    }
+
+    fn write_u8(&mut self, _: u8) {}
+
+    fn finish(&self) -> u64 {
+        // The table takes its bucket from the low bits, where a product mixes least.
+        self.0 ^ (self.0 >> 32)
+    }
 }
 
 fn array_index(key: &str) -> Option<u32> {
