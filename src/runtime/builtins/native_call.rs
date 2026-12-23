@@ -254,15 +254,34 @@ pub fn to_property_key(value: Value, heap: &mut Heap, then: Box<dyn FnOnce(Strin
     }))
 }
 
+/// Runs the continuation of an iteration error: the iterable's own error
+/// handling, such as a combinator rejecting its result.
+pub type AbruptFn = Rc<dyn Fn(&mut Heap, Value) -> NativeStep>;
+type EachFn = Rc<dyn Fn(&mut Heap, Value) -> Result<(), Value>>;
+type FinishFn = Rc<dyn Fn(&mut Heap) -> Value>;
+
 /// Walks any iterable (`for...of` semantics): arrays, strings, Maps, Sets
 /// and typed arrays directly; other objects through `[Symbol.iterator]()`
 /// and `next()`, which may be script. `each` sees every value and may
-/// throw; `finish` makes the result once the iterable is done.
+/// throw; `finish` makes the result once the iterable is done. A throw
+/// from the iteration itself is thrown by the builtin.
 pub fn for_each_value(
     iterable: Value,
     heap: &mut Heap,
-    each: Rc<dyn Fn(&mut Heap, Value) -> Result<(), Value>>,
-    finish: Rc<dyn Fn(&mut Heap) -> Value>,
+    each: EachFn,
+    finish: FinishFn,
+) -> NativeStep {
+    for_each_value_with(iterable, heap, each, finish, Rc::new(|_, thrown| NativeStep::Throw(thrown)))
+}
+
+/// `for_each_value` where an error from the iteration (`[Symbol.iterator]`,
+/// `next`, `done`, `value`, `each`) is handed to `abrupt` instead of thrown.
+pub fn for_each_value_with(
+    iterable: Value,
+    heap: &mut Heap,
+    each: EachFn,
+    finish: FinishFn,
+    abrupt: AbruptFn,
 ) -> NativeStep {
     let direct: Option<Vec<Value>> = match &iterable {
         Value::Array(id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
@@ -288,7 +307,7 @@ pub fn for_each_value(
     if let Some(values) = direct {
         for value in values {
             if let Err(thrown) = each(heap, value) {
-                return NativeStep::Throw(thrown);
+                return abrupt(heap, thrown);
             }
         }
         return NativeStep::Done(finish(heap));
@@ -296,62 +315,115 @@ pub fn for_each_value(
     let method = match &iterable {
         Value::Object(id) => heap.get_prop(*id, "Symbol.iterator"),
         Value::Generator(_) => {
-            return iterate_steps(iterable, heap, each, finish);
+            return iterate_steps(iterable, heap, each, finish, abrupt);
         }
         _ => Value::Undefined,
     };
     if !super::is_callable_value(&method, heap) {
-        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], heap));
+        let error = super::error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], heap);
+        return abrupt(heap, error);
     }
-    NativeStep::Call {
+    let catch = abrupt.clone();
+    NativeStep::Try {
         callee: method,
         this_arg: iterable,
         args: Vec::new(),
-        then: Box::new(move |iterator, heap| iterate_steps(iterator, heap, each, finish)),
+        then: Box::new(move |iterator, heap| iterate_steps(iterator, heap, each, finish, abrupt)),
+        catch: Box::new(move |thrown, heap| catch(heap, thrown)),
     }
+}
+
+/// `Get(target, key)` for one step of an iteration: a script getter runs as
+/// a call whose throw goes to `abrupt`.
+pub fn get_step(target: Value, key: &str, heap: &mut Heap, then: NativeThen, abrupt: AbruptFn) -> NativeStep {
+    if let Value::Object(id) = target
+        && let (getter, _) = heap.js_accessor(id, key).unwrap_or((Value::Undefined, Value::Undefined))
+        && super::is_callable_value(&getter, heap)
+    {
+        return NativeStep::Try {
+            callee: getter,
+            this_arg: target,
+            args: Vec::new(),
+            then,
+            catch: Box::new(move |thrown, heap| abrupt(heap, thrown)),
+        };
+    }
+    let value = crate::vm::props::resolve_get_prop(&target, key, None, heap);
+    then(value, heap)
 }
 
 fn iterate_steps(
     iterator: Value,
     heap: &mut Heap,
-    each: Rc<dyn Fn(&mut Heap, Value) -> Result<(), Value>>,
-    finish: Rc<dyn Fn(&mut Heap) -> Value>,
+    each: EachFn,
+    finish: FinishFn,
+    abrupt: AbruptFn,
 ) -> NativeStep {
     let next = crate::vm::props::resolve_get_prop(&iterator, "next", None, heap);
     if !super::is_callable_value(&next, heap) {
-        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("iterator.next is not a function".to_string()))], heap));
+        let error = super::error::type_error(&[Value::String(JsStr::from("iterator.next is not a function".to_string()))], heap);
+        return abrupt(heap, error);
     }
-    NativeStep::Call {
+    let catch = abrupt.clone();
+    NativeStep::Try {
         callee: next,
         this_arg: iterator.clone(),
         args: Vec::new(),
         then: Box::new(move |result, heap| {
             let Value::Object(result_id) = result else {
-                return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("iterator result is not an object".to_string()))], heap));
+                let error = super::error::type_error(&[Value::String(JsStr::from("iterator result is not an object".to_string()))], heap);
+                return abrupt(heap, error);
             };
-            if super::is_truthy(&heap.get_prop(result_id, "done")) {
-                return NativeStep::Done(finish(heap));
-            }
-            let value = heap.get_prop(result_id, "value");
-            if let Err(thrown) = each(heap, value) {
-                return close_iterator(iterator, thrown, heap);
-            }
-            iterate_steps(iterator, heap, each, finish)
+            let result = Value::Object(result_id);
+            let done_abrupt = abrupt.clone();
+            get_step(
+                result.clone(),
+                "done",
+                heap,
+                Box::new(move |done, heap| {
+                    if super::is_truthy(&done) {
+                        return NativeStep::Done(finish(heap));
+                    }
+                    let value_abrupt = abrupt.clone();
+                    get_step(
+                        result,
+                        "value",
+                        heap,
+                        Box::new(move |value, heap| {
+                            if let Err(thrown) = each(heap, value) {
+                                return close_iterator_with(iterator, thrown, heap, abrupt);
+                            }
+                            iterate_steps(iterator, heap, each, finish, abrupt)
+                        }),
+                        value_abrupt,
+                    )
+                }),
+                done_abrupt,
+            )
         }),
+        catch: Box::new(move |thrown, heap| catch(heap, thrown)),
     }
 }
 
 /// `IteratorClose` after an abrupt completion: call `iterator.return()` if
 /// it has one, then throw the original error whatever `return` did.
 pub(super) fn close_iterator(iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
+    close_iterator_with(iterator, thrown, heap, Rc::new(|_, thrown| NativeStep::Throw(thrown)))
+}
+
+/// `close_iterator` that hands the original error to `abrupt`.
+fn close_iterator_with(iterator: Value, thrown: Value, heap: &mut Heap, abrupt: AbruptFn) -> NativeStep {
     let close = crate::vm::props::resolve_get_prop(&iterator, "return", None, heap);
     if !super::is_callable_value(&close, heap) {
-        return NativeStep::Throw(thrown);
+        return abrupt(heap, thrown);
     }
-    NativeStep::Call {
+    let again = thrown.clone();
+    let on_catch = abrupt.clone();
+    NativeStep::Try {
         callee: close,
         this_arg: iterator,
         args: Vec::new(),
-        then: Box::new(move |_, _| NativeStep::Throw(thrown)),
+        then: Box::new(move |_, heap| abrupt(heap, thrown)),
+        catch: Box::new(move |_, heap| on_catch(heap, again)),
     }
 }

@@ -610,6 +610,21 @@ mod tests {
     }
 
     #[test]
+    fn promise_combinators_reject_when_the_iterator_result_throws() {
+        let lines = run(&[
+            "var err = new Error('boom'); var poisoned = { done: false };
+             Object.defineProperty(poisoned, 'value', { get: function () { throw err; } });
+             var it = {}; it[Symbol.iterator] = function () { return { next: function () { return poisoned; } }; };
+             Promise.all(it).catch(function (r) { print('all ' + (r === err)); });
+             Promise.any(it).catch(function (r) { print('any ' + (r === err)); });
+             Promise.race(it).catch(function (r) { print('race ' + (r === err)); });
+             Promise.allSettled(it).catch(function (r) { print('settled ' + (r === err)); });
+             try { Iterator.from({ next: function () { return poisoned; } }).toArray(); } catch (e) { print('toArray ' + (e === err)); }",
+        ]);
+        assert_eq!(lines, vec!["toArray true", "all true", "any true", "race true", "settled true"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

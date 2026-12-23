@@ -270,12 +270,25 @@ fn pull(h: usize, heap: &mut Heap, k: Box<dyn FnOnce(Value, &mut Heap) -> Native
                 complete(h, heap);
                 return throw_type_error(heap, "iterator result is not an object");
             };
-            if is_truthy(&heap.get_prop(result_id, "done")) {
+            let result = Value::Object(result_id);
+            let on_throw: native_call::AbruptFn = Rc::new(move |heap, thrown| {
                 complete(h, heap);
-                return NativeStep::Done(iter_result(heap, Value::Undefined, true));
-            }
-            let value = heap.get_prop(result_id, "value");
-            k(value, heap)
+                NativeStep::Throw(thrown)
+            });
+            let value_throw = on_throw.clone();
+            native_call::get_step(
+                result.clone(),
+                "done",
+                heap,
+                Box::new(move |done, heap| {
+                    if is_truthy(&done) {
+                        complete(h, heap);
+                        return NativeStep::Done(iter_result(heap, Value::Undefined, true));
+                    }
+                    native_call::get_step(result, "value", heap, Box::new(move |value, heap| k(value, heap)), value_throw)
+                }),
+                on_throw,
+            )
         }),
     }
 }
@@ -432,16 +445,34 @@ fn consume(iterator: Value, next: Value, counter: usize, body: Body, finish: Fin
             let Value::Object(result_id) = result else {
                 return throw_type_error(heap, "iterator result is not an object");
             };
-            if is_truthy(&heap.get_prop(result_id, "done")) {
-                return finish(heap);
-            }
-            let value = heap.get_prop(result_id, "value");
-            let (next_iterator, next_next) = (iterator.clone(), next.clone());
-            let (next_body, next_finish) = (body.clone(), finish.clone());
-            let cont: Cont = Box::new(move |_: &mut Heap| {
-                consume(next_iterator, next_next, counter + 1, next_body, next_finish)
-            });
-            body(value, counter, iterator, cont, heap)
+            let result = Value::Object(result_id);
+            let rethrow: native_call::AbruptFn = Rc::new(|_, thrown| NativeStep::Throw(thrown));
+            let value_rethrow = rethrow.clone();
+            native_call::get_step(
+                result.clone(),
+                "done",
+                heap,
+                Box::new(move |done, heap| {
+                    if is_truthy(&done) {
+                        return finish(heap);
+                    }
+                    native_call::get_step(
+                        result,
+                        "value",
+                        heap,
+                        Box::new(move |value, heap| {
+                            let (next_iterator, next_next) = (iterator.clone(), next.clone());
+                            let (next_body, next_finish) = (body.clone(), finish.clone());
+                            let cont: Cont = Box::new(move |_: &mut Heap| {
+                                consume(next_iterator, next_next, counter + 1, next_body, next_finish)
+                            });
+                            body(value, counter, iterator, cont, heap)
+                        }),
+                        value_rethrow,
+                    )
+                }),
+                rethrow,
+            )
         }),
     }
 }

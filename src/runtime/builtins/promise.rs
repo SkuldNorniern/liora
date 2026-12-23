@@ -270,7 +270,12 @@ fn combinator(args: &[Value], ctx: &mut BuiltinContext, kind: Combinator) -> Res
     let state = aggregate(ctx.heap, result);
     let index = Rc::new(std::cell::Cell::new(0usize));
     let counter = index.clone();
-    let step = native_call::for_each_value(
+    // An error from the iteration itself rejects the result instead of escaping.
+    let abrupt: native_call::AbruptFn = Rc::new(move |heap, thrown| {
+        heap.reject_promise(result, thrown);
+        NativeStep::Done(Value::Promise(result))
+    });
+    let step = native_call::for_each_value_with(
         args.first().cloned().unwrap_or(Value::Undefined),
         ctx.heap,
         Rc::new(move |heap, item| {
@@ -305,8 +310,8 @@ fn combinator(args: &[Value], ctx: &mut BuiltinContext, kind: Combinator) -> Res
             }
             Value::Promise(result)
         }),
+        abrupt,
     );
-    // A throw while iterating rejects the result instead of escaping.
     match step {
         NativeStep::Throw(thrown) => {
             ctx.heap.reject_promise(result, thrown);
