@@ -261,6 +261,7 @@ pub(crate) fn resolve_get_prop(
                 heap.get_array_prop(*id, key)
             }
         }
+        Value::Map(_) | Value::Set(_) if heap.is_weak_collection(obj) => or_prototype(|| Value::Undefined, "Object", key, heap),
         Value::Map(id) if key == "size" => Value::Int(heap.map_size(*id) as i32),
         Value::Map(_) => or_prototype(|| primitive_map_method(key), "Map", key, heap),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
@@ -333,6 +334,9 @@ pub(crate) fn resolve_get_prop(
         },
         Value::Builtin(id) => or_prototype(|| builtin_prop(*id, key, heap), "Function", key, heap),
         Value::Generator(gen_id) => {
+            if key == "Symbol.asyncIterator" && heap.generator_states.get(*gen_id).is_some_and(|state| state.async_requests.is_some()) {
+                return Value::BoundBuiltin(b("Generator", "self"), Box::new(Value::Generator(*gen_id)), false);
+            }
             let found = generator_prop(*gen_id, key);
             if !matches!(found, Value::Undefined) {
                 return found;

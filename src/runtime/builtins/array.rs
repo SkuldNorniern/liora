@@ -422,8 +422,23 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
         };
         push_from(heap, *arr_id, &mut to_push);
         for v in args.iter().skip(1) {
-            if let Value::Array(id) = v {
+            let spreadable = match v {
+                Value::Array(id) => heap.get_array_prop(*id, "Symbol.isConcatSpreadable"),
+                Value::Object(id) => heap.get_prop(*id, "Symbol.isConcatSpreadable"),
+                _ => Value::Undefined,
+            };
+            if let Value::Array(id) = v
+                && (spreadable == Value::Undefined || super::is_truthy(&spreadable))
+            {
                 push_from(heap, *id, &mut to_push);
+            } else if let Value::Object(id) = v
+                && super::is_truthy(&spreadable)
+            {
+                let length = super::to_number(&heap.get_prop(*id, "length"));
+                for index in 0..if length > 0.0 { length.min(1e7) as usize } else { 0 } {
+                    let key = index.to_string();
+                    to_push.push((heap.get_prop(*id, &key), !heap.object_has_property(*id, &key)));
+                }
             } else {
                 to_push.push((v.clone(), false));
             }
@@ -881,12 +896,9 @@ pub fn copy_within(args: &[Value], heap: &mut Heap) -> Value {
     let count = end
         .saturating_sub(start)
         .min(len_usize.saturating_sub(target));
-    for i in 0..count {
-        if let Some(v) = elements.get(start + i)
-            && target + i < elements.len()
-        {
-            elements[target + i] = v.clone();
-        }
+    let moved = elements.get(start..start + count).map(<[Value]>::to_vec).unwrap_or_default();
+    for (slot, value) in elements.iter_mut().skip(target).zip(moved) {
+        *slot = value;
     }
     heap.array_splice(receiver, elements);
     Value::Array(receiver)

@@ -330,6 +330,38 @@ pub fn set_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
     set_values(args, ctx)
 }
 
+/// `GetIterator(value, async)`: the object's `Symbol.asyncIterator` method, else its
+/// ordinary iterator, whose results the loop awaits.
+pub fn get_async_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(value, Value::Undefined | Value::Null | Value::Generator(_) | Value::String(_)) {
+        return get_iterator(args, ctx);
+    }
+    let method = crate::vm::props::resolve_get_prop(&value, "Symbol.asyncIterator", None, ctx.heap);
+    if matches!(method, Value::Undefined | Value::Null) {
+        return get_iterator(args, ctx);
+    }
+    let not_an_object = |heap: &mut crate::runtime::Heap, text: &str| super::error::type_error(&[Value::String(JsStr::from(text.to_string()))], heap);
+    if !is_callable_value(&method, ctx.heap) {
+        return Err(BuiltinError::Throw(not_an_object(ctx.heap, "Symbol.asyncIterator is not a function")));
+    }
+    let step = NativeStep::Call {
+        callee: method,
+        this_arg: value,
+        args: Vec::new(),
+        then: Box::new(move |iterator, heap| match iterator {
+            Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
+            _ => NativeStep::Throw(not_an_object(heap, "Result of the Symbol.asyncIterator method is not an object")),
+        }),
+    };
+    native_call::run(step, ctx.heap)
+}
+
+/// An iterator's own iterator method: returns its receiver.
+pub fn receiver(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
+    args.first().cloned().unwrap_or(Value::Undefined)
+}
+
 /// `GetIterator(value)`. The optional second argument is the source text of the
 /// iterated expression (`e.searchParams`), which names it in the TypeError.
 pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

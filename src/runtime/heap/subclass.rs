@@ -24,7 +24,24 @@ pub(crate) fn exotic_key(value: &Value) -> Option<ExoticKey> {
 impl Heap {
     /// The prototype recorded for a value without a prototype slot.
     pub fn exotic_prototype(&self, value: &Value) -> Option<usize> {
-        self.exotic_prototypes.get(&exotic_key(value)?).copied()
+        self.exotic_prototypes.get(&exotic_key(value)?).copied().or_else(|| self.weak_prototype(value))
+    }
+
+    /// Whether the value is a `WeakMap` or `WeakSet`.
+    pub fn is_weak_collection(&self, value: &Value) -> bool {
+        match value {
+            Value::Map(id) => self.map_table(*id).is_some_and(|table| table.weak),
+            Value::Set(id) => self.set_table(*id).is_some_and(|table| table.weak),
+            _ => false,
+        }
+    }
+
+    fn weak_prototype(&self, value: &Value) -> Option<usize> {
+        if !self.is_weak_collection(value) {
+            return None;
+        }
+        let constructor = self.intrinsic(if matches!(value, Value::Map(_)) { "WeakMap" } else { "WeakSet" }).as_object_id()?;
+        self.get_prop(constructor, "prototype").as_object_id()
     }
 
     /// The prototype a value was created with, when it has its own.

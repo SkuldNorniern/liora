@@ -67,23 +67,31 @@ fn is_likely_this_arg(v: &Value) -> bool {
     )
 }
 
-fn constructor_message_arg(args: &[Value]) -> String {
-    let message_value = if args.len() >= 2 {
-        args.get(1)
-    } else if args.first().is_some_and(is_likely_this_arg) {
-        None
-    } else {
-        args.first()
-    };
+/// The `(message, options)` of an error constructor's arguments, which may follow a receiver.
+fn constructor_args(args: &[Value]) -> (Option<&Value>, Option<&Value>) {
+    match args {
+        [first, message, rest @ ..] if is_likely_this_arg(first) => (Some(message), rest.first()),
+        [first] if is_likely_this_arg(first) => (None, None),
+        _ => (args.first(), args.get(1)),
+    }
+}
 
-    message_value
-        .filter(|v| !matches!(v, Value::Undefined | Value::Null))
-        .map(|v| v.to_string())
-        .unwrap_or_default()
+/// An error made by its constructor: the message as text, and `cause` when the options have one.
+fn construct(args: &[Value], constructor_name: &str, heap: &mut Heap) -> Value {
+    let (message, options) = constructor_args(args);
+    let message = message.filter(|v| !matches!(v, Value::Undefined | Value::Null)).map(|v| v.to_string()).unwrap_or_default();
+    let error = make_error(heap, message, constructor_name);
+    if let (Value::Object(id), Some(Value::Object(options))) = (&error, options)
+        && heap.object_has_property(*options, "cause")
+    {
+        let cause = heap.get_prop(*options, "cause");
+        heap.define_own_data(*id, "cause", cause, super::super::heap::property_map::attr::WRITABLE | super::super::heap::property_map::attr::CONFIGURABLE);
+    }
+    error
 }
 
 pub fn error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "Error")
+    construct(args, "Error", heap)
 }
 
 fn error_message_arg(args: &[Value]) -> String {
@@ -94,27 +102,27 @@ fn error_message_arg(args: &[Value]) -> String {
 }
 
 pub fn reference_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "ReferenceError")
+    construct(args, "ReferenceError", heap)
 }
 
 pub fn type_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "TypeError")
+    construct(args, "TypeError", heap)
 }
 
 pub fn range_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "RangeError")
+    construct(args, "RangeError", heap)
 }
 
 pub fn syntax_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "SyntaxError")
+    construct(args, "SyntaxError", heap)
 }
 
 pub fn uri_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "URIError")
+    construct(args, "URIError", heap)
 }
 
 pub fn eval_error(args: &[Value], heap: &mut Heap) -> Value {
-    make_error(heap, constructor_message_arg(args), "EvalError")
+    construct(args, "EvalError", heap)
 }
 
 pub fn is_error(args: &[Value], heap: &mut Heap) -> Value {

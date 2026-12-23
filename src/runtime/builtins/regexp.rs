@@ -259,6 +259,10 @@ pub fn symbol_match(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     regexp_ops::string_match(args.get(1).unwrap_or(&Value::Undefined), args.first(), ctx.heap)
 }
 
+pub fn symbol_match_all(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    regexp_ops::string_match_all(args.get(1).unwrap_or(&Value::Undefined), args.first(), ctx.heap)
+}
+
 pub fn symbol_search(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     regexp_ops::string_search(args.get(1).unwrap_or(&Value::Undefined), args.first(), ctx.heap)
 }

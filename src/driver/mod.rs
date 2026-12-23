@@ -1593,6 +1593,34 @@ function main() {
     }
 
     #[test]
+    fn errors_take_a_cause() {
+        let r = Driver::run_to_string(
+            r#"function main() {
+                class X extends Error { constructor(m, o) { super(m, o); } }
+                var e = new Error("m", { cause: "c" }), x = new X("q", { cause: 3 }), t = TypeError("t", { cause: 1 });
+                return [e.message, e.cause, x.message, x.cause, t.message, "cause" in new Error("n", {}), Object.keys(e).includes("cause")].join();
+            }"#,
+        );
+        assert_eq!(r.unwrap(), "m,c,q,3,t,false,false");
+    }
+
+    #[test]
+    fn well_known_symbols_and_tags_exist() {
+        let r = Driver::run_to_string(
+            r#"function main() {
+                var spread = { length: 1, 0: "s", [Symbol.isConcatSpreadable]: true };
+                return [
+                    ["asyncIterator", "toPrimitive", "isConcatSpreadable", "matchAll"].every(function (n) { return typeof Symbol[n] === "symbol"; }),
+                    [new Map(), new Set(), new WeakMap(), new WeakSet(), Promise.resolve()].map(function (v) { return v[Symbol.toStringTag]; }).join(" "),
+                    [1].concat(spread).join(" "), [1, 2, 3].copyWithin(1, 0).join(" "), Object.getOwnPropertyDescriptor("13.7", 1).value,
+                    new Date(5)[Symbol.toPrimitive]("number"), Array.from("a1a2".matchAll(/a(.)/g)).map(function (m) { return m[1]; }).join(" "),
+                ].join();
+            }"#,
+        );
+        assert_eq!(r.unwrap(), "true,Map Set WeakMap WeakSet Promise,1 s,1 1 2,3,5,1 2");
+    }
+
+    #[test]
     fn increment_makes_a_number() {
         let r = Driver::run(
             r#"function main() {

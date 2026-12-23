@@ -213,6 +213,11 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 Value::Undefined
             }
         }
+        Value::String(text) if key == "length" => create_data_descriptor(Value::Int(text.encode_utf16().count() as i32), false, false, false, heap),
+        Value::String(text) => match key.parse::<usize>().ok().and_then(|index| text.chars().nth(index)) {
+            Some(c) => create_data_descriptor(Value::String(JsStr::from(c.to_string())), false, true, false, heap),
+            None => Value::Undefined,
+        },
         other => match heap.exotic_object(other) {
             Some(own) => get_own_property_descriptor(&[Value::Object(own), Value::String(JsStr::from(key))], heap),
             None => Value::Undefined,

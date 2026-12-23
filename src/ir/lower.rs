@@ -3780,7 +3780,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             compile_expression(&f.right, ctx)?;
             push_source_text(&f.right, ctx, f.span);
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                builtin: b("Iterator", "getIterator"),
+                builtin: b("Iterator", if f.is_await { "getAsyncIterator" } else { "getIterator" }),
                 argc: 2,
                 span: f.span,
             });

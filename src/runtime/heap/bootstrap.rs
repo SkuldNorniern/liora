@@ -715,6 +715,7 @@ impl Heap {
             "Symbol.search",
             Value::Builtin(b("RegExp", "symbol_search")),
         );
+        self.set_prop(regexp_proto_id, "Symbol.matchAll", Value::Builtin(b("RegExp", "symbol_matchAll")));
         self.set_prop(
             regexp_proto_id,
             "Symbol.replace",
@@ -923,6 +924,7 @@ impl Heap {
             if name == "Map" || name == "Set" {
                 self.define_js_accessor(proto, "size", Some(Value::Builtin(b(category, "get_size"))), Some(Value::Undefined));
             }
+            self.define_own_data(proto, "Symbol.toStringTag", Value::String(JsStr::from(name)), super::property_map::attr::CONFIGURABLE);
             self.set_prop(ctor, "__call__", Value::Builtin(b(construct.0, construct.1)));
             self.set_prop(ctor, "prototype", Value::Object(proto));
             self.set_prop(proto, "constructor", Value::Object(ctor));
@@ -948,6 +950,7 @@ impl Heap {
         for &name in builtins::DATE_PROTOTYPE_METHODS {
             self.set_prop(date_proto_id, name, Value::Builtin(b("Date", name)));
         }
+        self.define_own_data(date_proto_id, "Symbol.toPrimitive", Value::Builtin(b("Date", "toPrimitive")), super::property_map::attr::CONFIGURABLE);
         self.set_prop(date_id, "prototype", Value::Object(date_proto_id));
         self.set_prop(date_id, "__call__", Value::Builtin(b("Date", "create")));
         self.set_prop(date_id, "now", Value::Builtin(b("Date", "now")));
@@ -996,6 +999,10 @@ impl Heap {
         self.set_prop(symbol_id, "unscopables", Value::Symbol(sym_unscopables));
         self.set_prop(symbol_id, "dispose", Value::Symbol(sym_dispose));
         self.set_prop(symbol_id, "hasInstance", Value::Symbol(sym_has_instance));
+        for name in ["asyncIterator", "toPrimitive", "isConcatSpreadable", "matchAll", "asyncDispose"] {
+            let symbol = self.alloc_symbol(Some(format!("Symbol.{name}")));
+            self.set_prop(symbol_id, name, Value::Symbol(symbol));
+        }
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
 
         let console_id = self.alloc_object();
@@ -1104,6 +1111,7 @@ impl Heap {
         self.set_prop(promise_id, "__call__", Value::Builtin(b("Promise", "constructor")));
         self.set_prop(promise_id, "prototype", Value::Object(promise_proto_id));
         self.set_prop(promise_proto_id, "constructor", Value::Object(promise_id));
+        self.define_own_data(promise_proto_id, "Symbol.toStringTag", Value::String(JsStr::from("Promise")), super::property_map::attr::CONFIGURABLE);
         for (name, builtin) in [
             ("resolve", "resolve_static"),
             ("reject", "reject_static"),
@@ -1156,6 +1164,7 @@ impl Heap {
         for (name, method_names) in [("WeakRef", &["deref"][..]), ("FinalizationRegistry", &["register", "unregister"][..])] {
             let ctor_id = self.alloc_object();
             let proto_id = self.alloc_object();
+            self.define_own_data(proto_id, "Symbol.toStringTag", Value::String(JsStr::from(name)), super::property_map::attr::CONFIGURABLE);
             self.set_prop(ctor_id, "__call__", Value::Builtin(b(name, "constructor")));
             self.set_prop(ctor_id, "prototype", Value::Object(proto_id));
             self.set_prop(proto_id, "constructor", Value::Object(ctor_id));

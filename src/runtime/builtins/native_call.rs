@@ -201,6 +201,25 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
     ordinary_to_primitive(value, order, heap, then)
 }
 
+/// `Date.prototype[Symbol.toPrimitive]`.
+pub fn date_to_primitive(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, BuiltinError> {
+    let hint = match args.get(1) {
+        Some(Value::String(hint)) => hint.to_string(),
+        _ => String::new(),
+    };
+    let order: &'static [&'static str] = match hint.as_str() {
+        "string" | "default" => &["toString", "valueOf"],
+        "number" => &["valueOf", "toString"],
+        _ => return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Invalid hint".to_string()))], ctx.heap))),
+    };
+    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
+    if !is_object(&receiver) {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Date.prototype[Symbol.toPrimitive] called on a non-object".to_string()))], ctx.heap)));
+    }
+    let step = ordinary_to_primitive(receiver, order, ctx.heap, Box::new(|value, _| NativeStep::Done(value)));
+    run(step, ctx.heap)
+}
+
 /// Runs `builtin` with every object argument converted to a primitive, in order.
 pub fn with_primitives_if_needed(args: &[Value], hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
     if !args.iter().any(is_object) {
