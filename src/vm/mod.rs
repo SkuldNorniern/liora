@@ -5,6 +5,7 @@ pub mod interpreter;
 pub mod ops;
 pub mod profile;
 pub(crate) mod props;
+mod simple_ops;
 mod tiering;
 mod types;
 

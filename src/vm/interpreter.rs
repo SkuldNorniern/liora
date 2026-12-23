@@ -859,6 +859,14 @@ fn capture_current(state: &RunState<'_>, heap: &Heap, capture: &DynamicCapture) 
 /// copies first and the new frame reloads its own, so it sees those writes;
 /// when control returns to a frame, that frame reloads its copies, so it
 /// sees what its callees assigned.
+/// Whether an environment variable asked for per-instruction diagnostics.
+fn instructions_watched() -> bool {
+    static WATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WATCHED.get_or_init(|| {
+        crate::vm::profile::enabled() || ["LIORA_HEAP_STATS", "LIORA_GC_DRY_RUN"].iter().any(|name| std::env::var_os(name).is_some())
+    })
+}
+
 fn switch_frames(state: &mut RunState<'_>, heap: &mut Heap, before: Option<(usize, usize)>, now: (usize, usize)) {
     if let Some((depth, id)) = before
         && depth < now.0
@@ -1248,6 +1256,9 @@ pub fn interpret_program_with_heap_and_entry(
         jit_report,
     };
 
+    // Diagnostics that count every instruction, so none may run unseen.
+    let watched = instructions_watched();
+    let simple_loop = !trace && !watched;
     let mut loop_counter: u32 = 0;
     let mut recent_cycle_hashes: VecDeque<u64> =
         VecDeque::with_capacity(MAX_CYCLE_PERIOD * (CYCLE_THRESHOLD + 1));
@@ -1310,6 +1321,7 @@ pub fn interpret_program_with_heap_and_entry(
                 f.pc,
             )
         };
+        let mut frame_pc = frame_pc;
         let mut pc = frame_pc;
 
         loop_counter = loop_counter.wrapping_add(1);
@@ -1369,6 +1381,29 @@ pub fn interpret_program_with_heap_and_entry(
         let code = &chunk.code;
         let constants = &chunk.constants;
 
+        // The run of simple instructions here, up to the next interrupt check.
+        if simple_loop && heap.remaining_steps.is_none() {
+            let budget = CHECK_INTERVAL_MASK - (loop_counter & CHECK_INTERVAL_MASK);
+            let (stop, ran) = super::simple_ops::run(
+                &mut state.stack,
+                chunk,
+                &state.frames[frame_idx].this_value,
+                stack_base,
+                num_locals,
+                pc,
+                budget,
+            );
+            if ran > 0 {
+                loop_counter = loop_counter.wrapping_add(ran);
+                pc = stop;
+                frame_pc = stop;
+                state.frames[frame_idx].pc = stop;
+                if ran == budget {
+                    continue;
+                }
+            }
+        }
+
         if pc >= code.len() {
             break;
         }
@@ -1380,11 +1415,13 @@ pub fn interpret_program_with_heap_and_entry(
         if trace {
             trace_op(trace_pc, op);
         }
-        heap_stats_tick(program, heap, &state);
-        crate::vm::profile::sample(|| profile_describe(heap, chunk, trace_pc));
-        crate::vm::profile::note_chunk(chunk as *const BytecodeChunk as usize, || profile_describe(heap, chunk, trace_pc));
-        crate::vm::profile::count_opcode(op);
-        gc_dry_run_tick(heap, &state);
+        if watched {
+            heap_stats_tick(program, heap, &state);
+            crate::vm::profile::sample(|| profile_describe(heap, chunk, trace_pc));
+            crate::vm::profile::note_chunk(chunk as *const BytecodeChunk as usize, || profile_describe(heap, chunk, trace_pc));
+            crate::vm::profile::count_opcode(op);
+            gc_dry_run_tick(heap, &state);
+        }
 
         let stack_len_at_op = state.stack.len();
         let underflow_chunk = chunk_index;
@@ -3190,7 +3227,7 @@ pub fn interpret_program_with_heap_and_entry(
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
                 {
                     ConstEntry::String(s) => s.clone(),
-                    ConstEntry::Int(n) => n.to_string(),
+                    ConstEntry::Int(n) => JsStr::from(n.to_string()),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
@@ -3278,7 +3315,7 @@ pub fn interpret_program_with_heap_and_entry(
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
                 {
                     ConstEntry::String(s) => s.clone(),
-                    ConstEntry::Int(n) => n.to_string(),
+                    ConstEntry::Int(n) => JsStr::from(n.to_string()),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
@@ -3573,7 +3610,7 @@ pub fn interpret_program_with_heap_and_entry(
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
                 {
                     ConstEntry::String(s) => s.clone(),
-                    ConstEntry::Int(n) => n.to_string(),
+                    ConstEntry::Int(n) => JsStr::from(n.to_string()),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
@@ -3657,7 +3694,7 @@ pub fn interpret_program_with_heap_and_entry(
                     .ok_or(VmError::InvalidConstIndex(key_idx))?
                 {
                     ConstEntry::String(s) => s.clone(),
-                    ConstEntry::Int(n) => n.to_string(),
+                    ConstEntry::Int(n) => JsStr::from(n.to_string()),
                     _ => return Err(VmError::InvalidConstIndex(key_idx)),
                 };
                 state.frames[frame_idx].pc = pc;
@@ -4998,7 +5035,7 @@ impl ConstEntry {
             ConstEntry::Int(n) => i32::try_from(*n).map(Value::Int).unwrap_or(Value::Number(*n as f64)),
             ConstEntry::Float(n) => Value::Number(*n),
             ConstEntry::BigInt(s) => Value::BigInt(s.clone()),
-            ConstEntry::String(s) => Value::String(JsStr::from(s.clone())),
+            ConstEntry::String(s) => Value::String(s.clone()),
             ConstEntry::Null => Value::Null,
             ConstEntry::Undefined => Value::Undefined,
             ConstEntry::Function(i) => Value::Function(*i),
@@ -5185,7 +5222,7 @@ mod tests {
                 1,
                 Opcode::Return as u8,
             ],
-            constants: vec![ConstEntry::Int(42), ConstEntry::String("x".to_string())],
+            constants: vec![ConstEntry::Int(42), ConstEntry::String("x".into())],
             num_locals: 0,
             named_locals: vec![],
             mapped_arguments_slots: vec![],
@@ -5232,8 +5269,8 @@ mod tests {
             ],
             constants: vec![
                 ConstEntry::Int(42),
-                ConstEntry::String("x".to_string()),
-                ConstEntry::String("x".to_string()),
+                ConstEntry::String("x".into()),
+                ConstEntry::String("x".into()),
             ],
             num_locals: 1,
             named_locals: vec![],
@@ -5327,10 +5364,10 @@ mod tests {
             ],
             constants: vec![
                 ConstEntry::Int(10),
-                ConstEntry::String("0".to_string()),
+                ConstEntry::String("0".into()),
                 ConstEntry::Int(20),
-                ConstEntry::String("1".to_string()),
-                ConstEntry::String("length".to_string()),
+                ConstEntry::String("1".into()),
+                ConstEntry::String("length".into()),
             ],
             num_locals: 0,
             named_locals: vec![],

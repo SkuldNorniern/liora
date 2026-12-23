@@ -80,7 +80,7 @@ pub enum ConstEntry {
     Int(i64),
     Float(f64),
     BigInt(String),
-    String(String),
+    String(crate::runtime::JsStr),
     Null,
     Undefined,
     Function(usize),

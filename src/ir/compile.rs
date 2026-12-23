@@ -123,13 +123,13 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::BigInt(s) => ConstEntry::BigInt(s.clone()),
                         HirConst::Null => ConstEntry::Null,
                         HirConst::Undefined => ConstEntry::Undefined,
-                        HirConst::String(s) => ConstEntry::String(s.clone()),
+                        HirConst::String(s) => ConstEntry::String(s.as_str().into()),
                         HirConst::Function(i) => ConstEntry::Function(*i as usize),
                         HirConst::Global(s) => ConstEntry::Global(s.clone()),
                     });
                 }
                 HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } => {
-                    constants.push(ConstEntry::String(key.clone()));
+                    constants.push(ConstEntry::String(key.as_str().into()));
                 }
                 _ => {}
             }
