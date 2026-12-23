@@ -483,13 +483,32 @@ fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Va
     }
 }
 
-pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
-    // An object's own or inherited Symbol.toStringTag names it.
-    if let Some(Value::Object(id)) = args.first()
-        && let Value::String(tag) = heap.get_prop(*id, "Symbol.toStringTag")
-    {
-        return Value::String(JsStr::from(format!("[object {tag}]")));
+/// `Object.prototype.toString`: an own or inherited `Symbol.toStringTag` names the
+/// receiver, a getter for it included.
+pub fn to_string_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    use super::native_call::{self, NativeStep};
+    let Some(this) = args.first().cloned() else { return Ok(to_string(args, ctx.heap)) };
+    if matches!(this, Value::Undefined | Value::Null | Value::String(_) | Value::Int(_) | Value::Number(_) | Value::Bool(_)) {
+        return Ok(to_string(args, ctx.heap));
     }
+    let receiver = this.clone();
+    let step = native_call::get_step(
+        this,
+        "Symbol.toStringTag",
+        ctx.heap,
+        Box::new(move |tag, heap| {
+            NativeStep::Done(match tag {
+                Value::String(tag) => Value::String(JsStr::from(format!("[object {tag}]"))),
+                _ => to_string(&[receiver], heap),
+            })
+        }),
+        std::rc::Rc::new(|_, thrown| NativeStep::Throw(thrown)),
+    );
+    native_call::run(step, ctx.heap)
+}
+
+/// The name a value has without a tag.
+pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     let tag = match args.first() {
         Some(Value::Object(id)) if heap.wrapped_primitive(*id).is_some() => match heap.wrapped_primitive(*id) {
             Some(Value::String(_)) => "String",
@@ -506,6 +525,8 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
                 "DataView"
             } else if heap.is_error_object(*id) {
                 "Error"
+            } else if super::internal::is_arguments_object(heap, *id) {
+                "Arguments"
             } else if matches!(heap.get_prop(*id, "__regexp_pattern"), Value::String(_)) {
                 "RegExp"
             } else {

@@ -153,6 +153,8 @@ pub struct Heap {
     /// The state of each built-in iterator object.
     pub(crate) iterators: HashMap<usize, builtins::iterator::BuiltinIterator>,
     generator_prototype_id: Option<usize>,
+    /// The object `realm/generic.js` puts its functions on.
+    generic_builtins_id: Option<usize>,
     /// The built-in globals (constructors and namespaces) as they were after bootstrap,
     /// by name. Engine lookups of intrinsics use this table, so a script that replaces
     /// a global does not change how literals, functions or errors behave.
@@ -246,6 +248,7 @@ impl Default for Heap {
             array_prototype_id: None,
             iterator_prototypes: [None; 5],
             iterators: HashMap::new(),
+            generic_builtins_id: None,
             generator_prototype_id: None,
             intrinsics: HashMap::new(),
             array_buffer_prototype_id: None,

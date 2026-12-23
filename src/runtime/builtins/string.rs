@@ -181,6 +181,18 @@ pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
     Value::String(JsStr::from(s))
 }
 
+/// Calls a pattern's `Symbol.replace`, `Symbol.match`, ... method: the native ones at once,
+/// anything else through the VM.
+fn call_hook(callee: Value, this_arg: Value, args: Vec<Value>, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if let Value::Builtin(id) = callee {
+        let mut all = Vec::with_capacity(args.len() + 1);
+        all.push(this_arg);
+        all.extend(args);
+        return super::dispatch(id, &all, ctx);
+    }
+    Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
+}
+
 fn match_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
     super::regexp_ops::string_match(receiver, regexp, heap)
 }
@@ -199,12 +211,7 @@ pub fn match_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
                 | Value::BoundFunction(_)
         );
         if !matches!(matcher, Value::Undefined) && callable {
-            return Err(BuiltinError::Invoke {
-                callee: matcher,
-                this_arg: Value::Object(*reg_id),
-                args: vec![receiver],
-                new_object: None,
-            });
+            return call_hook(matcher, Value::Object(*reg_id), vec![receiver], ctx);
         }
     }
     match_impl(&receiver, regexp_val, ctx.heap)
@@ -214,6 +221,12 @@ pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
     let regexp_val = args.get(1);
     if let Some(Value::Object(reg_id)) = regexp_val {
+        if super::regexp_ops::lacks_global(*reg_id, ctx.heap) {
+            return Err(BuiltinError::Throw(super::error::type_error(
+                &[Value::String(JsStr::from("String.prototype.matchAll called with a non-global RegExp argument"))],
+                ctx.heap,
+            )));
+        }
         let matcher = ctx.heap.get_prop(*reg_id, "Symbol.matchAll");
         let callable = matches!(
             matcher,
@@ -224,12 +237,7 @@ pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
                 | Value::BoundFunction(_)
         );
         if !matches!(matcher, Value::Undefined) && callable {
-            return Err(BuiltinError::Invoke {
-                callee: matcher,
-                this_arg: Value::Object(*reg_id),
-                args: vec![receiver],
-                new_object: None,
-            });
+            return call_hook(matcher, Value::Object(*reg_id), vec![receiver], ctx);
         }
     }
     super::regexp_ops::string_match_all(&receiver, regexp_val, ctx.heap)
@@ -253,12 +261,7 @@ pub fn search_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
                 | Value::BoundFunction(_)
         );
         if !matches!(searcher, Value::Undefined) && callable {
-            return Err(BuiltinError::Invoke {
-                callee: searcher,
-                this_arg: Value::Object(*reg_id),
-                args: vec![receiver],
-                new_object: None,
-            });
+            return call_hook(searcher, Value::Object(*reg_id), vec![receiver], ctx);
         }
     }
     search_impl(&receiver, regexp_val, ctx.heap)
@@ -280,6 +283,12 @@ pub fn replace_all_throwing(
     let search_val = args.get(1);
     let replace_val = args.get(2).cloned();
     if let Some(Value::Object(search_id)) = search_val {
+        if super::regexp_ops::lacks_global(*search_id, ctx.heap) {
+            return Err(BuiltinError::Throw(super::error::type_error(
+                &[Value::String(JsStr::from("replaceAll must be called with a global RegExp"))],
+                ctx.heap,
+            )));
+        }
         let replacer = ctx.heap.get_prop(*search_id, "Symbol.replace");
         let callable = matches!(
             replacer,
@@ -294,12 +303,7 @@ pub fn replace_all_throwing(
             if let Some(r) = &replace_val {
                 repl_args.push(r.clone());
             }
-            return Err(BuiltinError::Invoke {
-                callee: replacer,
-                this_arg: Value::Object(*search_id),
-                args: repl_args,
-                new_object: None,
-            });
+            return call_hook(replacer, Value::Object(*search_id), repl_args, ctx);
         }
     }
     replace_all_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
@@ -324,12 +328,7 @@ pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
             if let Some(r) = &replace_val {
                 repl_args.push(r.clone());
             }
-            return Err(BuiltinError::Invoke {
-                callee: replacer,
-                this_arg: Value::Object(*search_id),
-                args: repl_args,
-                new_object: None,
-            });
+            return call_hook(replacer, Value::Object(*search_id), repl_args, ctx);
         }
     }
     replace_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
@@ -511,12 +510,7 @@ pub fn split_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
         );
         if !matches!(splitter, Value::Undefined) && callable {
             let limit = args.get(2).cloned().unwrap_or(Value::Undefined);
-            return Err(BuiltinError::Invoke {
-                callee: splitter,
-                this_arg: Value::Object(*sep_id),
-                args: vec![receiver, limit],
-                new_object: None,
-            });
+            return call_hook(splitter, Value::Object(*sep_id), vec![receiver, limit], ctx);
         }
     }
     // The limit is ToUint32 of the second argument; undefined means no limit.

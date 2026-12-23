@@ -1,0 +1,52 @@
+// Protocol checks that pages (core-js among them) run before trusting the builtins.
+// Prints one line per failed check.
+function t(name, check) {
+  let result;
+  try { result = check(); } catch (error) { result = 'threw ' + error; }
+  if (result !== true) console.log(name, result);
+}
+t('named',()=>'2015-02'.replace(/(?<y>\d+)-(?<m>\d+)/,'$<m>/$<y>')==='02/2015');
+t('groups',()=>/(?<a>b)/.exec('b').groups.a==='b');
+t('cjs named',()=>{var re=/./;re.exec=function(){var r=[];r.groups={a:'7'};return r};return ''.replace(re,'$<a>')==='7'});
+t('$0',()=>'a'.replace(/./,'$0')==='$0');
+t('sym replace',()=>/./[Symbol.replace]('a','$0')==='$0');
+t('delegates',()=>{var O={};O[Symbol.replace]=()=>7;return ''.replace(O)===7});
+t('exec called',()=>{var c=false,re=/a/;re.exec=function(){c=true;return null};re[Symbol.replace]('');return c});
+t('exec called split',()=>{var c=false,re={};re.constructor={};re.constructor[Symbol.species]=()=>re;re.flags='';re[Symbol.split]=/./[Symbol.split];re.exec=function(){c=true;return null};re[Symbol.split]('');return c});
+t('split keeps',()=>{var re=/(?:)/,o=re.exec;re.exec=function(){return o.apply(this,arguments)};var r='ab'.split(re);return r.length===2&&r[0]==='a'});
+t('test exec',()=>{var c=false,re=/[ac]/;re.exec=function(){c=true;return /./.exec.apply(this,arguments)};return re.test('abc')===true&&c});
+t('lastIndex',()=>{var a=/a/,b=/b*/g;a.exec('a');b.exec('a');return a.lastIndex===0&&b.lastIndex===0});
+t('npcg',()=>/()??/.exec('')[1]===undefined);
+t('sticky',()=>{var r=RegExp('a','y');r.lastIndex=2;return r.exec('abcd')===null});
+t('dotAll',()=>{var r=RegExp('.','s');return r.dotAll&&r.test('\n')&&r.flags==='s'});
+t('ncg',()=>{var r=RegExp('(?<a>b)','g');return r.exec('b').groups.a==='b'&&'b'.replace(r,'$<a>c')==='bc'});
+t('toString gen',()=>RegExp.prototype.toString.call({source:'/a/',flags:'b'})==='//a//b');
+t('toString name',()=>RegExp.prototype.toString.name==='toString');
+t('flags order',()=>{var c='',o={};for(var [k,v] of Object.entries({hasIndices:'d',global:'g',ignoreCase:'i',multiline:'m',dotAll:'s',unicode:'u',unicodeSets:'v',sticky:'y'})){((k,v)=>Object.defineProperty(o,k,{get(){c+=v;return true}}))(k,v)}var r=Object.getOwnPropertyDescriptor(RegExp.prototype,'flags').get.call(o);return r===c&&c==='dgimsuvy'||r+' '+c});
+t('re ctor',()=>{var a=/a/g;a[Symbol.match]=false;return RegExp(a)!=a&&RegExp(/a/g)=='/a/g'&&String(RegExp(a,'i'))==='/a/i'});
+t('missed sticky',()=>RegExp('a','y').sticky===true);
+t('match sym',()=>{var O={};O[Symbol.match]=()=>7;return ''.match(O)===7});
+t('matchAll',()=>[...'a1b2'.matchAll(/\d/g)].length===2);
+t('toStr tag',()=>{var o={};o[Symbol.toStringTag]='z';return String(o)==='[object z]'});
+t('species',()=>RegExp[Symbol.species]===RegExp);
+t('fn name',()=>/./[Symbol.replace].name==='[Symbol.replace]'&&''.replace.length===2);
+t('trim',()=>'\u200b\u0085\u180e'.trim()==='\u200b\u0085\u180e'&&''.trim.name==='trim');
+t('sort',()=>{var a=[3,1,2];a.sort(undefined);return a[0]===1});
+t('sort null',()=>{try{[1,2].sort(null);return false}catch(e){return true}});
+t('errcause',()=>new Error('a',{cause:7}).cause===7);
+t('symdesc',()=>Symbol('x').description==='x'&&Symbol().description===undefined);
+t('promise',()=>{var p=Promise.resolve(1),F=function(e){e(function(){},function(){})};(p.constructor={})[Symbol.species]=F;return p.then(function(){}) instanceof F});
+t('concat spread',()=>{var a=[];a[Symbol.isConcatSpreadable]=false;return a.concat()[0]===a});
+t('arr species',()=>{var a=[],c=a.constructor={};c[Symbol.species]=function(){return{foo:1}};return a.map(Boolean).foo===1});
+t('args ts',()=>{return Object.prototype.toString.call(function(){return arguments}())==='[object Arguments]'});
+t('parseInt',()=>parseInt('\u180e08')!==8&&parseInt('0x16')===22);
+class X extends Array {}
+t('array subclass', () => { const x = X.from([1, 2]); return [x, x.map(a => a), x.filter(a => a), x.slice(), x.concat(), X.of(1)].every(v => v instanceof X && Array.isArray(v)); });
+class P extends Promise {}
+t('promise subclass', () => [P.resolve(1), P.all([]), P.race([]), P.any([1]), P.reject(1).catch(() => 1), new P(r => r()).then(), new P(r => r()).finally()].every(p => p instanceof P));
+t('replaceAll without g', () => { try { 'a'.replaceAll(/a/, 'b'); } catch (error) { return error instanceof TypeError; } });
+let seen = 0;
+class R extends RegExp { exec(text) { seen++; return super.exec(text); } }
+t('regexp subclass', () => 'aXbXc'.split(new R('X')).join() === 'a,b,c' && 'aa'.replace(new R('a', 'g'), 'b') === 'bb' && seen > 4);
+t('splice species', () => { const x = X.from([1, 2, 3, 4]); const cut = x.splice(1, 2, 'n'); return cut instanceof X && cut.join() === '2,3' && x.join() === '1,n,4'; });
+t('groups template', () => { const re = /(?<y>\d)-(\d)/; re.own = 1; return '1-2'.replace(re, "$<y>$2$1$&$$$'$`$3") === '1211-2$$3'; });

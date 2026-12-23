@@ -42,6 +42,20 @@ pub struct Realm {
 
 /// ECMA-402 `Intl`, self-hosted.
 const INTL: &str = include_str!("intl.js");
+/// Runs the self-hosted builtins in the heap of a program that has no realm.
+pub(crate) fn install_self_hosted(heap: &mut Heap) {
+    for source in [GENERIC, INTL, ARRAY_ASYNC] {
+        let mut ctx = crate::runtime::builtins::BuiltinContext { heap, program: None };
+        let Ok(run) = crate::runtime::builtins::function_from_text(source, &mut ctx) else { continue };
+        let global = ctx.heap.global_object();
+        ctx.heap.set_prop(global, "liora_run", run);
+        let _ = crate::runtime::builtins::eval_text("liora_run()", &mut ctx);
+        heap.delete_prop(global, "liora_run");
+    }
+}
+
+/// Spec-exact versions of builtins for unusual receivers.
+const GENERIC: &str = include_str!("generic.js");
 /// `Array.fromAsync`, self-hosted.
 const ARRAY_ASYNC: &str = include_str!("array_async.js");
 const WASM_API: &str = include_str!("../wasm/api.js");
@@ -281,7 +295,8 @@ impl Realm {
         let limit = self.instruction_limit.take();
         let native = std::mem::replace(&mut self.native, true);
         let result = self
-            .run_script_spliced(host, INTL, |_| Ok(()))
+            .run_script_spliced(host, GENERIC, |_| Ok(()))
+            .and_then(|()| self.run_script_spliced(host, INTL, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, ARRAY_ASYNC, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, WASM_API, |_| Ok(())));
         self.native = native;
@@ -2009,6 +2024,11 @@ console.log('slow');", &[]),
             )
             .expect("runs");
         assert_eq!(lines.take(), ["2,4", "3,4", "a,b", "fromAsync 1 true"]);
+    }
+
+    #[test]
+    fn builtins_follow_the_protocols_pages_check() {
+        assert_eq!(run(&[include_str!("tests/protocols.js")]), [] as [&str; 0]);
     }
 
     #[test]

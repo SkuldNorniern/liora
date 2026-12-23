@@ -160,6 +160,9 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
     !matches!(heap.get_prop(*id, "Symbol.toPrimitive"), Value::Undefined)
         || !is_default(heap.get_prop(*id, "toString"), default_to_string)
         || !is_default(heap.get_prop(*id, "valueOf"), default_value_of)
+        // The default `toString` reads the tag.
+        || heap.object_has_property(*id, "Symbol.toStringTag")
+        || super::internal::is_arguments_object(heap, *id)
 }
 
 /// `ToPrimitive(value, hint)`: `Symbol.toPrimitive`, else `valueOf` and

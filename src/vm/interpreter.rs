@@ -970,6 +970,7 @@ fn interpret_program_with_trace_and_limit(
     enable_infinite_loop_detection: bool,
 ) -> (Result<Completion, VmError>, Heap, Option<JitTieringStats>) {
     let mut heap = Heap::new();
+    crate::realm::install_self_hosted(&mut heap);
     heap.remaining_steps = step_limit;
     if test262_mode {
         heap.init_test262_globals();

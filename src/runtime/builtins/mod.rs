@@ -18,6 +18,7 @@ pub(crate) mod error;
 mod eval;
 mod function_ctor;
 mod function_proto;
+pub(crate) mod generic;
 pub(crate) mod generator;
 mod group_by;
 mod host;
@@ -1993,7 +1994,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "toString",
-        entry: BuiltinEntry::Normal(object::to_string),
+        entry: BuiltinEntry::Throwing(object::to_string_op),
     },
     BuiltinDef {
         category: "Object",
@@ -2132,6 +2133,9 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "then",
         entry: BuiltinEntry::Throwing(promise::promise_then),
     },
+    // For `realm/generic.js`: `then` and the promise check without the protocol around them.
+    BuiltinDef { category: "Promise", name: "performThen", entry: BuiltinEntry::Throwing(promise::promise_then) },
+    BuiltinDef { category: "Promise", name: "isPromise", entry: BuiltinEntry::Normal(promise::is_promise) },
     BuiltinDef {
         category: "Promise",
         name: "catch",
@@ -2804,6 +2808,13 @@ pub fn name(id: u16) -> &'static str {
             ("Iterator", "prototypeToStringTagGet") => "get [Symbol.toStringTag]",
             ("Iterator", "prototypeToStringTagSet") => "set [Symbol.toStringTag]",
             ("Symbol", "species") => "get [Symbol.species]",
+            ("RegExp", "symbol_match") => "[Symbol.match]",
+            ("RegExp", "symbol_matchAll") => "[Symbol.matchAll]",
+            ("RegExp", "symbol_replace") => "[Symbol.replace]",
+            ("RegExp", "symbol_search") => "[Symbol.search]",
+            ("RegExp", "symbol_split") => "[Symbol.split]",
+            ("Promise", "resolve_static") => "resolve",
+            ("Promise", "reject_static") => "reject",
             _ => b.name,
         })
         .unwrap_or("?")
@@ -2940,6 +2951,16 @@ pub fn by_category(cat: &str) -> impl Iterator<Item = (u16, &'static BuiltinDef)
         .filter_map(|(i, b)| (i <= u16::MAX as usize).then_some((i as u16, b)))
 }
 
+/// `new Function(body)`.
+pub(crate) fn function_from_text(body: &str, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    function_ctor::function_constructor(&[Value::String(JsStr::from(body))], ctx)
+}
+
+/// `(0, eval)(text)`.
+pub(crate) fn eval_text(text: &str, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    eval::eval(&[Value::String(JsStr::from(text))], ctx)
+}
+
 pub const ARRAY_PUSH_BUILTIN_ID: u16 = 1;
 
 pub fn resolve(category: &str, name: &str) -> Option<u16> {
@@ -2958,6 +2979,10 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                 JsStr::from("invalid builtin id".to_string(),
             ))));
         }
+    };
+    let args = match generic::route(idx, args, ctx) {
+        generic::Route::Native(args) => args,
+        generic::Route::Generic(call) => return Err(call),
     };
     if let Some(result) = array_generic::call(idx, args, ctx) {
         return result;

@@ -969,6 +969,13 @@ impl Heap {
         self.set_prop(zone_id, "name", Value::Builtin(b("Date", "zoneName")));
         self.set_prop(zone_id, "offset", Value::Builtin(b("Date", "zoneOffset")));
         self.set_prop(global_id, "liora_zone", Value::Object(zone_id));
+        // For `realm/generic.js`, likewise.
+        let generic_id = self.alloc_object();
+        self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));
+        self.set_prop(generic_id, "isPromise", Value::Builtin(b("Promise", "isPromise")));
+        self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
+        self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
+        self.generic_builtins_id = Some(generic_id);
 
         self.set_prop(global_id, "NaN", Value::Number(f64::NAN));
         self.set_prop(global_id, "Infinity", Value::Number(f64::INFINITY));
@@ -1496,7 +1503,10 @@ impl Heap {
         }
         self.static_builtins = vec![false; builtins::MAX_BUILTIN_ID + 1];
         for id in statics.difference(&methods).copied().chain(receiverless_hooks) {
-            self.static_builtins[usize::from(id)] = true;
+            self.static_builtins[usize::from(id)] = !builtins::generic::takes_constructor(usize::from(id));
+        }
+        for name in ["performThen", "isPromise"] {
+            self.static_builtins[usize::from(b("Promise", name))] = true;
         }
         let global = self.global_object_id;
         let mut method_builtins = HashSet::new();
@@ -1516,6 +1526,19 @@ impl Heap {
     /// Whether `id` is a method of some object: a nullish receiver for it is a TypeError.
     pub fn builtin_is_method(&self, id: u16) -> bool {
         self.method_builtins.contains(&id)
+    }
+
+    /// The spec-exact version of a builtin, once `realm/generic.js` has run.
+    pub(crate) fn generic_builtin(&self, name: &str) -> Option<Value> {
+        match self.get_prop(self.generic_builtins_id?, name) {
+            Value::Undefined => None,
+            found => Some(found),
+        }
+    }
+
+    /// How many own data properties an object has, internal ones included.
+    pub(crate) fn own_property_total(&self, object: usize) -> usize {
+        self.objects.get(object).map_or(0, |found| found.props.len())
     }
 
     /// The RegExp prototype, once bootstrapped.
