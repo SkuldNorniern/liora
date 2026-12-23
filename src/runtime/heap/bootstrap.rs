@@ -1091,6 +1091,7 @@ impl Heap {
             "WeakSet",
             "Proxy",
             "Symbol",
+            "Boolean",
         ] {
             if let Value::Object(ctor_id) = self.get_prop(global_id, constructor_name) {
                 self.set_prototype(ctor_id, Some(func_proto_id));

@@ -625,6 +625,12 @@ mod tests {
     }
 
     #[test]
+    fn boolean_constructor_inherits_from_function_prototype() {
+        let lines = run(&["print(typeof Boolean.bind + ' ' + Function.prototype.isPrototypeOf(Boolean));"]);
+        assert_eq!(lines, vec!["function true"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();
