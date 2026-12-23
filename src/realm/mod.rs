@@ -677,6 +677,15 @@ mod tests {
     }
 
     #[test]
+    fn generator_and_async_functions_are_not_constructors() {
+        let lines = run(&["function* g() {} async function a() {}
+             var out = [];
+             [g, a].forEach(function (f) { try { new f(); out.push('no'); } catch (e) { out.push(e.name); } });
+             print(out.join(' '));"]);
+        assert_eq!(lines, vec!["TypeError TypeError"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();

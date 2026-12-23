@@ -2801,6 +2801,13 @@ pub fn interpret_program_with_heap_and_entry(
                 let func_idx = read_u8(code, pc) as usize;
                 let argc = read_u8(code, pc + 1) as usize;
                 pc += 2;
+                if lacks_construct(&Value::Function(func_idx), program, heap) {
+                    let thrown = create_native_error(heap, "TypeError", "not a constructor".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 let prototype_id = heap.ensure_function_prototype(func_idx);
                 let obj_id = heap.alloc_object_with_prototype(Some(prototype_id));
                 let args = pop_args(&mut state.stack, argc)?;
@@ -2876,6 +2883,13 @@ pub fn interpret_program_with_heap_and_entry(
                 pc += 1;
                 let args = pop_args(&mut state.stack, argc)?;
                 let callee = state.stack.pop().ok_or_else(underflow)?;
+                if lacks_construct(&callee, program, heap) {
+                    let thrown = create_native_error(heap, "TypeError", "not a constructor".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 let obj_id = match &callee {
                     Value::Function(func_idx) => {
                         let prototype_id = heap.ensure_function_prototype(*func_idx);
@@ -4828,6 +4842,16 @@ fn create_generator_state(
         busy: false,
     };
     heap.alloc_generator(gs)
+}
+
+/// Whether `new` on this callee must throw: generator and async functions have no [[Construct]].
+fn lacks_construct(callee: &Value, program: &Program, heap: &Heap) -> bool {
+    let chunk = match callee {
+        Value::Function(index) => program.chunks.get(*index),
+        Value::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|c| c.as_ref()),
+        _ => None,
+    };
+    chunk.is_some_and(|c| c.is_generator || c.is_async)
 }
 
 fn resume_generator(
