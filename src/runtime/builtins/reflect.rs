@@ -139,7 +139,7 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     }
     // Built-in constructors are objects whose `__call__` is the function.
     let target = match &a[0] {
-        Value::Object(id) if !ctx.heap.is_proxy_object(*id) => match ctx.heap.get_prop(*id, "__call__") {
+        Value::Object(id) if !ctx.heap.is_proxy_object(*id) && ctx.heap.host_function_binding(*id).is_none() => match ctx.heap.get_prop(*id, "__call__") {
             Value::Builtin(builtin_id) => Value::Builtin(builtin_id),
             _ => a[0].clone(),
         },
