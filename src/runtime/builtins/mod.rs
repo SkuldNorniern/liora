@@ -2075,6 +2075,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Iterator",
+        name: "isFastArray",
+        entry: BuiltinEntry::Normal(iterator::is_fast_array),
+    },
+    BuiltinDef {
+        category: "Iterator",
         name: "mapNext",
         entry: BuiltinEntry::Throwing(iterator::map_next),
     },

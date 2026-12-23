@@ -1849,42 +1849,39 @@ fn compile_binding_from_slot(
             }
         }
         Binding::ArrayPattern(elems) => {
-            for (index, elem) in elems.iter().enumerate() {
+            let slots = ArrayPatSlots {
+                source: source_slot,
+                iter: ctx.next_slot,
+                done: ctx.next_slot + 1,
+                result: ctx.next_slot + 2,
+                ret: ctx.next_slot + 3,
+                fast: ctx.next_slot + 4,
+            };
+            ctx.next_slot += 5;
+            op(ctx, HirOp::LoadLocal { id: source_slot, span });
+            op(ctx, HirOp::LoadConst { value: HirConst::Int(i64::from(b("Array", "values"))), span });
+            op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "isFastArray"), argc: 2, span });
+            op(ctx, HirOp::StoreLocal { id: slots.fast, span });
+            let get_iter = new_block(ctx, span);
+            let ready = new_block(ctx, span);
+            set_term(ctx, HirTerminator::Branch { cond: slots.fast, then_block: ready, else_block: get_iter });
+            ctx.current_block = get_iter as usize;
+            op(ctx, HirOp::LoadLocal { id: source_slot, span });
+            op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "getIterator"), argc: 1, span });
+            op(ctx, HirOp::StoreLocal { id: slots.iter, span });
+            set_term(ctx, HirTerminator::Jump { target: ready });
+            ctx.current_block = ready as usize;
+            op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span });
+            op(ctx, HirOp::StoreLocal { id: slots.done, span });
+            for (position, elem) in elems.iter().enumerate() {
+                let value_slot = ctx.next_slot;
+                ctx.next_slot += 1;
+                if elem.rest {
+                    emit_array_rest(slots, position, value_slot, span, ctx);
+                } else {
+                    emit_array_step(slots, position, value_slot, span, ctx);
+                }
                 if let Some(binding) = &elem.binding {
-                    let value_slot = ctx.next_slot;
-                    ctx.next_slot += 1;
-                    if elem.rest {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
-                            id: source_slot,
-                            span,
-                        });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                            value: HirConst::Int(index as i64),
-                            span,
-                        });
-                        let slice_id = b("Array", "slice");
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: slice_id,
-                            argc: 2,
-                            span,
-                        });
-                    } else {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
-                            id: source_slot,
-                            span,
-                        });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                            value: HirConst::Int(index as i64),
-                            span,
-                        });
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::GetPropDyn { span });
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
-                        id: value_slot,
-                        span,
-                    });
                     match binding {
                         Binding::Target(expr) => {
                             store_value_to_expression(expr, value_slot, elem.default_init.as_deref(), span, ctx)?;
@@ -1927,9 +1924,134 @@ fn compile_binding_from_slot(
                     }
                 }
             }
+            emit_array_close(slots, span, ctx);
         }
     }
     Ok(())
+}
+
+/// Slots of one array pattern: the source value, its iterator (unused when `fast`),
+/// the done flag, scratch for the step result and the `return` method, and whether
+/// the source is a plain array read by position.
+#[derive(Clone, Copy)]
+struct ArrayPatSlots {
+    source: u32,
+    iter: u32,
+    done: u32,
+    result: u32,
+    ret: u32,
+    fast: u32,
+}
+
+/// One step of an array pattern: `value` gets the next value, or undefined once
+/// the iterator is done. Plain arrays are read by index; others use `next()`.
+fn emit_array_step(s: ArrayPatSlots, position: usize, value: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+    let by_index = new_block(ctx, span);
+    let check = new_block(ctx, span);
+    let step = new_block(ctx, span);
+    let take = new_block(ctx, span);
+    let undef = new_block(ctx, span);
+    let join = new_block(ctx, span);
+    set_term(ctx, HirTerminator::Branch { cond: s.fast, then_block: by_index, else_block: check });
+
+    ctx.current_block = by_index as usize;
+    op(ctx, HirOp::LoadLocal { id: s.source, span });
+    op(ctx, HirOp::LoadConst { value: HirConst::Int(position as i64), span });
+    op(ctx, HirOp::GetPropDyn { span });
+    op(ctx, HirOp::StoreLocal { id: value, span });
+    set_term(ctx, HirTerminator::Jump { target: join });
+
+    ctx.current_block = check as usize;
+    set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: undef, else_block: step });
+
+    ctx.current_block = step as usize;
+    op(ctx, HirOp::LoadLocal { id: s.iter, span });
+    op(ctx, HirOp::Dup { span });
+    op(ctx, HirOp::GetProp { key: "next".to_string(), span });
+    op(ctx, HirOp::CallMethod { argc: 0, span });
+    op(ctx, HirOp::StoreLocal { id: s.result, span });
+    op(ctx, HirOp::LoadLocal { id: s.result, span });
+    op(ctx, HirOp::GetProp { key: "done".to_string(), span });
+    op(ctx, HirOp::StoreLocal { id: s.done, span });
+    set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: undef, else_block: take });
+
+    ctx.current_block = take as usize;
+    op(ctx, HirOp::LoadLocal { id: s.result, span });
+    op(ctx, HirOp::GetProp { key: "value".to_string(), span });
+    op(ctx, HirOp::StoreLocal { id: value, span });
+    set_term(ctx, HirTerminator::Jump { target: join });
+
+    ctx.current_block = undef as usize;
+    op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+    op(ctx, HirOp::StoreLocal { id: value, span });
+    set_term(ctx, HirTerminator::Jump { target: join });
+
+    ctx.current_block = join as usize;
+}
+
+/// The `...rest` element of an array pattern: `arr` gets the remaining values.
+fn emit_array_rest(s: ArrayPatSlots, position: usize, arr: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+    let item = ctx.next_slot;
+    ctx.next_slot += 1;
+    let by_slice = new_block(ctx, span);
+    let collect = new_block(ctx, span);
+    let head = new_block(ctx, span);
+    let append = new_block(ctx, span);
+    let end = new_block(ctx, span);
+    set_term(ctx, HirTerminator::Branch { cond: s.fast, then_block: by_slice, else_block: collect });
+
+    ctx.current_block = by_slice as usize;
+    op(ctx, HirOp::LoadLocal { id: s.source, span });
+    op(ctx, HirOp::LoadConst { value: HirConst::Int(position as i64), span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Array", "slice"), argc: 2, span });
+    op(ctx, HirOp::StoreLocal { id: arr, span });
+    set_term(ctx, HirTerminator::Jump { target: end });
+
+    ctx.current_block = collect as usize;
+    op(ctx, HirOp::NewArray { span });
+    op(ctx, HirOp::StoreLocal { id: arr, span });
+    set_term(ctx, HirTerminator::Jump { target: head });
+
+    ctx.current_block = head as usize;
+    emit_array_step(s, position, item, span, ctx);
+    set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: end, else_block: append });
+
+    ctx.current_block = append as usize;
+    op(ctx, HirOp::LoadLocal { id: arr, span });
+    op(ctx, HirOp::LoadLocal { id: item, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Array", "appendOne"), argc: 2, span });
+    op(ctx, HirOp::Pop { span });
+    set_term(ctx, HirTerminator::Jump { target: head });
+
+    ctx.current_block = end as usize;
+}
+
+/// IteratorClose after an array pattern that finished without exhausting a
+/// real iterator: calls its `return` method when there is one.
+fn emit_array_close(s: ArrayPatSlots, span: Span, ctx: &mut LowerCtx<'_>) {
+    let check_done = new_block(ctx, span);
+    let check = new_block(ctx, span);
+    let call = new_block(ctx, span);
+    let end = new_block(ctx, span);
+    set_term(ctx, HirTerminator::Branch { cond: s.fast, then_block: end, else_block: check_done });
+
+    ctx.current_block = check_done as usize;
+    set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: end, else_block: check });
+
+    ctx.current_block = check as usize;
+    op(ctx, HirOp::LoadLocal { id: s.iter, span });
+    op(ctx, HirOp::GetProp { key: "return".to_string(), span });
+    op(ctx, HirOp::StoreLocal { id: s.ret, span });
+    set_term(ctx, HirTerminator::BranchNullish { cond: s.ret, then_block: end, else_block: call });
+
+    ctx.current_block = call as usize;
+    op(ctx, HirOp::LoadLocal { id: s.iter, span });
+    op(ctx, HirOp::LoadLocal { id: s.ret, span });
+    op(ctx, HirOp::CallMethod { argc: 0, span });
+    op(ctx, HirOp::Pop { span });
+    set_term(ctx, HirTerminator::Jump { target: end });
+
+    ctx.current_block = end as usize;
 }
 
 fn compile_for_in_of_left_from_slot(
@@ -9742,6 +9864,33 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 30, "array destructuring");
+    }
+
+    #[test]
+    fn lower_array_destructuring_uses_iterator() {
+        let result = crate::driver::Driver::run(
+            "function main() { let it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i * 10, done: i > 2 }; } }; } }; let [a, b] = it; return a + b; }",
+        )
+        .expect("run");
+        assert_eq!(result, 30, "custom iterable");
+
+        let result = crate::driver::Driver::run(
+            "function main() { let [a, b] = new Set([1, 2]); let [c, ...d] = new Set([3, 4, 5]); return a * 1000 + b * 100 + c * 10 + d.length; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1000 * 1 + 100 * 2 + 10 * 3 + 2, "set and rest");
+
+        let result = crate::driver::Driver::run(
+            "function main() { let closed = 0; let it = { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { closed++; return {}; } }; } }; let [x] = it; let [, ] = it; return closed; }",
+        )
+        .expect("run");
+        assert_eq!(result, 2, "close after unfinished patterns");
+
+        let result = crate::driver::Driver::run(
+            "function main() { let closed = 0; let it = { [Symbol.iterator]() { return { next() { return { value: 1, done: true }; }, return() { closed++; return {}; } }; } }; let [x] = it; return closed; }",
+        )
+        .expect("run");
+        assert_eq!(result, 0, "exhausted iterator is not closed");
     }
 
     #[test]

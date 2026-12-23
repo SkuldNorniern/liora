@@ -548,3 +548,15 @@ pub fn string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
 pub fn constructor(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     Ok(Value::Undefined)
 }
+
+/// Whether destructuring may read `args[0]` by index: it is an array whose
+/// `Symbol.iterator` is still the builtin `args[1]` (`Array.prototype.values`).
+pub fn is_fast_array(args: &[Value], heap: &mut crate::runtime::heap::Heap) -> Value {
+    let (Some(Value::Array(id)), Some(Value::Int(expected))) = (args.first(), args.get(1)) else {
+        return Value::Bool(false);
+    };
+    Value::Bool(matches!(
+        heap.get_array_prop(*id, "Symbol.iterator"),
+        Value::Builtin(found) if i32::from(found) == *expected
+    ))
+}
