@@ -402,6 +402,7 @@ pub fn test262(
     json_output: bool,
     limit: Option<usize>,
     filter: Option<&str>,
+    list: Option<&str>,
 ) -> Result<(), CliError> {
     let cwd = std::env::current_dir().map_err(|e| CliError::Usage(e.to_string()))?;
     let allowlist_path = cwd.join("test262").join("allowlist.txt");
@@ -427,7 +428,27 @@ pub fn test262(
     let (test_paths, allowlist_by_path): (
         Vec<String>,
         std::collections::HashMap<String, crate::test262::AllowlistEntry>,
-    ) = if all {
+    ) = if let Some(list_path) = list {
+        let text = std::fs::read_to_string(list_path)
+            .map_err(|e| CliError::Usage(format!("--list {}: {}", list_path, e)))?;
+        let paths: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect();
+        for p in &paths {
+            let direct = Path::new(p);
+            let missing = match test262_root.as_ref() {
+                Some(root) if !direct.exists() => !root.join(p).is_file(),
+                _ => !direct.is_file(),
+            };
+            if missing {
+                return Err(CliError::Usage(format!("--list: no such test: {}", p)));
+            }
+        }
+        (paths, std::collections::HashMap::new())
+    } else if all {
         let root = test262_root.as_ref().ok_or_else(|| {
             CliError::Usage(
                 "--all requires test262 root (--test262-dir, TEST262_ROOT, or asset/test262)"

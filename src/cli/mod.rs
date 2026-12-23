@@ -67,7 +67,7 @@ fn help_text() -> String {
     {}      Dump HIR / Lamina IR
     {}     Dump bytecode
     {}       Alias for hir - dump Lamina IR
-    {}  Run test262 (allowlist or --all; --filter PAT; --limit N; --json for CI)
+    {}  Run test262 (allowlist or --all; --filter PAT; --list FILE; --limit N; --json for CI)
 
 {}
     {} N        Seed RNG for deterministic Math.random (M2 replay)
@@ -175,8 +175,8 @@ pub fn run(args: &[String]) -> Result<(), CliError> {
             println!("{}", bc);
         }
         "test262" => {
-            let (flag_dir, all, json, limit, filter) = parse_test262_args(args)?;
-            commands::test262(flag_dir.as_deref(), all, json, limit, filter.as_deref())?;
+            let (flag_dir, all, json, limit, filter, list) = parse_test262_args(args)?;
+            commands::test262(flag_dir.as_deref(), all, json, limit, filter.as_deref(), list.as_deref())?;
         }
         "help" | "-h" | "--help" => {
             print!("{}", help_text());
@@ -301,8 +301,9 @@ fn parse_serve_opts(
 
 fn parse_test262_args(
     args: &[String],
-) -> Result<(Option<String>, bool, bool, Option<usize>, Option<String>), CliError> {
+) -> Result<(Option<String>, bool, bool, Option<usize>, Option<String>, Option<String>), CliError> {
     let mut test262_dir = None;
+    let mut list = None;
     let mut all = false;
     let mut json = false;
     let mut limit = None;
@@ -334,9 +335,15 @@ fn parse_test262_args(
                 filter = Some(args[i].clone());
                 i += 1;
             }
+        } else if arg == "--list" {
+            i += 1;
+            if i < args.len() {
+                list = Some(args[i].clone());
+                i += 1;
+            }
         } else {
             i += 1;
         }
     }
-    Ok((test262_dir, all, json, limit, filter))
+    Ok((test262_dir, all, json, limit, filter, list))
 }
