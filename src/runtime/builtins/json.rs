@@ -5,13 +5,11 @@ use super::{BuiltinContext, BuiltinError, error, is_callable_value};
 use crate::runtime::{Heap, Value};
 
 pub fn parse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    // The text is ToString(argument): JSON.parse(null) parses "null".
     let s = match args.first() {
         Some(Value::String(s)) => s.clone(),
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                "JSON.parse requires a string".to_string(),
-            )));
-        }
+        Some(other) => other.to_string(),
+        None => "undefined".to_string(),
     };
     let value = match crate::runtime::json_parse(&s, ctx.heap) {
         Ok(v) => v,

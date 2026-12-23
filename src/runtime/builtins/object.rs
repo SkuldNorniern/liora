@@ -845,6 +845,12 @@ mod tests {
     }
 
     #[test]
+    fn json_parse_converts_its_argument_to_a_string() {
+        let result = crate::driver::Driver::run("function main() { return JSON.parse(null) === null && JSON.parse(12) === 12 ? 1 : 0; }").expect("run");
+        assert_eq!(result, 1, "JSON.parse applies ToString to its argument");
+    }
+
+    #[test]
     fn array_likes_read_length_and_elements_through_getters() {
         let result = crate::driver::Driver::run(
             "function main() { let p = { get length() { return 2; } }; let b = Object.create(p); b[0] = 'c'; b[1] = 'd'; let r = 0; if (Array.from(b).join(',') === 'c,d') r += 1; if (Array.prototype.join.call(b, '-') === 'c-d') r += 2; if (Array.prototype.map.call(b, function (x) { return x + '!'; }).join(',') === 'c!,d!') r += 4; if (String.raw({ raw: b }) === 'cd') r += 8; return r; }",
