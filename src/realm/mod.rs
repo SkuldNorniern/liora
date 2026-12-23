@@ -610,6 +610,26 @@ mod tests {
     }
 
     #[test]
+    fn own_methods_named_like_builtins_get_the_arguments_as_written() {
+        let source = r#"
+            var names = ['trim', 'toLowerCase', 'split', 'slice', 'indexOf', 'includes', 'join', 'shift', 'reverse', 'fill',
+                'charAt', 'repeat', 'hasOwnProperty', 'getTime', 'toString', 'get', 'has', 'add', 'set', 'concat', 'unshift'];
+            var own = {}, out = [];
+            names.forEach(function (n) { own[n] = function () { return n + arguments.length + [].join.call(arguments, '/'); }; });
+            out.push(own.trim('a'), own.toLowerCase(1, 2), own.split(','), own.slice(), own.slice(1, 2, 3), own.indexOf(1), own.includes(1),
+                own.join(), own.shift(9), own.reverse(8), own.fill(1), own.charAt(), own.repeat(), own.hasOwnProperty(), own.getTime(5),
+                own.toString(16), own.get(), own.has(1, 2), own.add(), own.set(1), own.concat(), own.unshift(1, 2));
+            var plain = ['a,b'.split(',').length, 'abc'.slice(1), 'abc'.indexOf('c'), [1, 2].join(), [3, 1].slice().length, 'x'.repeat(2), 'q'.charAt(), [0, 0].fill(7).join('')];
+            console.log(out.join(' ') + '|' + plain.join(' ') + '|' + [`\uFEFF\xA0a\u3000`.trim(), `\u0085`.trim().length, Number('\uFEFF5'), ' \uFEFFb '.trimStart(), 'c\uFEFF '.trimEnd()].join('.'));
+        "#;
+        assert_eq!(
+            run(&[source]),
+            ["trim1a toLowerCase21/2 split1, slice0 slice31/2/3 indexOf11 includes11 join0 shift19 reverse18 fill11 charAt0 repeat0 hasOwnProperty0 \
+             getTime15 toString116 get0 has21/2 add0 set11 concat0 unshift21/2|2 bc 2 1,2 2 xx q 77|a.1.5.b .c"]
+        );
+    }
+
+    #[test]
     fn promise_combinators_reject_when_the_iterator_result_throws() {
         let lines = run(&[
             "var err = new Error('boom'); var poisoned = { done: false };

@@ -5243,6 +5243,39 @@ fn call_arg_items(args: &[CallArg]) -> impl Iterator<Item = Option<(bool, &Expre
     })
 }
 
+/// The builtin tried first for a method call with that name and number of arguments. The receiver's
+/// own method, when it is another one, gets the same arguments (see `own_method_for_shortcut`).
+fn method_shortcut(name: &str, given: usize) -> Option<(&'static str, &'static str)> {
+    let (category, name, most) = match name {
+        "set" if given == 2 => ("Map", "set", 2),
+        "get" if given == 1 => ("Map", "get", 1),
+        "has" if given == 1 => ("Collection", "has", 1),
+        "add" if given == 1 => ("Set", "add", 1),
+        "getTime" => ("Date", "getTime", 0),
+        "toString" => ("Date", "toString", 0),
+        "toISOString" => ("Date", "toISOString", 0),
+        "slice" => ("Array", "slice", 2),
+        "concat" => ("Array", "concat", usize::MAX),
+        "indexOf" => ("Array", "indexOf", 2),
+        "includes" => ("Array", "includes", 2),
+        "join" => ("Array", "join", 1),
+        "shift" => ("Array", "shift", 0),
+        "unshift" => ("Array", "unshift", usize::MAX),
+        "reverse" => ("Array", "reverse", 0),
+        "fill" => ("Array", "fill", 3),
+        "split" => ("String", "split", 2),
+        "trim" => ("String", "trim", 0),
+        "toLowerCase" => ("String", "toLowerCase", 0),
+        "toUpperCase" => ("String", "toUpperCase", 0),
+        "charAt" => ("String", "charAt", 1),
+        "repeat" => ("String", "repeat", 1),
+        "hasOwnProperty" if given == 1 => ("Object", "hasOwnProperty", 1),
+        "propertyIsEnumerable" if given == 1 => ("Object", "propertyIsEnumerable", 1),
+        _ => return None,
+    };
+    (given <= most).then_some((category, name))
+}
+
 fn args_has_spread(args: &[CallArg]) -> bool {
     args.iter().any(|a| matches!(a, CallArg::Spread(_)))
 }
@@ -8199,318 +8232,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             argc: 1,
                             span: e.span,
                         });
-                    } else if prop == "set" && e.args.len() == 2 {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Map", "set"),
-                            argc: 3,
-                            span: e.span,
-                        });
-                    } else if prop == "get" && e.args.len() == 1 {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Map", "get"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "has" && e.args.len() == 1 {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Collection", "has"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "add" && e.args.len() == 1 {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Set", "add"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "getTime" && e.args.is_empty() {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Date", "getTime"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "toString" && e.args.is_empty() {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Date", "toString"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "toISOString" && e.args.is_empty() {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Date", "toISOString"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "slice" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let start = e.args.first();
-                        let end = e.args.get(1);
-                        if let Some(s) = start {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Int(0),
-                                span: e.span,
-                            });
-                        }
-                        if let Some(ed) = end {
-                            compile_call_arg(ed, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "slice"),
-                            argc: 3,
-                            span: e.span,
-                        });
-                    } else if prop == "concat" {
+                    } else if let Some((category, name)) = method_shortcut(prop, e.args.len()) {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         for arg in &e.args {
                             compile_call_arg(arg, ctx, e.span)?;
                         }
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "concat"),
-                            argc: (e.args.len() + 1) as u32,
-                            span: e.span,
-                        });
-                    } else if prop == "indexOf" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let search = e.args.first();
-                        let from = e.args.get(1);
-                        if let Some(s) = search {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        if let Some(f) = from {
-                            compile_call_arg(f, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Int(0),
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "indexOf"),
-                            argc: 3,
-                            span: e.span,
-                        });
-                    } else if prop == "includes" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let search = e.args.first();
-                        let from = e.args.get(1);
-                        if let Some(s) = search {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        if let Some(f) = from {
-                            compile_call_arg(f, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Int(0),
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "includes"),
-                            argc: 3,
-                            span: e.span,
-                        });
-                    } else if prop == "join" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let sep = e.args.first();
-                        if let Some(s) = sep {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::String(",".to_string()),
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "join"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "shift" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "shift"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "unshift" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "unshift"),
+                            builtin: b(category, name),
                             argc: (1 + e.args.len()) as u32,
-                            span: e.span,
-                        });
-                    } else if prop == "reverse" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "reverse"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "fill" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let value = e.args.first();
-                        if let Some(v) = value {
-                            compile_call_arg(v, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        let start = e.args.get(1);
-                        if let Some(s) = start {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        let end = e.args.get(2);
-                        if let Some(ed) = end {
-                            compile_call_arg(ed, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "fill"),
-                            argc: 4,
-                            span: e.span,
-                        });
-                    } else if prop == "split" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let sep = e.args.first();
-                        if let Some(s) = sep {
-                            compile_call_arg(s, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        if let Some(limit) = e.args.get(1) {
-                            compile_call_arg(limit, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "split"),
-                            argc: 3,
-                            span: e.span,
-                        });
-                    } else if prop == "trim" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "trim"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "toLowerCase" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "toLowerCase"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "toUpperCase" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "toUpperCase"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if prop == "charAt" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let idx = e.args.first();
-                        if let Some(a) = idx {
-                            compile_call_arg(a, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Int(0),
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "charAt"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "repeat" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let cnt = e.args.first();
-                        if let Some(a) = cnt {
-                            compile_call_arg(a, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Int(0),
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "repeat"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "hasOwnProperty" {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        let key = e.args.first();
-                        if let Some(k) = key {
-                            compile_call_arg(k, ctx, e.span)?;
-                        } else {
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                                value: HirConst::Undefined,
-                                span: e.span,
-                            });
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "hasOwnProperty"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if prop == "propertyIsEnumerable" && e.args.len() == 1 {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "propertyIsEnumerable"),
-                            argc: 2,
                             span: e.span,
                         });
                     } else if args_has_spread(&e.args) {
