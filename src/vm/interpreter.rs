@@ -1384,6 +1384,7 @@ pub fn interpret_program_with_heap_and_entry(
         heap_stats_tick(program, heap, &state);
         crate::vm::profile::sample(|| profile_describe(heap, chunk, trace_pc));
         crate::vm::profile::note_chunk(chunk as *const BytecodeChunk as usize, || profile_describe(heap, chunk, trace_pc));
+        crate::vm::profile::count_opcode(op);
         gc_dry_run_tick(heap, &state);
 
         let stack_len_at_op = state.stack.len();
@@ -1598,6 +1599,7 @@ pub fn interpret_program_with_heap_and_entry(
                 } else {
                     Value::Undefined
                 };
+                crate::vm::profile::copy_string(&val);
                 state.stack.push(val);
             }
             0x08 => {

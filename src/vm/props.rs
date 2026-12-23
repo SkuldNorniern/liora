@@ -76,6 +76,7 @@ impl GetPropCache {
             && let Some(ref v) = slot.value
         {
             crate::vm::profile::bump(crate::vm::profile::Counter::CacheHit);
+            crate::vm::profile::copy_string(v);
             return v.clone();
         }
         if !is_array && heap.typed_view(obj_id).is_some() {

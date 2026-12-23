@@ -2439,7 +2439,7 @@ fn compile_function(
         ctx.locals.insert(name.clone(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if !ctx.locals.contains_key("arguments") {
+    if !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
@@ -4811,7 +4811,7 @@ fn compile_function_expr_to_hir(
         ctx.locals.insert(name.clone(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if !ctx.locals.contains_key("arguments") {
+    if !ctx.locals.contains_key("arguments") && may_use_arguments(&fe.source, fe.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
@@ -9395,7 +9395,7 @@ mod tests {
         let script = parser.parse().expect("parse");
         let funcs = script_to_hir(&script).expect("lower");
         assert_eq!(funcs.len(), 1);
-        assert_eq!(funcs[0].num_locals, 3);
+        assert_eq!(funcs[0].num_locals, 2, "x and y; no arguments slot without an `arguments` reference");
         let cf = hir_to_bytecode(&funcs[0]);
         let completion = interpret(&cf.chunk).expect("interpret");
         if let crate::vm::Completion::Return(v) = completion {
@@ -10702,3 +10702,13 @@ if (result !== true) { throw new Test262Error("fail"); }
     }
 }
 
+
+/// Whether a function's own text can reach its `arguments` object: the name appears
+/// in it (nested functions included, so the check is a safe over-approximation), or
+/// it calls `eval`. Other functions get no arguments object per call.
+fn may_use_arguments(source: &Option<std::rc::Rc<str>>, span: Span) -> bool {
+    match source.as_ref().and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize)) {
+        Some(body) => body.contains("arguments") || body.contains("eval"),
+        None => true,
+    }
+}

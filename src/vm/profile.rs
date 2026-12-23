@@ -91,7 +91,9 @@ pub fn dump() {
     let mut top: Vec<(String, u64)> = SAMPLES.with(|s| s.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect());
     top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let total: u64 = top.iter().map(|(_, n)| n).sum();
-    eprintln!("[profile] lookups: {}", counts.join(" "));
+    eprintln!("[profile] lookups: {} string_bytes_copied={}", counts.join(" "), string_bytes());
+    let ops: Vec<String> = top_opcodes(10).iter().map(|(n, c)| format!("{n}={c}")).collect();
+    eprintln!("[profile] opcodes: {}", ops.join(" "));
     for (name, calls, ms) in top_builtins(8) {
         eprintln!("[profile]   builtin {ms:>9.1} ms {calls:>8} calls {name}");
     }
@@ -146,4 +148,50 @@ pub fn note_chunk(chunk: usize, describe: impl FnOnce() -> String) {
 fn caller_name() -> String {
     let chunk = CURRENT_CHUNK.with(|c| c.get());
     CHUNK_NAMES.with(|names| names.borrow().get(&chunk).cloned().unwrap_or_else(|| "?".to_string()))
+}
+
+thread_local! {
+    static OPCODES: RefCell<Vec<u64>> = RefCell::new(vec![0; 256]);
+}
+
+/// Counts one executed instruction of opcode `op`.
+#[inline]
+pub fn count_opcode(op: u8) {
+    if enabled() {
+        OPCODES.with(|o| o.borrow_mut()[op as usize] += 1);
+    }
+}
+
+/// The opcodes executed most, as `(name, count)`.
+pub fn top_opcodes(count: usize) -> Vec<(&'static str, u64)> {
+    let mut rows: Vec<(&'static str, u64)> = OPCODES.with(|o| {
+        o.borrow()
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| **n > 0)
+            .map(|(op, n)| (crate::ir::disasm::opcode_name(op as u8), *n))
+            .collect()
+    });
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.truncate(count);
+    rows
+}
+
+thread_local! {
+    static STRING_BYTES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts `bytes` of string text copied by a value clone.
+#[inline]
+pub fn copy_string(value: &crate::runtime::Value) {
+    if enabled()
+        && let crate::runtime::Value::String(text) = value
+    {
+        STRING_BYTES.with(|b| b.set(b.get() + text.len() as u64));
+    }
+}
+
+/// The string bytes copied so far.
+pub fn string_bytes() -> u64 {
+    STRING_BYTES.with(|b| b.get())
 }
