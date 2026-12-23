@@ -7648,6 +7648,17 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     ));
                 }
             }
+            Expression::Call(_) => {
+                // Web-compatible sloppy code: the call runs, then the assignment throws.
+                compile_expression(&e.left, ctx)?;
+                op(ctx, HirOp::Pop { span: e.span });
+                op(ctx, HirOp::LoadConst { value: HirConst::String("Invalid left-hand side in assignment".to_string()), span: e.span });
+                op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span: e.span });
+                set_term(ctx, HirTerminator::Throw { span: e.span });
+                let rest = new_block(ctx, e.span);
+                ctx.current_block = rest as usize;
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: e.span });
+            }
             _ => {
                 return Err(LowerError::Unsupported(
                     format!("assignment to unsupported target ({})", format!("{:?}", e.left).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?")),

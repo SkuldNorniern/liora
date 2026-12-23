@@ -3060,7 +3060,8 @@ impl Parser {
     /// (destructuring literals too, for plain `=`).
     fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
         match target {
-            Expression::Identifier(_) | Expression::Member(_) => Ok(()),
+            // A call target is an early error only in strict code (checked by early_errors).
+            Expression::Identifier(_) | Expression::Member(_) | Expression::Call(_) => Ok(()),
             Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) if allow_pattern => Ok(()),
             _ => Err(ParseError {
                 code: ErrorCode::EarlyInvalidAssignmentTarget,
@@ -4560,11 +4561,25 @@ mod tests {
 
     #[test]
     fn invalid_assignment_targets_are_early_errors() {
-        for source in ["f() = 1;", "this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;"] {
+        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;"] {
             let err = Parser::new(source).parse().err().expect(source);
             assert_eq!(err.code, ErrorCode::EarlyInvalidAssignmentTarget, "{source}");
         }
         parse_ok("a.b = 1; [a, b] = c; ({a} = c); a ||= 1;");
+    }
+
+    #[test]
+    #[test]
+    fn call_targets_are_early_errors_only_in_strict_code() {
+        let strict_error = |source: &str| {
+            let script = Parser::new(source).parse().unwrap();
+            crate::frontend::check_early_errors(&script).err().is_some()
+        };
+        assert!(!strict_error("f() = 1;"));
+        assert!(strict_error("'use strict'; f() = 1;"));
+        assert!(strict_error("'use strict'; f()++;"));
+        assert!(strict_error("'use strict'; f() ||= 1;"));
+        assert_eq!(crate::driver::Driver::run("function main() { try { (function () { f() = 1; })(); } catch (e) { return e instanceof ReferenceError ? 1 : 0; } function f() {} return 0; }").unwrap(), 1);
     }
     #[test]
     fn arrow_parameters_use_the_formal_binding_grammar() {

@@ -507,6 +507,14 @@ fn is_private_member(expression: &Expression) -> bool {
     matches!(expression, Expression::Member(m) if matches!(&m.property, MemberProperty::Identifier(p) if p.starts_with('#')))
 }
 
+/// Strict code rejects a call as an assignment or update target; sloppy code
+/// throws a ReferenceError when the expression runs.
+fn check_call_target_strict(target: &Expression, strict: bool, errors: &mut Vec<EarlyError>) {
+    if strict && matches!(target, Expression::Call(_)) {
+        error(errors, ErrorCode::EarlyInvalidAssignmentTarget, target.span(), "invalid assignment target");
+    }
+}
+
 fn check_expression(
     expression: &Expression,
     scope: &mut Scope,
@@ -562,6 +570,7 @@ fn check_expression(
             }
         }
         Expression::Assign(a) => {
+            check_call_target_strict(&a.left, ctx.strict, errors);
             if ctx.strict
                 && let Expression::Identifier(identifier) = &*a.left
                 && is_strict_reserved(&identifier.name)
@@ -669,6 +678,7 @@ fn check_expression(
         | Expression::PrefixDecrement(postfix)
         | Expression::PostfixIncrement(postfix)
         | Expression::PostfixDecrement(postfix) => {
+            check_call_target_strict(&postfix.argument, ctx.strict, errors);
             if ctx.strict
                 && let Expression::Identifier(identifier) = &*postfix.argument
                 && is_strict_reserved(&identifier.name)
@@ -702,6 +712,7 @@ fn check_expression(
             errors,
         ),
         Expression::LogicalAssign(logical_assign) => {
+            check_call_target_strict(&logical_assign.left, ctx.strict, errors);
             check_expression(&logical_assign.left, scope, ctx, errors);
             check_expression(&logical_assign.right, scope, ctx, errors);
         }
