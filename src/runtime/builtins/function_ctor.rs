@@ -4,11 +4,18 @@
 use crate::runtime::JsStr;
 
 use super::{BuiltinContext, BuiltinError, error, html_comments, to_prop_key};
+use super::native_call::{Hint, NativeStep, needs_to_primitive, to_primitive};
 use crate::frontend::{Parser, check_early_errors};
 use crate::ir::{hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, Program, interpret_program_with_heap};
 use std::collections::{HashMap, HashSet};
+
+fn syntax_error(reason: impl std::fmt::Display, heap: &mut crate::runtime::Heap) -> BuiltinError {
+    let reason = reason.to_string();
+    let line = reason.lines().next().unwrap_or_default().to_string();
+    BuiltinError::Throw(error::syntax_error(&[Value::String(JsStr::from(line))], heap))
+}
 
 fn invalid_function_syntax_error(heap: &mut crate::runtime::Heap) -> BuiltinError {
     BuiltinError::Throw(error::syntax_error(
@@ -71,6 +78,36 @@ fn init_dynamic_function_metadata(
         .set_dynamic_function_prop(dynamic_index, "length", Value::Int(clamped_length));
 }
 
+/// Functions inside the new one outlive the program that makes it: their
+/// chunks go on the heap and every reference names those copies.
+fn keep_functions(funcs: &[crate::ir::HirFunction], chunks: &mut [crate::ir::BytecodeChunk], entry: usize, heap: &mut crate::runtime::Heap) {
+    let start = heap.dynamic_chunks.len();
+    let mut kept = HashMap::new();
+    for (index, function) in funcs.iter().enumerate() {
+        if index == entry || function.name.as_deref() == Some("__init__") {
+            continue;
+        }
+        let dynamic_index = heap.dynamic_chunks.len();
+        heap.dynamic_chunks.push(std::rc::Rc::new(chunks[index].clone()));
+        heap.dynamic_captures.resize(dynamic_index + 1, Vec::new());
+        kept.insert(index, dynamic_index);
+        if let Some(name) = &function.name {
+            heap.set_dynamic_function_prop(dynamic_index, "name", Value::String(JsStr::from(name.clone())));
+        }
+    }
+    let rewrite = |chunk: &mut crate::ir::BytecodeChunk| {
+        for constant in &mut chunk.constants {
+            if let crate::ir::ConstEntry::Function(index) = constant
+                && let Some(dynamic_index) = kept.get(index)
+            {
+                *constant = crate::ir::ConstEntry::DynamicFunction(*dynamic_index);
+            }
+        }
+    };
+    chunks.iter_mut().for_each(rewrite);
+    heap.dynamic_chunks[start..].iter_mut().for_each(|chunk| rewrite(std::rc::Rc::make_mut(chunk)));
+}
+
 pub fn function_constructor(
     args: &[Value],
     ctx: &mut BuiltinContext,
@@ -80,6 +117,19 @@ pub fn function_constructor(
     } else {
         args
     };
+    if let Some(index) = actual.iter().position(|value| needs_to_primitive(value, ctx.heap)) {
+        let mut converted = actual.to_vec();
+        let step = to_primitive(actual[index].clone(), Hint::String, ctx.heap, Box::new(move |text, _| {
+            converted[index] = text;
+            NativeStep::Call {
+                callee: Value::Builtin(super::resolve("Global", "Function").unwrap_or_default()),
+                this_arg: Value::Undefined,
+                args: converted,
+                then: Box::new(|function, _| NativeStep::Done(function)),
+            }
+        }));
+        return super::native_call::run(step, ctx.heap);
+    }
     if actual.is_empty() {
         let wrapped = "function main() { return (function() {}); }\n";
         let script = Parser::new(wrapped)
@@ -162,14 +212,15 @@ pub fn function_constructor(
     );
     let script = match Parser::new(&wrapped).parse() {
         Ok(s) => s,
-        Err(_) => return Err(invalid_function_syntax_error(ctx.heap)),
+        Err(error) => return Err(syntax_error(error, ctx.heap)),
     };
-    if check_early_errors(&script).is_err() {
-        return Err(invalid_function_syntax_error(ctx.heap));
+    if let Err(errors) = check_early_errors(&script) {
+        let error = errors.first().map(|error| error.message.clone()).unwrap_or_default();
+        return Err(syntax_error(error, ctx.heap));
     }
     let funcs = match script_to_hir(&script) {
         Ok(f) => f,
-        Err(_) => return Err(invalid_function_syntax_error(ctx.heap)),
+        Err(error) => return Err(syntax_error(error, ctx.heap)),
     };
     let entry = funcs.iter().position(|f| f.name.as_deref() == Some("main"));
     let entry = match entry {
@@ -187,6 +238,7 @@ pub fn function_constructor(
         }
     }
     ctx.heap.keep_script_text(text);
+    keep_functions(&funcs, &mut chunks, entry, ctx.heap);
     let global_funcs: Vec<(String, usize)> = funcs
         .iter()
         .enumerate()
@@ -236,6 +288,18 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "anonymous:2");
+    }
+
+    #[test]
+    fn function_constructor_keeps_inner_functions() {
+        let result = crate::driver::Driver::run_to_string(
+            r#"function main() {
+                var f = Function(["_", "k"], "return function (o) { var s = ''; function p(x) { s += x; } with (o) { p(_.up(a)); } return s + k; }");
+                return f({ up: function (t) { return t + "!"; } }, 7)({ a: "hi" });
+            }"#,
+        )
+        .expect("run");
+        assert_eq!(result, "hi!7");
     }
 
     #[test]
