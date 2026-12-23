@@ -1896,8 +1896,9 @@ impl Parser {
     fn parse_return(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::Return)?;
         let id = self.next_id();
-
-        let argument = if matches!(
+        // A line break right after `return` ends the statement: it returns nothing.
+        let line_break = self.current().is_some_and(|t| t.span.start.line > start_span.end.line);
+        let argument = if line_break || matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Semicolon) | Some(TokenType::RightBrace)
         ) || self.current().is_none()
@@ -1918,6 +1919,13 @@ impl Parser {
     fn parse_throw(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::Throw)?;
         let id = self.next_id();
+        if self.current().is_some_and(|t| t.span.start.line > start_span.end.line) {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: "illegal newline after throw".to_string(),
+                span: self.current().map(|t| t.span),
+            });
+        }
         let argument = Box::new(self.parse_expression()?);
         self.end_statement()?;
         let span = start_span.merge(argument.span());
@@ -4869,6 +4877,25 @@ mod tests {
     fn parse_arrow_block_body() {
         let script = parse_ok("function f() { var g = (x) => { return x * 2; }; }");
         assert_eq!(script.body.len(), 1);
+    }
+
+    #[test]
+    fn throw_cannot_take_its_operand_on_the_next_line() {
+        parse_err("throw\n1");
+    }
+
+    #[test]
+    fn return_ends_at_a_line_break() {
+        let script = parse_ok("function f() { return\n1; }");
+        if let Statement::FunctionDecl(f) = &script.body[0] {
+            if let Statement::Block(b) = &*f.body {
+                if let Statement::Return(r) = &b.body[0] {
+                    assert!(r.argument.is_none());
+                    return;
+                }
+            }
+        }
+        panic!("return statement expected");
     }
 
     #[test]
