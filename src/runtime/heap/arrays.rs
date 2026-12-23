@@ -161,6 +161,19 @@ impl Heap {
         }
     }
 
+    /// Whether iterating `array_id` reaches the builtin `expected` through
+    /// `Array.prototype[Symbol.iterator]`: no own or subclass override.
+    pub fn array_iterates_with_builtin(&self, array_id: usize, expected: i32) -> bool {
+        if self.array_props.get(array_id).is_some_and(|props| props.contains_key("Symbol.iterator")) {
+            return false;
+        }
+        if !self.exotic_prototypes.is_empty() && self.exotic_prototype(&Value::Array(array_id)).is_some() {
+            return false;
+        }
+        let Some(proto) = self.array_prototype_id else { return false };
+        matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if i32::from(found) == expected)
+    }
+
     #[inline(always)]
     pub fn get_array_prop(&self, array_id: usize, key: &str) -> Value {
         if let Some(elements) = self.arrays.get(array_id) {

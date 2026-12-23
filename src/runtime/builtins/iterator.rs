@@ -1,5 +1,6 @@
 use crate::runtime::JsStr;
-use super::{BuiltinContext, BuiltinError};
+use super::native_call::{self, NativeStep};
+use super::{BuiltinContext, BuiltinError, is_callable_value};
 use crate::runtime::Value;
 
 fn iterator_constructor_id(ctx: &BuiltinContext) -> Option<usize> {
@@ -341,6 +342,24 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     };
     match val {
         Value::Generator(_) => Ok(val),
+        // An array whose `Symbol.iterator` is not the builtin iterates through
+        // that method, a script call whose result is the iterator.
+        Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))) => {
+            let method = ctx.heap.get_array_prop(arr_id, "Symbol.iterator");
+            if !is_callable_value(&method, ctx.heap) {
+                return Err(not_iterable("object is not iterable".to_string()));
+            }
+            let step = NativeStep::Call {
+                callee: method,
+                this_arg: Value::Array(arr_id),
+                args: Vec::new(),
+                then: Box::new(|iterator, heap| match iterator {
+                    Value::Object(_) => NativeStep::Done(iterator),
+                    _ => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Result of the Symbol.iterator method is not an object".to_string()))], heap)),
+                }),
+            };
+            native_call::run(step, ctx.heap)
+        }
         Value::Array(arr_id) => {
             let iter_obj = alloc_iterator_object(ctx);
             ctx.heap
@@ -555,8 +574,5 @@ pub fn is_fast_array(args: &[Value], heap: &mut crate::runtime::heap::Heap) -> V
     let (Some(Value::Array(id)), Some(Value::Int(expected))) = (args.first(), args.get(1)) else {
         return Value::Bool(false);
     };
-    Value::Bool(matches!(
-        heap.get_array_prop(*id, "Symbol.iterator"),
-        Value::Builtin(found) if i32::from(found) == *expected
-    ))
+    Value::Bool(heap.array_iterates_with_builtin(*id, *expected))
 }

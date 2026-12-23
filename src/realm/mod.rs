@@ -668,6 +668,15 @@ mod tests {
     }
 
     #[test]
+    fn array_destructuring_uses_an_own_iterator_override() {
+        let lines = run(&["var arr = [1, 2];
+             arr[Symbol.iterator] = function () { var i = 0; return { next: function () { i++; return { done: i > 1, value: 'x' + i }; } }; };
+             var [a, b] = arr;
+             print(a + ' ' + b);"]);
+        assert_eq!(lines, vec!["x1 undefined"]);
+    }
+
+    #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let mut realm = Realm::new();
