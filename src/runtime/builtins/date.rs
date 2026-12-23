@@ -133,10 +133,23 @@ fn finite_time(args: &[Value], heap: &Heap) -> Option<f64> {
     if t.is_finite() { Some(t) } else { None }
 }
 
-/// Offset of local time from UTC at time `t`, in milliseconds. The local time
-/// zone is UTC for now; replace this function to support real zones.
-fn local_offset_ms(_t: f64) -> f64 {
-    0.0
+/// Offset of local time from UTC at time `t`, in milliseconds.
+fn local_offset_ms(t: f64) -> f64 {
+    crate::runtime::zone::local_offset_ms(t)
+}
+
+/// For the self-hosted `Intl`: the local zone's name.
+pub fn zone_name(_args: &[Value], _heap: &mut Heap) -> Value {
+    Value::String(JsStr::from(crate::runtime::zone::local_name()))
+}
+
+/// For the self-hosted `Intl`: `(name, time)` to the zone's offset in milliseconds, or undefined.
+pub fn zone_offset(args: &[Value], _heap: &mut Heap) -> Value {
+    let args = if let [Value::Object(_), rest @ ..] = args { rest } else { args };
+    match (args.first(), args.get(1).map(super::to_number)) {
+        (Some(Value::String(name)), Some(t)) => crate::runtime::zone::offset_ms(name, t).map(number_to_value).unwrap_or(Value::Undefined),
+        _ => Value::Undefined,
+    }
 }
 
 fn local_time(t: f64) -> f64 {
@@ -145,7 +158,8 @@ fn local_time(t: f64) -> f64 {
 
 /// Converts a local time value to UTC (spec UTC(t)).
 fn utc_from_local(t: f64) -> f64 {
-    t - local_offset_ms(t)
+    // The offset that holds at that local time, not at the same number read as UTC.
+    t - local_offset_ms(t - local_offset_ms(t))
 }
 
 #[derive(Clone, Copy)]
@@ -631,10 +645,11 @@ fn gmt_offset_string(offset_ms: f64) -> String {
 }
 
 fn zone_string(t: f64) -> String {
-    format!(
-        "{} (Coordinated Universal Time)",
-        gmt_offset_string(local_offset_ms(t))
-    )
+    let zone = match crate::runtime::zone::local_name() {
+        name if name == "UTC" => "Coordinated Universal Time".to_string(),
+        name => name,
+    };
+    format!("{} ({zone})", gmt_offset_string(local_offset_ms(t)))
 }
 
 /// "Thu Jan 01 1970" for the local date at time `t`.

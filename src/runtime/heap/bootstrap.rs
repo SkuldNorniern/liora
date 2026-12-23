@@ -964,6 +964,11 @@ impl Heap {
             Value::Builtin(b("Date", "toISOString")),
         );
         self.set_prop(global_id, "Date", Value::Object(date_id));
+        // For `realm/intl.js`, which takes it off the global object.
+        let zone_id = self.alloc_object();
+        self.set_prop(zone_id, "name", Value::Builtin(b("Date", "zoneName")));
+        self.set_prop(zone_id, "offset", Value::Builtin(b("Date", "zoneOffset")));
+        self.set_prop(global_id, "liora_zone", Value::Object(zone_id));
 
         self.set_prop(global_id, "NaN", Value::Number(f64::NAN));
         self.set_prop(global_id, "Infinity", Value::Number(f64::INFINITY));

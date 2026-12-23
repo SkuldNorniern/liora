@@ -4,6 +4,7 @@ pub mod heap;
 pub mod json;
 mod state;
 pub mod value;
+pub mod zone;
 
 pub use heap::Heap;
 pub use json::{JsonParseError, JsonStringifyError, json_parse, json_stringify};

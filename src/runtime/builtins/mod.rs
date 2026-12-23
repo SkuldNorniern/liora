@@ -1024,6 +1024,8 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "RegExp", name: "symbol_matchAll", entry: BuiltinEntry::Throwing(regexp::symbol_match_all) },
     BuiltinDef { category: "Date", name: "toPrimitive", entry: BuiltinEntry::Throwing(native_call::date_to_primitive) },
     BuiltinDef { category: "Iterator", name: "getAsyncIterator", entry: BuiltinEntry::Throwing(iterator::get_async_iterator) },
+    BuiltinDef { category: "Date", name: "zoneName", entry: BuiltinEntry::Normal(date::zone_name) },
+    BuiltinDef { category: "Date", name: "zoneOffset", entry: BuiltinEntry::Normal(date::zone_offset) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "RegExp",

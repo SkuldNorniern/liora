@@ -1,11 +1,14 @@
 // ECMA-402 internationalization, self-hosted. Formats follow English (and
-// Korean where they differ) conventions; the local time zone is UTC.
+// Korean where they differ) conventions.
 (function () {
   'use strict';
   var define = Object.defineProperty;
   function hidden(target, name, value) {
     define(target, name, { value: value, writable: true, enumerable: false, configurable: true });
   }
+
+  var zone = globalThis.liora_zone;
+  delete globalThis.liora_zone;
 
   // ---- locales -------------------------------------------------------------
   function canonical(tag) {
@@ -223,9 +226,10 @@
     if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(locales, opts);
     var o = options(opts);
     var r = this._r = { locale: resolveLocale(locales), calendar: 'gregory', numberingSystem: 'latn' };
-    var zone = o.timeZone === undefined ? 'UTC' : String(o.timeZone);
-    if (/^(utc|etc\/utc|etc\/gmt|gmt)$/i.test(zone)) zone = 'UTC';
-    r.timeZone = zone;
+    var zoneName = o.timeZone === undefined ? zone.name() : String(o.timeZone);
+    if (/^(utc|etc\/utc|etc\/gmt|gmt)$/i.test(zoneName)) zoneName = 'UTC';
+    if (zoneName !== zone.name() && zone.offset(zoneName, 0) === undefined && !/^[A-Za-z_]+(\/[A-Za-z_+\-0-9]+)+$/.test(zoneName)) throw new RangeError('Invalid time zone specified: ' + zoneName);
+    r.timeZone = zoneName;
     r.dateStyle = getOption(o, 'dateStyle', ['full', 'long', 'medium', 'short'], undefined);
     r.timeStyle = getOption(o, 'timeStyle', ['full', 'long', 'medium', 'short'], undefined);
     var any = false;
@@ -240,14 +244,21 @@
     } else if (!any) {
       r.year = 'numeric'; r.month = 'numeric'; r.day = 'numeric';
     }
-    var h12 = o.hour12 !== undefined ? Boolean(o.hour12) : o.hourCycle !== undefined ? /h1[12]/.test(o.hourCycle) : true;
+    var h12 = o.hour12 !== undefined ? Boolean(o.hour12) : o.hourCycle !== undefined ? /h1[12]/.test(o.hourCycle) : /^(en|ko|hi|ar|bn|ur|ta|te|vi-VN-u-hc-h12)$/.test(language(r.locale));
     if (r.hour !== undefined || r.timeStyle) { r.hourCycle = h12 ? 'h12' : 'h23'; r.hour12 = h12; }
   }
   function pad(n, width) { var s = String(n); while (s.length < width) s = '0' + s; return s; }
+  function gmtName(offset, full) {
+    var minutes = Math.abs(offset) / 60000;
+    if (!minutes) return 'GMT';
+    var hours = Math.floor(minutes / 60);
+    return 'GMT' + (offset < 0 ? '-' : '+') + (full ? pad(hours, 2) : hours) + (full || minutes % 60 ? ':' + pad(minutes % 60, 2) : '');
+  }
   function dateParts(r, date) {
     var t = date === undefined ? Date.now() : Number(date instanceof Date ? date.getTime() : date);
     if (!isFinite(t)) throw new RangeError('Invalid time value');
-    var d = new Date(t);
+    var offset = zone.offset(r.timeZone, t) || 0;
+    var d = new Date(t + offset);
     var ko = language(r.locale) === 'ko';
     var f = { weekday: r.weekday, year: r.year, month: r.month, day: r.day, hour: r.hour, minute: r.minute, second: r.second };
     var styleDate = { full: { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }, long: { year: 'numeric', month: 'long', day: 'numeric' }, medium: { year: 'numeric', month: 'short', day: 'numeric' }, short: { year: '2-digit', month: 'numeric', day: 'numeric' } };
@@ -300,7 +311,7 @@
     }
     if (r.timeZoneName || r.timeStyle === 'full' || r.timeStyle === 'long') {
       parts.push({ type: 'literal', value: ' ' });
-      parts.push({ type: 'timeZoneName', value: r.timeZoneName === 'long' ? 'Coordinated Universal Time' : 'UTC' });
+      parts.push({ type: 'timeZoneName', value: r.timeZone === 'UTC' ? (r.timeZoneName === 'long' ? 'Coordinated Universal Time' : 'UTC') : gmtName(offset, /^long/.test(r.timeZoneName)) });
     }
     return parts;
   }
@@ -309,7 +320,19 @@
     get: function () { var r = this._r; return function (date) { return join(dateParts(r, date)); }; },
     configurable: true,
   });
-  hidden(DateTimeFormat.prototype, 'formatRange', function (a, b) { return this.format(a) + ' – ' + this.format(b); });
+  function rangeParts(first, second, separator) {
+    function from(source) { return function (part) { return { type: part.type, value: part.value, source: source }; }; }
+    if (join(first) === join(second)) return first.map(from('shared'));
+    return first.map(from('startRange')).concat({ type: 'literal', value: separator, source: 'shared' }, second.map(from('endRange')));
+  }
+  hidden(DateTimeFormat.prototype, 'formatRangeToParts', function (a, b) {
+    if (a === undefined || b === undefined) throw new TypeError('Start and end dates are required');
+    return rangeParts(dateParts(this._r, a), dateParts(this._r, b), ' – ');
+  });
+  hidden(DateTimeFormat.prototype, 'formatRange', function (a, b) { return join(this.formatRangeToParts(a, b)); });
+  hidden(NumberFormat.prototype, 'formatRangeToParts', function (a, b) {
+    return rangeParts(formatNumberParts(this._r, a), formatNumberParts(this._r, b), '–');
+  });
   hidden(DateTimeFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
   hidden(DateTimeFormat, 'supportedLocalesOf', supportedLocalesOf);
 
@@ -534,5 +557,37 @@
     return values.slice();
   });
   define(Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
+
+  // ---- toLocaleString and the like -----------------------------------------
+  // A formatter without options is made once per locale.
+  var kept = Object.create(null);
+  function formatter(make, kind, locales, opts) {
+    if (opts !== undefined || (locales !== undefined && typeof locales !== 'string')) return make(locales, opts);
+    var key = kind + (locales === undefined ? '' : locales);
+    return kept[key] || (kept[key] = make(locales, opts));
+  }
+  function dateMethod(name, needs, fills) {
+    function make(locales, opts) {
+      var o = Object.create(opts === undefined ? null : options(opts));
+      var given = needs.some(function (field) { return o[field] !== undefined; });
+      if (o.dateStyle === undefined && o.timeStyle === undefined && !given) fills.forEach(function (field) { o[field] = 'numeric'; });
+      return new DateTimeFormat(locales, o);
+    }
+    hidden(Date.prototype, name, { [name](locales, opts) {
+      var t = Date.prototype.getTime.call(this);
+      return isFinite(t) ? formatter(make, name, locales, opts).format(t) : 'Invalid Date';
+    } }[name]);
+    define(Date.prototype[name], 'length', { value: 0, configurable: true });
+  }
+  var day = ['year', 'month', 'day'], clock = ['hour', 'minute', 'second'];
+  dateMethod('toLocaleString', ['weekday'].concat(day, 'dayPeriod', clock, 'fractionalSecondDigits'), day.concat(clock));
+  dateMethod('toLocaleDateString', ['weekday'].concat(day), day);
+  dateMethod('toLocaleTimeString', ['dayPeriod'].concat(clock, 'fractionalSecondDigits'), clock);
+  function makeNumber(locales, opts) { return new NumberFormat(locales, opts); }
+  var numberValue = Number.prototype.valueOf;
+  hidden(Number.prototype, 'toLocaleString', { toLocaleString(locales, opts) {
+    return formatter(makeNumber, 'number', locales, opts).format(numberValue.call(this));
+  } }.toLocaleString);
+  define(Number.prototype.toLocaleString, 'length', { value: 0, configurable: true });
   hidden(globalThis, 'Intl', Intl);
 })();
