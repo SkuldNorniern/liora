@@ -189,6 +189,7 @@ impl Heap {
                     _ => None,
                 })
             }
+            Value::BoundFunction(bound) => Some(bound.object),
             Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
                 self.exotic_object(value).or_else(|| self.exotic_prototype(value))
             }

@@ -418,7 +418,7 @@ fn json_stringify_impl(
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _)
+        | Value::BoundFunction(_)
         | Value::Generator(_)
         | Value::Promise(_) => Ok(None),
         Value::Null => Ok(Some("null".to_string())),

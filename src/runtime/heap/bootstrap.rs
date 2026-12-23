@@ -1065,6 +1065,8 @@ impl Heap {
         self.set_prop(func_proto_id, "length", Value::Int(0));
         self.set_own_property_attrs(func_proto_id, "name", super::property_map::attr::CONFIGURABLE);
         self.set_own_property_attrs(func_proto_id, "length", super::property_map::attr::CONFIGURABLE);
+        self.set_prop(func_proto_id, "constructor", Value::Object(func_id));
+        self.set_own_property_attrs(func_proto_id, "constructor", super::property_map::attr::WRITABLE | super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "Function", Value::Object(func_id));
         for constructor_name in [
             "Object",

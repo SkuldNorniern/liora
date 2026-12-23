@@ -27,7 +27,7 @@ fn can_be_held_weakly(value: &Value) -> bool {
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_, _, _)
+            | Value::BoundFunction(_)
             | Value::Generator(_)
             | Value::Promise(_)
     )

@@ -192,7 +192,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _) => "function".to_string(),
+        | Value::BoundFunction(_) => "function".to_string(),
         Value::Generator(_) => "[object Generator]".to_string(),
         Value::Promise(_) => "[object Promise]".to_string(),
     }
@@ -365,6 +365,7 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
 
 #[cold]
 pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) -> bool {
+    let constructor = if let Value::BoundFunction(bound) = constructor { &bound.target } else { constructor };
     if let Some(start) = heap.exotic_prototype(value)
         && let Some(target) = constructor_prototype_id(constructor, heap)
         && proto_chain_reaches(start, target, heap)
@@ -382,7 +383,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
         (Value::DynamicFunction(_), Some("Function")) => true,
         (Value::Builtin(_), Some("Function")) => true,
         (Value::BoundBuiltin(_, _, _), Some("Function")) => true,
-        (Value::BoundFunction(_, _, _), Some("Function")) => true,
+        (Value::BoundFunction(_), Some("Function")) => true,
         (Value::Object(id), Some("Error")) => heap.is_error_object(*id),
         (Value::Object(id), Some("ReferenceError")) => {
             heap.is_error_object(*id)
@@ -499,7 +500,8 @@ pub(crate) fn in_check(key: &Value, obj: &Value, heap: &Heap) -> Result<bool, St
             );
             Ok(has && (!deletable || !heap.builtin_prop_deleted(*id, &key_str)))
         }
-        Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => {
+        Value::BoundFunction(bound) => Ok(heap.object_has_property(bound.object, &key_str)),
+        Value::BoundBuiltin(_, _, _) => {
             Ok(matches!(key_str.as_str(), "call" | "apply" | "bind" | "name" | "length") || function_has_property(obj, &key_str, heap))
         }
         // Promises and generators are objects with prototype-provided methods.

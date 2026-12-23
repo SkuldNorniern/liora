@@ -440,7 +440,11 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
         // out inheriting from `Function.prototype`; a class's parent is there.
         Some(Value::Function(index)) => function_holder_prototype(heap, false, *index),
         Some(Value::DynamicFunction(index)) => function_holder_prototype(heap, true, *index),
-        Some(Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _)) => function_prototype_value(heap),
+        Some(Value::BoundFunction(bound)) => match heap.get_proto(bound.object) {
+            Some(id) => heap.function_for_holder(id).unwrap_or(Value::Object(id)),
+            None => Value::Null,
+        },
+        Some(Value::BoundBuiltin(_, _, _)) => function_prototype_value(heap),
         // Maps and Sets are values without an object of their own: their
         // prototype is their constructor's.
         Some(Value::Map(id)) => collection_prototype(heap, if heap.map_table(*id).is_some_and(|t| t.weak) { "WeakMap" } else { "Map" }),
@@ -508,7 +512,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         | Some(Value::DynamicFunction(_))
         | Some(Value::Builtin(_))
         | Some(Value::BoundBuiltin(_, _, _))
-        | Some(Value::BoundFunction(_, _, _)) => "Function",
+        | Some(Value::BoundFunction(_)) => "Function",
         Some(Value::Array(_)) => "Array",
         Some(Value::Map(_)) => "Map",
         Some(Value::Set(_)) => "Set",

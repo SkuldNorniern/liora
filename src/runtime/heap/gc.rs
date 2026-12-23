@@ -176,10 +176,10 @@ impl Heap {
                 }
             }
             Value::BoundBuiltin(_, bound, _) => marker.work.push((**bound).clone()),
-            Value::BoundFunction(target, this_arg, args) => {
-                marker.work.push((**target).clone());
-                marker.work.push((**this_arg).clone());
-                marker.work.extend(args.iter().cloned());
+            Value::BoundFunction(bound) => {
+                marker.work.push(bound.target.clone());
+                marker.work.push(bound.this.clone());
+                marker.work.extend(bound.args.iter().cloned());
             }
             Value::Promise(id) => {
                 if marker.promises.insert(*id)

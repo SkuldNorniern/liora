@@ -404,13 +404,12 @@ fn promote_eval_callable_value(
         Value::Function(function_index) => {
             promote_program_function_to_dynamic(function_index, program, heap, promoted_functions)
         }
-        Value::BoundFunction(target, bound_this, bound_args) => {
-            let promoted_target =
-                promote_eval_callable_value((*target).clone(), program, heap, promoted_functions);
-            if promoted_target == *target {
-                Value::BoundFunction(target, bound_this, bound_args)
+        Value::BoundFunction(bound) => {
+            let target = promote_eval_callable_value(bound.target.clone(), program, heap, promoted_functions);
+            if target == bound.target {
+                Value::BoundFunction(bound)
             } else {
-                Value::BoundFunction(Box::new(promoted_target), bound_this, bound_args)
+                Value::BoundFunction(std::rc::Rc::new(crate::runtime::value::BoundFunction { target, ..(*bound).clone() }))
             }
         }
         _ => value,
@@ -1097,7 +1096,7 @@ fn value_fingerprint(value: &Value) -> u64 {
         Value::BoundBuiltin(id, _, append_target) => {
             0x7300_0000_0000_0000 | (*id as u64) | (u64::from(*append_target) << 8)
         }
-        Value::BoundFunction(_, _, bound_args) => 0x7400_0000_0000_0000 | (bound_args.len() as u64),
+        Value::BoundFunction(bound) => 0x7400_0000_0000_0000 | (bound.object as u64),
         Value::Generator(id) => 0x8000_0000_0000_0000 | (*id as u64),
         Value::Promise(id) => 0x9000_0000_0000_0000 | (*id as u64),
     }
@@ -1876,7 +1875,7 @@ pub fn interpret_program_with_heap_and_entry(
                     | Value::DynamicFunction(_)
                     | Value::Builtin(_)
                     | Value::BoundBuiltin(_, _, _)
-                    | Value::BoundFunction(_, _, _) => "function",
+                    | Value::BoundFunction(_) => "function",
                     Value::Generator(_) | Value::Promise(_) => "object",
                 };
                 state.stack.push(Value::String(JsStr::from(s.to_string())));
@@ -2088,7 +2087,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 | Value::DynamicFunction(_)
                                 | Value::Builtin(_)
                                 | Value::BoundBuiltin(_, _, _)
-                                | Value::BoundFunction(_, _, _)
+                                | Value::BoundFunction(_)
                                 | Value::Generator(_)
                                 | Value::Promise(_)
                         ) {
@@ -2603,8 +2602,8 @@ pub fn interpret_program_with_heap_and_entry(
                             );
                         }
                     }
-                    Value::BoundFunction(target, bound_this, bound_args) => {
-                        let mut merged = bound_args;
+                    Value::BoundFunction(bound) => {
+                        let mut merged = bound.args.clone();
                         merged.extend(args);
                         if let Some(c) = handle_apply_invoke(
                             program,
@@ -2612,8 +2611,8 @@ pub fn interpret_program_with_heap_and_entry(
                             &mut state,
                             chunk,
                             call_pc,
-                            target.as_ref().clone(),
-                            bound_this.as_ref().clone(),
+                            bound.target.clone(),
+                            bound.this.clone(),
                             merged,
                             None,
                         )? {
@@ -2854,7 +2853,7 @@ pub fn interpret_program_with_heap_and_entry(
                     },
                     // `new` on a bound function builds the object its target
                     // would: it inherits from the target's `prototype`.
-                    Value::BoundFunction(target, _, _) => match target.as_ref() {
+                    Value::BoundFunction(bound) => match &bound.target {
                         Value::Function(func_idx) => {
                             let prototype_id = heap.ensure_function_prototype(*func_idx);
                             heap.alloc_object_with_prototype(Some(prototype_id))
@@ -2994,8 +2993,8 @@ pub fn interpret_program_with_heap_and_entry(
                             );
                         }
                     }
-                    Value::BoundFunction(target, _bound_this, bound_args) => {
-                        let mut merged = bound_args;
+                    Value::BoundFunction(bound) => {
+                        let mut merged = bound.args.clone();
                         merged.extend(args);
                         if let Some(c) = handle_apply_invoke(
                             program,
@@ -3003,7 +3002,7 @@ pub fn interpret_program_with_heap_and_entry(
                             &mut state,
                             chunk,
                             trace_pc,
-                            target.as_ref().clone(),
+                            bound.target.clone(),
                             receiver,
                             merged,
                             Some(obj_id),
@@ -3318,7 +3317,7 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
@@ -3478,7 +3477,7 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
@@ -3669,7 +3668,7 @@ pub fn interpret_program_with_heap_and_entry(
                             }
                             continue;
                         }
-                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+                        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
@@ -4290,16 +4289,13 @@ fn apply_invoke_once(
     chain: &mut Vec<Link>,
 ) -> Result<Option<Completion>, VmError> {
     loop {
-        if let Value::BoundFunction(target, bound_this, bound_args) = &callee {
-            let mut merged = bound_args.clone();
-            merged.extend(std::mem::take(&mut args));
-            let rebound_callee = target.as_ref().clone();
-            let rebound_this = bound_this.as_ref().clone();
-            callee = rebound_callee;
+        if let Value::BoundFunction(bound) = &callee {
+            let bound = std::rc::Rc::clone(bound);
+            args.splice(0..0, bound.args.iter().cloned());
             if new_object.is_none() {
-                this_arg = rebound_this;
+                this_arg = bound.this.clone();
             }
-            args = merged;
+            callee = bound.target.clone();
             continue;
         }
         match &callee {

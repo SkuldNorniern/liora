@@ -71,6 +71,9 @@ impl Heap {
     /// The object holding the own properties a script put on a Map, Set,
     /// Date, Promise or generator, if it has any. Arrays keep their own.
     pub fn exotic_object(&self, value: &Value) -> Option<usize> {
+        if let Value::BoundFunction(bound) = value {
+            return Some(bound.object);
+        }
         if self.exotic_objects.is_empty() || matches!(value, Value::Array(_)) {
             return None;
         }
@@ -79,6 +82,9 @@ impl Heap {
 
     /// The same object, made now if needed.
     pub fn exotic_object_mut(&mut self, value: &Value) -> Option<usize> {
+        if let Value::BoundFunction(bound) = value {
+            return Some(bound.object);
+        }
         if matches!(value, Value::Array(_)) {
             return None;
         }

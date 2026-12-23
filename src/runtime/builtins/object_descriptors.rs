@@ -459,7 +459,7 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
             define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
             Ok(target)
         }
-        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
             let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
             if let Some(own) = ctx.heap.exotic_object_mut(&target) {
                 define_own_property(own, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;

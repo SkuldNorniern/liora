@@ -26,7 +26,7 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_, _, _)
+            | Value::BoundFunction(_)
             | Value::Generator(_)
     );
     if !is_object {

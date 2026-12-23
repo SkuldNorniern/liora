@@ -184,7 +184,7 @@ pub fn match_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(matcher, Value::Undefined) && callable {
             return Err(BuiltinError::Invoke {
@@ -209,7 +209,7 @@ pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(matcher, Value::Undefined) && callable {
             return Err(BuiltinError::Invoke {
@@ -238,7 +238,7 @@ pub fn search_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(searcher, Value::Undefined) && callable {
             return Err(BuiltinError::Invoke {
@@ -275,7 +275,7 @@ pub fn replace_all_throwing(
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(replacer, Value::Undefined) && callable {
             let mut repl_args = vec![receiver];
@@ -305,7 +305,7 @@ pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(replacer, Value::Undefined) && callable {
             let mut repl_args = vec![receiver];
@@ -495,7 +495,7 @@ pub fn split_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         );
         if !matches!(splitter, Value::Undefined) && callable {
             let limit = args.get(2).cloned().unwrap_or(Value::Undefined);

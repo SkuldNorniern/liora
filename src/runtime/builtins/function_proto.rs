@@ -3,12 +3,13 @@
 use crate::runtime::JsStr;
 
 use super::{BuiltinContext, BuiltinError, is_callable_value, to_length};
+use crate::runtime::value::BoundFunction;
 use crate::runtime::{Heap, Value};
 
 fn callable_name(value: &Value, heap: &Heap) -> String {
     match value {
         Value::Builtin(id) => super::name(*id).to_string(),
-        Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_, _, _) => "bound".to_string(),
+        Value::BoundBuiltin(_, _, _) | Value::BoundFunction(_) => "bound".to_string(),
         Value::Function(function_index) => match heap.get_function_prop(*function_index, "name") {
             Value::String(name) => name.into(),
             _ => String::new(),
@@ -67,7 +68,7 @@ pub fn function_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
         }
         Value::Function(_)
         | Value::DynamicFunction(_)
-        | Value::BoundFunction(_, _, _)
+        | Value::BoundFunction(_)
         | Value::BoundBuiltin(_, _, _) => Err(BuiltinError::Invoke {
             callee: target.clone(),
             this_arg,
@@ -171,63 +172,41 @@ pub fn function_bind(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
         ))));
     }
     let target = &args[0];
-    let bound_this = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let bound_args: Vec<Value> = args.iter().skip(2).cloned().collect();
-    let call_id = super::resolve("Function", "call")
-        .ok_or_else(|| BuiltinError::Throw(Value::String(JsStr::from("Function.call not found".to_string()))))?;
-    match target {
-        Value::Builtin(builtin_id) => {
-            // A static builtin (`Reflect.construct`, `Math.max`) takes no
-            // receiver: binding one must not shift its arguments.
-            if !bound_args.is_empty() || !ctx.heap.builtin_takes_receiver(*builtin_id) {
-                return Ok(Value::BoundFunction(
-                    Box::new(target.clone()),
-                    Box::new(bound_this),
-                    bound_args,
-                ));
-            }
-            let append_target = *builtin_id == call_id;
-            Ok(Value::BoundBuiltin(
-                *builtin_id,
-                Box::new(bound_this),
-                append_target,
-            ))
-        }
-        Value::BoundBuiltin(builtin_id, bound_val, append) => {
-            if !bound_args.is_empty() {
-                Ok(Value::BoundFunction(
-                    Box::new(Value::BoundBuiltin(*builtin_id, bound_val.clone(), *append)),
-                    Box::new(bound_this),
-                    bound_args,
-                ))
-            } else {
-                Ok(Value::BoundBuiltin(*builtin_id, bound_val.clone(), *append))
-            }
-        }
-        Value::Function(_) | Value::DynamicFunction(_) => Ok(Value::BoundFunction(
-            Box::new(target.clone()),
-            Box::new(bound_this),
-            bound_args,
-        )),
-        Value::Object(_) if is_callable_value(target, ctx.heap) => Ok(Value::BoundFunction(
-            Box::new(target.clone()),
-            Box::new(bound_this),
-            bound_args,
-        )),
-        Value::BoundFunction(inner_target, inner_this, inner_args) => {
-            let mut merged = inner_args.clone();
-            merged.extend(bound_args);
-            Ok(Value::BoundFunction(
-                inner_target.clone(),
-                inner_this.clone(),
-                merged,
-            ))
-        }
-        _ => Err(BuiltinError::Throw(Value::String(JsStr::from(format!(
-            "Function.prototype.bind target must be callable (got {})",
-            target.type_name_for_error()
-        ))))),
+    if !is_callable_value(target, ctx.heap) {
+        return Err(BuiltinError::Throw(super::error::type_error(
+            &[Value::String(JsStr::from(format!("Function.prototype.bind target must be callable (got {})", target.type_name_for_error())))],
+            ctx.heap,
+        )));
     }
+    let added: Vec<Value> = args.iter().skip(2).cloned().collect();
+    let property = |key| crate::vm::props::resolve_get_prop(target, key, None, ctx.heap);
+    let name = match property("name") {
+        Value::String(name) => format!("bound {name}"),
+        _ => "bound ".to_string(),
+    };
+    let length = match property("length") {
+        Value::Int(length) => Value::Int((length as i64 - added.len() as i64).max(0) as i32),
+        Value::Number(length) if !length.is_nan() => Value::Number((length.trunc() - added.len() as f64).max(0.0)),
+        _ => Value::Int(0),
+    };
+    let prototype = super::object::get_prototype_of(std::slice::from_ref(target), ctx.heap);
+    let prototype = ctx.heap.property_holder(&prototype);
+    let object = ctx.heap.alloc_object_with_prototype(prototype);
+    for (key, value) in [("length", length), ("name", Value::String(JsStr::from(name)))] {
+        ctx.heap.set_prop(object, key, value);
+        ctx.heap.set_own_property_attrs(object, key, crate::runtime::heap::property_map::attr::CONFIGURABLE);
+    }
+    // Binding a bound function adds arguments; `this` stays the first one bound.
+    let bound = match target {
+        Value::BoundFunction(inner) => BoundFunction {
+            target: inner.target.clone(),
+            this: inner.this.clone(),
+            args: inner.args.iter().cloned().chain(added).collect(),
+            object,
+        },
+        _ => BoundFunction { target: target.clone(), this: args.get(1).cloned().unwrap_or(Value::Undefined), args: added, object },
+    };
+    Ok(Value::BoundFunction(std::rc::Rc::new(bound)))
 }
 
 #[cfg(test)]
@@ -236,37 +215,23 @@ mod tests {
     use crate::runtime::builtins::{BuiltinContext, resolve};
 
     #[test]
-    fn bind_creates_bound_builtin_for_call_and_method() {
-        let call_id = resolve("Function", "call").expect("call");
-        let join_id = resolve("Array", "join").expect("join");
-        let mut heap = Heap::new();
-        let arr_id = heap.alloc_array();
-        heap.array_push(arr_id, Value::String(JsStr::from("a".to_string())));
-        heap.array_push(arr_id, Value::String(JsStr::from("b".to_string())));
-        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
-        let join_builtin = Value::Builtin(join_id);
-        let call_builtin = Value::Builtin(call_id);
-        let arr = Value::Array(arr_id);
-        let call_bind_args = vec![call_builtin.clone(), join_builtin.clone()];
-        let method_bind_args = vec![join_builtin.clone(), arr];
-        let bound_call = function_bind(&call_bind_args, &mut ctx).expect("call.bind(join)");
-        let bound_join = function_bind(&method_bind_args, &mut ctx).expect("join.bind(arr)");
-        match &bound_call {
-            Value::BoundBuiltin(id, b, append) => {
-                assert_eq!(*id, call_id);
-                assert_eq!(b.as_ref(), &join_builtin);
-                assert!(*append, "call.bind marks bound function target mode");
-            }
-            _ => panic!("expected BoundBuiltin"),
-        }
-        match &bound_join {
-            Value::BoundBuiltin(id, b, append) => {
-                assert_eq!(*id, join_id);
-                assert_eq!(b.as_ref(), &Value::Array(arr_id));
-                assert!(!*append, "method.bind uses prepend");
-            }
-            _ => panic!("expected BoundBuiltin"),
-        }
+    fn bound_functions_are_objects_of_their_own() {
+        let source = r#"function main() {
+            function f(a, b) { return [this && this.q, a, b].join(); }
+            class K { constructor(a) { this.a = a; } static s() { return 's'; } }
+            var b = f.bind({ q: 1 }, 2), twice = b.bind({ q: 9 }, 3), k = K.bind(null, 4);
+            b.x = 5;
+            var d = Object.getOwnPropertyDescriptor(b, 'name');
+            return [b === [b][0], f.bind(null) === f.bind(null), b.x, Object.keys(b).join(), b.name, b.length, b(3), twice(), twice.name,
+                b.constructor === Function, f.constructor === Function, Object.getPrototypeOf(b) === Function.prototype,
+                d.value + d.writable + d.enumerable + d.configurable, 'x' in b, b.hasOwnProperty('length'), new Map([[b, 1]]).get(f.bind()),
+                new k().a, new k() instanceof K, new k() instanceof k, typeof k.s, typeof JSON.stringify(b),
+                [].slice.bind([1, 2, 3])(1).join('/'), Math.max.bind(null, 3)(1, 7), Function.prototype.call.bind([].join)([1, 2], '-')].join(' ');
+        }"#;
+        assert_eq!(
+            crate::driver::Driver::run_to_string(source).unwrap(),
+            "true false 5 x bound f 1 1,2,3 1,2,3 bound bound f true true true bound ffalsefalsetrue true true  4 true true undefined undefined 2/3 7 1-2"
+        );
     }
 
     #[test]
@@ -330,7 +295,7 @@ mod tests {
         let mut ctx = BuiltinContext { heap: &mut heap, program: None };
 
         let bound = function_bind(&[Value::Builtin(join_id)], &mut ctx).expect("bind");
-        assert!(matches!(bound, Value::BoundBuiltin(id, _, false) if id == join_id));
+        assert!(matches!(&bound, Value::BoundFunction(bound) if bound.target == Value::Builtin(join_id)));
     }
 
     #[test]

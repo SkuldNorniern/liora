@@ -85,6 +85,22 @@ impl PartialEq<&str> for JsStr {
     }
 }
 
+/// A bound function: its target is never itself bound.
+#[derive(Debug, Clone)]
+pub struct BoundFunction {
+    pub target: Value,
+    pub this: Value,
+    pub args: Vec<Value>,
+    /// The heap object with its own properties. It is also its identity.
+    pub object: usize,
+}
+
+impl PartialEq for BoundFunction {
+    fn eq(&self, other: &BoundFunction) -> bool {
+        self.object == other.object
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Undefined,
@@ -107,8 +123,8 @@ pub enum Value {
     /// binds_function_target=true: call.bind(target) binds Function.prototype.call target
     /// binds_function_target=false: method.bind(this_val) binds normal this receiver
     BoundBuiltin(u16, Box<Value>, bool),
-    /// (target, bound_this, bound_args) for Function/DynamicFunction.bind()
-    BoundFunction(Box<Value>, Box<Value>, Vec<Value>),
+    /// What a script's `bind` returned.
+    BoundFunction(std::rc::Rc<BoundFunction>),
     /// Index into heap.generator_states
     Generator(usize),
     /// Index into heap.promises
@@ -217,7 +233,7 @@ impl Value {
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_, _, _) => "function",
+            | Value::BoundFunction(_) => "function",
             Value::Generator(_) => "object",
             Value::Promise(_) => "object",
         }
@@ -244,7 +260,7 @@ impl std::fmt::Display for Value {
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_, _, _) => {
+            | Value::BoundFunction(_) => {
                 write!(f, "[object Function]")
             }
             Value::Generator(_) => write!(f, "[object Generator]"),

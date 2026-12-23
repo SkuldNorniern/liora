@@ -13,7 +13,7 @@ fn is_callable(value: &Value) -> bool {
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_, _, _)
+            | Value::BoundFunction(_)
     )
 }
 

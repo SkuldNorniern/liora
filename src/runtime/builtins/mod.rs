@@ -116,14 +116,14 @@ pub fn is_callable_value(value: &Value, heap: &Heap) -> bool {
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _) => true,
+        | Value::BoundFunction(_) => true,
         Value::Object(object_id) => heap.host_function_binding(*object_id).is_some() || matches!(
             heap.get_prop(*object_id, "__call__"),
             Value::Function(_)
                 | Value::DynamicFunction(_)
                 | Value::Builtin(_)
                 | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_, _, _)
+                | Value::BoundFunction(_)
         ),
         _ => false,
     }
@@ -163,7 +163,7 @@ pub(crate) fn to_number(v: &Value) -> f64 {
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _)
+        | Value::BoundFunction(_)
         | Value::Generator(_)
         | Value::Promise(_) => f64::NAN,
     }
@@ -187,7 +187,7 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _)
+        | Value::BoundFunction(_)
         | Value::Generator(_)
         | Value::Promise(_) => true,
     }
@@ -210,7 +210,7 @@ pub(crate) fn to_prop_key(v: &Value) -> String {
         | Value::DynamicFunction(_)
         | Value::Builtin(_)
         | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_, _, _) => "function".to_string(),
+        | Value::BoundFunction(_) => "function".to_string(),
         Value::Generator(_) => "[object Generator]".to_string(),
         Value::Promise(_) => "[object Promise]".to_string(),
     }
@@ -244,12 +244,7 @@ pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
         (Value::DynamicFunction(x), Value::DynamicFunction(y)) => x == y,
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
         (Value::BoundBuiltin(a, b, e), Value::BoundBuiltin(c, d, f)) => a == c && b == d && e == f,
-        (Value::BoundFunction(a1, b1, c1), Value::BoundFunction(a2, b2, c2)) => {
-            c1.len() == c2.len()
-                && strict_eq(a1, a2)
-                && strict_eq(b1, b2)
-                && c1.iter().zip(c2.iter()).all(|(x, y)| strict_eq(x, y))
-        }
+        (Value::BoundFunction(x), Value::BoundFunction(y)) => x == y,
         (Value::Generator(x), Value::Generator(y)) => x == y,
         (Value::Promise(x), Value::Promise(y)) => x == y,
         _ => false,
