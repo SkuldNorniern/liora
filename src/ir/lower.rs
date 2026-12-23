@@ -1068,6 +1068,9 @@ struct FinallyFrame {
     /// How many loops and switches enclose the `try`.
     depth: usize,
     exits: Vec<PendingExit>,
+    /// For a `for-of` loop's close frame: the loop's own continue block, which
+    /// a continue to the loop itself does not leave.
+    continue_target: Option<HirBlockId>,
 }
 
 struct LowerCtx<'a> {
@@ -1229,6 +1232,9 @@ fn route_through_finally(ctx: &mut LowerCtx<'_>, kind: ExitKind, target: HirBloc
     if kind != ExitKind::Return && depth >= frame.depth {
         return false;
     }
+    if kind == ExitKind::Continue && frame.continue_target == Some(target) {
+        return false;
+    }
     let existing = frame.exits.iter().position(|e| e.kind == kind && e.target == target);
     let flag = match existing {
         Some(i) => ctx.finally_frames.last().map(|f| f.exits[i].flag).unwrap_or(0),
@@ -1248,6 +1254,75 @@ fn route_through_finally(ctx: &mut LowerCtx<'_>, kind: ExitKind, target: HirBloc
     frame.exits[index].sources.push(current as HirBlockId);
     ctx.blocks[current].terminator = HirTerminator::Jump { target: 0 };
     true
+}
+
+/// The iterator of a `for-of` loop is closed when its body (or binding) is left
+/// other than by finishing an iteration: by a break, return or outer jump
+/// (routed through `frame`'s exits), or by a throw (the loop's own region,
+/// where errors from `return()` are dropped in favor of the thrown value).
+fn compile_for_of_close(
+    ctx: &mut LowerCtx<'_>,
+    frame: FinallyFrame,
+    body_id: HirBlockId,
+    iter_slot: u32,
+    is_await: bool,
+    exit_id: HirBlockId,
+    span: Span,
+) {
+    let exc_slot = alloc_slot(ctx);
+    let handler = new_block(ctx, span);
+    ctx.exception_regions.push(ExceptionRegion {
+        try_entry_block: body_id,
+        handler_block: handler,
+        catch_slot: exc_slot,
+        is_finally: false,
+    });
+    let rethrow = finally_rethrow_block(ctx, exc_slot, span);
+    let close_quiet = new_block(ctx, span);
+    let quiet_join = emit_iterator_close(ctx, iter_slot, is_await, span, close_quiet);
+    ctx.blocks[quiet_join as usize].terminator = HirTerminator::Jump { target: rethrow };
+    let quiet_handler = new_block(ctx, span);
+    let quiet_slot = alloc_slot(ctx);
+    ctx.exception_regions.push(ExceptionRegion {
+        try_entry_block: close_quiet,
+        handler_block: quiet_handler,
+        catch_slot: quiet_slot,
+        is_finally: false,
+    });
+    ctx.blocks[quiet_handler as usize].terminator = HirTerminator::Jump { target: rethrow };
+    ctx.blocks[handler as usize].terminator = HirTerminator::Jump { target: close_quiet };
+
+    if !frame.exits.is_empty() {
+        let close_block = new_block(ctx, span);
+        let join = emit_iterator_close(ctx, iter_slot, is_await, span, close_block);
+        let next = dispatch_finally_exits(ctx, frame, close_block, exit_id, span);
+        ctx.blocks[join as usize].terminator = HirTerminator::Jump { target: next };
+    }
+}
+
+/// Calls the iterator's `return` method (none, or nullish, does nothing) from
+/// `start`, awaiting its result for `for await`. Returns the block that
+/// follows the call.
+fn emit_iterator_close(ctx: &mut LowerCtx<'_>, iter_slot: u32, is_await: bool, span: Span, start: HirBlockId) -> HirBlockId {
+    let method = alloc_slot(ctx);
+    let call = new_block(ctx, span);
+    let join = new_block(ctx, span);
+    ctx.current_block = start as usize;
+    op(ctx, HirOp::LoadLocal { id: iter_slot, span });
+    op(ctx, HirOp::GetProp { key: "return".to_string(), span });
+    op(ctx, HirOp::StoreLocal { id: method, span });
+    set_term(ctx, HirTerminator::BranchNullish { cond: method, then_block: join, else_block: call });
+
+    ctx.current_block = call as usize;
+    op(ctx, HirOp::LoadLocal { id: iter_slot, span });
+    op(ctx, HirOp::LoadLocal { id: method, span });
+    op(ctx, HirOp::CallMethod { argc: 0, span });
+    if is_await {
+        op(ctx, HirOp::Await { span });
+    }
+    op(ctx, HirOp::Pop { span });
+    set_term(ctx, HirTerminator::Jump { target: join });
+    join
 }
 
 /// Finishes a `finally` whose frame has been popped: each routed exit's jump
@@ -3080,7 +3155,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
                 // Each handler block is created after the code it guards, so a
                 // region covers exactly its guarded blocks in code order.
-                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new() });
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -3180,7 +3255,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let finally_body = t.finally_body.as_ref().expect("finally body");
                 // The body is lowered before its finally block exists, so the
                 // region covers exactly the body's blocks in code order.
-                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new() });
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -3939,7 +4014,24 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 id: iter_value_slot,
                 span: f.span,
             });
+            // Reading the value is outside the guarded part: its errors do not
+            // close the iterator. The binding and the body are inside it.
+            let guarded_start = ctx.blocks.len() as HirBlockId;
+            ctx.blocks.push(HirBlock {
+                id: guarded_start,
+                ops: Vec::new(),
+                terminator: HirTerminator::Jump { target: 0 },
+            });
+            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: guarded_start };
+            ctx.current_block = guarded_start as usize;
             renew_bindings(&iteration_bindings, f.span, ctx);
+            // Leaving the binding or the body other than by finishing an
+            // iteration closes the iterator.
+            ctx.finally_frames.push(FinallyFrame {
+                depth: ctx.construct_exits.len(),
+                exits: Vec::new(),
+                continue_target: Some(loop_id),
+            });
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-of", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
             loop_stack_pop(ctx);
@@ -3948,6 +4040,8 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             } else {
                 ctx.blocks[ctx.current_block].terminator = terminator_for_exit(ctx);
             }
+            let close_frame = ctx.finally_frames.pop().expect("the loop's close frame");
+            compile_for_of_close(ctx, close_frame, guarded_start, iter_slot, f.is_await, exit_id, f.span);
 
             if let Some(label) = ctx.current_loop_label.take() {
                 ctx.label_map.insert(label, (loop_id, exit_id));
@@ -9738,6 +9832,28 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 91, "return in finally overrides the return value");
+    }
+
+    #[test]
+    fn lower_for_of_closes_iterator_on_exit() {
+        let counting = "var it = { [Symbol.iterator]() { var i = 0; return { next() { i++; return { value: i, done: i > 3 }; }, return() { log = log + 1; return {}; } }; } };";
+        let cases = [
+            (format!("function main() {{ var log = 0; {counting} for (var x of it) {{ break; }} return log; }}"), 1, "break closes"),
+            (format!("function main() {{ var log = 0; {counting} function f() {{ for (var x of it) {{ return 5; }} }} var r = f(); return r * 10 + log; }}"), 51, "return closes"),
+            (format!("function main() {{ var log = 0; {counting} for (var x of it) {{ continue; }} return log; }}"), 0, "normal end does not close"),
+            (format!("function main() {{ var log = 0; {counting} outer: for (var a of [1, 2]) {{ for (var x of it) {{ continue outer; }} }} return log; }}"), 2, "labelled continue closes"),
+            ("function main() { var log = 0; function* g() { try { yield 1; yield 2; } finally { log = log + 10; } } for (var x of g()) { break; } return log; }".to_string(), 10, "generator finally runs on break"),
+        ];
+        for (source, expected, what) in cases {
+            let result = crate::driver::Driver::run(&source).expect("run");
+            assert_eq!(result, expected, "{what}");
+        }
+
+        let result = crate::driver::Driver::run(
+            "function main() { var log = 0; var it = { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { log = log + 1; throw 100; } }; } }; var e = 0; try { for (var x of it) { throw 9; } } catch (err) { e = err; } return e * 10 + log; }",
+        )
+        .expect("run");
+        assert_eq!(result, 91, "a throw in the body wins over errors from return()");
     }
 
     #[test]
