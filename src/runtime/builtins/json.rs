@@ -109,7 +109,9 @@ fn holder_delete(heap: &mut Heap, holder: &Value, key: &str) {
         Value::Object(id) => {
             heap.delete_prop(*id, key);
         }
-        Value::Array(id) => heap.delete_array_prop(*id, key),
+        Value::Array(id) => {
+            heap.delete_array_prop(*id, key);
+        }
         _ => {}
     }
 }

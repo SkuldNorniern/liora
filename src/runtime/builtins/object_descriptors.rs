@@ -170,13 +170,18 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
         Value::Array(id) => {
             if key == "length" {
                 let value = heap.get_array_prop(*id, "length");
-                return create_data_descriptor(value, true, false, false, heap);
+                return create_data_descriptor(value, heap.array_length_writable(*id), false, false, heap);
             }
             if !heap.array_has_own_property(*id, &key) {
                 return Value::Undefined;
             }
+            let flags = match key.parse::<usize>() {
+                Ok(index) => heap.array_element_attrs(*id, index),
+                Err(_) => heap.array_named_attrs(*id, &key),
+            }
+            .unwrap_or(attr::DEFAULT);
             let value = heap.get_array_prop(*id, &key);
-            create_data_descriptor(value, true, true, true, heap)
+            create_data_descriptor(value, flags & attr::WRITABLE != 0, flags & attr::ENUMERABLE != 0, flags & attr::CONFIGURABLE != 0, heap)
         }
         Value::Function(index) | Value::DynamicFunction(index) => {
             let dynamic = matches!(target, Value::DynamicFunction(_));
@@ -434,6 +439,120 @@ fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: 
     Ok(())
 }
 
+/// `[[DefineOwnProperty]]` on an array: `length`, an element, or a named property.
+/// Errors are messages; a `RangeError: ` prefix marks the one range error.
+fn define_array_property(array_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> Result<(), String> {
+    let desc = Descriptor::read(descriptor_id, heap);
+    if desc.is_accessor() && desc.is_data() {
+        return Err("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into());
+    }
+    let redefine = || Err(format!("Cannot redefine property: {key}"));
+    if key == "length" {
+        if desc.is_accessor() || desc.configurable == Some(true) || desc.enumerable == Some(true) {
+            return redefine();
+        }
+        let current = heap.array_len(array_id);
+        let writable = heap.array_length_writable(array_id);
+        let target = match &desc.value {
+            Some(value) => {
+                let number = crate::runtime::builtins::to_number(value);
+                let uint = crate::runtime::heap::buffers::to_uint32(number);
+                if f64::from(uint) != number {
+                    return Err("RangeError: Invalid array length".into());
+                }
+                Some(uint as usize)
+            }
+            None => None,
+        };
+        if !writable && (desc.writable == Some(true) || target.is_some_and(|t| t != current)) {
+            return redefine();
+        }
+        if let Some(requested) = target {
+            let reached = heap.define_array_length(array_id, requested);
+            if desc.writable == Some(false) {
+                heap.set_array_length_writable(array_id, false);
+            }
+            if reached != requested {
+                return redefine();
+            }
+        }
+        if desc.writable == Some(false) {
+            heap.set_array_length_writable(array_id, false);
+        }
+        return Ok(());
+    }
+    let bit = |on: bool, flag: u8| if on { flag } else { 0 };
+    if let Ok(index) = key.parse::<usize>()
+        && index < crate::runtime::heap::MAX_ARRAY_LENGTH
+    {
+        let current = heap.array_element_attrs(array_id, index);
+        let Some(current) = current else {
+            if !heap.array_extensible(array_id) || (index >= heap.array_len(array_id) && !heap.array_length_writable(array_id)) {
+                return Err(format!("Cannot define property {key}, array is not extensible"));
+            }
+            let attrs = bit(desc.enumerable == Some(true), attr::ENUMERABLE)
+                | bit(desc.configurable == Some(true), attr::CONFIGURABLE)
+                | bit(desc.writable == Some(true), attr::WRITABLE);
+            let value = desc.value.unwrap_or(Value::Undefined);
+            heap.define_array_element(array_id, index, value, attrs);
+            return Ok(());
+        };
+        if current & attr::CONFIGURABLE == 0 {
+            if desc.configurable == Some(true) || desc.enumerable.is_some_and(|e| e != (current & attr::ENUMERABLE != 0)) || desc.is_accessor() {
+                return redefine();
+            }
+            if current & attr::WRITABLE == 0 {
+                if desc.writable == Some(true) {
+                    return redefine();
+                }
+                if let Some(value) = &desc.value
+                    && !crate::runtime::builtins::object::same_value(value, &heap.get_array_prop(array_id, key))
+                {
+                    return redefine();
+                }
+            }
+        }
+        let value = match desc.value {
+            Some(value) => value,
+            None => heap.get_array_prop(array_id, key),
+        };
+        let attrs = bit(desc.enumerable.unwrap_or(current & attr::ENUMERABLE != 0), attr::ENUMERABLE)
+            | bit(desc.configurable.unwrap_or(current & attr::CONFIGURABLE != 0), attr::CONFIGURABLE)
+            | bit(desc.writable.unwrap_or(current & attr::WRITABLE != 0), attr::WRITABLE);
+        heap.define_array_element(array_id, index, value, attrs);
+        return Ok(());
+    }
+    // A named property: ordinary validation against its stored attributes.
+    let current = heap.array_named_attrs(array_id, key);
+    match current {
+        None => {
+            if !heap.array_extensible(array_id) {
+                return Err(format!("Cannot define property {key}, array is not extensible"));
+            }
+            let attrs = bit(desc.enumerable == Some(true), attr::ENUMERABLE)
+                | bit(desc.configurable == Some(true), attr::CONFIGURABLE)
+                | bit(desc.writable == Some(true), attr::WRITABLE);
+            heap.define_array_named(array_id, key, desc.value.unwrap_or(Value::Undefined), attrs);
+        }
+        Some(current) => {
+            if current & attr::CONFIGURABLE == 0 {
+                if desc.configurable == Some(true) || desc.enumerable.is_some_and(|e| e != (current & attr::ENUMERABLE != 0)) {
+                    return redefine();
+                }
+                if current & attr::WRITABLE == 0 && (desc.writable == Some(true) || desc.value.as_ref().is_some_and(|v| !crate::runtime::builtins::object::same_value(v, &heap.get_array_prop(array_id, key)))) {
+                    return redefine();
+                }
+            }
+            let value = desc.value.clone().unwrap_or_else(|| heap.get_array_prop(array_id, key));
+            let attrs = bit(desc.enumerable.unwrap_or(current & attr::ENUMERABLE != 0), attr::ENUMERABLE)
+                | bit(desc.configurable.unwrap_or(current & attr::CONFIGURABLE != 0), attr::CONFIGURABLE)
+                | bit(desc.writable.unwrap_or(current & attr::WRITABLE != 0), attr::WRITABLE);
+            heap.define_array_named(array_id, key, value, attrs);
+        }
+    }
+    Ok(())
+}
+
 fn type_error(heap: &mut Heap, message: String) -> crate::runtime::builtins::BuiltinError {
     crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::type_error(&[Value::String(JsStr::from(message))], heap))
 }
@@ -464,6 +583,14 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
                 ctx.heap.define_own_data(holder, &key, value, attr::CONFIGURABLE);
             }
             define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            Ok(target)
+        }
+        Value::Array(id) => {
+            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            define_array_property(id, &key, descriptor_id, ctx.heap).map_err(|message| match message.strip_prefix("RangeError: ") {
+                Some(text) => crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(text.to_string()))], ctx.heap)),
+                None => type_error(ctx.heap, message),
+            })?;
             Ok(target)
         }
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {

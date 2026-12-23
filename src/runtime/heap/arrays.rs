@@ -2,6 +2,23 @@ use super::{Heap, MAX_ARRAY_LENGTH};
 use crate::runtime::Value;
 use std::collections::{BTreeMap, HashMap};
 
+/// What an array has beyond ordinary arrays: element attributes other than
+/// the default, a read-only `length`, and a closed (non-extensible) array.
+/// Only arrays that need one have an entry in `Heap::array_attrs`.
+#[derive(Clone, Debug)]
+pub(crate) struct ArrayAttrs {
+    /// Attributes of present elements that are not the default ones.
+    pub(crate) elements: BTreeMap<usize, u8>,
+    pub(crate) length_writable: bool,
+    pub(crate) extensible: bool,
+}
+
+impl Default for ArrayAttrs {
+    fn default() -> Self {
+        ArrayAttrs { elements: BTreeMap::new(), length_writable: true, extensible: true }
+    }
+}
+
 /// The missing elements of one array, as disjoint half-open index ranges.
 /// An index inside a range is a hole: the element slot holds `undefined`
 /// but the array has no property there.
@@ -135,7 +152,7 @@ impl Heap {
     pub(crate) fn replace_element(&mut self, obj: &Value, key: &Value, value: &Value) -> bool {
         let (Value::Array(id), Value::Int(index)) = (obj, key) else { return false };
         let Ok(index) = usize::try_from(*index) else { return false };
-        if self.array_has_holes(*id) {
+        if self.array_has_holes(*id) || (!self.array_attrs.is_empty() && self.array_attrs.contains_key(id)) {
             return false;
         }
         let Some(slot) = self.arrays.get_mut(*id).and_then(|elements| elements.get_mut(index)) else { return false };
@@ -205,58 +222,126 @@ impl Heap {
         Value::Undefined
     }
 
-    pub fn delete_array_prop(&mut self, array_id: usize, key: &str) {
+    /// Deletes an own property. Returns false for a non-configurable one.
+    pub fn delete_array_prop(&mut self, array_id: usize, key: &str) -> bool {
         self.touch_prop_key(key);
         if key == "length" {
-            return;
+            return false;
         }
+        let flags = |attr: u8| attr & super::property_map::attr::CONFIGURABLE == 0;
         if let Ok(index) = key.parse::<usize>() {
+            if !self.array_has_own_property(array_id, key) {
+                return true;
+            }
+            if self.array_attrs.get(&array_id).and_then(|attrs| attrs.elements.get(&index)).is_some_and(|attr| flags(*attr)) {
+                return false;
+            }
+            if let Some(attrs) = self.array_attrs.get_mut(&array_id) {
+                attrs.elements.remove(&index);
+            }
             if let Some(elements) = self.arrays.get_mut(array_id)
                 && index < elements.len()
             {
                 elements[index] = Value::Undefined;
                 self.array_holes.entry(array_id).or_default().insert_range(index, index + 1);
             }
+            true
         } else if let Some(properties) = self.array_props.get_mut(array_id) {
+            if properties.attrs(key).is_some_and(flags) {
+                return false;
+            }
             properties.remove(key);
+            true
+        } else {
+            true
         }
     }
 
     pub fn set_array_prop(&mut self, array_id: usize, key: &str, value: Value) {
         self.touch_prop_key(key);
-        if let Some(elements) = self.arrays.get_mut(array_id) {
-            if key == "length" {
-                if let Value::Int(length_value) = value
-                    && length_value >= 0
-                {
-                    let old_length = elements.len();
-                    let next_length = (length_value as usize).min(MAX_ARRAY_LENGTH);
-                    elements.resize(next_length, Value::Undefined);
-                    if next_length > old_length {
-                        self.array_holes.entry(array_id).or_default().insert_range(old_length, next_length);
-                    } else if let Some(holes) = self.array_holes.get_mut(&array_id) {
-                        holes.truncate(next_length);
-                    }
-                }
-                return;
+        if !self.array_attrs.is_empty() && self.array_write_refused(array_id, key) {
+            return;
+        }
+        if !self.arrays.get(array_id).is_some() {
+            return;
+        }
+        if key == "length" {
+            if let Value::Int(length_value) = value
+                && length_value >= 0
+            {
+                let requested = (length_value as usize).min(MAX_ARRAY_LENGTH);
+                let next_length = self.array_truncation_floor(array_id, requested);
+                self.resize_array(array_id, next_length);
             }
-            if let Ok(index) = key.parse::<usize>() {
-                if index < MAX_ARRAY_LENGTH {
-                    let old_length = elements.len();
-                    if index >= old_length {
-                        elements.resize(index + 1, Value::Undefined);
-                        self.array_holes.entry(array_id).or_default().insert_range(old_length, index);
-                    }
-                    elements[index] = value;
-                    if let Some(holes) = self.array_holes.get_mut(&array_id) {
-                        holes.remove_index(index);
-                    }
-                } else if let Some(properties) = self.array_props.get_mut(array_id) {
-                    properties.insert(key.to_string(), value);
-                }
+            return;
+        }
+        if let Ok(index) = key.parse::<usize>() {
+            if index < MAX_ARRAY_LENGTH {
+                self.write_array_index(array_id, index, value);
             } else if let Some(properties) = self.array_props.get_mut(array_id) {
                 properties.insert(key.to_string(), value);
             }
+        } else if let Some(properties) = self.array_props.get_mut(array_id) {
+            properties.insert(key.to_string(), value);
+        }
+    }
+
+    /// Writes an element, growing the array with holes as needed. No attribute checks.
+    fn write_array_index(&mut self, array_id: usize, index: usize, value: Value) {
+        let Some(elements) = self.arrays.get_mut(array_id) else { return };
+        let old_length = elements.len();
+        if index >= old_length {
+            elements.resize(index + 1, Value::Undefined);
+            self.array_holes.entry(array_id).or_default().insert_range(old_length, index);
+        }
+        if let Some(elements) = self.arrays.get_mut(array_id) {
+            elements[index] = value;
+        }
+        if let Some(holes) = self.array_holes.get_mut(&array_id) {
+            holes.remove_index(index);
+        }
+    }
+
+    /// Sets the length: grows with holes, or shrinks.
+    fn resize_array(&mut self, array_id: usize, next_length: usize) {
+        let Some(elements) = self.arrays.get_mut(array_id) else { return };
+        let old_length = elements.len();
+        elements.resize(next_length, Value::Undefined);
+        if next_length > old_length {
+            self.array_holes.entry(array_id).or_default().insert_range(old_length, next_length);
+        } else if let Some(holes) = self.array_holes.get_mut(&array_id) {
+            holes.truncate(next_length);
+        }
+        if let Some(attrs) = self.array_attrs.get_mut(&array_id) {
+            attrs.elements.retain(|index, _| *index < next_length);
+        }
+    }
+
+    /// A shrink stops above the highest non-configurable element: those cannot go.
+    fn array_truncation_floor(&self, array_id: usize, requested: usize) -> usize {
+        let Some(attrs) = self.array_attrs.get(&array_id) else { return requested };
+        attrs
+            .elements
+            .iter()
+            .filter(|(index, flags)| **index >= requested && **flags & super::property_map::attr::CONFIGURABLE == 0)
+            .map(|(index, _)| index + 1)
+            .max()
+            .unwrap_or(requested)
+    }
+
+    /// Whether a plain write to `key` must be refused: a read-only element or
+    /// length, or a new element on a closed array.
+    fn array_write_refused(&self, array_id: usize, key: &str) -> bool {
+        let Some(attrs) = self.array_attrs.get(&array_id) else { return false };
+        if key == "length" {
+            return !attrs.length_writable;
+        }
+        let Ok(index) = key.parse::<usize>() else { return false };
+        let present = self.arrays.get(array_id).is_some_and(|elements| index < elements.len()) && !self.array_is_hole(array_id, index);
+        if present {
+            attrs.elements.get(&index).is_some_and(|flags| flags & super::property_map::attr::WRITABLE == 0)
+        } else {
+            !attrs.extensible
         }
     }
 
@@ -413,6 +498,112 @@ impl Heap {
             .get(array_id)
             .map(|properties| properties.contains_key(key))
             .unwrap_or(false)
+    }
+
+    /// The attributes of an own element, `None` when there is none.
+    pub fn array_element_attrs(&self, array_id: usize, index: usize) -> Option<u8> {
+        if !self.array_has_own_property(array_id, &index.to_string()) {
+            return None;
+        }
+        Some(self.array_attrs.get(&array_id).and_then(|attrs| attrs.elements.get(&index).copied()).unwrap_or(super::property_map::attr::DEFAULT))
+    }
+
+    pub fn array_extensible(&self, array_id: usize) -> bool {
+        self.array_attrs.get(&array_id).is_none_or(|attrs| attrs.extensible)
+    }
+
+    pub fn array_length_writable(&self, array_id: usize) -> bool {
+        self.array_attrs.get(&array_id).is_none_or(|attrs| attrs.length_writable)
+    }
+
+    pub(crate) fn array_attrs_mut(&mut self, array_id: usize) -> &mut ArrayAttrs {
+        self.array_attrs.entry(array_id).or_default()
+    }
+
+    /// Stores an element with exact attributes, writing its value. Used by
+    /// `defineProperty`, which has checked the change already.
+    pub(crate) fn define_array_element(&mut self, array_id: usize, index: usize, value: Value, attrs: u8) {
+        self.write_array_index(array_id, index, value);
+        let default = super::property_map::attr::DEFAULT;
+        let entry = self.array_attrs_mut(array_id);
+        if attrs == default {
+            entry.elements.remove(&index);
+        } else {
+            entry.elements.insert(index, attrs);
+        }
+    }
+
+    /// Sets the length after a checked `defineProperty`; returns the length
+    /// reached, which is above `requested` when a non-configurable element blocks a shrink.
+    pub(crate) fn define_array_length(&mut self, array_id: usize, requested: usize) -> usize {
+        let next = self.array_truncation_floor(array_id, requested.min(MAX_ARRAY_LENGTH));
+        self.resize_array(array_id, next);
+        next
+    }
+
+    /// The attributes of a named (non-index) own property of an array.
+    pub fn array_named_attrs(&self, array_id: usize, key: &str) -> Option<u8> {
+        self.array_props.get(array_id)?.attrs(key)
+    }
+
+    /// Stores a named own property of an array with exact attributes.
+    pub(crate) fn define_array_named(&mut self, array_id: usize, key: &str, value: Value, attrs: u8) {
+        self.touch_prop_key(key);
+        if let Some(properties) = self.array_props.get_mut(array_id) {
+            properties.insert_with_attrs(key.to_string(), value, attrs);
+        }
+    }
+
+    /// Makes an array's `length` read-only (`false`) or writable again.
+    pub(crate) fn set_array_length_writable(&mut self, array_id: usize, writable: bool) {
+        self.array_attrs_mut(array_id).length_writable = writable;
+    }
+
+    /// Stops an array taking new elements or properties.
+    pub fn array_prevent_extensions(&mut self, array_id: usize) {
+        self.array_attrs_mut(array_id).extensible = false;
+    }
+
+    /// `Object.seal` (`frozen` false) or `Object.freeze` on an array.
+    pub fn array_seal(&mut self, array_id: usize, frozen: bool) {
+        let length = self.array_len(array_id);
+        let present: Vec<usize> = (0..length).filter(|index| !self.array_is_hole(array_id, *index)).collect();
+        let default = super::property_map::attr::DEFAULT;
+        let entry = self.array_attrs_mut(array_id);
+        for index in present {
+            let current = entry.elements.get(&index).copied().unwrap_or(default);
+            let mut next = current & !super::property_map::attr::CONFIGURABLE;
+            if frozen {
+                next &= !super::property_map::attr::WRITABLE;
+            }
+            entry.elements.insert(index, next);
+        }
+        entry.extensible = false;
+        if frozen {
+            entry.length_writable = false;
+        }
+        if let Some(properties) = self.array_props.get_mut(array_id) {
+            properties.update_attrs(|_, attrs| {
+                let attrs = attrs & !super::property_map::attr::CONFIGURABLE;
+                if frozen { attrs & !super::property_map::attr::WRITABLE } else { attrs }
+            });
+        }
+    }
+
+    /// `Object.isSealed` (`frozen` false) or `Object.isFrozen` on an array.
+    pub fn array_is_sealed(&self, array_id: usize, frozen: bool) -> bool {
+        use super::property_map::attr;
+        if self.array_extensible(array_id) || (frozen && self.array_length_writable(array_id)) {
+            return false;
+        }
+        let length = self.array_len(array_id);
+        let elements_closed = (0..length).filter(|index| !self.array_is_hole(array_id, *index)).all(|index| {
+            self.array_element_attrs(array_id, index).is_some_and(|flags| flags & attr::CONFIGURABLE == 0 && (!frozen || flags & attr::WRITABLE == 0))
+        });
+        elements_closed
+            && self.array_props.get(array_id).is_none_or(|properties| {
+                properties.iter_with_attrs().all(|(_, _, flags)| flags & attr::CONFIGURABLE == 0 && (!frozen || flags & attr::WRITABLE == 0))
+            })
     }
 
     pub fn array_elements(&self, array_id: usize) -> Option<&[Value]> {

@@ -2070,12 +2070,7 @@ pub fn interpret_program_with_heap_and_entry(
                     }
                     Value::Array(id) => {
                         heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
-                        if key_str == "length" {
-                            false
-                        } else {
-                            heap.delete_array_prop(*id, &key_str);
-                            true
-                        }
+                        heap.delete_array_prop(*id, &key_str)
                     }
                     Value::Function(function_index) => {
                         heap.delete_function_prop(*function_index, &key_str);

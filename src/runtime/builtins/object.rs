@@ -366,15 +366,19 @@ pub fn has_own_property(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn prevent_extensions(args: &[Value], heap: &mut Heap) -> Value {
-    if let Some(Value::Object(id)) = args.first() {
-        heap.prevent_extensions(*id);
+    match args.first() {
+        Some(Value::Object(id)) => heap.prevent_extensions(*id),
+        Some(Value::Array(id)) => heap.array_prevent_extensions(*id),
+        _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
 pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
-    if let Some(Value::Object(id)) = args.first() {
-        heap.seal_object(*id, false);
+    match args.first() {
+        Some(Value::Object(id)) => heap.seal_object(*id, false),
+        Some(Value::Array(id)) => heap.array_seal(*id, false),
+        _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
@@ -582,8 +586,10 @@ pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
-    if let Some(Value::Object(id)) = args.first() {
-        heap.seal_object(*id, true);
+    match args.first() {
+        Some(Value::Object(id)) => heap.seal_object(*id, true),
+        Some(Value::Array(id)) => heap.array_seal(*id, true),
+        _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
 }
@@ -592,7 +598,8 @@ pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
 pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_extensible(*id),
-        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => true,
+        Some(Value::Array(id)) => heap.array_extensible(*id),
+        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => true,
         _ => false,
     })
 }
@@ -601,7 +608,8 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
 pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_sealed_object(*id, true),
-        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        Some(Value::Array(id)) => heap.array_is_sealed(*id, true),
+        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
         _ => true,
     })
 }
@@ -609,7 +617,8 @@ pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
 pub fn is_sealed(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_sealed_object(*id, false),
-        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        Some(Value::Array(id)) => heap.array_is_sealed(*id, false),
+        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
         _ => true,
     })
 }
