@@ -1597,6 +1597,12 @@ impl Heap {
         for id in constructors {
             if self.object_has_own_property(id, "prototype") {
                 self.set_own_property_attrs(id, "prototype", 0);
+                if let Value::Object(prototype) = self.get_prop(id, "prototype")
+                    && !self.object_has_own_property(prototype, "constructor")
+                {
+                    self.set_prop(prototype, "constructor", Value::Object(id));
+                    self.set_own_property_attrs(prototype, "constructor", super::property_map::attr::WRITABLE | super::property_map::attr::CONFIGURABLE);
+                }
             }
         }
     }

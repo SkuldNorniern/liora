@@ -559,7 +559,13 @@ impl Parser {
     }
 
     fn has_await_token_between(&self, start_index: usize, end_index_exclusive: usize) -> bool {
-        self.has_token_between(start_index, end_index_exclusive, TokenType::Await)
+        // `await` as a property name (`{ await: x }`, `o.await`) is fine.
+        (start_index..end_index_exclusive.min(self.tokens.len())).any(|index| {
+            let is = |at: usize, token_type: TokenType| self.tokens.range(at, at + 1).any(|token| token.token_type == token_type);
+            is(index, TokenType::Await)
+                && !(index + 1 < end_index_exclusive && is(index + 1, TokenType::Colon))
+                && !(index > start_index && is(index - 1, TokenType::Dot))
+        })
     }
 
     fn has_super_token_between(&self, start_index: usize, end_index_exclusive: usize) -> bool {

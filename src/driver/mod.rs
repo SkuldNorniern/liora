@@ -1571,6 +1571,28 @@ function main() {
     }
 
     #[test]
+    fn prototypes_name_their_constructor() {
+        let r = Driver::run(
+            r#"function main() {
+                var n = 0, d = new Date(5), e = new TypeError("x");
+                if (d.constructor === Date && new d.constructor(7).getTime() === 7) n += 1;
+                if ([].constructor === Array && Array.isArray(new [].constructor(3))) n += 10;
+                if (e.constructor === TypeError && e.constructor.name === "TypeError" && new Error("y").constructor === Error) n += 100;
+                for (var k in d) n += 1000;
+                for (var k in [1]) if (k !== "0") n += 1000;
+                return n;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 111);
+    }
+
+    #[test]
+    fn await_names_a_property_in_async_parameters() {
+        let r = Driver::run("async function f({ await: x }, y = x.await) { return y; } function main() { f({ await: { await: 1 } }); return 3; }");
+        assert_eq!(r.unwrap(), 3);
+    }
+
+    #[test]
     fn increment_makes_a_number() {
         let r = Driver::run(
             r#"function main() {
