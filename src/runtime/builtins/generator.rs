@@ -34,6 +34,13 @@ pub fn generator_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
     if let Some(step) = async_request(gen_id, AsyncGenKind::Return, return_value.clone(), ctx.heap) {
         return native_call::run(step, ctx.heap);
     }
+    if let Some(gs) = ctx.heap.get_generator_mut(gen_id)
+        && gs.status == GeneratorStatus::Suspended
+    {
+        // The `yield` it is paused at returns, running any `finally` first.
+        gs.return_pending = true;
+        return Err(BuiltinError::ResumeGenerator { gen_id, sent_value: return_value, throwing: false });
+    }
     if let Some(gs) = ctx.heap.get_generator_mut(gen_id) {
         gs.status = crate::runtime::GeneratorStatus::Completed;
     }
@@ -104,11 +111,6 @@ pub fn drain(gen_id: usize, heap: &mut Heap, result: Value) -> NativeStep {
                 gs.status = GeneratorStatus::Completed;
                 true
             }
-            // A return at a `yield` finishes it (without running `finally`).
-            GeneratorStatus::Suspended if front.kind == AsyncGenKind::Return => {
-                gs.status = GeneratorStatus::Completed;
-                true
-            }
             _ => false,
         };
         if finished {
@@ -129,6 +131,7 @@ pub fn drain(gen_id: usize, heap: &mut Heap, result: Value) -> NativeStep {
             continue;
         }
         gs.busy = true;
+        gs.return_pending = front.kind == AsyncGenKind::Return;
         let name = if front.kind == AsyncGenKind::Throw { "asyncThrow" } else { "asyncResume" };
         let resume = super::resolve("Promise", name).expect("async resume builtins are registered");
         return NativeStep::Call {

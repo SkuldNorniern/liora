@@ -278,6 +278,9 @@ pub enum HirOp {
     Yield {
         span: Span,
     },
+    ResumeIsReturn {
+        span: Span,
+    },
     YieldDelegate {
         span: Span,
     },
@@ -356,6 +359,7 @@ impl HirOp {
             Self::EvalScope { span, .. } |
             Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |
+            Self::ResumeIsReturn { span, .. } |
             Self::YieldDelegate { span, .. } |
             Self::MakeGenerator { span, .. } |
             Self::Await { span, .. } => *span,

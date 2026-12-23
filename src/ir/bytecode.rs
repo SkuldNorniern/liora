@@ -198,6 +198,9 @@ pub enum Opcode {
     Concat = 0x6c,
     Negate = 0x6d,
     UnaryPlus = 0x6e,
+    /// Pushes whether the generator was resumed by `return` (not `next`),
+    /// right after a `yield`.
+    ResumeIsReturn = 0x6f,
 }
 
 #[cfg(test)]

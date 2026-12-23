@@ -98,6 +98,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             HirOp::LoadCallee { .. } => 1,
             HirOp::DefineNext { .. } => 1,
             HirOp::Yield { .. }
+            | HirOp::ResumeIsReturn { .. }
             | HirOp::YieldDelegate { .. }
             | HirOp::MakeGenerator { .. }
             | HirOp::Await { .. } => 1,
@@ -328,6 +329,9 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 }
                 HirOp::Yield { .. } => {
                     code.push(Opcode::Yield as u8);
+                }
+                HirOp::ResumeIsReturn { .. } => {
+                    code.push(Opcode::ResumeIsReturn as u8);
                 }
                 HirOp::YieldDelegate { .. } => {
                     code.push(Opcode::YieldDelegate as u8);

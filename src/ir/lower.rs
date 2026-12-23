@@ -2190,6 +2190,30 @@ fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
     ctx.current_block = after as usize;
 }
 
+/// After a `yield` (its resumed value on the stack): a resumption by `return`
+/// returns that value from here, through any `finally` blocks around it.
+fn compile_resume_return_check(span: Span, ctx: &mut LowerCtx<'_>) {
+    let flag = alloc_slot(ctx);
+    let return_block = new_block(ctx, span);
+    let next_block = new_block(ctx, span);
+    op(ctx, HirOp::ResumeIsReturn { span });
+    op(ctx, HirOp::StoreLocal { id: flag, span });
+    set_term(ctx, HirTerminator::Branch { cond: flag, then_block: return_block, else_block: next_block });
+
+    ctx.current_block = return_block as usize;
+    if ctx.async_generator {
+        op(ctx, HirOp::Await { span });
+    }
+    if ctx.finally_frames.is_empty() {
+        set_term(ctx, HirTerminator::Return { span });
+    } else {
+        let slot = finally_return_slot(ctx);
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+        route_through_finally(ctx, ExitKind::Return, 0, 0, span);
+    }
+    ctx.current_block = next_block as usize;
+}
+
 fn compile_for_in_of_left_from_slot(
     left: &ForInOfLeft,
     source_slot: u32,
@@ -9221,6 +9245,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 ctx.blocks[ctx.current_block]
                     .ops
                     .push(HirOp::Yield { span: y.span });
+                compile_resume_return_check(y.span, ctx);
             }
         }
         Expression::Await(a) => {
@@ -9692,6 +9717,27 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 6, "throw is forwarded to the inner iterator");
+    }
+
+    #[test]
+    fn lower_generator_return_runs_finally() {
+        let result = crate::driver::Driver::run(
+            "function main() { var log = 0; function* g() { try { yield 1; } finally { log = log + 10; } } var it = g(); it.next(); var r = it.return(7); return log * 100 + r.value; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1007, "return runs the finally and returns its value");
+
+        let result = crate::driver::Driver::run(
+            "function main() { var log = 0; function* g() { try { yield 1; } finally { yield 2; log = 5; } } var it = g(); it.next(); var a = it.return(3).value; var b = it.next(); return a * 1000 + b.value * 100 + log * 10 + (b.done ? 1 : 0); }",
+        )
+        .expect("run");
+        assert_eq!(result, 2351, "yield inside finally pauses the return");
+
+        let result = crate::driver::Driver::run(
+            "function main() { function* g() { try { yield 1; } catch (e) { return 4; } finally { return 9; } } var it = g(); it.next(); var r = it.return(3); return r.value * 10 + (r.done ? 1 : 0); }",
+        )
+        .expect("run");
+        assert_eq!(result, 91, "return in finally overrides the return value");
     }
 
     #[test]

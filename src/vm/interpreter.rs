@@ -66,6 +66,9 @@ struct RunState<'a> {
     /// A value to throw in the top frame before its next instruction: a
     /// generator or async function resumed by throwing.
     pending_throw: Option<Value>,
+    /// Set by resuming a generator with `return`; read by the `ResumeIsReturn`
+    /// op that follows the `yield` it resumes.
+    resume_return: bool,
     jit_report: Option<&'a mut JitTieringStats>,
 }
 
@@ -1152,6 +1155,7 @@ fn run_entry(
         intercept_throws: false,
         intercepted: None,
         pending_throw: None,
+        resume_return: false,
         jit_report,
     };
 
@@ -3861,6 +3865,12 @@ fn run_entry(
                 state.stack.push(yielded);
             }
 
+            // ---- ResumeIsReturn ----
+            0x6f => {
+                let is_return = std::mem::take(&mut state.resume_return);
+                state.stack.push(Value::Bool(is_return));
+            }
+
             // ---- YieldDelegate ----
             0x61 => {
                 let _iterable = state.stack.pop().ok_or_else(underflow)?;
@@ -4720,6 +4730,7 @@ fn create_generator_state_static(
         dynamic_function_id: None,
         async_requests: chunk.is_async.then(std::collections::VecDeque::new),
         busy: false,
+        return_pending: false,
     };
     heap.alloc_generator(gs)
 }
@@ -4753,6 +4764,7 @@ fn create_generator_state(
         dynamic_function_id: is_dynamic.then_some(dyn_index),
         async_requests: chunk.is_async.then(std::collections::VecDeque::new),
         busy: false,
+        return_pending: false,
     };
     heap.alloc_generator(gs)
 }
@@ -4768,6 +4780,10 @@ fn resume_generator(
         Some(gs) => gs.clone(),
         None => return Err(()),
     };
+    state.resume_return = gs.return_pending;
+    if let Some(gs) = heap.get_generator_mut(gen_id) {
+        gs.return_pending = false;
+    }
     if throwing && !matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
         // Nothing to throw into: the throw goes to the caller.
         if let Some(gs) = heap.get_generator_mut(gen_id) {
@@ -4890,6 +4906,7 @@ fn suspend_async(
                 dynamic_function_id: frame.dynamic_function_id,
                 async_requests: None,
                 busy: false,
+                return_pending: false,
             })
         }
     };

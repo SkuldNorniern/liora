@@ -78,6 +78,9 @@ pub struct GeneratorState {
     pub async_requests: Option<std::collections::VecDeque<AsyncGenRequest>>,
     /// An async generator is running one of its requests.
     pub busy: bool,
+    /// Set when the generator is resumed by `return`: the `yield` it resumes
+    /// then returns (running `finally` blocks) instead of continuing.
+    pub return_pending: bool,
 }
 
 impl GeneratorState {
