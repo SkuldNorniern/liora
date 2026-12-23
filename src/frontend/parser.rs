@@ -285,7 +285,7 @@ fn binary_op_precedence(op: BinaryOp) -> u8 {
         BinaryOp::Comma => 0,
         BinaryOp::Pow => 14,
         BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => 12,
-        BinaryOp::Add | BinaryOp::Sub => 11,
+        BinaryOp::Add | BinaryOp::Sub | BinaryOp::Concat => 11,
         BinaryOp::LeftShift | BinaryOp::RightShift | BinaryOp::UnsignedRightShift => 10,
         BinaryOp::Lt
         | BinaryOp::Lte
@@ -994,6 +994,13 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<Statement, ParseError> {
+        let no_in = std::mem::replace(&mut self.no_in, false);
+        let parsed = self.parse_block_inner();
+        self.no_in = no_in;
+        parsed
+    }
+
+    fn parse_block_inner(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::LeftBrace)?;
         let id = self.next_id();
 
@@ -1356,6 +1363,13 @@ impl Parser {
     }
 
     fn parse_class_body(&mut self) -> Result<ClassBody, ParseError> {
+        let no_in = std::mem::replace(&mut self.no_in, false);
+        let parsed = self.parse_class_body_inner();
+        self.no_in = no_in;
+        parsed
+    }
+
+    fn parse_class_body_inner(&mut self) -> Result<ClassBody, ParseError> {
         use crate::frontend::ast::{ClassBody, ClassMember, ClassMemberKey, ClassMemberKind};
         let start_span = self.expect_span(TokenType::LeftBrace)?;
         let mut members = Vec::new();
@@ -1864,7 +1878,7 @@ impl Parser {
             result = Expression::Binary(BinaryExpr {
                 id: self.next_id(),
                 span,
-                op: BinaryOp::Add,
+                op: BinaryOp::Concat,
                 left: Box::new(result),
                 right: Box::new(part),
             });
@@ -3109,8 +3123,18 @@ impl Parser {
         }
     }
 
+    fn parse_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
+        let no_in = std::mem::replace(&mut self.no_in, false);
+        let expr = self.parse_expression();
+        self.no_in = no_in;
+        expr
+    }
+
     fn parse_assignment_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
-        let mut expr = self.parse_expression_prec(2)?;
+        let no_in = std::mem::replace(&mut self.no_in, false);
+        let expr = self.parse_expression_prec(2);
+        self.no_in = no_in;
+        let mut expr = expr?;
         if self.optional(TokenType::In) {
             let in_right = self.parse_expression_prec(2)?;
             expr = match expr {
@@ -3168,7 +3192,10 @@ impl Parser {
             )
         {
             self.advance();
-            let then_expr = self.parse_expression_prec(1)?;
+            let no_in = std::mem::replace(&mut self.no_in, false);
+            let then_expr = self.parse_expression_prec(1);
+            self.no_in = no_in;
+            let then_expr = then_expr?;
             self.expect(TokenType::Colon)?;
             let else_expr = self.parse_expression_prec(1)?;
             let span = left.span().merge(else_expr.span());
@@ -3573,7 +3600,10 @@ impl Parser {
             )
         {
             self.advance();
-            let then_expr = self.parse_expression_prec(1)?;
+            let no_in = std::mem::replace(&mut self.no_in, false);
+            let then_expr = self.parse_expression_prec(1);
+            self.no_in = no_in;
+            let then_expr = then_expr?;
             self.expect(TokenType::Colon)?;
             let else_expr = self.parse_expression_prec(1)?;
             let span = left.span().merge(else_expr.span());
@@ -3687,7 +3717,7 @@ impl Parser {
                         ) {
                             let start_span = callee.span();
                             self.advance();
-                            let index = self.parse_expression()?;
+                            let index = self.parse_expression_allow_in()?;
                             let end_tok = self.expect(TokenType::RightBracket)?;
                             let span = start_span.merge(end_tok.span);
                             callee = Expression::Member(MemberExpr {
@@ -3859,7 +3889,7 @@ impl Parser {
                 let start_span = expr.span();
                 self.advance();
                 self.expect(TokenType::LeftBracket)?;
-                let index = self.parse_expression()?;
+                let index = self.parse_expression_allow_in()?;
                 let end_tok = self.expect(TokenType::RightBracket)?;
                 let span = start_span.merge(end_tok.span);
                 expr = Expression::Member(MemberExpr {
@@ -3902,7 +3932,7 @@ impl Parser {
             ) {
                 let start_span = expr.span();
                 self.advance();
-                let index = self.parse_expression()?;
+                let index = self.parse_expression_allow_in()?;
                 let end_tok = self.expect(TokenType::RightBracket)?;
                 let span = start_span.merge(end_tok.span);
                 expr = Expression::Member(MemberExpr {

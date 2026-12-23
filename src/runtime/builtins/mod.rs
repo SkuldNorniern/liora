@@ -299,6 +299,10 @@ pub trait Builtin {
 enum BuiltinEntry {
     Normal(BuiltinFn),
     Throwing(ThrowingBuiltinFn),
+    /// Its arguments are numbers: objects convert first, which may run script.
+    Numeric(BuiltinFn),
+    /// Its arguments are text: objects convert first, which may run script.
+    Textual(BuiltinFn),
 }
 
 impl Builtin for BuiltinEntry {
@@ -306,6 +310,8 @@ impl Builtin for BuiltinEntry {
         match self {
             Self::Normal(f) => Ok(f(args, ctx.heap)),
             Self::Throwing(f) => f(args, ctx),
+            Self::Numeric(f) => native_call::with_primitives_if_needed(args, native_call::Hint::Number, *f, ctx.heap),
+            Self::Textual(f) => native_call::with_primitives_if_needed(args, native_call::Hint::String, *f, ctx.heap),
         }
     }
 }
@@ -538,42 +544,42 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Math",
         name: "floor",
-        entry: BuiltinEntry::Normal(math::floor),
+        entry: BuiltinEntry::Numeric(math::floor),
     },
     BuiltinDef {
         category: "Math",
         name: "abs",
-        entry: BuiltinEntry::Normal(math::abs),
+        entry: BuiltinEntry::Numeric(math::abs),
     },
     BuiltinDef {
         category: "Math",
         name: "min",
-        entry: BuiltinEntry::Normal(math::min),
+        entry: BuiltinEntry::Numeric(math::min),
     },
     BuiltinDef {
         category: "Math",
         name: "max",
-        entry: BuiltinEntry::Normal(math::max),
+        entry: BuiltinEntry::Numeric(math::max),
     },
     BuiltinDef {
         category: "Math",
         name: "pow",
-        entry: BuiltinEntry::Normal(math::pow),
+        entry: BuiltinEntry::Numeric(math::pow),
     },
     BuiltinDef {
         category: "Math",
         name: "ceil",
-        entry: BuiltinEntry::Normal(math::ceil),
+        entry: BuiltinEntry::Numeric(math::ceil),
     },
     BuiltinDef {
         category: "Math",
         name: "round",
-        entry: BuiltinEntry::Normal(math::round),
+        entry: BuiltinEntry::Numeric(math::round),
     },
     BuiltinDef {
         category: "Math",
         name: "sqrt",
-        entry: BuiltinEntry::Normal(math::sqrt),
+        entry: BuiltinEntry::Numeric(math::sqrt),
     },
     BuiltinDef {
         category: "Math",
@@ -583,43 +589,43 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Math",
         name: "sign",
-        entry: BuiltinEntry::Normal(math::sign),
+        entry: BuiltinEntry::Numeric(math::sign),
     },
     BuiltinDef {
         category: "Math",
         name: "trunc",
-        entry: BuiltinEntry::Normal(math::trunc),
+        entry: BuiltinEntry::Numeric(math::trunc),
     },
     BuiltinDef {
         category: "Math",
         name: "sumPrecise",
         entry: BuiltinEntry::Normal(math::sum_precise),
     },
-    BuiltinDef { category: "Math", name: "sin", entry: BuiltinEntry::Normal(math::sin) },
-    BuiltinDef { category: "Math", name: "cos", entry: BuiltinEntry::Normal(math::cos) },
-    BuiltinDef { category: "Math", name: "tan", entry: BuiltinEntry::Normal(math::tan) },
-    BuiltinDef { category: "Math", name: "asin", entry: BuiltinEntry::Normal(math::asin) },
-    BuiltinDef { category: "Math", name: "acos", entry: BuiltinEntry::Normal(math::acos) },
-    BuiltinDef { category: "Math", name: "atan", entry: BuiltinEntry::Normal(math::atan) },
-    BuiltinDef { category: "Math", name: "atan2", entry: BuiltinEntry::Normal(math::atan2) },
-    BuiltinDef { category: "Math", name: "sinh", entry: BuiltinEntry::Normal(math::sinh) },
-    BuiltinDef { category: "Math", name: "cosh", entry: BuiltinEntry::Normal(math::cosh) },
-    BuiltinDef { category: "Math", name: "tanh", entry: BuiltinEntry::Normal(math::tanh) },
-    BuiltinDef { category: "Math", name: "asinh", entry: BuiltinEntry::Normal(math::asinh) },
-    BuiltinDef { category: "Math", name: "acosh", entry: BuiltinEntry::Normal(math::acosh) },
-    BuiltinDef { category: "Math", name: "atanh", entry: BuiltinEntry::Normal(math::atanh) },
-    BuiltinDef { category: "Math", name: "exp", entry: BuiltinEntry::Normal(math::exp) },
-    BuiltinDef { category: "Math", name: "expm1", entry: BuiltinEntry::Normal(math::expm1) },
-    BuiltinDef { category: "Math", name: "log", entry: BuiltinEntry::Normal(math::log) },
-    BuiltinDef { category: "Math", name: "log1p", entry: BuiltinEntry::Normal(math::log1p) },
-    BuiltinDef { category: "Math", name: "log10", entry: BuiltinEntry::Normal(math::log10) },
-    BuiltinDef { category: "Math", name: "log2", entry: BuiltinEntry::Normal(math::log2) },
-    BuiltinDef { category: "Math", name: "cbrt", entry: BuiltinEntry::Normal(math::cbrt) },
-    BuiltinDef { category: "Math", name: "hypot", entry: BuiltinEntry::Normal(math::hypot) },
-    BuiltinDef { category: "Math", name: "clz32", entry: BuiltinEntry::Normal(math::clz32) },
-    BuiltinDef { category: "Math", name: "imul", entry: BuiltinEntry::Normal(math::imul) },
-    BuiltinDef { category: "Math", name: "fround", entry: BuiltinEntry::Normal(math::fround) },
-    BuiltinDef { category: "Math", name: "f16round", entry: BuiltinEntry::Normal(math::f16round) },
+    BuiltinDef { category: "Math", name: "sin", entry: BuiltinEntry::Numeric(math::sin) },
+    BuiltinDef { category: "Math", name: "cos", entry: BuiltinEntry::Numeric(math::cos) },
+    BuiltinDef { category: "Math", name: "tan", entry: BuiltinEntry::Numeric(math::tan) },
+    BuiltinDef { category: "Math", name: "asin", entry: BuiltinEntry::Numeric(math::asin) },
+    BuiltinDef { category: "Math", name: "acos", entry: BuiltinEntry::Numeric(math::acos) },
+    BuiltinDef { category: "Math", name: "atan", entry: BuiltinEntry::Numeric(math::atan) },
+    BuiltinDef { category: "Math", name: "atan2", entry: BuiltinEntry::Numeric(math::atan2) },
+    BuiltinDef { category: "Math", name: "sinh", entry: BuiltinEntry::Numeric(math::sinh) },
+    BuiltinDef { category: "Math", name: "cosh", entry: BuiltinEntry::Numeric(math::cosh) },
+    BuiltinDef { category: "Math", name: "tanh", entry: BuiltinEntry::Numeric(math::tanh) },
+    BuiltinDef { category: "Math", name: "asinh", entry: BuiltinEntry::Numeric(math::asinh) },
+    BuiltinDef { category: "Math", name: "acosh", entry: BuiltinEntry::Numeric(math::acosh) },
+    BuiltinDef { category: "Math", name: "atanh", entry: BuiltinEntry::Numeric(math::atanh) },
+    BuiltinDef { category: "Math", name: "exp", entry: BuiltinEntry::Numeric(math::exp) },
+    BuiltinDef { category: "Math", name: "expm1", entry: BuiltinEntry::Numeric(math::expm1) },
+    BuiltinDef { category: "Math", name: "log", entry: BuiltinEntry::Numeric(math::log) },
+    BuiltinDef { category: "Math", name: "log1p", entry: BuiltinEntry::Numeric(math::log1p) },
+    BuiltinDef { category: "Math", name: "log10", entry: BuiltinEntry::Numeric(math::log10) },
+    BuiltinDef { category: "Math", name: "log2", entry: BuiltinEntry::Numeric(math::log2) },
+    BuiltinDef { category: "Math", name: "cbrt", entry: BuiltinEntry::Numeric(math::cbrt) },
+    BuiltinDef { category: "Math", name: "hypot", entry: BuiltinEntry::Numeric(math::hypot) },
+    BuiltinDef { category: "Math", name: "clz32", entry: BuiltinEntry::Numeric(math::clz32) },
+    BuiltinDef { category: "Math", name: "imul", entry: BuiltinEntry::Numeric(math::imul) },
+    BuiltinDef { category: "Math", name: "fround", entry: BuiltinEntry::Numeric(math::fround) },
+    BuiltinDef { category: "Math", name: "f16round", entry: BuiltinEntry::Numeric(math::f16round) },
     // Json 0..1
     BuiltinDef {
         category: "Json",
@@ -781,7 +787,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Type",
         name: "Number",
-        entry: BuiltinEntry::Normal(number::number),
+        entry: BuiltinEntry::Numeric(number::number),
     },
     BuiltinDef {
         category: "Type",
@@ -926,7 +932,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "fromCharCode",
-        entry: BuiltinEntry::Normal(string::from_char_code),
+        entry: BuiltinEntry::Numeric(string::from_char_code),
     },
     BuiltinDef {
         category: "String",
@@ -1831,12 +1837,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "parseInt",
-        entry: BuiltinEntry::Normal(number::parse_int),
+        entry: BuiltinEntry::Textual(number::parse_int),
     },
     BuiltinDef {
         category: "Global",
         name: "parseFloat",
-        entry: BuiltinEntry::Normal(number::parse_float),
+        entry: BuiltinEntry::Textual(number::parse_float),
     },
     BuiltinDef {
         category: "Global",
@@ -1856,12 +1862,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "isNaN",
-        entry: BuiltinEntry::Normal(number::global_is_nan),
+        entry: BuiltinEntry::Numeric(number::global_is_nan),
     },
     BuiltinDef {
         category: "Global",
         name: "isFinite",
-        entry: BuiltinEntry::Normal(number::global_is_finite),
+        entry: BuiltinEntry::Numeric(number::global_is_finite),
     },
     BuiltinDef {
         category: "Global",

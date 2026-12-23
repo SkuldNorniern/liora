@@ -1556,6 +1556,49 @@ function main() {
     }
 
     #[test]
+    fn dates_and_objects_convert_in_arithmetic() {
+        let r = Driver::run(
+            r#"function main() {
+                var n = 0, d = new Date(50), o = { valueOf() { return 4; }, toString() { return "s"; } };
+                if (d - 1 === 49 && +d === 50 && d < new Date(60) && Number(d) === 50) n += 1;
+                if (String(d) === d.toString() && `${d}` === d.toString() && d + 1 === d.toString() + "1") n += 10;
+                if (Number(o) === 4 && Math.max(o, 1) === 4 && ~o === -5 && !isNaN(o)) n += 100;
+                if (`${o}` === "s" && o + "" === "4" && parseInt({ toString() { return "12px"; } }) === 12) n += 1000;
+                return n;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 1111);
+    }
+
+    #[test]
+    fn increment_makes_a_number() {
+        let r = Driver::run(
+            r#"function main() {
+                var n = 0, s = "5", t = "7", b = 1n, o = { valueOf() { return 4; } };
+                if (s++ === 5 && s === 6) n += 1;
+                if (++t === 8 && --t === 7) n += 10;
+                if (b++ === 1n && b === 2n) n += 100;
+                if (o++ === 4 && o === 5) n += 1000;
+                return n;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 1111);
+    }
+
+    #[test]
+    fn in_works_inside_a_for_head() {
+        let r = Driver::run(
+            r#"function main() {
+                var f, a, o = { x: 1 }, n = 0;
+                for (f = () => { if ("x" in o) return 1; }, a = [5, 6]["x" in o ? 1 : 0]; n < 1; n++) n += f() + a;
+                for (f = true ? "x" in o : 0; n < 20; n++) n += 10;
+                return n;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 30);
+    }
+
+    #[test]
     fn run_instanceof_with_nullish_left_operand_is_false() {
         let r = Driver::run(
             "function main() { var u; var n = 0; if ((u instanceof Object) === false) n = n + 1; if ((null instanceof Function) === false) n = n + 2; if ((void 0 instanceof Object) === false) n = n + 4; return n; }",

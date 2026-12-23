@@ -681,6 +681,8 @@ pub struct BinaryExpr {
 pub enum BinaryOp {
     Comma,
     Add,
+    /// Joins a template's parts: the right side converts to a string.
+    Concat,
     Sub,
     Mul,
     Div,

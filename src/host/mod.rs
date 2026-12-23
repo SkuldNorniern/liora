@@ -4,9 +4,12 @@
 //! a different host than CLI.
 
 use std::cell::RefCell;
+use crate::runtime::builtins::native_call::{Hint, NativeStep, to_primitive};
 use crate::runtime::{Heap, Value};
 
 thread_local! {
+    /// An object the last host call needed as text.
+    static TEXT_WANTED: RefCell<Option<Value>> = const { RefCell::new(None) };
     static CURRENT_HOST: RefCell<Option<*const dyn HostHooks>> = RefCell::new(None);
 }
 
@@ -78,6 +81,37 @@ pub(crate) fn print_via_host(args: &[&str]) -> bool {
             false
         }
     })
+}
+
+/// For a host call that got an object where it needs text: converting may run
+/// script, so the engine does it and makes the call again. The host returns an
+/// error after this, which is used when no argument is that object.
+pub fn want_text(value: &Value) {
+    TEXT_WANTED.with(|wanted| *wanted.borrow_mut() = Some(value.clone()));
+}
+
+/// A host call whose object arguments become text when the host asks for it.
+pub(crate) fn call_converting(binding: u32, this: Value, args: Vec<Value>, heap: &mut Heap) -> NativeStep {
+    TEXT_WANTED.with(|wanted| wanted.borrow_mut().take());
+    let error = match call_via_host(binding, &this, &args, heap) {
+        Ok(value) => return NativeStep::Done(value),
+        Err(error) => error,
+    };
+    let wanted = TEXT_WANTED.with(|wanted| wanted.borrow_mut().take());
+    let Some(index) = wanted.and_then(|wanted| args.iter().position(|arg| *arg == wanted)) else {
+        return NativeStep::Throw(error);
+    };
+    let value = args[index].clone();
+    to_primitive(value, Hint::String, heap, Box::new(move |text, heap| {
+        let mut args = args;
+        args[index] = Value::String(text.to_string().into());
+        call_converting(binding, this, args, heap)
+    }))
+}
+
+/// Runs a host setter; the assignment's value is what was assigned.
+pub(crate) fn set_converting(binding: u32, target: usize, value: Value, heap: &mut Heap) -> NativeStep {
+    call_converting(binding, Value::Object(target), vec![value.clone()], heap).with_result(value)
 }
 
 pub(crate) fn call_via_host(binding: u32, this: &Value, args: &[Value], heap: &mut Heap) -> Result<Value, Value> {

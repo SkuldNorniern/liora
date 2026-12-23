@@ -163,6 +163,14 @@ pub enum HirOp {
     Not {
         span: Span,
     },
+    /// Joins a template's parts: the top value converts to a string.
+    Concat { span: Span },
+    /// Converts the top value to a number or BigInt.
+    ToNumeric { span: Span },
+    /// Adds one to the numeric value of the top.
+    Increment { span: Span },
+    /// Takes one from the numeric value of the top.
+    Decrement { span: Span },
     BitwiseNot {
         span: Span,
     },
@@ -290,6 +298,10 @@ impl HirOp {
             Self::LoadNewTarget { span, .. } |
             Self::SetPendingNewTarget { span, .. } |
             Self::Add { span, .. } |
+            Self::Concat { span, .. } |
+            Self::ToNumeric { span, .. } |
+            Self::Increment { span, .. } |
+            Self::Decrement { span, .. } |
             Self::Sub { span, .. } |
             Self::Mul { span, .. } |
             Self::Div { span, .. } |

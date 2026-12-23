@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, read_u32, setup_callee_locals};
-use super::ops::{primitive_binary, uint32_value, int_rem, 
+use super::ops::{primitive_binary, update_value, uint32_value, int_rem, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
     sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
@@ -1734,6 +1734,47 @@ pub fn interpret_program_with_heap_and_entry(
                     });
                 }
             }
+            0x6c => {
+                let rhs = state.stack.pop().ok_or_else(underflow)?;
+                let lhs = state.stack.pop().ok_or_else(underflow)?;
+                if matches!(rhs, Value::Symbol(_)) {
+                    let thrown = create_native_error(heap, "TypeError", "Cannot convert a Symbol value to a string".to_string());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                } else if needs_to_primitive(&rhs, heap) {
+                    let step = to_primitive(rhs, Hint::String, heap, Box::new(move |right, _| NativeStep::Done(add_values(&lhs, &right))));
+                    if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                } else {
+                    state.stack.push(add_values(&lhs, &rhs));
+                }
+            }
+            0x69..=0x6b => {
+                let value = state.stack.pop().ok_or_else(underflow)?;
+                match value {
+                    Value::Int(n) => state.stack.push(match op {
+                        0x69 => value,
+                        0x6a => int_add(n, 1),
+                        _ => int_sub(n, 1),
+                    }),
+                    value if needs_to_primitive(&value, heap) => {
+                        let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, _| NativeStep::Done(update_value(op, &primitive))));
+                        if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                            return Ok(completion);
+                        }
+                    }
+                    value => state.stack.push(update_value(op, &value)),
+                }
+            }
+            0x27 if state.stack.last().is_some_and(|value| needs_to_primitive(value, heap)) => {
+                let value = state.stack.pop().ok_or_else(underflow)?;
+                let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, _| NativeStep::Done(Value::Int(!primitive.to_i32()))));
+                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                    return Ok(completion);
+                }
+            }
             // Numeric and relational operators on objects: both operands
             // go through `ToPrimitive` (number hint, left first), which may
             // run script, and the operator applies to the primitives.
@@ -3384,6 +3425,16 @@ pub fn interpret_program_with_heap_and_entry(
                 } else {
                     match &obj {
                         Value::Object(id) => {
+                            if needs_to_primitive(&value, heap)
+                                && let Some(accessor) = heap.host_accessor(*id, &key_str)
+                                && let Some(binding) = accessor.set
+                            {
+                                let step = crate::host::set_converting(binding, *id, value, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
                                 true, heap,
@@ -3557,6 +3608,16 @@ pub fn interpret_program_with_heap_and_entry(
                 } else {
                     match &obj {
                         Value::Object(id) => {
+                            if needs_to_primitive(&value, heap)
+                                && let Some(accessor) = heap.host_accessor(*id, &key_str)
+                                && let Some(binding) = accessor.set
+                            {
+                                let step = crate::host::set_converting(binding, *id, value, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
                                 false, heap,
@@ -3763,6 +3824,16 @@ pub fn interpret_program_with_heap_and_entry(
                 } else {
                     match &obj {
                         Value::Object(id) => {
+                            if needs_to_primitive(&value, heap)
+                                && let Some(accessor) = heap.host_accessor(*id, &key_str)
+                                && let Some(binding) = accessor.set
+                            {
+                                let step = crate::host::set_converting(binding, *id, value, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
                                 true, heap,

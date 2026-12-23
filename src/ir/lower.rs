@@ -7253,6 +7253,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 compile_expression(&e.left, ctx)?;
                 compile_expression(&e.right, ctx)?;
                 match e.op {
+                    BinaryOp::Concat => ctx.blocks[ctx.current_block]
+                        .ops
+                        .push(HirOp::Concat { span: e.span }),
                     BinaryOp::Add => ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::Add { span: e.span }),
@@ -7500,19 +7503,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         id: slot,
                         span: p.span,
                     });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Int(1),
-                        span: p.span,
-                    });
-                    if inc {
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::Add { span: p.span });
-                    } else {
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::Sub { span: p.span });
-                    }
+                    ctx.blocks[ctx.current_block]
+                        .ops
+                        .push(if inc { HirOp::Increment { span: p.span } } else { HirOp::Decrement { span: p.span } });
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::Dup { span: p.span });
@@ -7537,20 +7530,13 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     });
                     ctx.blocks[ctx.current_block]
                         .ops
+                        .push(HirOp::ToNumeric { span: p.span });
+                    ctx.blocks[ctx.current_block]
+                        .ops
                         .push(HirOp::Dup { span: p.span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Int(1),
-                        span: p.span,
-                    });
-                    if inc {
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::Add { span: p.span });
-                    } else {
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::Sub { span: p.span });
-                    }
+                    ctx.blocks[ctx.current_block]
+                        .ops
+                        .push(if inc { HirOp::Increment { span: p.span } } else { HirOp::Decrement { span: p.span } });
                     ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
                         id: slot,
                         span: p.span,

@@ -652,6 +652,24 @@ pub(crate) fn uint32_value(n: u32) -> Value {
 }
 
 /// A numeric, relational or bitwise operator (by opcode) on primitives.
+/// `ToNumeric` (0x69), `Increment` (0x6a) or `Decrement` (0x6b) of a primitive.
+pub(crate) fn update_value(op: u8, value: &Value) -> Value {
+    if matches!(value, Value::BigInt(_)) {
+        let one = Value::BigInt("1".to_string());
+        return match op {
+            0x69 => value.clone(),
+            0x6a => add_values(value, &one),
+            _ => sub_values(value, &one),
+        };
+    }
+    let number = builtins::to_number(value);
+    builtins::number_to_value(match op {
+        0x69 => number,
+        0x6a => number + 1.0,
+        _ => number - 1.0,
+    })
+}
+
 pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
     let bigint_op = match op {
         0x24 => Some("&"),

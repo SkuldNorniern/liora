@@ -182,6 +182,11 @@ pub enum Opcode {
     LoadNewTarget = 0x67,
     /// Pops a value that the next call made by `super(...)` passes on as `new.target`.
     SetPendingNewTarget = 0x68,
+    ToNumeric = 0x69,
+    Increment = 0x6a,
+    Decrement = 0x6b,
+    /// `Add` for template parts: the right side converts with the string hint.
+    Concat = 0x6c,
 }
 
 #[cfg(test)]

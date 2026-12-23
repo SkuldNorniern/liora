@@ -26,6 +26,6 @@ pub fn call(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, su
         _ => None,
     }.ok_or_else(|| super::BuiltinError::Throw(Value::String("TypeError: invalid host function".into())))?;
     let this = args.get(1).unwrap_or(&Value::Undefined);
-    host::call_via_host(binding, this, args.get(2..).unwrap_or_default(), ctx.heap)
-        .map_err(super::BuiltinError::Throw)
+    let step = host::call_converting(binding, this.clone(), args.get(2..).unwrap_or_default().to_vec(), ctx.heap);
+    super::native_call::run(step, ctx.heap)
 }

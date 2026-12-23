@@ -63,6 +63,22 @@ impl std::fmt::Debug for NativeStep {
     }
 }
 
+impl NativeStep {
+    /// The same steps, finishing with `value` when they succeed.
+    pub fn with_result(self, value: Value) -> Self {
+        match self {
+            Self::Done(_) => Self::Done(value),
+            Self::Call { callee, this_arg, args, then } => Self::Call {
+                callee,
+                this_arg,
+                args,
+                then: Box::new(move |result, heap| then(result, heap).with_result(value)),
+            },
+            other => other,
+        }
+    }
+}
+
 /// Turns a step into what a throwing builtin returns. A call is handed to
 /// the VM as an invocation, with its continuation parked on the heap.
 pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
@@ -132,14 +148,8 @@ type ThenValue = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
 /// Whether converting `value` to a primitive can run script: an object
 /// whose `Symbol.toPrimitive`, `toString` or `valueOf` is not the default.
 pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
-    // Arrays and functions convert through their (inherited) toString.
-    if matches!(
-        value,
-        Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(..)
-    ) {
-        return true;
-    }
-    let Value::Object(id) = value else { return false };
+    // Arrays, functions and dates convert through their (inherited) methods.
+    let Value::Object(id) = value else { return is_object(value) };
     let default_to_string = super::resolve("Object", "toString");
     let default_value_of = super::resolve("Object", "valueOf");
     let is_default = |found: Value, default: Option<u16>| match found {
@@ -160,14 +170,10 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
         let joined = super::array::join(&[value], heap);
         return then(joined, heap);
     }
-    if matches!(value, Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(..)) {
-        let order: &'static [&'static str] = if hint == Hint::String { &["toString", "valueOf"] } else { &["valueOf", "toString"] };
-        return callable_to_primitive(value, order, heap, then);
-    }
-    let Value::Object(id) = value else {
+    if !is_object(&value) {
         return then(value, heap);
-    };
-    let exotic = heap.get_prop(id, "Symbol.toPrimitive");
+    }
+    let exotic = property(&value, "Symbol.toPrimitive", heap);
     if !matches!(exotic, Value::Undefined | Value::Null) {
         if !super::is_callable_value(&exotic, heap) {
             return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Symbol.toPrimitive is not a function".to_string()))], heap));
@@ -179,7 +185,7 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
         };
         return NativeStep::Call {
             callee: exotic,
-            this_arg: Value::Object(id),
+            this_arg: value,
             args: vec![Value::String(JsStr::from(name.to_string()))],
             then: Box::new(move |result, heap| {
                 if is_object(&result) {
@@ -189,8 +195,36 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
             }),
         };
     }
-    let order: &'static [&'static str] = if hint == Hint::String { &["toString", "valueOf"] } else { &["valueOf", "toString"] };
-    ordinary_to_primitive(id, order, heap, then)
+    // A date prefers its text unless a number is asked for.
+    let text_first = hint == Hint::String || (hint == Hint::Default && matches!(value, Value::Date(_)));
+    let order: &'static [&'static str] = if text_first { &["toString", "valueOf"] } else { &["valueOf", "toString"] };
+    ordinary_to_primitive(value, order, heap, then)
+}
+
+/// Runs `builtin` with every object argument converted to a primitive, in order.
+pub fn with_primitives_if_needed(args: &[Value], hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    if !args.iter().any(is_object) {
+        return Ok(builtin(args, heap));
+    }
+    run(convert_from(args.to_vec(), 0, hint, builtin, heap), heap)
+}
+
+fn convert_from(mut args: Vec<Value>, from: usize, hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
+    let Some(index) = (from..args.len()).find(|&i| needs_to_primitive(&args[i], heap)) else {
+        return NativeStep::Done(builtin(&args, heap));
+    };
+    let value = args[index].clone();
+    to_primitive(value, hint, heap, Box::new(move |primitive, heap| {
+        args[index] = primitive;
+        convert_from(args, index + 1, hint, builtin, heap)
+    }))
+}
+
+fn property(value: &Value, key: &str, heap: &mut Heap) -> Value {
+    match value {
+        Value::Object(id) => heap.get_prop(*id, key),
+        other => crate::vm::props::resolve_get_prop(other, key, None, heap),
+    }
 }
 
 fn is_object(value: &Value) -> bool {
@@ -200,6 +234,9 @@ fn is_object(value: &Value) -> bool {
             | Value::Array(_)
             | Value::Map(_)
             | Value::Set(_)
+            | Value::Date(_)
+            | Value::Promise(_)
+            | Value::Generator(_)
             | Value::Function(_)
             | Value::DynamicFunction(_)
             | Value::Builtin(_)
@@ -208,40 +245,20 @@ fn is_object(value: &Value) -> bool {
     )
 }
 
-/// OrdinaryToPrimitive for a function value: its own or inherited
-/// `valueOf`/`toString`, normally `Function.prototype.toString`.
-fn callable_to_primitive(value: Value, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
+fn ordinary_to_primitive(value: Value, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
     let Some((name, rest)) = order.split_first() else {
         return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
-    let method = crate::vm::props::resolve_get_prop(&value, name, None, heap);
+    let method = property(&value, name, heap);
     if !super::is_callable_value(&method, heap) {
-        return callable_to_primitive(value, rest, heap, then);
+        return ordinary_to_primitive(value, rest, heap, then);
     }
     NativeStep::Call {
         callee: method,
         this_arg: value.clone(),
         args: Vec::new(),
         then: Box::new(move |result, heap| {
-            if is_object(&result) { callable_to_primitive(value, rest, heap, then) } else { then(result, heap) }
-        }),
-    }
-}
-
-fn ordinary_to_primitive(id: usize, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
-    let Some((name, rest)) = order.split_first() else {
-        return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
-    };
-    let method = heap.get_prop(id, name);
-    if !super::is_callable_value(&method, heap) {
-        return ordinary_to_primitive(id, rest, heap, then);
-    }
-    NativeStep::Call {
-        callee: method,
-        this_arg: Value::Object(id),
-        args: Vec::new(),
-        then: Box::new(move |result, heap| {
-            if is_object(&result) { ordinary_to_primitive(id, rest, heap, then) } else { then(result, heap) }
+            if is_object(&result) { ordinary_to_primitive(value, rest, heap, then) } else { then(result, heap) }
         }),
     }
 }
