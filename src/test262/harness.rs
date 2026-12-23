@@ -208,8 +208,7 @@ fn is_js_identifier(name: &str) -> bool {
 fn parse_include_function_names(source: &str) -> Vec<String> {
     let mut names = Vec::new();
     for line in source.lines() {
-        let trimmed = line.trim_start();
-        let mut rest = if let Some(rest) = trimmed.strip_prefix("function ") {
+        let mut rest = if let Some(rest) = line.strip_prefix("function ") {
             rest
         } else {
             continue;
@@ -592,5 +591,16 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
             status: TestStatus::Fail,
             message: Some(msg),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_include_function_names;
+
+    #[test]
+    fn include_functions_skip_nested_declarations() {
+        let source = "function top(a) {}\nconst o = {\n    m() {\n        function nested() {}\n    }\n};\n";
+        assert_eq!(parse_include_function_names(source), vec!["top".to_string()]);
     }
 }
