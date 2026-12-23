@@ -358,32 +358,32 @@ mod tests {
 
     #[test]
     fn diagnostic_error_creation() {
-        let d = Diagnostic::error("JSINA-001", "test error", None);
-        assert_eq!(d.code, "JSINA-001");
+        let d = Diagnostic::error("LIORA-001", "test error", None);
+        assert_eq!(d.code, "LIORA-001");
         assert!(matches!(d.severity, Severity::Error));
     }
 
     #[test]
     fn diagnostic_with_note() {
-        let d = Diagnostic::error("JSINA-002", "msg", None).with_note("hint");
+        let d = Diagnostic::error("LIORA-002", "msg", None).with_note("hint");
         assert_eq!(d.notes.len(), 1);
         assert_eq!(d.notes[0], "hint");
     }
 
     #[test]
     fn warning_and_info_creation() {
-        let w = Diagnostic::warning("JSINA-WARN-001", "warn", None);
-        let i = Diagnostic::info("JSINA-INFO-001", "info", None);
+        let w = Diagnostic::warning("LIORA-WARN-001", "warn", None);
+        let i = Diagnostic::info("LIORA-INFO-001", "info", None);
         assert_eq!(w.severity, Severity::Warning);
         assert_eq!(i.severity, Severity::Info);
     }
 
     #[test]
     fn format_without_source() {
-        let d = Diagnostic::error("JSINA-003", "parse failed", None);
+        let d = Diagnostic::error("LIORA-003", "parse failed", None);
         let s = d.format(None);
         assert!(s.contains("parse failed"));
-        assert!(s.contains("JSINA-003"));
+        assert!(s.contains("LIORA-003"));
     }
 
     #[test]
@@ -407,7 +407,7 @@ mod tests {
             start: super::super::span::Position::new(1, 2, 1),
             end: super::super::span::Position::new(2, 3, 6),
         };
-        let d = Diagnostic::error("JSINA-004", "span test", Some(span));
+        let d = Diagnostic::error("LIORA-004", "span test", Some(span));
         let s = d.format(Some("abc\ndef\nghi\njkl"));
         assert!(s.contains("--> 1:2"));
         assert!(s.contains("1 | abc"));
@@ -422,7 +422,7 @@ mod tests {
             start: super::super::span::Position::new(3, 5, 16),
             end: super::super::span::Position::new(3, 8, 19),
         };
-        let d = Diagnostic::error("JSINA-005", "single line", Some(span));
+        let d = Diagnostic::error("LIORA-005", "single line", Some(span));
         let s = d.format(Some("line1\nline2\nline3 content\nline4\nline5\nline6"));
         assert!(s.contains("1 | line1"));
         assert!(s.contains("2 | line2"));
@@ -444,7 +444,7 @@ mod tests {
         assert!(s.contains("stack underflow"));
         assert!(s.contains("cause:"));
         assert!(s.contains("help:"));
-        assert!(s.contains("JSINA-RUN-004"));
+        assert!(s.contains("LIORA-RUN-004"));
     }
 
     #[test]

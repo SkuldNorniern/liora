@@ -1,11 +1,11 @@
 //! Structured error codes for liora diagnostics.
 //!
-//! Format: JSINA-{CATEGORY}-{NUMBER}
+//! Format: LIORA-{CATEGORY}-{NUMBER}
 //! Categories: PARSE (parser), EARLY (early errors), BC (bytecode/driver), RUN (runtime/driver)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
-    // Parser (JSINA-PARSE-xxx)
+    // Parser (LIORA-PARSE-xxx)
     /// Parser recursion limit exceeded
     ParseRecursionLimit,
     /// Unexpected end of input, expected token
@@ -29,7 +29,7 @@ pub enum ErrorCode {
     /// Expected identifier or comma in array pattern
     ParseExpectedIdentOrComma,
 
-    // Early errors (JSINA-EARLY-xxx)
+    // Early errors (LIORA-EARLY-xxx)
     /// Duplicate parameter name
     EarlyDuplicateParam,
     /// Illegal return statement outside function
@@ -47,11 +47,11 @@ pub enum ErrorCode {
     /// Strict reserved word used as binding/param
     EarlyStrictReserved,
 
-    // Bytecode / driver (JSINA-BC-xxx)
+    // Bytecode / driver (LIORA-BC-xxx)
     /// No function to compile
     BcNoFunction,
 
-    // Runtime / driver (JSINA-RUN-xxx)
+    // Runtime / driver (LIORA-RUN-xxx)
     /// No main function found
     RunNoMain,
     /// Uncaught exception
@@ -134,40 +134,40 @@ impl ErrorCode {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::ParseRecursionLimit => "JSINA-PARSE-001",
-            Self::ParseUnexpectedEofExpected => "JSINA-PARSE-002",
-            Self::ParseUnexpectedToken => "JSINA-PARSE-003",
-            Self::ParseUnexpectedEof => "JSINA-PARSE-004",
-            Self::ParseUnexpectedEofInExpr => "JSINA-PARSE-005",
-            Self::ParseUnexpectedTokenInExpr => "JSINA-PARSE-006",
-            Self::ParseTryNeedsCatchOrFinally => "JSINA-PARSE-007",
-            Self::ParseSwitchExpectedCaseOrDefault => "JSINA-PARSE-008",
-            Self::ParseForInOfDecl => "JSINA-PARSE-009",
-            Self::ParseExpectedVarLetConst => "JSINA-PARSE-010",
-            Self::ParseExpectedIdentOrComma => "JSINA-PARSE-011",
+            Self::ParseRecursionLimit => "LIORA-PARSE-001",
+            Self::ParseUnexpectedEofExpected => "LIORA-PARSE-002",
+            Self::ParseUnexpectedToken => "LIORA-PARSE-003",
+            Self::ParseUnexpectedEof => "LIORA-PARSE-004",
+            Self::ParseUnexpectedEofInExpr => "LIORA-PARSE-005",
+            Self::ParseUnexpectedTokenInExpr => "LIORA-PARSE-006",
+            Self::ParseTryNeedsCatchOrFinally => "LIORA-PARSE-007",
+            Self::ParseSwitchExpectedCaseOrDefault => "LIORA-PARSE-008",
+            Self::ParseForInOfDecl => "LIORA-PARSE-009",
+            Self::ParseExpectedVarLetConst => "LIORA-PARSE-010",
+            Self::ParseExpectedIdentOrComma => "LIORA-PARSE-011",
 
-            Self::EarlyDuplicateParam => "JSINA-EARLY-001",
-            Self::EarlyReturnOutsideFunction => "JSINA-EARLY-002",
-            Self::EarlyDuplicateLexical => "JSINA-EARLY-003",
-            Self::EarlyUnknownLabel => "JSINA-EARLY-004",
-            Self::EarlyBreakOutsideIteration => "JSINA-EARLY-005",
-            Self::EarlyContinueUnknownLabel => "JSINA-EARLY-006",
-            Self::EarlyContinueOutsideIteration => "JSINA-EARLY-007",
-            Self::EarlyStrictReserved => "JSINA-EARLY-008",
+            Self::EarlyDuplicateParam => "LIORA-EARLY-001",
+            Self::EarlyReturnOutsideFunction => "LIORA-EARLY-002",
+            Self::EarlyDuplicateLexical => "LIORA-EARLY-003",
+            Self::EarlyUnknownLabel => "LIORA-EARLY-004",
+            Self::EarlyBreakOutsideIteration => "LIORA-EARLY-005",
+            Self::EarlyContinueUnknownLabel => "LIORA-EARLY-006",
+            Self::EarlyContinueOutsideIteration => "LIORA-EARLY-007",
+            Self::EarlyStrictReserved => "LIORA-EARLY-008",
 
-            Self::BcNoFunction => "JSINA-BC-001",
+            Self::BcNoFunction => "LIORA-BC-001",
 
-            Self::RunNoMain => "JSINA-RUN-001",
-            Self::RunUncaughtException => "JSINA-RUN-002",
-            Self::RunCalleeNotFunction => "JSINA-RUN-003",
-            Self::RunStackUnderflow => "JSINA-RUN-004",
-            Self::RunInvalidOpcode => "JSINA-RUN-005",
-            Self::RunInvalidConstIndex => "JSINA-RUN-006",
-            Self::RunInfiniteLoopDetected => "JSINA-RUN-007",
-            Self::RunCancelled => "JSINA-RUN-008",
-            Self::RunStepLimitExceeded => "JSINA-RUN-010",
-            Self::RunOutOfMemory => "JSINA-RUN-011",
-            Self::RunInvalidJumpTarget => "JSINA-RUN-009",
+            Self::RunNoMain => "LIORA-RUN-001",
+            Self::RunUncaughtException => "LIORA-RUN-002",
+            Self::RunCalleeNotFunction => "LIORA-RUN-003",
+            Self::RunStackUnderflow => "LIORA-RUN-004",
+            Self::RunInvalidOpcode => "LIORA-RUN-005",
+            Self::RunInvalidConstIndex => "LIORA-RUN-006",
+            Self::RunInfiniteLoopDetected => "LIORA-RUN-007",
+            Self::RunCancelled => "LIORA-RUN-008",
+            Self::RunStepLimitExceeded => "LIORA-RUN-010",
+            Self::RunOutOfMemory => "LIORA-RUN-011",
+            Self::RunInvalidJumpTarget => "LIORA-RUN-009",
         }
     }
 }

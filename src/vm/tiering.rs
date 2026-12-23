@@ -228,7 +228,7 @@ impl JitTiering {
 }
 
 fn configured_hot_call_threshold() -> u32 {
-    std::env::var("JSINA_JIT_HOT_THRESHOLD")
+    std::env::var("LIORA_JIT_HOT_THRESHOLD")
         .ok()
         .and_then(|raw| raw.parse::<u32>().ok())
         .filter(|threshold| *threshold > 0)

@@ -384,7 +384,7 @@ fn error_matches_negative(msg: &str, neg: &crate::test262::metadata::NegativeMet
     }
     msg.contains(&neg.error_type)
         || (neg.error_type == "SyntaxError"
-            && (msg.contains("JSINA-PARSE") || msg.contains("JSINA-EARLY")))
+            && (msg.contains("LIORA-PARSE") || msg.contains("LIORA-EARLY")))
         || (neg.error_type == "ReferenceError" && msg.contains("undefined variable"))
 }
 

@@ -267,7 +267,7 @@ mod tests {
             result
                 .message
                 .as_deref()
-                .map_or(true, |msg| !msg.contains("JSINA-PARSE")),
+                .map_or(true, |msg| !msg.contains("LIORA-PARSE")),
             "for-of dstr cover should parse without parser error: status={:?}, message={:?}",
             result.status,
             result.message
@@ -285,7 +285,7 @@ mod tests {
             result
                 .message
                 .as_deref()
-                .map_or(true, |msg| !msg.contains("JSINA-PARSE")),
+                .map_or(true, |msg| !msg.contains("LIORA-PARSE")),
             "for-of dstr fn should parse without parser error: status={:?}, message={:?}",
             result.status,
             result.message
@@ -303,7 +303,7 @@ mod tests {
             result
                 .message
                 .as_deref()
-                .map_or(true, |msg| !msg.contains("JSINA-PARSE")),
+                .map_or(true, |msg| !msg.contains("LIORA-PARSE")),
             "for-of dstr gen should parse without parser error: status={:?}, message={:?}",
             result.status,
             result.message
@@ -321,7 +321,7 @@ mod tests {
             result
                 .message
                 .as_deref()
-                .map_or(true, |msg| !msg.contains("JSINA-PARSE")),
+                .map_or(true, |msg| !msg.contains("LIORA-PARSE")),
             "for-of dstr init-in should parse without parser error: status={:?}, message={:?}",
             result.status,
             result.message
@@ -339,7 +339,7 @@ mod tests {
             result
                 .message
                 .as_deref()
-                .map_or(true, |msg| !msg.contains("JSINA-PARSE")),
+                .map_or(true, |msg| !msg.contains("LIORA-PARSE")),
             "for-of dstr init-let should parse without parser error: status={:?}, message={:?}",
             result.status,
             result.message
