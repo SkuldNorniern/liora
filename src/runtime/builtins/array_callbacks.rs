@@ -471,6 +471,29 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         Value::Object(id) => !matches!(ctx.heap.get_prop(*id, "Symbol.iterator"), Value::Undefined | Value::Null),
         _ => false,
     };
+    if iterable && !matches!(map_fn, Value::Undefined) {
+        let collected = ctx.heap.alloc_array();
+        let start = match &source {
+            Value::Object(id) => {
+                let method = ctx.heap.get_prop(*id, "Symbol.iterator");
+                if !is_callable_value(&method, ctx.heap) {
+                    return Err(BuiltinError::Throw(error::type_error(&[Value::String("object is not iterable".to_string())], ctx.heap)));
+                }
+                NativeStep::Call {
+                    callee: method,
+                    this_arg: source.clone(),
+                    args: Vec::new(),
+                    then: Box::new(move |iterator, heap| from_iterator_mapped(iterator, map_fn, this_arg, collected, 0, heap)),
+                }
+            }
+            _ => match super::iterator::get_iterator(&[source.clone()], ctx) {
+                Ok(iterator) => from_iterator_mapped(iterator, map_fn.clone(), this_arg.clone(), collected, 0, ctx.heap),
+                Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+                Err(other) => return Err(other),
+            },
+        };
+        return native_call::run(start, ctx.heap);
+    }
     let collected = ctx.heap.alloc_array();
     let then_map: Rc<dyn Fn(&mut Heap) -> Value> = Rc::new(move |_| Value::Array(collected));
     let step = if iterable {
@@ -591,4 +614,39 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
         Rc::new(move |_| Value::Array(id)),
     );
     native_call::run(step, ctx.heap)
+}
+
+/// `Array.from(iterable, mapFn)` once the iterator is known: maps each value as it is
+/// taken from the iterator, and closes the iterator when the mapping function throws.
+fn from_iterator_mapped(iterator: Value, map_fn: Value, this_arg: Value, collected: usize, index: usize, heap: &mut Heap) -> NativeStep {
+    let next = crate::vm::props::resolve_get_prop(&iterator, "next", None, heap);
+    if !is_callable_value(&next, heap) {
+        return NativeStep::Throw(error::type_error(&[Value::String("iterator.next is not a function".to_string())], heap));
+    }
+    let on_throw = iterator.clone();
+    NativeStep::Call {
+        callee: next,
+        this_arg: iterator,
+        args: Vec::new(),
+        then: Box::new(move |result, heap| {
+            let Value::Object(result_id) = result else {
+                return NativeStep::Throw(error::type_error(&[Value::String("iterator result is not an object".to_string())], heap));
+            };
+            if is_truthy(&heap.get_prop(result_id, "done")) {
+                return NativeStep::Done(Value::Array(collected));
+            }
+            let value = heap.get_prop(result_id, "value");
+            let resume = on_throw.clone();
+            NativeStep::Try {
+                callee: map_fn.clone(),
+                this_arg: this_arg.clone(),
+                args: vec![value, Value::Int(index as i32)],
+                then: Box::new(move |mapped, heap| {
+                    heap.array_push(collected, mapped);
+                    from_iterator_mapped(resume, map_fn, this_arg, collected, index + 1, heap)
+                }),
+                catch: Box::new(move |thrown, heap| native_call::close_iterator(on_throw, thrown, heap)),
+            }
+        }),
+    }
 }

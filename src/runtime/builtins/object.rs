@@ -845,6 +845,15 @@ mod tests {
     }
 
     #[test]
+    fn array_from_closes_the_iterator_when_the_mapper_throws() {
+        let result = crate::driver::Driver::run(
+            "function main() { let closed = 0; let it = { next() { return { done: false, value: 1 }; }, return() { closed = 1; return {}; }, [Symbol.iterator]() { return this; } }; try { Array.from(it, function () { throw 2; }); } catch (e) {} return closed; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1, "IteratorClose runs when the Array.from mapping function throws");
+    }
+
+    #[test]
     fn strings_have_a_code_point_iterator() {
         let result = crate::driver::Driver::run(
             "function main() { let r = 0; if (typeof 'a'[Symbol.iterator] === 'function') r += 1; if (typeof String.prototype[Symbol.iterator] === 'function') r += 2; let n = 0; for (let c of 'a\\uD83D\\uDE00b') n++; if (n === 3) r += 4; return r; }",

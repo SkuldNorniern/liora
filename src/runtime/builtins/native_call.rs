@@ -342,7 +342,7 @@ fn iterate_steps(
 
 /// `IteratorClose` after an abrupt completion: call `iterator.return()` if
 /// it has one, then throw the original error whatever `return` did.
-fn close_iterator(iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
+pub(super) fn close_iterator(iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
     let close = crate::vm::props::resolve_get_prop(&iterator, "return", None, heap);
     if !super::is_callable_value(&close, heap) {
         return NativeStep::Throw(thrown);
