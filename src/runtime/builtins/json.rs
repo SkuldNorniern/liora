@@ -430,6 +430,10 @@ enum Norm {
 fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
     let value = match &value {
         Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(value),
+        // Entries and dates are not properties: only what a script set on the value itself counts.
+        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
+            Value::Object(heap.exotic_object(&value).unwrap_or_else(|| heap.alloc_object()))
+        }
         _ => value,
     };
     if matches!(value, Value::Undefined | Value::Symbol(_)) || is_callable_value(&value, heap) {
@@ -454,7 +458,7 @@ fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> N
     } else {
         let keys = match &filter.allow {
             Some(list) => list.clone(),
-            None => super::object::visible_object_property_names(heap, source_id),
+            None => super::object::visible_object_keys(heap, source_id),
         };
         (Value::Object(heap.alloc_object()), keys)
     };
@@ -477,6 +481,9 @@ fn to_json_method(heap: &Heap, value: &Value) -> Value {
             },
             _ => Value::Undefined,
         },
+        Value::Map(_) | Value::Set(_) | Value::Promise(_) | Value::Generator(_) => {
+            crate::vm::props::resolve_get_prop(value, "toJSON", None, heap)
+        }
         _ => Value::Undefined,
     }
 }
@@ -484,6 +491,21 @@ fn to_json_method(heap: &Heap, value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use crate::driver::Driver;
+
+    #[test]
+    fn json_stringify_writes_maps_and_sets_as_objects() {
+        let source = r#"
+class Tagged extends Map { toJSON() { return [...this.keys()]; } }
+function main() {
+  var named = new Map([[1, 2]]); named.name = 'n';
+  var got = JSON.stringify([new Map([[1, 2]]), new Set([1]), named, new Tagged([['k', 1]]), new Date(0), Promise.resolve(1),
+    Object.defineProperty({ a: 1 }, 'hidden', { value: 2 })]);
+  var want = '[{},{},{"name":"n"},["k"],"1970-01-01T00:00:00.000Z",{},{"a":1}]';
+  if (got !== want) throw new Error(got);
+  return JSON.stringify(new Map()) === '{}' ? 1 : 0;
+}"#;
+        assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
+    }
 
     #[test]
     fn json_parse_reviver_walks_bottom_up() {
