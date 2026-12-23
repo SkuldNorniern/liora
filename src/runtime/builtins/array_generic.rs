@@ -162,13 +162,17 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     }
     let values: Vec<Value> = (0..length).map(|i| heap.get_prop(object, &i.to_string())).collect();
     let temp = heap.alloc_array();
-    heap.array_splice(temp, values);
+    heap.array_splice(temp, values.clone());
     let mut call_args = args.to_vec();
     call_args[0] = Value::Array(temp);
     let result = BUILTINS[index].entry.call(&call_args, ctx)?;
     let heap: &mut Heap = ctx.heap;
     let after = heap.array_elements(temp).map(<[Value]>::to_vec).unwrap_or_default();
     for (i, value) in after.iter().enumerate() {
+        // An element the method left alone may be inherited: it does not become an own one.
+        if values.get(i) == Some(value) {
+            continue;
+        }
         heap.set_prop(object, &i.to_string(), value.clone());
     }
     for i in after.len()..length {

@@ -560,12 +560,62 @@ impl Parser {
 
     fn has_await_token_between(&self, start_index: usize, end_index_exclusive: usize) -> bool {
         // `await` as a property name (`{ await: x }`, `o.await`) is fine.
-        (start_index..end_index_exclusive.min(self.tokens.len())).any(|index| {
-            let is = |at: usize, token_type: TokenType| self.tokens.range(at, at + 1).any(|token| token.token_type == token_type);
-            is(index, TokenType::Await)
-                && !(index + 1 < end_index_exclusive && is(index + 1, TokenType::Colon))
+        // So is one inside a function a default value makes.
+        let end = end_index_exclusive.min(self.tokens.len());
+        let is = |at: usize, token_type: TokenType| self.tokens.get(at).is_some_and(|token| token.token_type == token_type);
+        let mut index = start_index;
+        while index < end {
+            if is(index, TokenType::LeftBrace) && index > start_index && (is(index - 1, TokenType::Arrow) || is(index - 1, TokenType::RightParen)) {
+                index = self.matching_close(index, end);
+            } else if is(index, TokenType::Arrow) && !is(index + 1, TokenType::LeftBrace) && self.arrow_is_async(index, start_index) {
+                index += 1;
+                while index < end && !is(index, TokenType::Comma) && !is(index, TokenType::RightParen) {
+                    index = self.matching_close(index, end) + 1;
+                }
+                continue;
+            } else if is(index, TokenType::Await)
+                && !(index + 1 < end && is(index + 1, TokenType::Colon))
                 && !(index > start_index && is(index - 1, TokenType::Dot))
-        })
+            {
+                return true;
+            }
+            index += 1;
+        }
+        false
+    }
+
+    /// The index of the bracket closing the one at `open`; `open` itself for any other token.
+    fn matching_close(&self, open: usize, end: usize) -> usize {
+        let mut depth = 0usize;
+        for index in open..end {
+            match self.tokens.get(index).map(|token| &token.token_type) {
+                Some(TokenType::LeftBrace | TokenType::LeftParen | TokenType::LeftBracket) => depth += 1,
+                Some(TokenType::RightBrace | TokenType::RightParen | TokenType::RightBracket) => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 {
+                return index;
+            }
+        }
+        end
+    }
+
+    /// Whether the arrow at `arrow` follows `async x` or `async (…)`.
+    fn arrow_is_async(&self, arrow: usize, start: usize) -> bool {
+        let mut at = arrow;
+        let mut depth = 0usize;
+        while at > start {
+            at -= 1;
+            match self.tokens.get(at).map(|token| &token.token_type) {
+                Some(TokenType::RightParen) => depth += 1,
+                Some(TokenType::LeftParen) => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+        at > start && self.tokens.get(at - 1).is_some_and(|token| token.token_type == TokenType::Async)
     }
 
     fn has_super_token_between(&self, start_index: usize, end_index_exclusive: usize) -> bool {

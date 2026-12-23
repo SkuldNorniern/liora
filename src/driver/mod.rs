@@ -1556,6 +1556,25 @@ function main() {
     }
 
     #[test]
+    fn async_functions_in_default_values_may_await() {
+        let r = Driver::run(
+            r#"async function a(n, r = async e => { await e }, s = async (x, y) => await y, t = function () { return 1; }) { return n; }
+            var o = { async m(r = async e => await e, z) { return z; } };
+            function main() {
+                var refused = 0;
+                ["async function f(a = await 1) {}", "async function f(a = () => await 1) {}", "async function f(a = async e => 1, b = await 2) {}"].forEach(function (text) {
+                    try { new Function(text); } catch (e) { refused += e instanceof SyntaxError; }
+                });
+                var like = Object.create({ 0: "foo" });
+                like[1] = 1; like[2] = 2; like.length = 3;
+                Array.prototype.copyWithin.call(like, 1, 0);
+                return refused * 10 + (!like.hasOwnProperty("0") && like[0] === "foo" && like[1] === "foo" && like[2] === 1);
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 31);
+    }
+
+    #[test]
     fn dates_and_objects_convert_in_arithmetic() {
         let r = Driver::run(
             r#"function main() {
