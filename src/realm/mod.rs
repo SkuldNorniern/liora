@@ -13,7 +13,7 @@ pub mod module;
 use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
 use crate::frontend::ast::{Expression, LiteralExpr, LiteralValue, Statement};
 use crate::host::{HostHooks, with_host};
-use crate::ir::hir::HirOp;
+
 use crate::ir::{LowerError, lower_script};
 use crate::runtime::{Heap, Value};
 use crate::vm::{Completion, Program, interpret_program_with_heap};
@@ -464,15 +464,9 @@ impl Realm {
             .map(|body| GlobalCode::rewrite(body).names)
             .unwrap_or_default();
         let functions = lower_script(&script)?;
-        let calls_by_index = functions.iter().any(|function| {
-            function.blocks.iter().any(|block| {
-                block
-                    .ops
-                    .iter()
-                    .any(|op| matches!(op, HirOp::Call { .. } | HirOp::New { .. }))
-            })
-        });
-        if calls_by_index {
+        // The tree of a large script is larger than its code: free it before running.
+        drop(script);
+        if functions.iter().any(|function| function.has_indexed_calls()) {
             return Err(DriverError::Lower(LowerError::Unsupported(
                 "direct function calls in a realm script".to_string(),
                 None,

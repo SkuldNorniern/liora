@@ -1,9 +1,8 @@
 //! The bytecode of a program's functions, compiled on first use.
 //!
-//! Lowering produces each function's HIR up front; the bytecode for a
-//! function is only built the first time the interpreter (or the JIT) asks
-//! for it. Scripts define tens of thousands of functions and most of them
-//! never run, so this moves their compilation out of the load path.
+//! Lowering already compiles nested functions, to keep memory low. An outer
+//! function's bytecode is built the first time the interpreter (or the JIT)
+//! asks for it.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
@@ -64,6 +63,10 @@ impl ChunkTable {
     }
 
     pub fn push_pending(&mut self, pending: PendingChunk) {
+        if pending.hir.sealed.is_some() {
+            self.push(build(pending));
+            return;
+        }
         let length = pending.hir.length;
         self.slots.push(Slot { chunk: OnceCell::new(), pending: RefCell::new(Some(pending)), length });
     }
@@ -80,8 +83,11 @@ impl From<Vec<BytecodeChunk>> for ChunkTable {
 }
 
 /// Compiles a pending function and finishes it for its script.
-fn build(pending: PendingChunk) -> BytecodeChunk {
-    let mut chunk = hir_to_bytecode(&pending.hir).chunk;
+fn build(mut pending: PendingChunk) -> BytecodeChunk {
+    let mut chunk = match pending.hir.sealed.take() {
+        Some(chunk) => *chunk,
+        None => hir_to_bytecode(&pending.hir).chunk,
+    };
     if pending.native {
         // Engine code keeps its text for diagnostics; `toString` still shows native code.
         if let (Some(source), Some(text)) = (chunk.source_span.as_mut(), pending.text.as_ref()) {

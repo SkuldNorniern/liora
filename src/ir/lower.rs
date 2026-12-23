@@ -810,6 +810,8 @@ fn compile_init_block(
         is_generator: false,
         is_async: false,
         length: 0,
+        sealed: None,
+        calls_by_index: false,
     };
     Ok((init_hir, Vec::new()))
 }
@@ -1149,6 +1151,8 @@ fn hir_placeholder() -> HirFunction {
         is_generator: false,
         is_async: false,
         length: 0,
+        sealed: None,
+        calls_by_index: false,
     }
 }
 
@@ -2746,6 +2750,8 @@ fn compile_function(
         is_generator: f.is_generator,
         is_async: f.is_async,
         length: expected_argument_count(&f.params),
+        sealed: None,
+        calls_by_index: false,
     })
 }
 
@@ -2968,7 +2974,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                             ctx.strict,
                         )?;
                         let nested_captures: Vec<String> = hir.captured_names.clone();
-                        functions[*placeholder_index] = hir;
+                        functions[*placeholder_index] = hir.seal();
                         for captured in nested_captures {
                             if !ctx.locals.contains_key(&captured) {
                                 get_or_alloc_capture_slot(ctx, &captured);
@@ -4943,7 +4949,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             .filter(|n| !ctx.locals.contains_key(*n))
             .cloned()
             .collect();
-        taken_funcs[own] = hir;
+        taken_funcs[own] = hir.seal();
         let computed_idx = own_index;
         ctx.functions = Some(taken_funcs);
         for cap in nested_captures {
@@ -5114,6 +5120,8 @@ fn compile_function_expr_to_hir(
         is_generator: fe.is_generator,
         is_async: fe.is_async,
         length: expected_argument_count(&fe.params),
+        sealed: None,
+        calls_by_index: false,
     })
 }
 

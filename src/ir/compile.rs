@@ -108,6 +108,9 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
 }
 
 pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
+    if let Some(chunk) = &func.sealed {
+        return CompiledFunction { name: func.name.clone(), chunk: (**chunk).clone() };
+    }
     let mut constants = Vec::new();
     for block in &func.blocks {
         for op in &block.ops {
@@ -500,6 +503,8 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            sealed: None,
+            calls_by_index: false,
         };
         let cf = hir_to_bytecode(&func);
         assert_eq!(cf.chunk.constants.len(), 1);
@@ -539,6 +544,8 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            sealed: None,
+            calls_by_index: false,
         };
 
         let cf = hir_to_bytecode(&func);
@@ -597,6 +604,8 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            sealed: None,
+            calls_by_index: false,
         };
 
         let cf = hir_to_bytecode(&func);

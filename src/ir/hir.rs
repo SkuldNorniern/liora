@@ -29,6 +29,31 @@ pub struct HirFunction {
     pub is_async: bool,
     /// `length`: the parameters before the first default or rest.
     pub length: u32,
+    /// The bytecode, once [`HirFunction::seal`] made it; `blocks` is empty from then on.
+    pub sealed: Option<Box<super::bytecode::BytecodeChunk>>,
+    /// Whether a sealed function calls another by its index.
+    pub calls_by_index: bool,
+}
+
+impl HirFunction {
+    /// Replaces the ops with their bytecode, which is several times smaller: a script
+    /// can hold tens of thousands of functions.
+    pub fn seal(mut self) -> Self {
+        if self.sealed.is_none() {
+            self.calls_by_index = self.has_indexed_calls();
+            let mut chunk = super::hir_to_bytecode(&self).chunk;
+            chunk.code.shrink_to_fit();
+            chunk.positions.shrink_to_fit();
+            self.sealed = Some(Box::new(chunk));
+            self.blocks = Vec::new();
+        }
+        self
+    }
+
+    pub fn has_indexed_calls(&self) -> bool {
+        self.calls_by_index
+            || self.blocks.iter().flat_map(|block| &block.ops).any(|op| matches!(op, HirOp::Call { .. } | HirOp::New { .. }))
+    }
 }
 
 pub type HirBlockId = u32;
@@ -388,6 +413,8 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            sealed: None,
+            calls_by_index: false,
         };
         assert_eq!(func.blocks.len(), 1);
     }
