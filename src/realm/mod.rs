@@ -660,6 +660,13 @@ mod tests {
     }
 
     #[test]
+    fn bind_runs_a_throwing_name_getter_of_the_target() {
+        let lines = run(&["function t() {}
+             Object.defineProperty(t, 'name', { get: function () { throw new Error('g'); } });
+             try { t.bind(null); print('no'); } catch (e) { print(e.message); }"]);
+        assert_eq!(lines, vec!["g"]);
+    }
+
     #[test]
     fn allocated_bytes_grow_with_the_scripts_a_realm_runs() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));

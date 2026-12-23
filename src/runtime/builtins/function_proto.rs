@@ -2,6 +2,9 @@
 //! call invokes builtins with explicit this. apply supports Function, Builtin, DynamicFunction.
 use crate::runtime::JsStr;
 
+use std::rc::Rc;
+
+use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError, is_callable_value, to_length};
 use crate::runtime::value::BoundFunction;
 use crate::runtime::{Heap, Value};
@@ -178,35 +181,62 @@ pub fn function_bind(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
+    let target = target.clone();
+    let this = args.get(1).cloned().unwrap_or(Value::Undefined);
     let added: Vec<Value> = args.iter().skip(2).cloned().collect();
-    let property = |key| crate::vm::props::resolve_get_prop(target, key, None, ctx.heap);
-    let name = match property("name") {
+    // `name` and `length` are read with Get, so a script getter runs first.
+    let rethrow: native_call::AbruptFn = Rc::new(|_, thrown| NativeStep::Throw(thrown));
+    let length_rethrow = rethrow.clone();
+    let step = native_call::get_step(
+        target.clone(),
+        "name",
+        ctx.heap,
+        Box::new(move |name, heap| {
+            native_call::get_step(
+                target.clone(),
+                "length",
+                heap,
+                Box::new(move |length, heap| {
+                    let bound = make_bound(heap, target, this, added, name, length);
+                    NativeStep::Done(Value::BoundFunction(Rc::new(bound)))
+                }),
+                length_rethrow,
+            )
+        }),
+        rethrow,
+    );
+    native_call::run(step, ctx.heap)
+}
+
+/// The bound function for `target` with `added` arguments, given the target's
+/// `name` and `length` as read.
+fn make_bound(heap: &mut Heap, target: Value, this: Value, added: Vec<Value>, name: Value, length: Value) -> BoundFunction {
+    let name = match name {
         Value::String(name) => format!("bound {name}"),
         _ => "bound ".to_string(),
     };
-    let length = match property("length") {
+    let length = match length {
         Value::Int(length) => Value::Int((length as i64 - added.len() as i64).max(0) as i32),
         Value::Number(length) if !length.is_nan() => Value::Number((length.trunc() - added.len() as f64).max(0.0)),
         _ => Value::Int(0),
     };
-    let prototype = super::object::get_prototype_of(std::slice::from_ref(target), ctx.heap);
-    let prototype = ctx.heap.property_holder(&prototype);
-    let object = ctx.heap.alloc_object_with_prototype(prototype);
+    let prototype = super::object::get_prototype_of(std::slice::from_ref(&target), heap);
+    let prototype = heap.property_holder(&prototype);
+    let object = heap.alloc_object_with_prototype(prototype);
     for (key, value) in [("length", length), ("name", Value::String(JsStr::from(name)))] {
-        ctx.heap.set_prop(object, key, value);
-        ctx.heap.set_own_property_attrs(object, key, crate::runtime::heap::property_map::attr::CONFIGURABLE);
+        heap.set_prop(object, key, value);
+        heap.set_own_property_attrs(object, key, crate::runtime::heap::property_map::attr::CONFIGURABLE);
     }
     // Binding a bound function adds arguments; `this` stays the first one bound.
-    let bound = match target {
+    match target {
         Value::BoundFunction(inner) => BoundFunction {
             target: inner.target.clone(),
             this: inner.this.clone(),
             args: inner.args.iter().cloned().chain(added).collect(),
             object,
         },
-        _ => BoundFunction { target: target.clone(), this: args.get(1).cloned().unwrap_or(Value::Undefined), args: added, object },
-    };
-    Ok(Value::BoundFunction(std::rc::Rc::new(bound)))
+        target => BoundFunction { target, this, args: added, object },
+    }
 }
 
 #[cfg(test)]

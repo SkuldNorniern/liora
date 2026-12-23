@@ -336,7 +336,13 @@ pub fn for_each_value_with(
 /// `Get(target, key)` for one step of an iteration: a script getter runs as
 /// a call whose throw goes to `abrupt`.
 pub fn get_step(target: Value, key: &str, heap: &mut Heap, then: NativeThen, abrupt: AbruptFn) -> NativeStep {
-    if let Value::Object(id) = target
+    let holder = match &target {
+        Value::Object(id) => Some(*id),
+        Value::Function(index) => heap.function_object(false, *index),
+        Value::DynamicFunction(index) => heap.function_object(true, *index),
+        _ => None,
+    };
+    if let Some(id) = holder
         && let (getter, _) = heap.js_accessor(id, key).unwrap_or((Value::Undefined, Value::Undefined))
         && super::is_callable_value(&getter, heap)
     {
