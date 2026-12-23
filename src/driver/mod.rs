@@ -1195,6 +1195,18 @@ function main() {
     }
 
     #[test]
+    fn string_and_number_names_are_read_as_values() {
+        let source = r#"function main() {
+  var o = { "\u0275prov": 1, '\x41': 2, "q\\w": 3 };
+  class K { static "C"() { return 5; } static '\x44' = 6; "e f"() { return 7; } 0x10() { return 8; } "constructor"() { this.made = 9; } }
+  var { "\u0045": e, 0x10: n } = { E: 10, 16: 11 };
+  var k = new K();
+  return [Object.keys(o).join(), K.C(), K.D, k["e f"](), k[16](), k.made, e, n].join(" ");
+}"#;
+        assert_eq!(Driver::run_to_string(source).unwrap(), "\u{275}prov,A,q\\w 5 6 7 8 9 10 11");
+    }
+
+    #[test]
     fn dunder_proto_is_an_accessor_on_object_prototype() {
         assert_eq!(
             Driver::run(

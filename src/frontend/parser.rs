@@ -1480,9 +1480,8 @@ impl Parser {
 
     fn parse_property_key_name(&mut self) -> Result<String, ParseError> {
         match self.current().map(|t| t.token_type.clone()) {
-            Some(TokenType::Identifier) | Some(TokenType::String) | Some(TokenType::Number) => {
-                Ok(self.advance_take().lexeme.to_string())
-            }
+            Some(TokenType::String | TokenType::Number) => Ok(self.parse_object_literal_static_key()?.0),
+            Some(TokenType::Identifier) => Ok(self.advance_take().lexeme.to_string()),
             Some(ref tt) if is_keyword_token(tt) => Ok(self.advance_take().lexeme.to_string()),
             _ => Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1522,20 +1521,7 @@ impl Parser {
             }
             TokenType::String => {
                 let raw = self.expect(TokenType::String)?.lexeme.to_string();
-                let normalized = if let Some(stripped) = raw
-                    .strip_prefix('"')
-                    .and_then(|inner| inner.strip_suffix('"'))
-                {
-                    stripped.to_string()
-                } else if let Some(stripped) = raw
-                    .strip_prefix('\'')
-                    .and_then(|inner| inner.strip_suffix('\''))
-                {
-                    stripped.to_string()
-                } else {
-                    raw
-                };
-                Ok((normalized, false, key_span))
+                Ok((process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(&raw)), false, key_span))
             }
             _ if token.token_type.is_keyword() => {
                 let key_token = self.expect_property_name()?;
@@ -2845,17 +2831,12 @@ impl Parser {
                 };
                 let key_tok = if computed.is_some() {
                     None
-                } else if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String | TokenType::Number)) {
-                    Some(self.advance_take())
                 } else {
-                    Some(self.expect_property_name()?)
+                    self.current().cloned()
                 };
                 let key = match &key_tok {
-                    Some(tok) if tok.token_type == TokenType::String => {
-                        let raw = tok.lexeme.as_str();
-                        process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(raw))
-                    }
-                    Some(tok) => tok.lexeme.to_string(),
+                    Some(tok) if matches!(tok.token_type, TokenType::String | TokenType::Number) => self.parse_object_literal_static_key()?.0,
+                    Some(_) => self.expect_property_name()?.lexeme.to_string(),
                     None => String::new(),
                 };
                 let (target, shorthand, default_init) = if computed.is_some() || self.optional(TokenType::Colon) {
