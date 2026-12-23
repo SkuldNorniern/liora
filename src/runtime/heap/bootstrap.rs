@@ -1221,17 +1221,24 @@ impl Heap {
             "Symbol.dispose",
             Value::Builtin(b("Iterator", "prototypeDispose")),
         );
-        self.set_prop(
+        self.define_js_accessor(
             iterator_proto_id,
             "Symbol.toStringTag",
-            Value::String(JsStr::from("Iterator".to_string())),
+            Some(Value::Builtin(b("Iterator", "prototypeToStringTagGet"))),
+            Some(Value::Builtin(b("Iterator", "prototypeToStringTagSet"))),
         );
+        self.set_own_property_attrs(iterator_proto_id, "Symbol.toStringTag", super::property_map::attr::CONFIGURABLE);
         self.set_prop(iterator_proto_id, "constructor", Value::Object(iterator_id));
         self.set_prop(iterator_id, "prototype", Value::Object(iterator_proto_id));
         // Built-in iterator objects and generator objects inherit %Iterator.prototype%.
-        let iterator_instance_id = self.alloc_object_with_prototype(Some(iterator_proto_id));
+        for (index, (tag, next)) in builtins::iterator::IteratorKind::ALL.into_iter().enumerate() {
+            let id = self.alloc_object_with_prototype(Some(iterator_proto_id));
+            self.set_prop(id, "next", Value::Builtin(b("Iterator", next)));
+            self.define_own_data(id, "Symbol.toStringTag", Value::String(JsStr::from(tag)), super::property_map::attr::CONFIGURABLE);
+            self.iterator_prototypes[index] = Some(id);
+        }
         let generator_proto_id = self.alloc_object_with_prototype(Some(iterator_proto_id));
-        self.set_iterator_prototypes(iterator_instance_id, generator_proto_id);
+        self.generator_prototype_id = Some(generator_proto_id);
         self.set_prop(global_id, "Iterator", Value::Object(iterator_id));
 
         let atomics_id = self.alloc_object();
@@ -1385,6 +1392,18 @@ impl Heap {
     /// A builtin is a plain function when it hangs off the global object or
     /// a global namespace or constructor, and nowhere else: methods live on
     /// prototypes and receive their receiver as the first argument.
+    /// `Symbol.species` on the constructors that have it: a getter that returns its receiver.
+    pub(super) fn add_species(&mut self) {
+        let named = ["Array", "Map", "Set", "Promise", "RegExp", "ArrayBuffer"].map(|name| self.get_global(name));
+        let typed = self.typed_array_constructor_value();
+        for constructor in named.into_iter().chain([typed]) {
+            if let Value::Object(id) = constructor {
+                self.define_js_accessor(id, "Symbol.species", Some(Value::Builtin(b("Symbol", "species"))), Some(Value::Undefined));
+                self.set_own_property_attrs(id, "Symbol.species", super::property_map::attr::CONFIGURABLE);
+            }
+        }
+    }
+
     pub(super) fn classify_builtins(&mut self) {
         self.hide_builtin_methods();
         use std::collections::HashSet;

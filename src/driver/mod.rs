@@ -1575,6 +1575,34 @@ function main() {
     }
 
     #[test]
+    fn built_in_iterators_have_their_own_prototypes() {
+        let r = Driver::run(
+            r#"function main() {
+                var I = Symbol.iterator, G = Object.getPrototypeOf, S = Object.prototype.toString, n = 0;
+                var made = [[[1].keys(), "Array"], ["ab"[I](), "String"], [new Map().keys(), "Map"], [new Set()[I](), "Set"], ["a".matchAll(/a/g), "RegExp String"]];
+                made.forEach(function (one) {
+                    var proto = G(one[0]);
+                    n += proto.hasOwnProperty("next") && !one[0].hasOwnProperty("next") && proto.next.name === "next" && proto.next.length === 0
+                        && G(proto) === Iterator.prototype && S.call(one[0]) === "[object " + one[1] + " Iterator]" && one[0][I]() === one[0];
+                });
+                if ([...["a", "b"].entries()].join("|") === "0,a|1,b" && [...["x"].keys()].join() === "0" && [..."a\u{1F600}b"].length === 3) n += 10;
+                var list = [1], walk = list.values(); walk.next(); list.push(2);
+                if (walk.next().value === 2 && walk.next().done && (list.push(3), walk.next().done)) n += 100;
+                var like = { get length() { return 2; }, get 0() { return "p"; }, 1: "q" };
+                if ([...Array.prototype.values.call(like)].join() === "p,q" && [...new Uint8Array([5, 6]).entries()].join("|") === "0,5|1,6") n += 1000;
+                var refused = 0;
+                [function () { G([].keys()).next.call(new Map().keys()); }, function () { Array.prototype.keys.call(null); }, function () { Map.prototype.keys.call(new Set); }].forEach(function (f) {
+                    try { f(); } catch (e) { refused += e instanceof TypeError; }
+                });
+                class Sub extends Map {}
+                if (refused === 3 && [Array, Map, Set, Promise, RegExp, ArrayBuffer, Sub].every(function (c) { return c[Symbol.species] === c; })) n += 10000;
+                return n;
+            }"#,
+        );
+        assert_eq!(r.unwrap(), 11115);
+    }
+
+    #[test]
     fn dates_and_objects_convert_in_arithmetic() {
         let r = Driver::run(
             r#"function main() {

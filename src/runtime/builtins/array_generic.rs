@@ -32,7 +32,7 @@ fn kind_of(index: usize) -> Option<Kind> {
                     match def.name {
                         "push" | "pop" | "shift" | "unshift" | "reverse" | "splice" | "fill" | "copyWithin" => Some(Kind::Mutates),
                         "slice" | "concat" | "indexOf" | "lastIndexOf" | "includes" | "join" | "toString" | "at" | "flat"
-                        | "toReversed" | "toSpliced" | "with" | "keys" | "values" | "entries" | "toLocaleString" | "map" | "forEach"
+                        | "toReversed" | "toSpliced" | "with" | "toLocaleString" | "map" | "forEach"
                         | "filter" | "reduce" | "reduceRight" | "some" | "every" | "find" | "findIndex" | "findLast" | "findLastIndex"
                         | "flatMap" | "toSorted" => Some(Kind::Reads),
                         _ => None,

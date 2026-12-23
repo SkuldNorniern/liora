@@ -2,6 +2,7 @@
 //! `exec`/`test`, and the `String` methods `match`, `matchAll`, `search`,
 //! `replace`, `replaceAll` and `split`. Positions are character indices.
 //! Function replacers are called through [`native_call`](super::native_call).
+use super::iterator::{IteratorKind, Walk, Yields};
 use crate::runtime::JsStr;
 
 use std::rc::Rc;
@@ -333,7 +334,7 @@ pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap)
     let values: Vec<Value> = found.iter().map(|captures| match_array(&text, &input, captures, &regex, heap)).collect();
     let array = heap.alloc_array();
     heap.array_splice(array, values);
-    Ok(super::array::values(&[Value::Array(array)], heap))
+    Ok(super::iterator::make(IteratorKind::RegExpString, Walk::Ready(array), Yields::Values, heap))
 }
 
 /// `String.prototype.search`.

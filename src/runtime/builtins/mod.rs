@@ -24,7 +24,7 @@ mod host;
 mod html_comments;
 pub mod internal;
 mod instanceof;
-mod iterator;
+pub(crate) mod iterator;
 mod iterator_helpers;
 mod json;
 mod math;
@@ -458,17 +458,17 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "values",
-        entry: BuiltinEntry::Normal(array::values),
+        entry: BuiltinEntry::Throwing(iterator::array_values),
     },
     BuiltinDef {
         category: "Array",
         name: "keys",
-        entry: BuiltinEntry::Normal(array::keys),
+        entry: BuiltinEntry::Throwing(iterator::array_keys),
     },
     BuiltinDef {
         category: "Array",
         name: "entries",
-        entry: BuiltinEntry::Normal(array::entries),
+        entry: BuiltinEntry::Throwing(iterator::array_entries),
     },
     BuiltinDef {
         category: "Array",
@@ -2090,6 +2090,8 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "isFastArray",
         entry: BuiltinEntry::Normal(iterator::is_fast_array),
     },
+    BuiltinDef { category: "Iterator", name: "regExpStringNext", entry: BuiltinEntry::Throwing(iterator::regexp_string_next) },
+    BuiltinDef { category: "Symbol", name: "species", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "Iterator",
         name: "mapNext",
@@ -2795,6 +2797,10 @@ pub fn name(id: u16) -> &'static str {
         .map(|b| match (b.category, b.name) {
             ("Iterator", "prototypeIterator") => "[Symbol.iterator]",
             ("Iterator", "prototypeDispose") => "[Symbol.dispose]",
+            ("Iterator", "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => "next",
+            ("Iterator", "prototypeToStringTagGet") => "get [Symbol.toStringTag]",
+            ("Iterator", "prototypeToStringTagSet") => "set [Symbol.toStringTag]",
+            ("Symbol", "species") => "get [Symbol.species]",
             _ => b.name,
         })
         .unwrap_or("?")
@@ -2868,7 +2874,8 @@ pub fn length(id: u16) -> i32 {
         ("BigInt", "asIntN" | "asUintN") => 2,
         ("BigInt", _) => 0,
         ("Iterator", "toArray" | "constructor" | "prototypeIterator" | "prototypeDispose"
-            | "prototypeToStringTagGet") => 0,
+            | "prototypeToStringTagGet" | "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => 0,
+        ("Symbol", "species") => 0,
         ("Iterator", _) => 1,
         ("Reflect", "set" | "apply" | "defineProperty") => 3,
         ("Reflect", "get" | "construct" | "getOwnPropertyDescriptor" | "has" | "deleteProperty"

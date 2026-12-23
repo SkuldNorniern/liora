@@ -735,6 +735,20 @@ pub const HELPERS: &str = r#"
       }
     });
   }, writable: true, configurable: true });
+  // Each module's `import.meta`, with what its specifiers resolved to.
+  var tables = new WeakMap();
+  define(globalThis, '__liora_make_meta', { value: function (url, table) {
+    var meta = Object.create(null);
+    meta.url = url;
+    meta.resolve = { resolve(specifier) {
+      var key = String(specifier);
+      if (Object.prototype.hasOwnProperty.call(table, key)) return table[key];
+      if (typeof URL === 'function' && (/^\.{0,2}\//.test(key) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(key))) return new URL(key, url).href;
+      throw new TypeError("Failed to resolve module specifier '" + key + "'");
+    } }.resolve;
+    tables.set(meta, table);
+    return meta;
+  }, writable: true, configurable: true });
   define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
   define(globalThis, '__liora_done', { value: Object.create(null), writable: true, configurable: true });
   define(globalThis, '__liora_pending', { value: Object.create(null), writable: true, configurable: true });
@@ -742,7 +756,7 @@ pub const HELPERS: &str = r#"
   define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
     var key = String(specifier);
     var referrer = meta && meta.url ? meta.url : '';
-    var table = meta && meta.resolve;
+    var table = meta && tables.get(meta);
     var url = table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
     var ns = globalThis.__liora_modules[url];
     if (ns) {
@@ -786,7 +800,7 @@ pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
     for (i, (module, _, _)) in order.iter().enumerate() {
         text.push_str(&format!("var n{i} = M[{}] = __liora_module_namespace();\n", js_string(&module.url)));
         let resolve: Vec<String> = module.resolved.iter().map(|(spec, url)| format!("{}: {}", js_string(spec), js_string(url))).collect();
-        text.push_str(&format!("var meta{i} = {{ url: {}, resolve: {{ {} }} }};\n", js_string(&module.url), resolve.join(", ")));
+        text.push_str(&format!("var meta{i} = __liora_make_meta({}, {{ {} }});\n", js_string(&module.url), resolve.join(", ")));
     }
     for (i, (module, requests, _)) in order.iter().enumerate() {
         let deps: Vec<String> = requests

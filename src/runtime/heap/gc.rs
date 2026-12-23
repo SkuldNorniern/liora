@@ -83,7 +83,6 @@ impl Heap {
             Some(self.global_object_id),
             self.object_prototype_id,
             self.array_prototype_id,
-            self.iterator_instance_prototype_id,
             self.generator_prototype_id,
             self.array_buffer_prototype_id,
             self.typed_array_constructor_id,
@@ -92,7 +91,7 @@ impl Heap {
             self.data_view_prototype_id,
             self.is_html_dda_object_id,
         ];
-        for id in ids.into_iter().flatten().chain(self.typed_prototypes.iter().flatten().copied()) {
+        for id in ids.into_iter().flatten().chain(self.typed_prototypes.iter().chain(&self.iterator_prototypes).flatten().copied()) {
             marker.work.push(Value::Object(id));
         }
         marker.work.extend(self.exotic_prototypes.values().map(|&id| Value::Object(id)));
@@ -226,6 +225,16 @@ impl Heap {
             if let Some(prototype) = object.prototype {
                 marker.work.push(Value::Object(prototype));
             }
+        }
+        if let Some(walk) = self.iterators.get(&id).and_then(|iterator| iterator.walk.clone()) {
+            use crate::runtime::builtins::iterator::Walk;
+            marker.work.push(match walk {
+                Walk::Indexed(value) => value,
+                Walk::Text(_) => Value::Undefined,
+                Walk::Map(map) => Value::Map(map),
+                Walk::Set(set) => Value::Set(set),
+                Walk::Ready(array) => Value::Array(array),
+            });
         }
         if let Some(accessors) = self.js_accessors.get(&id) {
             for key in accessors.keys() {

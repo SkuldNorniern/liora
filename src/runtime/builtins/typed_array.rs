@@ -2,6 +2,7 @@
 //! (`heap::buffers`); a typed array's elements are read and written through
 //! its buffer, so views over one buffer share data. A detached or shrunk
 //! buffer leaves its views out of bounds, which their methods check.
+use super::iterator::{self, IteratorKind, Walk, Yields};
 use crate::runtime::JsStr;
 
 use std::rc::Rc;
@@ -935,28 +936,19 @@ pub fn copy_within(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     Ok(Value::Object(target.id))
 }
 
-/// `values()`, `keys()`, `entries()` and `[Symbol.iterator]()`: iterators
-/// over a snapshot of the elements.
-fn iterate(args: &[Value], ctx: &mut BuiltinContext, method: &str, shape: fn(usize, Value, &mut Heap) -> Value) -> Result<Value, BuiltinError> {
+fn iterate(args: &[Value], ctx: &mut BuiltinContext, method: &str, yields: Yields) -> Result<Value, BuiltinError> {
     let target = validate(args, ctx.heap, method)?;
-    let values: Vec<Value> = elements(ctx.heap, target.view, target.length).into_iter().enumerate().map(|(i, v)| shape(i, v, ctx.heap)).collect();
-    let array = ctx.heap.alloc_array();
-    ctx.heap.array_splice(array, values);
-    Ok(super::array::values(&[Value::Array(array)], ctx.heap))
+    Ok(iterator::make(IteratorKind::Array, Walk::Indexed(Value::Object(target.id)), yields, ctx.heap))
 }
 
 pub fn values(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    iterate(args, ctx, "values", |_, v, _| v)
+    iterate(args, ctx, "values", Yields::Values)
 }
 pub fn keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    iterate(args, ctx, "keys", |i, _, _| int_or_number(i))
+    iterate(args, ctx, "keys", Yields::Keys)
 }
 pub fn entries(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    iterate(args, ctx, "entries", |i, v, heap| {
-        let pair = heap.alloc_array();
-        heap.array_splice(pair, vec![int_or_number(i), v]);
-        Value::Array(pair)
-    })
+    iterate(args, ctx, "entries", Yields::Entries)
 }
 
 fn callback(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Target, Value, Value), BuiltinError> {

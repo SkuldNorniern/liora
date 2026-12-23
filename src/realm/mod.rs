@@ -42,6 +42,8 @@ pub struct Realm {
 
 /// ECMA-402 `Intl`, self-hosted.
 const INTL: &str = include_str!("intl.js");
+/// `Array.fromAsync`, self-hosted.
+const ARRAY_ASYNC: &str = include_str!("array_async.js");
 const WASM_API: &str = include_str!("../wasm/api.js");
 
 impl Default for Realm {
@@ -280,13 +282,13 @@ impl Realm {
         let native = std::mem::replace(&mut self.native, true);
         let result = self
             .run_script_spliced(host, INTL, |_| Ok(()))
+            .and_then(|()| self.run_script_spliced(host, ARRAY_ASYNC, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, WASM_API, |_| Ok(())));
         self.native = native;
         self.instruction_limit = limit;
         result
     }
 
-    /// The module specifiers `source` requests, in order, so the embedder
     /// Runs the promise jobs queued so far, and any they queue, to empty. A host
     /// calls this after it completes work that resolves promises outside a script.
     pub fn perform_microtask_checkpoint<H: HostHooks + 'static>(&mut self, host: &H) -> Result<(), DriverError> {
@@ -1899,6 +1901,7 @@ mod tests {
                     "https://example.test/dir/main.js",
                     "import './dep.js';
                      console.log(import.meta.url);
+                     console.log(typeof import.meta.resolve, import.meta.resolve('./dep.js'));
                      import('./dep.js').then(function (ns) { console.log('dep', ns.value); });
                      import('./missing.js').catch(function (e) { console.log('missing', e instanceof TypeError); });",
                     &[("./dep.js", "https://example.test/dir/dep.js")],
@@ -1906,7 +1909,7 @@ mod tests {
                 ("https://example.test/dir/dep.js", "export var value = 42;", &[]),
             ],
         );
-        assert_eq!(lines, ["https://example.test/dir/main.js", "missing true", "dep 42"]);
+        assert_eq!(lines, ["https://example.test/dir/main.js", "function https://example.test/dir/dep.js", "missing true", "dep 42"]);
     }
 
     #[test]
@@ -1986,6 +1989,26 @@ console.log('slow');", &[]),
             ],
         );
         assert_eq!(lines, ["slow", "main 2"]);
+    }
+
+    #[test]
+    fn array_from_async_awaits_iterables_and_array_likes() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm
+            .run_script(
+                &host,
+                "(async function () {
+                    async function* g() { yield 1; yield 2; }
+                    console.log((await Array.fromAsync(g(), x => x * 2)).join());
+                    console.log((await Array.fromAsync([Promise.resolve(3), 4])).join());
+                    console.log((await Array.fromAsync({ length: 2, 0: 'a', 1: Promise.resolve('b') })).join());
+                    console.log(Array.fromAsync.name, Array.fromAsync.length, await Array.fromAsync(null).catch(e => e instanceof TypeError));
+                })();",
+            )
+            .expect("runs");
+        assert_eq!(lines.take(), ["2,4", "3,4", "a,b", "fromAsync 1 true"]);
     }
 
     #[test]

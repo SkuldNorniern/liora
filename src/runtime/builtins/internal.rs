@@ -34,12 +34,11 @@ const INTERNAL_DOUBLE_UNDERSCORE_NAMES: &[&str] = &[
 const INTERNAL_DOUBLE_UNDERSCORE_PREFIXES: &[&str] = &[
     "__liora_",
     "__ih_",
-    "__iter_",
+    "__iter_wrapped_",
     "__legacy_regexp_",
     "__regexp_",
     "__catch_param_",
     "__wrap_for_",
-    "__iterator_instance_",
 ];
 
 /// Whether a string key is engine-internal and hidden from reflection.
