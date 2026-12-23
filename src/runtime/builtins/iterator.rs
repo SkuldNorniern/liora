@@ -470,6 +470,22 @@ pub fn set_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
     set_values(args, ctx)
 }
 
+/// The result of an inner iterator step in `yield*`: it must be an object.
+pub fn check_result(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.first().cloned().unwrap_or(Value::Undefined);
+    let primitive = matches!(
+        value,
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::BigInt(_) | Value::String(_) | Value::Symbol(_)
+    );
+    if primitive {
+        return Err(BuiltinError::Throw(super::error::type_error(
+            &[Value::String(JsStr::from("iterator result is not an object".to_string()))],
+            ctx.heap,
+        )));
+    }
+    Ok(value)
+}
+
 /// `GetIterator(value, async)`: the object's `Symbol.asyncIterator` method, else its
 /// ordinary iterator, whose results the loop awaits.
 pub fn get_async_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

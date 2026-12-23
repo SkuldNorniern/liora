@@ -2095,6 +2095,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Iterator",
+        name: "checkResult",
+        entry: BuiltinEntry::Throwing(iterator::check_result),
+    },
+    BuiltinDef {
+        category: "Iterator",
         name: "arrayNext",
         entry: BuiltinEntry::Throwing(iterator::array_next),
     },

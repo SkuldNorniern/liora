@@ -2230,7 +2230,8 @@ fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
     let throw_fn = alloc_slot(ctx);
     let yielded = alloc_slot(ctx);
 
-    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "getIterator"), argc: 1, span });
+    let get_iterator = if is_async { "getAsyncIterator" } else { "getIterator" };
+    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", get_iterator), argc: 1, span });
     op(ctx, HirOp::StoreLocal { id: iter, span });
     op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
     op(ctx, HirOp::StoreLocal { id: received, span });
@@ -2292,6 +2293,9 @@ fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
     set_term(ctx, HirTerminator::Jump { target: check });
 
     ctx.current_block = check as usize;
+    op(ctx, HirOp::LoadLocal { id: result, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "checkResult"), argc: 1, span });
+    op(ctx, HirOp::StoreLocal { id: result, span });
     op(ctx, HirOp::LoadLocal { id: result, span });
     op(ctx, HirOp::GetProp { key: "done".to_string(), span });
     op(ctx, HirOp::StoreLocal { id: done, span });
