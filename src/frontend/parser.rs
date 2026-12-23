@@ -230,6 +230,8 @@ pub struct Parser {
     dynamic_imports: Vec<String>,
     /// Arrow functions parsed so far; a function body that moved it contains one.
     arrow_count: u32,
+    /// While above zero, passed tokens may be read again and are kept.
+    token_pins: u32,
 }
 
 impl Parser {
@@ -253,6 +255,7 @@ impl Parser {
             paren_matches: None,
             dynamic_imports: Vec::new(),
             arrow_count: 0,
+            token_pins: 0,
         }
     }
 
@@ -263,7 +266,7 @@ impl Parser {
         if self.paren_matches.is_none() {
             let mut matches = vec![u32::MAX; self.tokens.len()];
             let mut stack = Vec::new();
-            for (i, token) in self.tokens.iter().enumerate() {
+            for (i, token) in self.tokens.iter() {
                 match token.token_type {
                     TokenType::LeftParen => stack.push(i),
                     TokenType::RightParen => {
@@ -285,6 +288,9 @@ impl Parser {
     fn advance(&mut self) {
         if self.pos < self.tokens.len() {
             self.pos += 1;
+            if self.pos.is_multiple_of(4096) && self.token_pins == 0 {
+                self.tokens.release_before(self.pos - 1);
+            }
         }
     }
 
@@ -927,8 +933,7 @@ impl Parser {
 
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
-        let params = self.parse_params()?;
-        let right_paren = self.expect(TokenType::RightParen)?;
+        let (params, right_paren) = self.parse_pinned_params()?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1063,8 +1068,7 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
-        let params = self.parse_params()?;
-        let right_paren = self.expect(TokenType::RightParen)?;
+        let (params, right_paren) = self.parse_pinned_params()?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1134,8 +1138,7 @@ impl Parser {
         };
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
-        let params = self.parse_params()?;
-        let right_paren = self.expect(TokenType::RightParen)?;
+        let (params, right_paren) = self.parse_pinned_params()?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1293,7 +1296,10 @@ impl Parser {
             // fields, as an immediately called function stored under a hidden key.
             if is_static && matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace)) {
                 let block_start = self.pos;
-                let block = self.parse_block()?;
+                self.token_pins += 1;
+                let block = self.parse_block();
+                self.token_pins -= 1;
+                let block = block?;
                 self.check_static_block(block_start, self.pos, &block)?;
                 let block_span = block.span();
                 let fe = FunctionExprData {
@@ -1602,10 +1608,17 @@ impl Parser {
 
     /// Tries formal parameters after `(`, restoring speculative parser state
     /// when this is a grouped expression instead of an arrow function.
+    /// Parameters and their `)`. Their tokens stay readable until the next `advance`.
+    fn parse_pinned_params(&mut self) -> Result<(Vec<Param>, Token), ParseError> {
+        self.token_pins += 1;
+        let params = self.parse_params().and_then(|params| Ok((params, self.expect(TokenType::RightParen)?)));
+        self.token_pins -= 1;
+        params
+    }
+
     fn try_arrow_params(&mut self) -> Option<Vec<Param>> {
         let saved = (self.pos, self.next_id, self.recursion_depth);
-        if let Ok(params) = self.parse_params()
-            && self.optional(TokenType::RightParen)
+        if let Ok((params, _)) = self.parse_pinned_params()
             && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Arrow))
         {
             return Some(params);

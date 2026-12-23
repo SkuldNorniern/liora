@@ -12,6 +12,8 @@ pub(crate) struct TokenList {
     blocks: Vec<Vec<Token>>,
     starts: Vec<usize>,
     len: usize,
+    /// Leading blocks already freed. Their tokens read as missing.
+    released: usize,
 }
 
 impl TokenList {
@@ -51,8 +53,18 @@ impl TokenList {
         self.blocks[block].get(offset)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Token> {
-        self.blocks.iter().flatten()
+    /// Frees the blocks that end before token `index`.
+    pub fn release_before(&mut self, index: usize) {
+        while self.starts.get(self.released + 1).is_some_and(|&start| start <= index) {
+            self.blocks[self.released] = Vec::new();
+            self.released += 1;
+        }
+    }
+
+    /// The tokens still held, with their indices.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &Token)> {
+        let first = self.starts.get(self.released).copied().unwrap_or(0);
+        (first..).zip(self.blocks[self.released..].iter().flatten())
     }
 
     pub fn range(&self, start: usize, end: usize) -> impl Iterator<Item = &Token> {
@@ -61,7 +73,8 @@ impl TokenList {
 
     /// The first index whose token fails `before`, when the list is ordered by it.
     pub fn partition_point(&self, before: impl Fn(&Token) -> bool) -> usize {
-        let block = self.blocks.partition_point(|block| block.last().is_some_and(&before));
+        let held = &self.blocks[self.released..];
+        let block = self.released + held.partition_point(|block| block.last().is_some_and(&before));
         match self.blocks.get(block) {
             Some(tokens) => self.starts[block] + tokens.partition_point(before),
             None => self.len,
@@ -94,9 +107,9 @@ impl TokenList {
             }
             self.blocks.splice(first_block..=first_block, pieces);
         }
-        self.starts.clear();
-        self.len = 0;
-        for block in &self.blocks {
+        self.len = self.starts[first_block];
+        self.starts.truncate(first_block);
+        for block in &self.blocks[first_block..] {
             self.starts.push(self.len);
             self.len += block.len();
         }
@@ -136,10 +149,19 @@ mod tests {
             plain.splice(start..=last, fresh[..count].to_vec());
             blocks.replace(start, last, fresh[..count].to_vec());
             assert_eq!(blocks.len(), plain.len());
-            assert!(blocks.iter().eq(plain.iter()));
+            assert!(blocks.iter().eq(plain.iter().enumerate()));
             assert!((0..plain.len()).all(|i| blocks[i] == plain[i]));
             assert!(blocks.get(plain.len()).is_none());
         }
         assert!(blocks.range(4000, 4200).eq(plain[4000..4200].iter()));
+
+        blocks.release_before(6000);
+        assert!(blocks.get(0).is_none());
+        let (first, _) = blocks.iter().next().expect("tokens are left");
+        assert!(first > 0 && first <= 6000);
+        plain.splice(6000..=6001, fresh[..5].to_vec());
+        blocks.replace(6000, 6001, fresh[..5].to_vec());
+        assert_eq!(blocks.len(), plain.len());
+        assert!((6000..plain.len()).all(|i| blocks[i] == plain[i]));
     }
 }
