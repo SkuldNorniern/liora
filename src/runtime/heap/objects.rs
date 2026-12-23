@@ -108,6 +108,7 @@ impl Heap {
         let mut steps = 0usize;
         while let Some(id) = current {
             if let Some((getter, _)) = self.own_js_accessor(id, key) {
+                crate::vm::profile::bump(crate::vm::profile::Counter::Accessor);
                 return Some(getter);
             }
             if self.objects.get(id).is_some_and(|object| object.props.contains_key(key)) {
@@ -220,24 +221,44 @@ impl Heap {
 
     /// The own property keys, data and accessor.
     pub fn own_keys(&self, object_id: usize) -> Vec<String> {
-        let host_keys: Vec<String> = self.host_accessors.get(&object_id).map(|keys| keys.keys().cloned().collect()).unwrap_or_default();
+        let host = self.host_accessors.get(&object_id);
+        let accessors = self.js_accessors.get(&object_id);
         let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().cloned().collect()).unwrap_or_default();
-        for key in host_keys {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
+        if host.is_none() && accessors.is_none() {
+            return keys;
         }
-        if let Some(accessors) = self.js_accessors.get(&object_id) {
-            let mut inserted = 0usize;
-            for (key, position) in accessors.positioned() {
-                if !keys.contains(key) {
-                    let index = (position + inserted).min(keys.len());
-                    keys.insert(index, key.clone());
-                    inserted += 1;
+        // Membership through a set: a linear `contains` per accessor made this quadratic.
+        let mut present: std::collections::HashSet<String> = keys.iter().cloned().collect();
+        if let Some(host) = host {
+            for key in host.keys() {
+                if present.insert(key.clone()) {
+                    keys.push(key.clone());
                 }
             }
         }
-        keys
+        let Some(accessors) = accessors else { return keys };
+        // Each accessor lands at its recorded position, shifted past the accessors
+        // placed before it: one merge pass over the data keys.
+        let base_len = keys.len();
+        let mut base = keys.into_iter();
+        let mut out = Vec::with_capacity(base_len + accessors.positioned().count());
+        let mut inserted = 0usize;
+        for (key, position) in accessors.positioned() {
+            if present.contains(key) {
+                continue;
+            }
+            let target = (position + inserted).min(base_len + inserted);
+            while out.len() < target {
+                match base.next() {
+                    Some(data_key) => out.push(data_key),
+                    None => break,
+                }
+            }
+            out.push(key.clone());
+            inserted += 1;
+        }
+        out.extend(base);
+        out
     }
 
     /// Whether `obj[key] = v` may create or change a data property (an
@@ -353,6 +374,7 @@ impl Heap {
             }
             if let Some(object) = self.objects.get(id) {
                 if let Some(value) = object.props.get(key) {
+                    crate::vm::profile::bump(if id == object_id { crate::vm::profile::Counter::Own } else { crate::vm::profile::Counter::ProtoWalk });
                     return value.clone();
                 }
                 current_object_id = object.prototype;
@@ -360,6 +382,7 @@ impl Heap {
                 break;
             }
         }
+        crate::vm::profile::bump(crate::vm::profile::Counter::Absent);
         Value::Undefined
     }
 

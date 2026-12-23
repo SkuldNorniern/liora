@@ -1382,6 +1382,8 @@ pub fn interpret_program_with_heap_and_entry(
             trace_op(trace_pc, op);
         }
         heap_stats_tick(program, heap, &state);
+        crate::vm::profile::sample(|| profile_describe(heap, chunk, trace_pc));
+        crate::vm::profile::note_chunk(chunk as *const BytecodeChunk as usize, || profile_describe(heap, chunk, trace_pc));
         gc_dry_run_tick(heap, &state);
 
         let stack_len_at_op = state.stack.len();
@@ -5840,4 +5842,19 @@ fn gc_dry_run_tick(heap: &Heap, state: &RunState<'_>) {
         stats.live_bytes,
         stats.allocated_bytes
     );
+}
+
+/// The function a profile sample belongs to: `script:name@start`.
+fn profile_describe(heap: &Heap, chunk: &BytecodeChunk, pc: usize) -> String {
+    let _ = pc;
+    let name = chunk_function_name(chunk).unwrap_or_else(|| "<anonymous>".to_string());
+    let start = chunk.source_span.as_ref().map(|s| s.start).unwrap_or(u32::MAX);
+    let script = chunk
+        .source_span
+        .as_ref()
+        .and_then(|s| s.text.as_ref())
+        .and_then(|t| heap.script_names_by_text.get(&(std::rc::Rc::as_ptr(t) as *const u8 as usize)))
+        .map(|(name, _)| name.clone())
+        .unwrap_or_else(|| "<anonymous>".to_string());
+    format!("{script}:{name}@{start}")
 }

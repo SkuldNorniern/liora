@@ -75,12 +75,14 @@ impl GetPropCache {
             && slot.key == key
             && let Some(ref v) = slot.value
         {
+            crate::vm::profile::bump(crate::vm::profile::Counter::CacheHit);
             return v.clone();
         }
         if !is_array && heap.typed_view(obj_id).is_some() {
             // Elements live in a buffer other views can change: never cached.
             return heap.get_prop(obj_id, key);
         }
+        crate::vm::profile::bump(crate::vm::profile::Counter::CacheMiss);
         let result = if is_array {
             heap.get_array_prop(obj_id, key)
         } else {

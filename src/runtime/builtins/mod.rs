@@ -2765,6 +2765,12 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     if let Some(result) = array_generic::call(idx, args, ctx) {
         return result;
     }
+    if crate::vm::profile::enabled() {
+        let started = std::time::Instant::now();
+        let result = BUILTINS[idx].entry.call(args, ctx);
+        crate::vm::profile::builtin_time(&format!("{}.{}", BUILTINS[idx].category, BUILTINS[idx].name), started.elapsed().as_nanos());
+        return result;
+    }
     BUILTINS[idx].entry.call(args, ctx)
 }
 

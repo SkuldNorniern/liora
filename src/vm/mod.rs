@@ -3,6 +3,7 @@ pub mod chunk_table;
 pub mod engine;
 pub mod interpreter;
 pub mod ops;
+pub mod profile;
 pub(crate) mod props;
 mod tiering;
 mod types;
