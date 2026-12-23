@@ -2321,6 +2321,121 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "TypedArray",
+        name: "from",
+        entry: BuiltinEntry::Throwing(typed_array::from),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "of",
+        entry: BuiltinEntry::Throwing(typed_array::of),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "TypedArrayAbstract",
+        entry: BuiltinEntry::Throwing(typed_array::abstract_typed_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ta_buffer",
+        entry: BuiltinEntry::Throwing(typed_array::ta_buffer),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ta_byte_length",
+        entry: BuiltinEntry::Throwing(typed_array::ta_byte_length),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ta_byte_offset",
+        entry: BuiltinEntry::Throwing(typed_array::ta_byte_offset),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ta_length",
+        entry: BuiltinEntry::Throwing(typed_array::ta_length),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ta_to_string_tag",
+        entry: BuiltinEntry::Throwing(typed_array::ta_to_string_tag),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "to_sorted",
+        entry: BuiltinEntry::Throwing(typed_array::to_sorted),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "to_reversed",
+        entry: BuiltinEntry::Throwing(typed_array::to_reversed),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "with",
+        entry: BuiltinEntry::Throwing(typed_array::with),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "to_locale_string",
+        entry: BuiltinEntry::Throwing(typed_array::to_locale_string),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ArrayBufferTransfer",
+        entry: BuiltinEntry::Throwing(typed_array::array_buffer_transfer),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ArrayBufferTransferFixed",
+        entry: BuiltinEntry::Throwing(typed_array::array_buffer_transfer_fixed),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ab_byte_length",
+        entry: BuiltinEntry::Throwing(typed_array::ab_byte_length),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ab_max_byte_length",
+        entry: BuiltinEntry::Throwing(typed_array::ab_max_byte_length),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ab_resizable",
+        entry: BuiltinEntry::Throwing(typed_array::ab_resizable),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "ab_detached",
+        entry: BuiltinEntry::Throwing(typed_array::ab_detached),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "dv_buffer",
+        entry: BuiltinEntry::Throwing(typed_array::dv_buffer),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "dv_byte_length",
+        entry: BuiltinEntry::Throwing(typed_array::dv_byte_length),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "dv_byte_offset",
+        entry: BuiltinEntry::Throwing(typed_array::dv_byte_offset),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "getFloat16",
+        entry: BuiltinEntry::Throwing(typed_array::get_float16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
+        name: "setFloat16",
+        entry: BuiltinEntry::Throwing(typed_array::set_float16),
+    },
+    BuiltinDef {
+        category: "TypedArray",
         name: "getInt8",
         entry: BuiltinEntry::Throwing(typed_array::get_int8),
     },
@@ -2758,11 +2873,19 @@ pub fn length(id: u16) -> i32 {
         ("TypedArray", "Int8Array" | "Uint8Array" | "Uint8ClampedArray" | "Int16Array" | "Uint16Array"
             | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
             | "BigUint64Array") => 3,
+        ("TypedArray", "TypedArrayAbstract" | "ta_buffer" | "ta_byte_length" | "ta_byte_offset" | "ta_length" | "ta_to_string_tag"
+            | "to_reversed" | "to_locale_string" | "ArrayBufferTransfer" | "ArrayBufferTransferFixed" | "ab_byte_length"
+            | "ab_max_byte_length" | "ab_resizable" | "ab_detached" | "dv_buffer" | "dv_byte_length" | "dv_byte_offset"
+            | "of") => 0,
+        ("TypedArray", "with") => 2,
+        ("TypedArray", "to_sorted" | "from") => 1,
         ("TypedArray", "ArrayBuffer" | "DataView" | "ArrayBufferResize" | "set" | "isView") => 1,
         ("TypedArray", "ArrayBufferSlice" | "subarray" | "slice" | "copyWithin") => 2,
         ("TypedArray", "toString" | "reverse" | "values" | "keys" | "entries") => 0,
         ("TypedArray", n) if n.starts_with("setBigInt") || n.starts_with("setInt") || n.starts_with("setUint")
             || n.starts_with("setFloat") => 2,
+        ("TypedArray", "getFloat16") => 1,
+        ("TypedArray", "setFloat16") => 2,
         ("TypedArray", n) if n.starts_with("getBigInt") || n.starts_with("getInt") || n.starts_with("getUint")
             || n.starts_with("getFloat") => 1,
         ("TypedArray", _) => 1,

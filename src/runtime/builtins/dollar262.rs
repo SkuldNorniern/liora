@@ -38,8 +38,7 @@ pub fn detach_array_buffer(
     };
     let buffer = buffer_arg.and_then(|v| v.as_object_id());
     if let Some(id) = buffer {
-        heap.set_prop(id, "byteLength", Value::Int(0));
-        heap.set_prop(id, "__detached__", Value::Bool(true));
+        heap.detach_array_buffer(id);
     }
     Ok(Value::Undefined)
 }

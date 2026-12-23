@@ -234,11 +234,7 @@ impl Heap {
 
         let typed_array_proto_id = self.alloc_object();
         let typed_array_ctor_id = self.alloc_object();
-        self.set_prop(
-            typed_array_ctor_id,
-            "prototype",
-            Value::Object(typed_array_proto_id),
-        );
+        self.define_own_data(typed_array_ctor_id, "prototype", Value::Object(typed_array_proto_id), 0);
         self.set_prop(
             typed_array_proto_id,
             "constructor",
@@ -246,7 +242,11 @@ impl Heap {
         );
         self.typed_array_constructor_id = Some(typed_array_ctor_id);
         self.typed_array_prototype_id = Some(typed_array_proto_id);
-        self.set_prop(global_id, "TypedArray", Value::Object(typed_array_ctor_id));
+        self.set_prop(typed_array_ctor_id, "__call__", Value::Builtin(b("TypedArray", "TypedArrayAbstract")));
+        self.define_own_data(typed_array_ctor_id, "name", Value::String(JsStr::from("TypedArray".to_string())), super::property_map::attr::CONFIGURABLE);
+        self.define_own_data(typed_array_ctor_id, "length", Value::Int(0), super::property_map::attr::CONFIGURABLE);
+        self.set_prop(typed_array_ctor_id, "from", Value::Builtin(b("TypedArray", "from")));
+        self.set_prop(typed_array_ctor_id, "of", Value::Builtin(b("TypedArray", "of")));
 
         let arr_id = self.alloc_object();
         self.set_prop(arr_id, "prototype", Value::Object(arr_proto_id));
@@ -1306,8 +1306,15 @@ impl Heap {
                 ("map", "map"),
                 ("filter", "filter"),
                 ("sort", "sort"),
+                ("toReversed", "to_reversed"),
+                ("toSorted", "to_sorted"),
+                ("with", "with"),
+                ("toLocaleString", "to_locale_string"),
             ] {
                 self.set_prop(proto, name, Value::Builtin(b("TypedArray", method)));
+            }
+            for (name, getter) in [("buffer", "ta_buffer"), ("byteLength", "ta_byte_length"), ("byteOffset", "ta_byte_offset"), ("length", "ta_length"), ("Symbol.toStringTag", "ta_to_string_tag")] {
+                self.define_js_accessor(proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
             }
             for name in ["forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex"] {
                 self.set_prop(proto, name, Value::Builtin(b("Array", name)));
@@ -1318,17 +1325,24 @@ impl Heap {
             // Each constructor inherits %TypedArray%, as `Object.getPrototypeOf(Int8Array)` shows.
             let ctor = self.alloc_object_with_prototype(self.typed_array_constructor_id);
             self.set_prop(ctor, "__call__", Value::Builtin(b("TypedArray", kind.name())));
-            self.set_prop(ctor, "prototype", Value::Object(proto));
-            self.set_prop(ctor, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
-            self.set_prop(ctor, "name", Value::String(JsStr::from(kind.name().to_string())));
+            self.define_own_data(ctor, "length", Value::Int(3), super::property_map::attr::CONFIGURABLE);
+            self.define_own_data(ctor, "prototype", Value::Object(proto), 0);
+            self.define_own_data(ctor, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32), 0);
+            self.define_own_data(ctor, "name", Value::String(JsStr::from(kind.name().to_string())), super::property_map::attr::CONFIGURABLE);
             self.set_prop(proto, "constructor", Value::Object(ctor));
-            self.set_prop(proto, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32));
+            self.define_own_data(proto, "BYTES_PER_ELEMENT", Value::Int(kind.size() as i32), 0);
             self.set_typed_prototype(kind, proto);
             self.set_prop(global_id, kind.name(), Value::Object(ctor));
         }
         let buffer_proto = self.alloc_object();
         self.set_prop(buffer_proto, "slice", Value::Builtin(b("TypedArray", "ArrayBufferSlice")));
         self.set_prop(buffer_proto, "resize", Value::Builtin(b("TypedArray", "ArrayBufferResize")));
+        self.set_prop(buffer_proto, "transfer", Value::Builtin(b("TypedArray", "ArrayBufferTransfer")));
+        self.set_prop(buffer_proto, "transferToFixedLength", Value::Builtin(b("TypedArray", "ArrayBufferTransferFixed")));
+        for (name, getter) in [("byteLength", "ab_byte_length"), ("maxByteLength", "ab_max_byte_length"), ("resizable", "ab_resizable"), ("detached", "ab_detached")] {
+            self.define_js_accessor(buffer_proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
+        }
+        self.define_own_data(buffer_proto, "Symbol.toStringTag", Value::String(JsStr::from("ArrayBuffer".to_string())), super::property_map::attr::CONFIGURABLE);
         self.array_buffer_prototype_id = Some(buffer_proto);
         let buffer_ctor = self.alloc_object();
         self.set_prop(buffer_ctor, "__call__", Value::Builtin(b("TypedArray", "ArrayBuffer")));
@@ -1337,7 +1351,11 @@ impl Heap {
         self.set_prop(buffer_proto, "constructor", Value::Object(buffer_ctor));
         self.set_prop(global_id, "ArrayBuffer", Value::Object(buffer_ctor));
         let view_proto = self.alloc_object();
-        for kind in ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64", "BigInt64", "BigUint64"] {
+        for (name, getter) in [("buffer", "dv_buffer"), ("byteLength", "dv_byte_length"), ("byteOffset", "dv_byte_offset")] {
+            self.define_js_accessor(view_proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
+        }
+        self.define_own_data(view_proto, "Symbol.toStringTag", Value::String(JsStr::from("DataView".to_string())), super::property_map::attr::CONFIGURABLE);
+        for kind in ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float16", "Float32", "Float64", "BigInt64", "BigUint64"] {
             self.set_prop(view_proto, &format!("get{kind}"), Value::Builtin(b("TypedArray", &format!("get{kind}"))));
             self.set_prop(view_proto, &format!("set{kind}"), Value::Builtin(b("TypedArray", &format!("set{kind}"))));
         }

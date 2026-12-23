@@ -63,7 +63,7 @@ pub struct Heap {
     objects: Vec<HeapObject>,
     host_functions: HashMap<usize, u32>,
     /// `ArrayBuffer` bytes by buffer object id.
-    array_buffers: HashMap<usize, Vec<u8>>,
+    array_buffers: HashMap<usize, buffers::BufferData>,
     /// Typed arrays by object id.
     typed_views: HashMap<usize, buffers::TypedView>,
     data_views: HashMap<usize, buffers::DataViewRecord>,
@@ -402,7 +402,7 @@ impl Heap {
         let array_props: usize = self.array_props.iter().map(|p| p.len()).sum();
         let map_entries: usize = self.maps.iter().map(|t| t.index.len()).sum();
         let set_entries: usize = self.sets.iter().map(|t| t.index.len()).sum();
-        let buffer_bytes: usize = self.array_buffers.values().map(|b| b.len()).sum();
+        let buffer_bytes: usize = self.array_buffers.values().map(|b| b.bytes.len()).sum();
         let prop_string_bytes: usize = self.objects.iter().map(|o| o.props.iter().map(|(k, v)| k.len() + Self::value_bytes(v)).sum::<usize>()).sum();
         let array_string_bytes: usize = self.arrays.iter().map(|a| a.iter().map(Self::value_bytes).sum::<usize>()).sum();
         let prop_capacity: usize = self.objects.iter().map(|o| o.props.capacity_hint()).sum();

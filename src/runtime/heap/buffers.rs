@@ -137,12 +137,15 @@ fn clamp_u8(number: f64) -> u8 {
 }
 
 /// A typed array: `length` elements of `kind` from `offset` in `buffer`.
+/// A length-tracking view (over a resizable buffer, no length given) has
+/// `tracking` set and follows the buffer's size instead of `length`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypedView {
     pub kind: ElementKind,
     pub buffer: usize,
     pub offset: usize,
     pub length: usize,
+    pub tracking: bool,
 }
 
 /// A `DataView`: `length` bytes from `offset` in `buffer`.
@@ -151,44 +154,74 @@ pub struct DataViewRecord {
     pub buffer: usize,
     pub offset: usize,
     pub length: usize,
+    pub tracking: bool,
+}
+
+/// An `ArrayBuffer`'s bytes and state. A detached buffer has no bytes.
+#[derive(Debug, Default)]
+pub struct BufferData {
+    pub bytes: Vec<u8>,
+    /// `Some` for a resizable buffer: its `maxByteLength`.
+    pub max_length: Option<usize>,
+    pub detached: bool,
+}
+
+/// The element count of `view` over `buffer`, or `None` when the view is
+/// out of bounds (its buffer was detached or shrank under it).
+fn span_length(buffer: &BufferData, view: &TypedView) -> Option<usize> {
+    if buffer.detached {
+        return None;
+    }
+    let size = view.kind.size();
+    let bytes = buffer.bytes.len();
+    if view.tracking {
+        (view.offset <= bytes).then(|| (bytes - view.offset) / size)
+    } else {
+        (view.offset + view.length * size <= bytes).then_some(view.length)
+    }
 }
 
 impl Heap {
-    /// A new `ArrayBuffer` of `length` zero bytes.
+    /// A new `ArrayBuffer` of `bytes`, not resizable.
     pub fn alloc_array_buffer(&mut self, bytes: Vec<u8>) -> usize {
+        self.alloc_array_buffer_with_max(bytes, None)
+    }
+
+    /// A new `ArrayBuffer` of `bytes`; `max` makes it resizable.
+    pub fn alloc_array_buffer_with_max(&mut self, bytes: Vec<u8>, max: Option<usize>) -> usize {
         let id = self.alloc_object_with_prototype(self.array_buffer_prototype_id);
-        self.set_prop(id, "byteLength", int_or_number(bytes.len()));
-        self.array_buffers.insert(id, bytes);
+        self.array_buffers.insert(id, BufferData { bytes, max_length: max, detached: false });
         id
     }
 
     pub fn array_buffer_bytes(&self, id: usize) -> Option<&[u8]> {
-        self.array_buffers.get(&id).map(Vec::as_slice)
+        self.array_buffers.get(&id).map(|b| b.bytes.as_slice())
     }
 
     pub fn array_buffer_bytes_mut(&mut self, id: usize) -> Option<&mut Vec<u8>> {
-        self.array_buffers.get_mut(&id)
+        self.array_buffers.get_mut(&id).map(|b| &mut b.bytes)
+    }
+
+    pub fn array_buffer_data(&self, id: usize) -> Option<&BufferData> {
+        self.array_buffers.get(&id)
     }
 
     pub fn is_array_buffer(&self, id: usize) -> bool {
         self.array_buffers.contains_key(&id)
     }
 
-    /// Resizes a buffer's bytes and its `byteLength` (views keep their spans).
     /// Detaches an ArrayBuffer: its bytes are gone and its length is zero.
     pub fn detach_array_buffer(&mut self, id: usize) {
-        if let Some(bytes) = self.array_buffers.get_mut(&id) {
-            bytes.clear();
+        if let Some(buffer) = self.array_buffers.get_mut(&id) {
+            buffer.bytes = Vec::new();
+            buffer.detached = true;
         }
-        self.set_prop(id, "byteLength", Value::Int(0));
-        self.set_prop(id, "__detached__", Value::Bool(true));
     }
 
     pub fn resize_array_buffer(&mut self, id: usize, length: usize) {
-        if let Some(bytes) = self.array_buffers.get_mut(&id) {
-            bytes.resize(length, 0);
+        if let Some(buffer) = self.array_buffers.get_mut(&id) {
+            buffer.bytes.resize(length, 0);
         }
-        self.set_prop(id, "byteLength", int_or_number(length));
     }
 
     /// The prototype typed arrays of `kind` get.
@@ -203,10 +236,6 @@ impl Heap {
     /// A new typed array over `buffer`.
     pub fn alloc_typed_view(&mut self, view: TypedView) -> usize {
         let id = self.alloc_object_with_prototype(self.typed_prototype(view.kind));
-        self.set_prop(id, "buffer", Value::Object(view.buffer));
-        self.set_prop(id, "byteOffset", int_or_number(view.offset));
-        self.set_prop(id, "byteLength", int_or_number(view.length * view.kind.size()));
-        self.set_prop(id, "length", int_or_number(view.length));
         self.typed_views.insert(id, view);
         id
     }
@@ -215,47 +244,59 @@ impl Heap {
         self.typed_views.get(&id).copied()
     }
 
+    /// The element count of a typed array now: 0 when out of bounds.
+    pub fn typed_length(&self, view: TypedView) -> usize {
+        self.array_buffers.get(&view.buffer).and_then(|b| span_length(b, &view)).unwrap_or(0)
+    }
+
+    /// The element count of a typed array, or `None` when it is out of bounds.
+    pub fn typed_length_checked(&self, view: TypedView) -> Option<usize> {
+        self.array_buffers.get(&view.buffer).and_then(|b| span_length(b, &view))
+    }
+
     /// Element `index` of a typed array, `Undefined` out of range.
     pub fn typed_get(&self, view: TypedView, index: usize) -> Value {
-        if index >= view.length {
-            return Value::Undefined;
+        let Some(buffer) = self.array_buffers.get(&view.buffer) else { return Value::Undefined };
+        match span_length(buffer, &view) {
+            Some(length) if index < length => {}
+            _ => return Value::Undefined,
         }
         let start = view.offset + index * view.kind.size();
-        match self.array_buffers.get(&view.buffer).and_then(|b| b.get(start..start + view.kind.size())) {
+        match buffer.bytes.get(start..start + view.kind.size()) {
             Some(bytes) => view.kind.read(bytes),
             None => Value::Undefined,
         }
     }
 
-    /// Writes element `index` (ignored out of range).
     /// Writes a value as the element kind expects: BigInt kinds take BigInts, others numbers.
+    /// Writes are ignored out of range.
     pub fn typed_set_value(&mut self, view: TypedView, index: usize, value: &Value) {
         match view.kind {
             ElementKind::BigInt64 | ElementKind::BigUint64 => {
-                if index >= view.length {
-                    return;
-                }
                 let word = match value {
                     Value::BigInt(s) => crate::runtime::bigint::BigInt::parse_radix(s, 10).map(|b| b.to_u64_wrapping()).unwrap_or(0),
                     _ => 0,
                 };
-                let start = view.offset + index * 8;
-                if let Some(target) = self.array_buffers.get_mut(&view.buffer).and_then(|b| b.get_mut(start..start + 8)) {
-                    target.copy_from_slice(&word.to_le_bytes());
-                }
+                self.typed_store(view, index, &word.to_le_bytes());
             }
             _ => self.typed_set_number(view, index, crate::runtime::builtins::to_number(value)),
         }
     }
 
     pub fn typed_set_number(&mut self, view: TypedView, index: usize, number: f64) {
-        if index >= view.length {
-            return;
+        let encoded = view.kind.encode(number);
+        self.typed_store(view, index, &encoded);
+    }
+
+    fn typed_store(&mut self, view: TypedView, index: usize, encoded: &[u8]) {
+        let Some(buffer) = self.array_buffers.get_mut(&view.buffer) else { return };
+        match span_length(buffer, &view) {
+            Some(length) if index < length => {}
+            _ => return,
         }
         let start = view.offset + index * view.kind.size();
-        let encoded = view.kind.encode(number);
-        if let Some(target) = self.array_buffers.get_mut(&view.buffer).and_then(|b| b.get_mut(start..start + encoded.len())) {
-            target.copy_from_slice(&encoded);
+        if let Some(target) = buffer.bytes.get_mut(start..start + encoded.len()) {
+            target.copy_from_slice(encoded);
         }
     }
 
@@ -265,9 +306,6 @@ impl Heap {
 
     pub fn alloc_data_view(&mut self, record: DataViewRecord, prototype: Option<usize>) -> usize {
         let id = self.alloc_object_with_prototype(prototype);
-        self.set_prop(id, "buffer", Value::Object(record.buffer));
-        self.set_prop(id, "byteOffset", int_or_number(record.offset));
-        self.set_prop(id, "byteLength", int_or_number(record.length));
         self.data_views.insert(id, record);
         id
     }

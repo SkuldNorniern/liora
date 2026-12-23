@@ -419,9 +419,13 @@ impl Heap {
     pub fn get_prop(&self, object_id: usize, key: &str) -> Value {
         if !self.typed_views.is_empty()
             && let Some(view) = self.typed_views.get(&object_id)
-            && let Some(index) = super::buffers::index_key(key)
         {
-            return self.typed_get(*view, index);
+            if let Some(index) = super::buffers::index_key(key) {
+                return self.typed_get(*view, index);
+            }
+            if key == "length" {
+                return super::buffers::int_or_number(self.typed_length(*view));
+            }
         }
         if key == "__call__" && self.host_function_binding(object_id).is_some() {
             return Value::Builtin(super::b("Host", "call"));
@@ -491,7 +495,7 @@ impl Heap {
         if let Some(view) = self.typed_views.get(&object_id)
             && let Some(index) = super::buffers::index_key(key)
         {
-            return index < view.length;
+            return index < self.typed_length(*view);
         }
         self.objects
             .get(object_id)
@@ -523,7 +527,7 @@ impl Heap {
     /// have, ascending: what a generic array method visits on an array-like.
     pub fn index_keys_below(&self, object_id: usize, limit: usize) -> Vec<usize> {
         if let Some(view) = self.typed_views.get(&object_id) {
-            return (0..view.length.min(limit)).collect();
+            return (0..self.typed_length(*view).min(limit)).collect();
         }
         let mut indices = Vec::new();
         let mut current = Some(object_id);
@@ -549,7 +553,7 @@ impl Heap {
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {
         use super::property_map::attr;
         if let Some(view) = self.typed_views.get(&object_id) {
-            return (0..view.length).map(|i| i.to_string()).collect();
+            return (0..self.typed_length(*view)).map(|i| i.to_string()).collect();
         }
         let mut keys: Vec<String> = self
             .objects
