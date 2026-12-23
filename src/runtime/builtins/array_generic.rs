@@ -54,12 +54,23 @@ pub(crate) fn read_array_like(object: usize, heap: &mut Heap, then: NativeThen) 
         "length",
         heap,
         Box::new(move |length_value, heap| {
-            let n = to_number(&length_value);
-            let length = if n.is_finite() && n > 0.0 { n.trunc() as usize } else { 0 };
-            if length > MAX_LENGTH {
-                return NativeStep::Throw(error::range_error(&[Value::String(JsStr::from("array-like object is too long".to_string()))], heap));
-            }
-            read_elements(object, length, 0, Vec::with_capacity(length), then, heap)
+            // An object `length` converts through script before it is read as a count.
+            native_call::to_primitive(
+                length_value,
+                native_call::Hint::Number,
+                heap,
+                Box::new(move |primitive, heap| {
+                    if matches!(primitive, Value::Symbol(_)) {
+                        return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a number".to_string()))], heap));
+                    }
+                    let n = to_number(&primitive);
+                    let length = if n.is_finite() && n > 0.0 { n.trunc() as usize } else { 0 };
+                    if length > MAX_LENGTH {
+                        return NativeStep::Throw(error::range_error(&[Value::String(JsStr::from("array-like object is too long".to_string()))], heap));
+                    }
+                    read_elements(object, length, 0, Vec::with_capacity(length), then, heap)
+                }),
+            )
         }),
     )
 }

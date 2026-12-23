@@ -10,8 +10,8 @@ use crate::runtime::JsStr;
 
 use std::rc::Rc;
 
-use super::native_call::{self, Each, NativeStep};
-use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, to_number};
+use super::native_call::{self, AbruptFn, Each, NativeStep};
+use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, to_length, to_number};
 use crate::runtime::{Heap, Value};
 
 fn receiver_length(heap: &Heap, receiver: &Value) -> usize {
@@ -40,8 +40,7 @@ fn element(heap: &Heap, receiver: &Value, index: usize) -> Value {
 
 /// The indices a callback method visits, ascending: every index of an array
 /// or string, and the present ones of an array-like.
-fn visited(heap: &Heap, receiver: &Value) -> Rc<[usize]> {
-    let length = receiver_length(heap, receiver);
+fn visited(heap: &Heap, receiver: &Value, length: usize) -> Rc<[usize]> {
     match receiver {
         Value::Object(id) => heap.index_keys_below(*id, length).into(),
         // A hole is not an element: the callback methods skip it.
@@ -59,13 +58,6 @@ fn index_value(index: usize) -> Value {
     i32::try_from(index).map(Value::Int).unwrap_or(Value::Number(index as f64))
 }
 
-fn not_callable(heap: &mut Heap, method: &str) -> BuiltinError {
-    BuiltinError::Throw(error::type_error(
-        &[Value::String(JsStr::from(format!("Array.prototype.{method}: callback is not a function")))],
-        heap,
-    ))
-}
-
 /// The receiver, callback and `thisArg` of a callback method.
 fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value, Value), BuiltinError> {
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
@@ -76,9 +68,6 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
         )));
     }
     let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if !is_callable_value(&callback, heap) {
-        return Err(not_callable(heap, method));
-    }
     Ok((receiver, callback, args.get(2).cloned().unwrap_or(Value::Undefined)))
 }
 
@@ -96,87 +85,152 @@ fn new_array(heap: &mut Heap, values: Vec<Value>) -> Value {
     Value::Array(id)
 }
 
+/// The callback's `length` as the spec reads it: a `length` that is an object
+/// converts through script (`valueOf`/`toString`), and the callback check
+/// comes after it, so the continuation runs there.
+fn with_length(receiver: Value, heap: &mut Heap, then: Box<dyn FnOnce(usize, &mut Heap) -> NativeStep>) -> NativeStep {
+    if !matches!(receiver, Value::Object(_)) {
+        let length = receiver_length(heap, &receiver);
+        return then(length, heap);
+    }
+    let abrupt: AbruptFn = Rc::new(|_: &mut Heap, thrown: Value| NativeStep::Throw(thrown));
+    native_call::get_step(
+        receiver,
+        "length",
+        heap,
+        Box::new(move |raw, heap| {
+            native_call::to_primitive(
+                raw,
+                native_call::Hint::Number,
+                heap,
+                Box::new(move |primitive, heap| {
+                    if matches!(primitive, Value::Symbol(_)) {
+                        return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a number".to_string()))], heap));
+                    }
+                    then(to_length(&primitive), heap)
+                }),
+            )
+        }),
+        abrupt,
+    )
+}
+
+/// The callback check after the length conversion, as a step.
+fn callable_step(callback: &Value, heap: &mut Heap, method: &str) -> Result<(), NativeStep> {
+    if is_callable_value(callback, heap) {
+        Ok(())
+    } else {
+        Err(NativeStep::Throw(error::type_error(
+            &[Value::String(JsStr::from(format!("Array.prototype.{method}: callback is not a function")))],
+            heap,
+        )))
+    }
+}
+
 pub fn for_each(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, "forEach")?;
-    let indices = visited(ctx.heap, &receiver);
-    let each = Each {
-        callee,
-        this_arg,
-        count: indices.len(),
-        args: element_args(receiver, indices),
-        step: Rc::new(|_, _: &mut (), _, _| true),
-        finish: Rc::new(|_, _| Value::Undefined),
-    };
-    native_call::run(each.start((), ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, "forEach") {
+            return step;
+        }
+        let indices = visited(heap, &receiver, length);
+        let each = Each {
+            callee,
+            this_arg,
+            count: indices.len(),
+            args: element_args(receiver, indices),
+            step: Rc::new(|_, _: &mut (), _, _| true),
+            finish: Rc::new(|_, _| Value::Undefined),
+        };
+        each.start((), heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, "map")?;
-    let length = receiver_length(ctx.heap, &receiver);
-    let indices = visited(ctx.heap, &receiver);
-    let positions = indices.clone();
-    let each = Each {
-        callee,
-        this_arg,
-        count: indices.len(),
-        args: element_args(receiver, indices),
-        step: Rc::new(move |_, out: &mut Vec<(usize, Value)>, n, value| {
-            out.push((positions[n], value));
-            true
-        }),
-        finish: Rc::new(move |heap, out| {
-            if out.len() == length {
-                return new_array(heap, out.into_iter().map(|(_, value)| value).collect());
-            }
-            // Holes stay holes: only the visited indices are set.
-            let id = heap.alloc_array();
-            for (index, value) in out {
-                heap.set_array_prop(id, &index.to_string(), value);
-            }
-            heap.set_array_prop(id, "length", index_value(length));
-            Value::Array(id)
-        }),
-    };
-    native_call::run(each.start(Vec::with_capacity(reserve(length)), ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, "map") {
+            return step;
+        }
+        let indices = visited(heap, &receiver, length);
+        let positions = indices.clone();
+        let each = Each {
+            callee,
+            this_arg,
+            count: indices.len(),
+            args: element_args(receiver, indices),
+            step: Rc::new(move |_, out: &mut Vec<(usize, Value)>, n, value| {
+                out.push((positions[n], value));
+                true
+            }),
+            finish: Rc::new(move |heap, out| {
+                if out.len() == length {
+                    return new_array(heap, out.into_iter().map(|(_, value)| value).collect());
+                }
+                // Holes stay holes: only the visited indices are set.
+                let id = heap.alloc_array();
+                for (index, value) in out {
+                    heap.set_array_prop(id, &index.to_string(), value);
+                }
+                heap.set_array_prop(id, "length", index_value(length));
+                Value::Array(id)
+            }),
+        };
+        each.start(Vec::with_capacity(reserve(length)), heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, "filter")?;
-    let kept = receiver.clone();
-    let indices = visited(ctx.heap, &receiver);
-    let positions = indices.clone();
-    let each = Each {
-        callee,
-        this_arg,
-        count: indices.len(),
-        args: element_args(receiver, indices),
-        step: Rc::new(move |heap, out: &mut Vec<Value>, n, value| {
-            if is_truthy(&value) {
-                out.push(element(heap, &kept, positions[n]));
-            }
-            true
-        }),
-        finish: Rc::new(|heap, out| new_array(heap, out)),
-    };
-    native_call::run(each.start(Vec::new(), ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, "filter") {
+            return step;
+        }
+        let kept = receiver.clone();
+        let indices = visited(heap, &receiver, length);
+        let positions = indices.clone();
+        let each = Each {
+            callee,
+            this_arg,
+            count: indices.len(),
+            args: element_args(receiver, indices),
+            step: Rc::new(move |heap, out: &mut Vec<Value>, n, value| {
+                if is_truthy(&value) {
+                    out.push(element(heap, &kept, positions[n]));
+                }
+                true
+            }),
+            finish: Rc::new(|heap, out| new_array(heap, out)),
+        };
+        each.start(Vec::new(), heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 /// `some` and `every`: stop at the first result equal to `stop_on`.
-fn short_circuit(args: &[Value], ctx: &mut BuiltinContext, method: &str, stop_on: bool) -> Result<Value, BuiltinError> {
+fn short_circuit(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, stop_on: bool) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, method)?;
-    let indices = visited(ctx.heap, &receiver);
-    let each = Each {
-        callee,
-        this_arg,
-        count: indices.len(),
-        args: element_args(receiver, indices),
-        step: Rc::new(move |_, stopped: &mut bool, _, value| {
-            *stopped = is_truthy(&value) == stop_on;
-            !*stopped
-        }),
-        finish: Rc::new(move |_, stopped| Value::Bool(if stopped { stop_on } else { !stop_on })),
-    };
-    native_call::run(each.start(false, ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, method) {
+            return step;
+        }
+        let indices = visited(heap, &receiver, length);
+        let each = Each {
+            callee,
+            this_arg,
+            count: indices.len(),
+            args: element_args(receiver, indices),
+            step: Rc::new(move |_, stopped: &mut bool, _, value| {
+                *stopped = is_truthy(&value) == stop_on;
+                !*stopped
+            }),
+            finish: Rc::new(move |_, stopped| Value::Bool(if stopped { stop_on } else { !stop_on })),
+        };
+        each.start(false, heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 pub fn some(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -188,35 +242,41 @@ pub fn every(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinE
 }
 
 /// `find`, `findIndex`, `findLast` and `findLastIndex`.
-fn find_with(args: &[Value], ctx: &mut BuiltinContext, method: &str, last: bool, want_index: bool) -> Result<Value, BuiltinError> {
+fn find_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, last: bool, want_index: bool) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, method)?;
-    let order = visited(ctx.heap, &receiver);
-    let count = order.len();
-    let at = move |n: usize| if last { order[count - 1 - n] } else { order[n] };
-    let pick = at.clone();
-    let source = receiver.clone();
-    let each = Each {
-        callee,
-        this_arg,
-        count,
-        args: Rc::new(move |heap, _: &Option<usize>, n| {
-            let index = at(n);
-            vec![element(heap, &receiver, index), index_value(index), receiver.clone()]
-        }),
-        step: Rc::new(move |_, found: &mut Option<usize>, n, value| {
-            if is_truthy(&value) {
-                *found = Some(pick(n));
-            }
-            found.is_none()
-        }),
-        finish: Rc::new(move |heap, found| match (found, want_index) {
-            (Some(index), true) => index_value(index),
-            (None, true) => Value::Int(-1),
-            (Some(index), false) => element(heap, &source, index),
-            (None, false) => Value::Undefined,
-        }),
-    };
-    native_call::run(each.start(None, ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, method) {
+            return step;
+        }
+        let order = visited(heap, &receiver, length);
+        let count = order.len();
+        let at = move |n: usize| if last { order[count - 1 - n] } else { order[n] };
+        let pick = at.clone();
+        let source = receiver.clone();
+        let each = Each {
+            callee,
+            this_arg,
+            count,
+            args: Rc::new(move |heap, _: &Option<usize>, n| {
+                let index = at(n);
+                vec![element(heap, &receiver, index), index_value(index), receiver.clone()]
+            }),
+            step: Rc::new(move |_, found: &mut Option<usize>, n, value| {
+                if is_truthy(&value) {
+                    *found = Some(pick(n));
+                }
+                found.is_none()
+            }),
+            finish: Rc::new(move |heap, found| match (found, want_index) {
+                (Some(index), true) => index_value(index),
+                (None, true) => Value::Int(-1),
+                (Some(index), false) => element(heap, &source, index),
+                (None, false) => Value::Undefined,
+            }),
+        };
+        each.start(None, heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 pub fn find(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -235,40 +295,50 @@ pub fn find_last_index(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     find_with(args, ctx, "findLastIndex", true, true)
 }
 
-fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &str, right: bool) -> Result<Value, BuiltinError> {
+fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, right: bool) -> Result<Value, BuiltinError> {
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let callee = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if !is_callable_value(&callee, ctx.heap) {
-        return Err(not_callable(ctx.heap, method));
+    if matches!(receiver, Value::Undefined | Value::Null) {
+        return Err(BuiltinError::Throw(error::type_error(
+            &[Value::String(JsStr::from(format!("Array.prototype.{method} called on null or undefined")))],
+            ctx.heap,
+        )));
     }
-    let order = visited(ctx.heap, &receiver);
-    let length = order.len();
-    let at = move |n: usize| if right { order[length - 1 - n] } else { order[n] };
-    let (initial, skip) = match args.get(2) {
-        Some(initial) if args.len() > 2 => (initial.clone(), 0),
-        _ if length == 0 => {
-            return Err(BuiltinError::Throw(error::type_error(
-                &[Value::String(JsStr::from("Reduce of empty array with no initial value".to_string()))],
-                ctx.heap,
-            )));
+    let callee = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let explicit = (args.len() > 2).then(|| args[2].clone());
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, method) {
+            return step;
         }
-        _ => (element(ctx.heap, &receiver, at(0)), 1),
-    };
-    let each = Each {
-        callee,
-        this_arg: Value::Undefined,
-        count: length - skip,
-        args: Rc::new(move |heap, accumulator: &Value, n| {
-            let index = at(n + skip);
-            vec![accumulator.clone(), element(heap, &receiver, index), index_value(index), receiver.clone()]
-        }),
-        step: Rc::new(|_, accumulator: &mut Value, _, value| {
-            *accumulator = value;
-            true
-        }),
-        finish: Rc::new(|_, accumulator| accumulator),
-    };
-    native_call::run(each.start(initial, ctx.heap), ctx.heap)
+        let order = visited(heap, &receiver, length);
+        let count = order.len();
+        let at = move |n: usize| if right { order[count - 1 - n] } else { order[n] };
+        let (initial, skip) = match explicit {
+            Some(initial) => (initial, 0),
+            None if count == 0 => {
+                return NativeStep::Throw(error::type_error(
+                    &[Value::String(JsStr::from("Reduce of empty array with no initial value".to_string()))],
+                    heap,
+                ));
+            }
+            None => (element(heap, &receiver, at(0)), 1),
+        };
+        let each = Each {
+            callee,
+            this_arg: Value::Undefined,
+            count: count - skip,
+            args: Rc::new(move |heap, accumulator: &Value, n| {
+                let index = at(n + skip);
+                vec![accumulator.clone(), element(heap, &receiver, index), index_value(index), receiver.clone()]
+            }),
+            step: Rc::new(|_, accumulator: &mut Value, _, value| {
+                *accumulator = value;
+                true
+            }),
+            finish: Rc::new(|_, accumulator| accumulator),
+        };
+        each.start(initial, heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 pub fn reduce(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -281,22 +351,28 @@ pub fn reduce_right(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
 
 pub fn flat_map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (receiver, callee, this_arg) = parts(args, ctx.heap, "flatMap")?;
-    let indices = visited(ctx.heap, &receiver);
-    let each = Each {
-        callee,
-        this_arg,
-        count: indices.len(),
-        args: element_args(receiver, indices),
-        step: Rc::new(|heap, out: &mut Vec<Value>, _, value| {
-            match value {
-                Value::Array(id) => out.extend(heap.array_elements(id).map(|e| e.to_vec()).unwrap_or_default()),
-                other => out.push(other),
-            }
-            true
-        }),
-        finish: Rc::new(|heap, out| new_array(heap, out)),
-    };
-    native_call::run(each.start(Vec::new(), ctx.heap), ctx.heap)
+    let step = with_length(receiver.clone(), ctx.heap, Box::new(move |length, heap| {
+        if let Err(step) = callable_step(&callee, heap, "flatMap") {
+            return step;
+        }
+        let indices = visited(heap, &receiver, length);
+        let each = Each {
+            callee,
+            this_arg,
+            count: indices.len(),
+            args: element_args(receiver, indices),
+            step: Rc::new(|heap, out: &mut Vec<Value>, _, value| {
+                match value {
+                    Value::Array(id) => out.extend(heap.array_elements(id).map(|e| e.to_vec()).unwrap_or_default()),
+                    other => out.push(other),
+                }
+                true
+            }),
+            finish: Rc::new(|heap, out| new_array(heap, out)),
+        };
+        each.start(Vec::new(), heap)
+    }));
+    native_call::run(step, ctx.heap)
 }
 
 /// A bottom-up merge sort that stops for each comparison, so the comparator
@@ -413,7 +489,7 @@ fn comparator(args: &[Value], heap: &mut Heap, method: &str) -> Result<Option<Va
 
 /// The values a sort orders: the present elements, as the spec collects them.
 fn snapshot(heap: &Heap, receiver: &Value) -> Vec<Value> {
-    visited(heap, receiver).iter().map(|index| element(heap, receiver, *index)).collect()
+    visited(heap, receiver, receiver_length(heap, receiver)).iter().map(|index| element(heap, receiver, *index)).collect()
 }
 
 pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -421,7 +497,7 @@ pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         return Ok(super::array::sort(args, ctx.heap));
     };
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let present = visited(ctx.heap, &receiver);
+    let present = visited(ctx.heap, &receiver, receiver_length(ctx.heap, &receiver));
     let values = snapshot(ctx.heap, &receiver);
     let target = receiver.clone();
     let finish: Finish = Rc::new(move |heap, sorted| {
