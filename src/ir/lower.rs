@@ -1962,6 +1962,17 @@ fn compile_binding_from_slot(
             ctx.current_block = ready as usize;
             op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span });
             op(ctx, HirOp::StoreLocal { id: slots.done, span });
+            // The elements are guarded: an abrupt completion there (a throw,
+            // or a `return` resuming a `yield` in a default) closes the iterator.
+            let exc_slot = alloc_slot(ctx);
+            let guarded = new_block(ctx, span);
+            set_term(ctx, HirTerminator::Jump { target: guarded });
+            ctx.current_block = guarded as usize;
+            ctx.finally_frames.push(FinallyFrame {
+                depth: ctx.construct_exits.len(),
+                exits: Vec::new(),
+                continue_target: None,
+            });
             for (position, elem) in elems.iter().enumerate() {
                 let value_slot = ctx.next_slot;
                 ctx.next_slot += 1;
@@ -2013,10 +2024,60 @@ fn compile_binding_from_slot(
                     }
                 }
             }
+            let frame = ctx.finally_frames.pop().expect("the pattern's close frame");
+            let handler = new_block(ctx, span);
+            ctx.exception_regions.push(ExceptionRegion {
+                try_entry_block: guarded,
+                handler_block: handler,
+                catch_slot: exc_slot,
+                is_finally: false,
+            });
             emit_array_close(slots, span, ctx);
+            let normal_end = ctx.current_block as HirBlockId;
+            compile_array_abrupt_close(slots, frame, handler, exc_slot, normal_end, span, ctx);
+            ctx.current_block = normal_end as usize;
         }
     }
     Ok(())
+}
+
+/// The abrupt completions of an array pattern: a throw from `handler` (the
+/// guarded elements' region) closes the iterator when it is not done, quietly,
+/// then rethrows; a `return` routed out of the elements closes it and goes on.
+fn compile_array_abrupt_close(
+    s: ArrayPatSlots,
+    frame: FinallyFrame,
+    handler: HirBlockId,
+    exc_slot: u32,
+    normal_end: HirBlockId,
+    span: Span,
+    ctx: &mut LowerCtx<'_>,
+) {
+    let rethrow = finally_rethrow_block(ctx, exc_slot, span);
+    let check_done = new_block(ctx, span);
+    let close_quiet = new_block(ctx, span);
+    ctx.blocks[handler as usize].terminator = HirTerminator::Branch { cond: s.fast, then_block: rethrow, else_block: check_done };
+    ctx.blocks[check_done as usize].terminator = HirTerminator::Branch { cond: s.done, then_block: rethrow, else_block: close_quiet };
+    let quiet_join = emit_iterator_close(ctx, s.iter, false, span, close_quiet);
+    ctx.blocks[quiet_join as usize].terminator = HirTerminator::Jump { target: rethrow };
+    let quiet_handler = new_block(ctx, span);
+    let quiet_slot = alloc_slot(ctx);
+    ctx.exception_regions.push(ExceptionRegion {
+        try_entry_block: close_quiet,
+        handler_block: quiet_handler,
+        catch_slot: quiet_slot,
+        is_finally: false,
+    });
+    ctx.blocks[quiet_handler as usize].terminator = HirTerminator::Jump { target: rethrow };
+
+    if !frame.exits.is_empty() {
+        let close_block = new_block(ctx, span);
+        ctx.current_block = close_block as usize;
+        emit_array_close(s, span, ctx);
+        let join = ctx.current_block as HirBlockId;
+        let next = dispatch_finally_exits(ctx, frame, close_block, normal_end, span);
+        ctx.blocks[join as usize].terminator = HirTerminator::Jump { target: next };
+    }
 }
 
 /// Slots of one array pattern: the source value, its iterator (unused when `fast`),
@@ -2054,6 +2115,10 @@ fn emit_array_step(s: ArrayPatSlots, position: usize, value: u32, span: Span, ct
     set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: undef, else_block: step });
 
     ctx.current_block = step as usize;
+    // An error from `next` (or reading the result) leaves the iterator done:
+    // it is not closed.
+    op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span });
+    op(ctx, HirOp::StoreLocal { id: s.done, span });
     op(ctx, HirOp::LoadLocal { id: s.iter, span });
     op(ctx, HirOp::Dup { span });
     op(ctx, HirOp::GetProp { key: "next".to_string(), span });
@@ -2065,9 +2130,13 @@ fn emit_array_step(s: ArrayPatSlots, position: usize, value: u32, span: Span, ct
     set_term(ctx, HirTerminator::Branch { cond: s.done, then_block: undef, else_block: take });
 
     ctx.current_block = take as usize;
+    op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span });
+    op(ctx, HirOp::StoreLocal { id: s.done, span });
     op(ctx, HirOp::LoadLocal { id: s.result, span });
     op(ctx, HirOp::GetProp { key: "value".to_string(), span });
     op(ctx, HirOp::StoreLocal { id: value, span });
+    op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span });
+    op(ctx, HirOp::StoreLocal { id: s.done, span });
     set_term(ctx, HirTerminator::Jump { target: join });
 
     ctx.current_block = undef as usize;
@@ -9854,6 +9923,20 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 91, "a throw in the body wins over errors from return()");
+    }
+
+    #[test]
+    fn lower_array_pattern_closes_iterator_on_abrupt_completion() {
+        let counting = "var it = { [Symbol.iterator]() { return { next() { return { value: undefined, done: false }; }, return() { log = log + 1; return {}; } }; } };";
+        let cases = [
+            (format!("function main() {{ var log = 0; {counting} var e = 0; try {{ var [x = (function() {{ throw 7; }})()] = it; }} catch (err) {{ e = err; }} return e * 10 + log; }}"), 71, "a throwing default closes"),
+            (format!("function main() {{ var log = 0; {counting} function* g() {{ var [x = yield] = it; }} var gen = g(); gen.next(); gen.return(5); return log; }}"), 1, "a return at a yield in a default closes"),
+            (format!("function main() {{ var log = 0; {counting} var e = 0; var broken = {{ [Symbol.iterator]() {{ return {{ next() {{ throw 3; }}, return() {{ log = log + 1; return {{}}; }} }}; }} }}; try {{ var [x] = broken; }} catch (err) {{ e = err; }} return e * 10 + log; }}"), 30, "a throwing next does not close"),
+        ];
+        for (source, expected, what) in cases {
+            let result = crate::driver::Driver::run(&source).expect("run");
+            assert_eq!(result, expected, "{what}");
+        }
     }
 
     #[test]
