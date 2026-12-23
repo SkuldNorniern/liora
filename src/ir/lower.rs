@@ -828,9 +828,8 @@ struct Locals {
     slots: HashMap<String, u32>,
     /// Innermost last: source name to the slot name it means there.
     scopes: Vec<HashMap<String, String>>,
-    /// Bumped by every change to `slots` or `scopes`; keys `snapshot_cache`.
-    generation: u64,
-    snapshot_cache: std::cell::RefCell<Option<(u64, VisibleSnapshot)>>,
+    /// The bindings as inner functions see them, kept current by `refresh`.
+    visible: VisibleSnapshot,
 }
 
 /// The bindings a nested function sees from one function: their names
@@ -917,57 +916,52 @@ impl Locals {
 
     fn insert(&mut self, name: String, slot: u32) -> Option<u32> {
         let key = self.resolve(&name).to_string();
-        if !self.slots.contains_key(&key) {
-            self.changed();
+        let old = self.slots.insert(key, slot);
+        if old.is_none() {
+            self.refresh(&name);
         }
-        self.slots.insert(key, slot)
+        old
     }
 
-    fn entry(&mut self, name: String) -> std::collections::hash_map::Entry<'_, String, u32> {
-        let key = self.resolve(&name).to_string();
-        if !self.slots.contains_key(&key) {
-            self.changed();
+    /// The slot of `name`, or the next free one.
+    fn slot_or_next(&mut self, name: &str, next_slot: &mut u32) -> u32 {
+        if let Some(&slot) = self.get(name) {
+            return slot;
         }
-        self.slots.entry(key)
+        let slot = *next_slot;
+        *next_slot += 1;
+        self.insert(name.to_string(), slot);
+        slot
     }
 
-    /// Records a change to `slots` or `scopes`, invalidating the snapshot.
-    fn changed(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-    }
-
-    /// The visible bindings as inner functions see them, cached until the next change.
-    fn snapshot(&self) -> VisibleSnapshot {
-        if let Some((generation, snapshot)) = self.snapshot_cache.borrow().as_ref()
-            && *generation == self.generation
-        {
-            return snapshot.clone();
+    /// Updates `visible` after `slots` or `scopes` changed for `name`. In place unless
+    /// an inner function still holds the snapshot.
+    fn refresh(&mut self, name: &str) {
+        let source = name.split('@').next().unwrap_or(name);
+        let visible = self.resolve(source);
+        let visible = self.slots.contains_key(visible).then(|| visible.to_string());
+        let old = self.visible.aliases.get(source).map_or(source, String::as_str);
+        let was_visible = self.visible.names.contains(old);
+        if visible.as_deref() == was_visible.then_some(old) {
+            return;
         }
-        let mut names: HashSet<String> = self.visible_names().into_iter().collect();
-        let mut aliases = HashMap::new();
-        for name in &names {
-            if let Some((source, _)) = name.split_once('@') {
-                aliases.insert(source.to_string(), name.clone());
+        let old = old.to_string();
+        let names = Rc::make_mut(&mut self.visible.names);
+        names.remove(&old);
+        names.remove(source);
+        let Some(visible) = visible else {
+            if old != source {
+                Rc::make_mut(&mut self.visible.aliases).remove(source);
             }
+            return;
+        };
+        names.insert(source.to_string());
+        if visible != source {
+            names.insert(visible.clone());
+            Rc::make_mut(&mut self.visible.aliases).insert(source.to_string(), visible);
+        } else if old != source {
+            Rc::make_mut(&mut self.visible.aliases).remove(source);
         }
-        names.extend(aliases.keys().cloned());
-        let snapshot = VisibleSnapshot { names: Rc::new(names), aliases: Rc::new(aliases) };
-        *self.snapshot_cache.borrow_mut() = Some((self.generation, snapshot.clone()));
-        snapshot
-    }
-
-    /// The bindings visible here, by the slot names closures capture.
-    fn visible_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for key in self.slots.keys() {
-            let source = key.split('@').next().unwrap_or(key);
-            let visible = self.resolve(source);
-            if self.slots.contains_key(visible) && seen.insert(visible) {
-                names.push(visible.to_string());
-            }
-        }
-        names
     }
 
     fn push_scope(&mut self) {
@@ -976,15 +970,13 @@ impl Locals {
     }
 
     fn pop_scope(&mut self) {
-        if self.scopes.last().is_some_and(|scope| !scope.is_empty()) {
-            self.changed();
+        for name in self.scopes.pop().unwrap_or_default().into_keys() {
+            self.refresh(&name);
         }
-        self.scopes.pop();
     }
 
     /// Declares `name` in the innermost scope with a new slot.
     fn declare_scoped(&mut self, name: &str, next_slot: &mut u32) -> u32 {
-        self.changed();
         let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scoped = format!("{name}@{serial}");
         let slot = *next_slot;
@@ -993,28 +985,29 @@ impl Locals {
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name.to_string(), scoped);
         }
+        self.refresh(name);
         slot
     }
+
     /// Binds `name` under its own name in the innermost scope (captures by name
     /// from a separately compiled function see this binding).
     fn bind_plain(&mut self, name: &str, slot: u32) {
-        self.changed();
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name.to_string(), name.to_string());
         }
         self.slots.insert(name.to_string(), slot);
+        self.refresh(name);
     }
-
 
     /// Binds `name` in the innermost scope to an existing slot.
     fn bind_scoped(&mut self, name: &str, slot: u32) {
-        self.changed();
         let serial = NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scoped = format!("{name}@{serial}");
         self.slots.insert(scoped.clone(), slot);
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name.to_string(), scoped);
         }
+        self.refresh(name);
     }
 }
 
@@ -1310,7 +1303,7 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
 }
 
 fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> OuterNames {
-    ctx.outer_binding_names.extended(ctx.locals.snapshot())
+    ctx.outer_binding_names.extended(ctx.locals.visible.clone())
 }
 
 fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> {
@@ -1336,7 +1329,6 @@ fn inherit_outer_aliases(ctx: &mut LowerCtx<'_>) {
     let aliases = ctx.outer_binding_names.aliases();
     if !aliases.is_empty() {
         ctx.locals.scopes.push((*aliases).clone());
-        ctx.locals.changed();
     }
 }
 /// Names a statement list declares lexically (`let`, `const`, `class`).
@@ -1447,11 +1439,7 @@ fn resolve_binding_slot(
 ) -> Result<u32, LowerError> {
     match mode {
         BindingStoreMode::Declare => {
-            let slot = *ctx.locals.entry(name.to_string()).or_insert_with(|| {
-                let s = ctx.next_slot;
-                ctx.next_slot += 1;
-                s
-            });
+            let slot = ctx.locals.slot_or_next(name, &mut ctx.next_slot);
             Ok(slot)
         }
         BindingStoreMode::AssignExisting => ctx.locals.get(name).copied().ok_or_else(|| {
@@ -2240,11 +2228,7 @@ fn compile_declarator(
             return Err(LowerError::Unsupported("member target in a declaration".to_string(), Some(decl.span)));
         }
         crate::frontend::ast::Binding::Ident(name) => {
-            let slot = *ctx.locals.entry(name.clone()).or_insert_with(|| {
-                let s = ctx.next_slot;
-                ctx.next_slot += 1;
-                s
-            });
+            let slot = ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
             if let Some(ref init) = decl.init {
                 compile_expression(init, ctx)?;
                 let active_with_slots: Vec<u32> =
@@ -2694,11 +2678,7 @@ fn compile_function(
     // A declaration's name belongs to the enclosing scope: when that scope is
     // visible, capture it, so the name is the very object `new` was called on.
     if use_local_function_name_binding && !ctx.outer_binding_names.contains(&f.name) {
-        let function_name_slot = *ctx.locals.entry(f.name.clone()).or_insert_with(|| {
-            let slot = ctx.next_slot;
-            ctx.next_slot += 1;
-            slot
-        });
+        let function_name_slot = ctx.locals.slot_or_next(&f.name, &mut ctx.next_slot);
         ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
             value: HirConst::Function(self_function_index),
             span,
@@ -2713,11 +2693,7 @@ fn compile_function(
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
-        let _ = ctx.locals.entry(hoisted_var_name).or_insert_with(|| {
-            let slot = ctx.next_slot;
-            ctx.next_slot += 1;
-            slot
-        });
+        ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
@@ -2909,11 +2885,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                 }
             }
             for name in lexical_names {
-                let _ = ctx.locals.entry(name).or_insert_with(|| {
-                    let slot = ctx.next_slot;
-                    ctx.next_slot += 1;
-                    slot
-                });
+                ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
             }
 
             for statement in &b.body {
@@ -2941,14 +2913,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                     };
 
                     block_func_index.insert(nested_function.name.clone(), function_index);
-                    let _ = ctx
-                        .locals
-                        .entry(nested_function.name.clone())
-                        .or_insert_with(|| {
-                            let slot = ctx.next_slot;
-                            ctx.next_slot += 1;
-                            slot
-                        });
+                    ctx.locals.slot_or_next(&nested_function.name, &mut ctx.next_slot);
                     preallocated_block_functions.push((
                         nested_function,
                         function_index,
@@ -3494,11 +3459,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             // Stack: [..., ctor_fn]
 
             // Store locally for use within this scope.
-            let slot = *ctx.locals.entry(c.name.clone()).or_insert_with(|| {
-                let s = ctx.next_slot;
-                ctx.next_slot += 1;
-                s
-            });
+            let slot = ctx.locals.slot_or_next(&c.name, &mut ctx.next_slot);
             op(ctx, HirOp::Dup { span: c.span });
             op(
                 ctx,
@@ -5070,11 +5031,7 @@ fn compile_function_expr_to_hir(
     let mut hoisted_var_names = Vec::new();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
     for hoisted_var_name in hoisted_var_names {
-        let _ = ctx.locals.entry(hoisted_var_name).or_insert_with(|| {
-            let slot = ctx.next_slot;
-            ctx.next_slot += 1;
-            slot
-        });
+        ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
