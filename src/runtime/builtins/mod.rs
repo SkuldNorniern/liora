@@ -2664,66 +2664,101 @@ pub fn name(id: u16) -> &'static str {
 }
 
 pub fn length(id: u16) -> i32 {
-    get(id)
-        .map(|b| match (b.category, b.name) {
-            ("String", "anchor")
-            | ("String", "fontcolor")
-            | ("String", "fontsize")
-            | ("String", "link")
-            | ("String", "match")
-            | ("String", "matchAll")
-            | ("String", "search") => 1,
-            ("String", "replace") | ("String", "replaceAll") => 2,
-            ("String", "substr") | ("String", "substring") => 2,
-            ("Date", "setYear")
-            | ("Date", "setTime")
-            | ("Date", "setMilliseconds")
-            | ("Date", "setUTCMilliseconds")
-            | ("Date", "setDate")
-            | ("Date", "setUTCDate")
-            | ("Date", "parse")
-            | ("Date", "toJSON") => 1,
-            ("Date", "setSeconds") | ("Date", "setUTCSeconds") | ("Date", "setMonth") | ("Date", "setUTCMonth") => 2,
-            ("Date", "setMinutes") | ("Date", "setUTCMinutes") | ("Date", "setFullYear") | ("Date", "setUTCFullYear") => 3,
-            ("Date", "setHours") | ("Date", "setUTCHours") => 4,
-            ("Date", "UTC") => 7,
-            ("Array", "includes") | ("Array", "indexOf") | ("Array", "lastIndexOf") => 1,
-            ("RegExp", "compile") => 2,
-            ("Reflect", "get") | ("Reflect", "has") | ("Reflect", "deleteProperty") => 2,
-            ("Reflect", "set") | ("Reflect", "apply") | ("Reflect", "defineProperty") => 3,
-            ("Reflect", "construct") => 2,
-            ("Global", "escape") | ("Global", "unescape") => 1,
-            ("Global", "BigInt") | ("Global", "SharedArrayBuffer") => 1,
-            ("Iterator", "from") => 1,
-            ("Object", "groupBy") | ("Map", "groupBy") => 2,
-            ("Iterator", "map")
-            | ("Iterator", "filter")
-            | ("Iterator", "take")
-            | ("Iterator", "drop")
-            | ("Iterator", "flatMap")
-            | ("Iterator", "reduce")
-            | ("Iterator", "forEach")
-            | ("Iterator", "some")
-            | ("Iterator", "every")
-            | ("Iterator", "find") => 1,
-            ("Reflect", "setPrototypeOf") => 2,
-            ("Set", "union")
-            | ("Set", "intersection")
-            | ("Set", "difference")
-            | ("Set", "symmetricDifference")
-            | ("Set", "isSubsetOf")
-            | ("Set", "isSupersetOf")
-            | ("Set", "isDisjointFrom") => 1,
-            ("Iterator", "prototypeToStringTagSet") => 1,
-            ("Error", "ReferenceError")
-            | ("Error", "TypeError")
-            | ("Error", "RangeError")
-            | ("Error", "SyntaxError")
-            | ("Error", "URIError")
-            | ("Error", "EvalError") => 1,
-            _ => 0,
-        })
-        .unwrap_or(0)
+    let Some(b) = get(id) else { return 0 };
+    // Arity of each standard builtin (the function's "length"); internal helpers keep 0 or 1.
+    match (b.category, b.name) {
+        ("Array", "splice" | "slice") => 2,
+        ("Array", "copyWithin" | "toSpliced" | "with") => 2,
+        ("Array", "pop" | "shift" | "reverse" | "toString" | "toLocaleString" | "values" | "keys" | "entries"
+            | "flat" | "toReversed" | "of") => 0,
+        ("Array", _) => 1,
+        ("Math", "random") => 0,
+        ("Math", "min" | "max" | "hypot" | "pow" | "atan2" | "imul") => 2,
+        ("Math", _) => 1,
+        ("Json", "parse") => 2,
+        ("Json", "stringify") => 3,
+        ("Arguments", _) => 0,
+        ("Object", "create" | "setPrototypeOf" | "assign" | "hasOwn" | "is" | "getOwnPropertyDescriptor"
+            | "defineProperties" | "groupBy") => 2,
+        ("Object", "defineProperty") => 3,
+        ("Object", "toString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
+        ("Object", _) => 1,
+        ("Number", "toLocaleString") => 0,
+        ("Number", _) => 1,
+        ("String", "split" | "replace" | "replaceAll" | "slice" | "substring" | "substr") => 2,
+        ("String", "trim" | "trimStart" | "trimEnd" | "toLowerCase" | "toUpperCase" | "big" | "blink" | "bold"
+            | "fixed" | "italics" | "small" | "strike" | "sub" | "sup" | "normalize" | "isWellFormed"
+            | "toWellFormed" | "valueOf" | "toString" | "symbol_iterator") => 0,
+        ("String", _) => 1,
+        ("Error", "toString") => 0,
+        ("Error", _) => 1,
+        ("RegExp", "compile" | "symbol_replace" | "symbol_split" | "create" | "construct") => 2,
+        ("RegExp", "toString" | "get_global" | "get_ignoreCase" | "get_multiline" | "get_dotAll" | "get_unicode"
+            | "get_unicodeSets" | "get_sticky" | "get_hasIndices" | "get_source" | "get_flags") => 0,
+        ("RegExp", n) if n.starts_with("legacy_get") => 0,
+        ("RegExp", _) => 1,
+        ("Map", "create" | "keys" | "values" | "entries" | "clear" | "get_size") => 0,
+        ("Map", "set" | "groupBy") => 2,
+        ("Map", _) => 1,
+        ("Set", "create" | "keys" | "values" | "entries" | "clear" | "get_size") => 0,
+        ("Set", _) => 1,
+        ("WeakMap" | "WeakSet", "create") => 0,
+        ("WeakMap", "set") => 2,
+        ("Proxy", "create" | "revocable") => 2,
+        ("Proxy", "revoke") => 0,
+        ("Proxy", _) => 1,
+        ("WeakRef", "deref") => 0,
+        ("FinalizationRegistry", "register") => 2,
+        ("Date", "create" | "UTC") => 7,
+        ("Date", "now" | "toString" | "toISOString" | "toUTCString" | "toGMTString" | "toDateString"
+            | "toTimeString" | "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString" | "getTime"
+            | "valueOf" | "getYear") => 0,
+        ("Date", "setSeconds" | "setUTCSeconds" | "setMonth" | "setUTCMonth") => 2,
+        ("Date", "setMinutes" | "setUTCMinutes" | "setFullYear" | "setUTCFullYear") => 3,
+        ("Date", "setHours" | "setUTCHours") => 4,
+        ("Date", n) if n.starts_with("get") => 0,
+        ("Date", _) => 1,
+        ("Symbol", "create") => 0,
+        ("Symbol", "toString" | "valueOf") => 0,
+        ("Symbol", _) => 1,
+        ("$262", "evalScript" | "detachArrayBuffer") => 1,
+        ("$262", _) => 0,
+        ("Global", "parseInt") => 2,
+        ("Global", "SuppressedError") => 3,
+        ("Global", "DisposableStack") => 0,
+        ("Global", _) => 1,
+        ("BigInt", "asIntN" | "asUintN") => 2,
+        ("BigInt", _) => 0,
+        ("Iterator", "toArray" | "constructor" | "prototypeIterator" | "prototypeDispose"
+            | "prototypeToStringTagGet") => 0,
+        ("Iterator", _) => 1,
+        ("Reflect", "set" | "apply" | "defineProperty") => 3,
+        ("Reflect", "get" | "construct" | "getOwnPropertyDescriptor" | "has" | "deleteProperty"
+            | "setPrototypeOf") => 2,
+        ("Reflect", "ownKeys") => 1,
+        ("Reflect", _) => 0,
+        ("Function", "apply") => 2,
+        ("Function", "toString") => 0,
+        ("Function", _) => 1,
+        ("Generator", _) => 1,
+        ("Promise", "then") => 2,
+        ("Promise", "withResolvers") => 0,
+        ("Promise", _) => 1,
+        ("TypedArray", "Int8Array" | "Uint8Array" | "Uint8ClampedArray" | "Int16Array" | "Uint16Array"
+            | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
+            | "BigUint64Array") => 3,
+        ("TypedArray", "ArrayBuffer" | "DataView" | "ArrayBufferResize" | "set" | "isView") => 1,
+        ("TypedArray", "ArrayBufferSlice" | "subarray" | "slice" | "copyWithin") => 2,
+        ("TypedArray", "toString" | "reverse" | "values" | "keys" | "entries") => 0,
+        ("TypedArray", n) if n.starts_with("setBigInt") || n.starts_with("setInt") || n.starts_with("setUint")
+            || n.starts_with("setFloat") => 2,
+        ("TypedArray", n) if n.starts_with("getBigInt") || n.starts_with("getInt") || n.starts_with("getUint")
+            || n.starts_with("getFloat") => 1,
+        ("TypedArray", _) => 1,
+        ("Host", "timeout") => 2,
+        ("Host", _) => 1,
+        _ => 0,
+    }
 }
 
 pub fn category(id: u16) -> &'static str {
@@ -2784,6 +2819,16 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 mod tests {
     use super::*;
     use crate::runtime::Heap;
+
+    #[test]
+    fn standard_builtin_lengths() {
+        let len = |category: &str, name: &str| length(resolve(category, name).unwrap());
+        assert_eq!(len("Array", "from"), 1);
+        assert_eq!(len("Math", "max"), 2);
+        assert_eq!(len("Object", "defineProperty"), 3);
+        assert_eq!(len("Date", "setHours"), 4);
+        assert_eq!(len("Reflect", "apply"), 3);
+    }
 
     #[test]
     fn builtin_ids_cover_the_entire_registry_without_wrapping() {
