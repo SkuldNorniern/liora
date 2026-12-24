@@ -190,7 +190,7 @@ mod system {
 
     fn named(name: &str) -> Option<DynamicZone> {
         thread_local! {
-            static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<DynamicZone>>> = Default::default();
+            static KNOWN: std::cell::RefCell<crate::fast_hash::HashMap<String, Option<DynamicZone>>> = Default::default();
         }
         if let Some(found) = KNOWN.with(|known| known.borrow().get(name).copied()) {
             return found;

@@ -3,7 +3,7 @@
 //! functions and the counters go to stderr. Off unless the variable is set.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 use std::time::Instant;
 
 /// Property read paths counted by [`bump`].
@@ -32,7 +32,7 @@ const SAMPLE_EVERY: u64 = 4096;
 
 thread_local! {
     static COUNTS: [Cell<u64>; 7] = const { [const { Cell::new(0) }; 7] };
-    static SAMPLES: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    static SAMPLES: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::default());
     static TICKS: Cell<u64> = const { Cell::new(0) };
     static LAST_DUMP: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -104,7 +104,7 @@ pub fn dump() {
 }
 
 thread_local! {
-    static BUILTIN_TIME: RefCell<HashMap<String, (u64, u128)>> = RefCell::new(HashMap::new());
+    static BUILTIN_TIME: RefCell<HashMap<String, (u64, u128)>> = RefCell::new(HashMap::default());
 }
 
 /// Adds one builtin call of `name` that took `nanos`.
@@ -130,7 +130,7 @@ pub fn top_builtins(count: usize) -> Vec<(String, u64, f64)> {
 
 thread_local! {
     static CURRENT_CHUNK: Cell<usize> = const { Cell::new(0) };
-    static CHUNK_NAMES: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
+    static CHUNK_NAMES: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::default());
 }
 
 /// Notes the function now running, so builtin time can name its caller.

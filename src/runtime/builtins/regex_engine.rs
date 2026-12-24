@@ -10,7 +10,7 @@
 
 use super::regex_unicode::{self, Property};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 use std::rc::Rc;
 
 /// Backtracking steps one match attempt may take before giving up.
@@ -1116,7 +1116,7 @@ impl Regex {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<(String, String), Rc<Regex>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<(String, String), Rc<Regex>>> = RefCell::new(HashMap::default());
 }
 
 /// The compiled form of `pattern` with `flags`, shared between uses.

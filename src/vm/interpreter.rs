@@ -6,7 +6,8 @@ use crate::runtime::DynamicCapture;
 use crate::runtime::builtins;
 use crate::runtime::builtins::native_call::{Hint, Link, NativeStep, needs_to_primitive, to_primitive};
 use crate::runtime::{Heap, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
+use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -478,7 +479,7 @@ fn collect_eval_scope_bindings(
     heap: &Heap,
     aliases: &[(String, String)],
 ) -> (Vec<(String, Value)>, HashMap<String, usize>) {
-    let mut bindings_by_name: HashMap<String, (usize, Value)> = HashMap::new();
+    let mut bindings_by_name: HashMap<String, (usize, Value)> = HashMap::default();
     for frame in &state.frames {
         let Ok(active_chunk) =
             resolve_active_chunk(program, state, frame.chunk_index, frame.is_dynamic)
@@ -506,7 +507,7 @@ fn collect_eval_scope_bindings(
     }
     bindings_by_name.retain(|name, _| !name.contains('@'));
     let mut bindings = Vec::with_capacity(bindings_by_name.len());
-    let mut writeback_targets = HashMap::with_capacity(bindings_by_name.len());
+    let mut writeback_targets = HashMap::with_capacity_and_hasher(bindings_by_name.len(), Default::default());
     for (name, (slot, value)) in bindings_by_name {
         writeback_targets.insert(name.clone(), slot);
         bindings.push((name, value));
@@ -1116,8 +1117,8 @@ fn run_entry(
             enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none() && heap.interrupt.is_none(),
         ),
         next_frame_id: 1,
-        discard_returns: HashSet::new(),
-        native_chains: HashMap::new(),
+        discard_returns: HashSet::default(),
+        native_chains: HashMap::default(),
         call_threw: false,
         pending_new_target: None,
         define_next: false,

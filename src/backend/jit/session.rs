@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 
 use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::Value;
@@ -44,8 +44,8 @@ impl JitSession {
         Self {
             cache: Vec::new(),
             compilation_attempt_count: 0,
-            eval_result_cache: RefCell::new(HashMap::new()),
-            eval_stack_cache: HashMap::new(),
+            eval_result_cache: RefCell::new(HashMap::default()),
+            eval_stack_cache: HashMap::default(),
         }
     }
 

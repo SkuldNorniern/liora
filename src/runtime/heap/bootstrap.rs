@@ -1422,10 +1422,10 @@ impl Heap {
 
     pub(super) fn classify_builtins(&mut self) {
         self.hide_builtin_methods();
-        use std::collections::HashSet;
+        use crate::fast_hash::HashSet;
         let global = self.global_object_id;
-        let mut namespaces: HashSet<usize> = HashSet::new();
-        let mut statics: HashSet<u16> = HashSet::new();
+        let mut namespaces: HashSet<usize> = HashSet::default();
+        let mut statics: HashSet<u16> = HashSet::default();
         if let Some(object) = self.objects.get(global) {
             for value in object.props.values() {
                 match value {
@@ -1452,7 +1452,7 @@ impl Heap {
                 }
             }
         }
-        let mut methods: HashSet<u16> = HashSet::new();
+        let mut methods: HashSet<u16> = HashSet::default();
         for (id, object) in self.objects.iter().enumerate() {
             if id == global || namespaces.contains(&id) {
                 continue;
@@ -1517,7 +1517,7 @@ impl Heap {
             self.static_builtins[usize::from(b("Promise", name))] = true;
         }
         let global = self.global_object_id;
-        let mut method_builtins = HashSet::new();
+        let mut method_builtins = HashSet::default();
         for (id, object) in self.objects.iter().enumerate() {
             if id == global || namespaces.contains(&id) {
                 continue;

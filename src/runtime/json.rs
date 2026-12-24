@@ -1,6 +1,6 @@
 use crate::runtime::JsStr;
 use super::{Heap, Value};
-use std::collections::HashSet;
+use crate::fast_hash::HashSet;
 
 #[derive(Debug)]
 pub struct JsonParseError {
@@ -471,7 +471,7 @@ fn json_stringify_impl(
 }
 
 pub fn json_stringify(v: &Value, heap: &Heap) -> Result<Option<String>, JsonStringifyError> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     json_stringify_impl(v, heap, &mut seen)
 }
 

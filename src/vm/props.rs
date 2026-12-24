@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn short_names_get_their_own_cache_slots() {
-        let slots: std::collections::HashSet<usize> =
+        let slots: crate::fast_hash::HashSet<usize> =
             (b'a'..=b'z').map(|c| super::slot_index(7, false, crate::runtime::heap::prop_key_hash(&char::from(c).to_string()))).collect();
         assert!(slots.len() >= 24, "{} slots for 26 names", slots.len());
     }

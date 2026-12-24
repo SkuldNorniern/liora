@@ -8,7 +8,7 @@
 
 use super::Heap;
 use crate::runtime::Value;
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 
 /// A value as a collection key: equal exactly when SameValueZero says so.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

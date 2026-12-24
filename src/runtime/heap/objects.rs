@@ -58,7 +58,7 @@ impl Heap {
 
     /// Whether an object on the prototype chain from `first` up to, not
     /// including, `last` has an entry in `table` that `holds` accepts.
-    fn has_own_before<T>(&self, table: &std::collections::HashMap<usize, T>, first: usize, last: usize, holds: impl Fn(&T) -> bool) -> bool {
+    fn has_own_before<T>(&self, table: &crate::fast_hash::HashMap<usize, T>, first: usize, last: usize, holds: impl Fn(&T) -> bool) -> bool {
         let mut current = Some(first);
         while let Some(id) = current.filter(|id| *id != last) {
             if table.get(&id).is_some_and(&holds) {
@@ -286,7 +286,7 @@ impl Heap {
             return keys;
         }
         // Membership through a set: a linear `contains` per accessor made this quadratic.
-        let mut present: std::collections::HashSet<String> = keys.iter().cloned().collect();
+        let mut present: crate::fast_hash::HashSet<String> = keys.iter().cloned().collect();
         if let Some(host) = host {
             for key in host.keys() {
                 if present.insert(key.clone()) {

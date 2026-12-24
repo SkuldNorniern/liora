@@ -1,5 +1,5 @@
 use super::token_type::TokenType;
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone)]
@@ -12,7 +12,7 @@ struct TrieNode {
 impl TrieNode {
     fn new() -> Self {
         Self {
-            children: HashMap::new(),
+            children: HashMap::default(),
             token_type: None,
             is_keyword: false,
         }

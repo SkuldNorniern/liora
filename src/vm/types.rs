@@ -87,7 +87,7 @@ pub struct Program {
     pub global_funcs: Vec<(String, usize)>,
     /// One shared chunk per function of this program, so closures made from a
     /// function share its code while each evaluation gets its own function value.
-    pub shared_chunks: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<BytecodeChunk>>>>,
+    pub shared_chunks: std::rc::Rc<std::cell::RefCell<crate::fast_hash::HashMap<usize, std::rc::Rc<BytecodeChunk>>>>,
     /// The code of an eval or of a function constructor's body. `chunks` are then those of the
     /// program that called it, so its functions are found while this code runs.
     pub nested: Option<NestedCode>,

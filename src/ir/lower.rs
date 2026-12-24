@@ -2,7 +2,7 @@ use crate::diagnostics::Span;
 use crate::frontend::ast::*;
 use crate::ir::hir::*;
 use crate::runtime::builtins;
-use std::collections::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
 
 fn b(category: &str, name: &str) -> u16 {
@@ -584,7 +584,7 @@ pub fn script_to_hir_with_globals(
 ) -> Result<(Vec<HirFunction>, Vec<(String, usize)>), LowerError> {
     let mut top_level_globals: Vec<(String, usize)> = Vec::new();
     let script_is_strict = block_is_strict_body(&script.body);
-    let mut func_index: HashMap<String, u32> = HashMap::new();
+    let mut func_index: HashMap<String, u32> = HashMap::default();
     let mut func_decls: Vec<&FunctionDeclStmt> = Vec::new();
     let mut top_level_init_stmts: Vec<&Statement> = Vec::new();
     for stmt in &script.body {
@@ -632,7 +632,7 @@ pub fn script_to_hir_with_globals(
     // its outer function (so it captures the outer bindings); only the others
     // get entries of their own.
     let init_func_exprs: Vec<(NodeId, CollectedFn<'_>)> = {
-        let mut nested_ids: HashSet<NodeId> = HashSet::new();
+        let mut nested_ids: HashSet<NodeId> = HashSet::default();
         for (_, collected) in &init_func_exprs {
             let fe = collected.to_fe();
             let mut inner = Vec::new();
@@ -651,7 +651,7 @@ pub fn script_to_hir_with_globals(
     // func_index_init maps decl names to their eventual indices (after __init__ + init FEs).
     let has_init = !top_level_init_stmts.is_empty();
     let decl_offset = if has_init { 1 + n_init_fes } else { 0 };
-    let mut func_expr_map: HashMap<NodeId, u32> = HashMap::new();
+    let mut func_expr_map: HashMap<NodeId, u32> = HashMap::default();
     if has_init {
         for (i, (nid, _)) in init_func_exprs.iter().enumerate() {
             func_expr_map.insert(*nid, 1 + i as u32);
@@ -694,7 +694,7 @@ pub fn script_to_hir_with_globals(
         .map(|(k, v)| (k.clone(), v + decl_offset))
         .collect();
     // Empty map suffices for func_expr_map_comp since FEs in func decls compile inline.
-    let func_expr_map_comp: HashMap<NodeId, u32> = HashMap::new();
+    let func_expr_map_comp: HashMap<NodeId, u32> = HashMap::default();
     for f in func_decls {
         // Pre-allocate a slot for `f` so it gets a stable index that inner FEs can
         // reference (inner FEs are pushed at `base + 1`, `base + 2`, etc.).
@@ -795,7 +795,7 @@ fn compile_init_block(
         return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
-        label_map: HashMap::new(),
+        label_map: HashMap::default(),
         allow_function_captures: false,
         captured_names: Vec::new(),
         outer_binding_names: OuterNames::default(),
@@ -982,7 +982,7 @@ impl Locals {
 
     fn push_scope(&mut self) {
         // An empty scope changes no name's meaning.
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
     }
 
     fn pop_scope(&mut self) {
@@ -2849,7 +2849,7 @@ fn compile_function(
         return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
-        label_map: HashMap::new(),
+        label_map: HashMap::default(),
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),
@@ -3063,7 +3063,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             // Only a block that declares functions needs its own name map; others use the enclosing one.
             let has_fn_decls = b.body.iter().any(|s| matches!(s, Statement::FunctionDecl(_)));
             let mut block_func_index: HashMap<String, u32> =
-                if has_fn_decls { get_func_index(ctx).clone() } else { HashMap::new() };
+                if has_fn_decls { get_func_index(ctx).clone() } else { HashMap::default() };
             let mut hit_return = false;
             let mut taken_functions = ctx.functions.take();
             let mut preallocated_block_functions: Vec<(&FunctionDeclStmt, u32, Option<usize>)> =
@@ -5317,7 +5317,7 @@ fn compile_function_expr_to_hir(
         return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
-        label_map: HashMap::new(),
+        label_map: HashMap::default(),
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),

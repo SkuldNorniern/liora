@@ -1,6 +1,7 @@
 use super::{Heap, MAX_ARRAY_LENGTH};
 use crate::runtime::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use crate::fast_hash::HashMap;
 
 /// What an array has beyond ordinary arrays: element attributes other than
 /// the default, a read-only `length`, and a closed (non-extensible) array.

@@ -31,7 +31,7 @@ pub struct Realm {
     /// Every script's functions; indices stay valid for the realm's life.
     program: Program,
     /// URLs of the modules already linked in this realm.
-    modules: std::collections::HashSet<String>,
+    modules: crate::fast_hash::HashSet<String>,
     /// Whether the module helpers (`import()`, `import.meta` support) are installed.
     helpers_installed: bool,
     /// `Intl` is installed before the realm's first script.
@@ -40,7 +40,7 @@ pub struct Realm {
     native: bool,
     /// Where the code of short scripts is, by name and text: a host runs the same
     /// few lines at every turn.
-    compiled: std::collections::HashMap<(Option<String>, String), CompiledScript>,
+    compiled: crate::fast_hash::HashMap<(Option<String>, String), CompiledScript>,
 }
 
 /// The functions of a script that already ran.
@@ -103,11 +103,11 @@ impl Realm {
                 shared_chunks: Default::default(),
             nested: None,
         },
-            modules: std::collections::HashSet::new(),
+            modules: crate::fast_hash::HashSet::default(),
             helpers_installed: false,
             intl_installed: false,
             native: false,
-            compiled: std::collections::HashMap::new(),
+            compiled: crate::fast_hash::HashMap::default(),
         }
     }
 
@@ -360,7 +360,7 @@ impl Realm {
     }
 
     /// The URLs of the modules linked in this realm.
-    pub fn linked_modules(&self) -> &std::collections::HashSet<String> {
+    pub fn linked_modules(&self) -> &crate::fast_hash::HashSet<String> {
         &self.modules
     }
 
@@ -380,7 +380,7 @@ impl Realm {
     ) -> Result<(), DriverError> {
         self.ensure_helpers(host)?;
         self.install_intl(host)?;
-        let by_url: std::collections::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
+        let by_url: crate::fast_hash::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
         // Post-order over modules this realm has not linked yet. Each is parsed once.
         struct Parsed<'a> {
             module: &'a ModuleSource,
@@ -389,12 +389,12 @@ impl Realm {
             requests: Vec<String>,
         }
         let mut order: Vec<Parsed> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::fast_hash::HashSet::default();
         fn visit<'a>(
             url: &str,
-            by_url: &std::collections::HashMap<&str, &'a ModuleSource>,
-            linked: &std::collections::HashSet<String>,
-            seen: &mut std::collections::HashSet<String>,
+            by_url: &crate::fast_hash::HashMap<&str, &'a ModuleSource>,
+            linked: &crate::fast_hash::HashSet<String>,
+            seen: &mut crate::fast_hash::HashSet<String>,
             order: &mut Vec<Parsed<'a>>,
         ) -> Result<(), DriverError> {
             if linked.contains(url) || !seen.insert(url.to_string()) {

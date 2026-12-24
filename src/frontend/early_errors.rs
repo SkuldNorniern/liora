@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet};
 
 use crate::diagnostics::{Diagnostic, ErrorCode, Span};
 use crate::frontend::ast::*;
@@ -293,7 +293,7 @@ fn check_class(
         check_expression(superclass, scope, &class_ctx, errors);
     }
 
-    let mut declared: HashMap<&str, (PrivateKind, bool)> = HashMap::new();
+    let mut declared: HashMap<&str, (PrivateKind, bool)> = HashMap::default();
     let mut constructors = 0;
     for member in &body.members {
         match &member.key {
@@ -447,7 +447,7 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         FunctionBody::Block(block) => top_level_lexical_names(block),
         FunctionBody::Expression(_) => Vec::new(),
     };
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for param in info.params {
         for name in param_binding_names(param) {
             check_binding_name(&name, strict, info.span, errors);
@@ -788,7 +788,7 @@ fn check_for_in_of_left(left: &ForInOfLeft, span: Span, scope: &mut Scope, ctx: 
             declare_lexical(n, span, scope, errors);
         }
         ForInOfLeft::LetBinding(binding) | ForInOfLeft::ConstBinding(binding) => {
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             for name in binding.names() {
                 check_lexical_name(name, ctx.strict, span, errors);
                 if !seen.insert(name) {
@@ -1079,11 +1079,11 @@ struct Scope {
 
 impl Scope {
     fn new() -> Self {
-        Self { levels: vec![Level { lexical: HashMap::new(), vars: HashSet::new(), is_function: true }] }
+        Self { levels: vec![Level { lexical: HashMap::default(), vars: HashSet::default(), is_function: true }] }
     }
 
     fn push(&mut self, is_function: bool) {
-        self.levels.push(Level { lexical: HashMap::new(), vars: HashSet::new(), is_function });
+        self.levels.push(Level { lexical: HashMap::default(), vars: HashSet::default(), is_function });
     }
 
     fn enter_block(&mut self) {

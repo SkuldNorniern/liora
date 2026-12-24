@@ -1,6 +1,6 @@
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry, ExceptionHandler, Opcode};
 use crate::ir::hir::*;
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 
 #[derive(Debug)]
 pub struct CompiledFunction {

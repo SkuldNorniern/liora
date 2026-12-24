@@ -2,6 +2,7 @@ pub mod backend;
 pub mod cli;
 pub mod diagnostics;
 pub mod driver;
+mod fast_hash;
 pub mod frontend;
 pub mod host;
 pub mod ir;

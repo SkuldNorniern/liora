@@ -15,7 +15,7 @@
 //! - The second `next()` evaluates the body. Modules with top-level
 //!   `await` are async generators, and the graph awaits them in order.
 
-use std::collections::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet};
 
 use crate::diagnostics::Span;
 use crate::frontend::ast::*;
@@ -64,7 +64,7 @@ pub const META_PARAMETER: &str = "__liora_meta";
 pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     let specifiers = requests(&module);
     let dependency = |specifier: &str| dependency_parameter(specifiers.iter().position(|s| s == specifier).unwrap_or(0));
-    let mut imports: HashMap<String, ImportTarget> = HashMap::new();
+    let mut imports: HashMap<String, ImportTarget> = HashMap::default();
     // (exported name, getter expression) and `export *` sources.
     let mut exports: Vec<(String, String)> = Vec::new();
     let mut stars: Vec<String> = Vec::new();
@@ -286,7 +286,7 @@ fn for_left_var_names(left: &ForInOfLeft, out: &mut HashSet<String>) {
 /// `let`, `const`, `class` and (block-level) function names declared
 /// directly in a statement list.
 fn lexical_names(statements: &[Statement]) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for statement in statements {
         match statement {
             Statement::LetDecl(_) | Statement::ConstDecl(_) | Statement::ClassDecl(_) | Statement::FunctionDecl(_) => {
@@ -379,7 +379,7 @@ impl Rewriter {
     }
 
     fn function(&mut self, f: &mut FunctionExprData) {
-        let mut own = HashSet::new();
+        let mut own = HashSet::default();
         if let (Some(name), false) = (&f.name, f.inferred_name) {
             own.insert(name.clone());
         }
@@ -483,7 +483,7 @@ impl Rewriter {
                 self.expression(&mut d.condition);
             }
             Statement::For(f) => {
-                let mut names = HashSet::new();
+                let mut names = HashSet::default();
                 if let Some(init) = &f.init
                     && matches!(**init, Statement::LetDecl(_) | Statement::ConstDecl(_))
                 {
@@ -540,7 +540,7 @@ impl Rewriter {
                 if let Some(s) = &mut c.superclass {
                     self.expression(s);
                 }
-                let names = HashSet::from([c.name.clone()]);
+                let names = HashSet::from_iter([c.name.clone()]);
                 self.with_scope(names, |r| r.class_body(&mut c.body));
             }
             Statement::Throw(t) => self.expression(&mut t.argument),
@@ -572,18 +572,18 @@ impl Rewriter {
 
     fn for_left(&mut self, left: &mut ForInOfLeft) -> HashSet<String> {
         match left {
-            ForInOfLeft::LetDecl(n) | ForInOfLeft::ConstDecl(n) => HashSet::from([n.clone()]),
+            ForInOfLeft::LetDecl(n) | ForInOfLeft::ConstDecl(n) => HashSet::from_iter([n.clone()]),
             ForInOfLeft::LetBinding(b) | ForInOfLeft::ConstBinding(b) => {
                 self.binding(b);
                 b.names().into_iter().map(str::to_string).collect()
             }
             ForInOfLeft::VarBinding(b) | ForInOfLeft::Pattern(b) => {
                 self.binding(b);
-                HashSet::new()
+                HashSet::default()
             }
             // An assignment target that is an import stays as written: it
             // writes the binding, which is read-only.
-            ForInOfLeft::VarDecl(_) | ForInOfLeft::Identifier(_) => HashSet::new(),
+            ForInOfLeft::VarDecl(_) | ForInOfLeft::Identifier(_) => HashSet::default(),
         }
     }
 
@@ -684,7 +684,7 @@ impl Rewriter {
                     match &mut a.body {
                         ArrowBody::Expression(e) => r.expression(e),
                         ArrowBody::Block(b) => {
-                            let mut hoisted = HashSet::new();
+                            let mut hoisted = HashSet::default();
                             hoisted_names(b, &mut hoisted);
                             r.with_scope(hoisted, |r| r.statement(std::rc::Rc::make_mut(b)));
                         }

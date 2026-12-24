@@ -10,7 +10,7 @@ use super::property_map::PropertyMap;
 use super::subclass::ExoticKey;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::{GeneratorState, Job, PromiseState, Reaction, RejectionEvent, Value};
-use std::collections::HashSet;
+use crate::fast_hash::HashSet;
 
 /// A value the embedder keeps alive across script runs (`Realm::root`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

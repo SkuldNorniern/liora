@@ -9,7 +9,7 @@ use crate::frontend::{Parser, check_early_errors};
 use crate::ir::{hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
-use std::collections::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet};
 
 fn syntax_error(reason: impl std::fmt::Display, heap: &mut crate::runtime::Heap) -> BuiltinError {
     let reason = reason.to_string();
@@ -30,7 +30,7 @@ fn body_has_use_strict_directive(function_body: &str) -> bool {
 }
 
 fn has_duplicate_parameters(parameter_list: &str) -> bool {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for parameter_name in parameter_list.split(',').map(|p| p.trim()) {
         if parameter_name.is_empty() {
             continue;
@@ -43,7 +43,7 @@ fn has_duplicate_parameters(parameter_list: &str) -> bool {
 }
 
 fn sanitize_duplicate_parameters(parameter_list: &str) -> String {
-    let mut seen_counts: HashMap<String, usize> = HashMap::new();
+    let mut seen_counts: HashMap<String, usize> = HashMap::default();
     let mut sanitized = Vec::new();
 
     for parameter_name in parameter_list.split(',').map(|p| p.trim()) {
@@ -82,7 +82,7 @@ fn init_dynamic_function_metadata(
 /// chunks go on the heap and every reference names those copies.
 fn keep_functions(funcs: &[crate::ir::HirFunction], chunks: &mut [crate::ir::BytecodeChunk], entry: usize, heap: &mut crate::runtime::Heap) {
     let start = heap.dynamic_chunks.len();
-    let mut kept = HashMap::new();
+    let mut kept = HashMap::default();
     for (index, function) in funcs.iter().enumerate() {
         if index == entry || function.name.as_deref() == Some("__init__") {
             continue;

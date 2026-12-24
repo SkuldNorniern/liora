@@ -7,7 +7,7 @@ use crate::frontend::ast::{Statement, ReturnStmt};
 use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
-use std::collections::HashMap;
+use crate::fast_hash::HashMap;
 
 pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let code = match args.first() {
@@ -86,7 +86,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         ctx.heap.set_prop(global_object_id, name, value.clone());
     }
 
-    let mut eval_function_map: HashMap<usize, usize> = HashMap::new();
+    let mut eval_function_map: HashMap<usize, usize> = HashMap::default();
     let dynamic_start = ctx.heap.dynamic_chunks.len();
 
     let run_result = (|| {
