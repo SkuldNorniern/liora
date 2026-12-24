@@ -55,3 +55,9 @@ t('constructors', () => {
   return [() => 1, { m() {} }.m, [].map, Math.cos, async function () {}, X, Proxy, function () {}, Map].map(news).join('') === '000001111'
     && typeof Proxy === 'function' && (() => 1).prototype === undefined;
 });
+t('nothing enumerable on constructors', () => {
+  const found = [];
+  for (const f of [TypeError, Promise, Map, Set, Array, Object, Symbol, RegExp, Function, Date, String, Number, Uint8Array, Proxy])
+    for (const key in f) found.push(f.name + '.' + key);
+  return found.join() || true;
+});

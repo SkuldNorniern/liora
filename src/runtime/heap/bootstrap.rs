@@ -1015,6 +1015,11 @@ impl Heap {
             let symbol = self.alloc_symbol(Some(format!("Symbol.{name}")));
             self.set_prop(symbol_id, name, Value::Symbol(symbol));
         }
+        // The well-known symbols never change.
+        for name in ["match", "replace", "search", "split", "iterator", "species", "toStringTag", "unscopables", "dispose", "hasInstance",
+            "asyncIterator", "toPrimitive", "isConcatSpreadable", "matchAll", "asyncDispose"] {
+            self.set_own_property_attrs(symbol_id, name, 0);
+        }
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
 
         let console_id = self.alloc_object();
@@ -1628,10 +1633,14 @@ impl Heap {
             None => Vec::new(),
         };
         for (name, id) in names {
-            if !self.object_has_own_property(id, "__call__") || self.object_has_own_property(id, "name") {
+            if self.object_has_own_property(id, "name") {
+                self.set_own_property_attrs(id, "name", super::property_map::attr::CONFIGURABLE);
                 continue;
             }
-            self.set_prop(id, "name", Value::String(JsStr::from(name)));
+            if !self.object_has_own_property(id, "__call__") {
+                continue;
+            }
+            self.define_own_data(id, "name", Value::String(JsStr::from(name)), super::property_map::attr::CONFIGURABLE);
         }
     }
 }
