@@ -65,6 +65,16 @@ fn legacy_regexp_setter_id(key: &str) -> Option<u16> {
         _ => None,
     }
 }
+
+/// A property key as a trap gets it: a string or a symbol.
+fn key_argument(key: Value, heap: &mut Heap) -> Value {
+    if matches!(key, Value::String(_)) {
+        return key;
+    }
+    let key = to_prop_key_with_heap(&key, heap);
+    heap.property_key_value(&key)
+}
+
 /// Throws unless `target` is an object, as every `Reflect` function does.
 fn require_object(target: &Value, function: &str, heap: &mut Heap) -> Result<(), BuiltinError> {
     match target {
@@ -84,6 +94,10 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     require_object(&target, "get", ctx.heap)?;
     let key = args.get(1).cloned().unwrap_or(Value::Undefined);
     let receiver = args.get(2).cloned().unwrap_or_else(|| target.clone());
+    if super::generic::is_proxy(&target, ctx.heap) {
+        let key = key_argument(key, ctx.heap);
+        return super::proxy::trapped_call(&[target, key, receiver], ctx, "get", &reflect_get);
+    }
     let step = native_call::to_property_key(
         key,
         ctx.heap,
@@ -363,6 +377,10 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
     let key = args.get(1).cloned().unwrap_or(Value::Undefined);
     let value = args.get(2).cloned().unwrap_or(Value::Undefined);
     let receiver = args.get(3).cloned().unwrap_or_else(|| target.clone());
+    if super::generic::is_proxy(&target, ctx.heap) {
+        let key = key_argument(key, ctx.heap);
+        return super::proxy::trapped_call(&[target, key, value, receiver], ctx, "set", &reflect_set);
+    }
     let step = native_call::to_property_key(
         key,
         ctx.heap,
@@ -384,6 +402,32 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                         };
                     }
                 }
+            }
+            // A proxy as the receiver has the property defined on it, or on what it stands for.
+            let mut receiver = receiver;
+            while let Value::Object(id) = receiver
+                && let Some(behind) = heap.proxy_target_value(id)
+            {
+                if let Some(handler @ Value::Object(handler_id)) = heap.proxy_handler_value(id) {
+                    let trap = heap.get_prop(handler_id, "defineProperty");
+                    if is_callable_value(&trap, heap) {
+                        let descriptor = heap.alloc_object();
+                        heap.set_prop(descriptor, "value", value);
+                        if !super::proxy::ordinary_has(&behind, &key, heap) {
+                            for name in ["writable", "enumerable", "configurable"] {
+                                heap.set_prop(descriptor, name, Value::Bool(true));
+                            }
+                        }
+                        let key = heap.property_key_value(&key);
+                        return NativeStep::Call {
+                            callee: trap,
+                            this_arg: handler,
+                            args: vec![behind, key, Value::Object(descriptor)],
+                            then: Box::new(|defined, _| NativeStep::Done(Value::Bool(super::is_truthy(&defined)))),
+                        };
+                    }
+                }
+                receiver = behind;
             }
             let stored = match &receiver {
                 Value::Object(id) => {
@@ -469,6 +513,10 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         )));
     }
     let target = a[0].clone();
+    if super::generic::is_proxy(&target, ctx.heap) {
+        let key = key_argument(a[1].clone(), ctx.heap);
+        return super::proxy::trapped_call(&[target, key], ctx, "has", &reflect_has);
+    }
     let key = to_prop_key_with_heap(&a[1], ctx.heap);
     match &target {
         Value::Object(id) => Ok(Value::Bool(ctx.heap.object_has_property(*id, &key))),
@@ -563,6 +611,10 @@ pub fn reflect_delete_property(
             ctx.heap,
         ))
     })?;
+    if super::generic::is_proxy(target, ctx.heap) {
+        let key = key_argument(a[1].clone(), ctx.heap);
+        return super::proxy::trapped_call(&[target.clone(), key], ctx, "deleteProperty", &reflect_delete_property);
+    }
     let key = to_prop_key_with_heap(a.get(1).unwrap_or(&Value::Undefined), ctx.heap);
     let heap = &mut ctx.heap;
     let deleted = match target {

@@ -5855,6 +5855,10 @@ fn proxy_has(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
+    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+        return Ok(ProxyOutcome::NotProxy);
+    }
+    let (proxy, _) = forwarded_proxy(heap, object, "has");
     let key_value = heap.property_key_value(key);
     proxy_operation(
         program,
@@ -5862,7 +5866,7 @@ fn proxy_has(
         state,
         chunk,
         trace_pc,
-        object,
+        &proxy,
         "has",
         vec![key_value],
         false,
@@ -5882,6 +5886,10 @@ fn proxy_delete(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
+    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+        return Ok(ProxyOutcome::NotProxy);
+    }
+    let (proxy, _) = forwarded_proxy(heap, object, "deleteProperty");
     let key_value = heap.property_key_value(key);
     proxy_operation(
         program,
@@ -5889,7 +5897,7 @@ fn proxy_delete(
         state,
         chunk,
         trace_pc,
-        object,
+        &proxy,
         "deleteProperty",
         vec![key_value],
         false,

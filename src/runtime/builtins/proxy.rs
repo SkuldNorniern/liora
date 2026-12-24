@@ -109,44 +109,20 @@ pub fn create(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    ensure_live(&target, ctx, "has")?;
-    let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let key = to_prop_key_with_heap(&key_value, ctx.heap);
-    if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
-        && let Value::Object(handler_object_id) = proxy_handler.clone()
-    {
-        let trap = ctx.heap.get_prop(handler_object_id, "has");
-        if is_callable(&trap) {
-            return Err(BuiltinError::Invoke {
-                callee: trap,
-                this_arg: proxy_handler,
-                args: vec![proxy_target, key_value],
-                new_object: None,
-            });
-        }
+    if proxy_parts(&target, ctx.heap).is_some() {
+        return super::reflect::reflect_has(args, ctx);
     }
+    let key = to_prop_key_with_heap(args.get(1).unwrap_or(&Value::Undefined), ctx.heap);
     Ok(Value::Bool(ordinary_has(&target, &key, ctx.heap)))
 }
 
 pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    ensure_live(&target, ctx, "get")?;
-    let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let key = to_prop_key_with_heap(&key_value, ctx.heap);
-    let receiver = args.get(2).cloned().unwrap_or_else(|| target.clone());
-    if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
-        && let Value::Object(handler_object_id) = proxy_handler.clone()
-    {
-        let trap = ctx.heap.get_prop(handler_object_id, "get");
-        if is_callable(&trap) {
-            return Err(BuiltinError::Invoke {
-                callee: trap,
-                this_arg: proxy_handler,
-                args: vec![proxy_target, key_value, receiver],
-                new_object: None,
-            });
-        }
+    if proxy_parts(&target, ctx.heap).is_some() {
+        return super::reflect::reflect_get(args, ctx);
     }
+    let key = to_prop_key_with_heap(args.get(1).unwrap_or(&Value::Undefined), ctx.heap);
+    let receiver = args.get(2).cloned().unwrap_or_else(|| target.clone());
     // An accessor on the object or its prototype chain runs its getter with
     // the receiver as `this`; a plain slot read would miss it.
     if let Value::Object(id) = &target
@@ -164,24 +140,11 @@ pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
 
 pub fn set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    ensure_live(&target, ctx, "set")?;
-    let key_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let key = to_prop_key_with_heap(&key_value, ctx.heap);
-    let value = args.get(2).cloned().unwrap_or(Value::Undefined);
-    let receiver = args.get(3).cloned().unwrap_or_else(|| target.clone());
-    if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
-        && let Value::Object(handler_object_id) = proxy_handler.clone()
-    {
-        let trap = ctx.heap.get_prop(handler_object_id, "set");
-        if is_callable(&trap) {
-            return Err(BuiltinError::Invoke {
-                callee: trap,
-                this_arg: proxy_handler,
-                args: vec![proxy_target, key_value, value, receiver],
-                new_object: None,
-            });
-        }
+    if proxy_parts(&target, ctx.heap).is_some() {
+        return super::reflect::reflect_set(args, ctx);
     }
+    let key = to_prop_key_with_heap(args.get(1).unwrap_or(&Value::Undefined), ctx.heap);
+    let value = args.get(2).cloned().unwrap_or(Value::Undefined);
     Ok(Value::Bool(ordinary_set(&target, &key, value, ctx.heap)))
 }
 

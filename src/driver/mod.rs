@@ -881,6 +881,43 @@ function main() {
     }
 
     #[test]
+    fn proxies_of_proxies_and_reflect_reach_the_traps_and_the_target() {
+        assert_eq!(
+            Driver::run_to_string(
+                r#"function main() {
+  var seen = [], out = [];
+  var raw = { data: 1, n: 2, get self() { return this === outer; } };
+  var inner = new Proxy(raw, {
+    get: (t, k) => { seen.push('get ' + String(k)); return Reflect.get(t, k); },
+    has: (t, k) => { seen.push('has ' + k); return Reflect.has(t, k); },
+    set: (t, k, v, r) => { seen.push('set ' + k); return Reflect.set(t, k, v, r); },
+    deleteProperty: (t, k) => { seen.push('delete ' + k); return Reflect.deleteProperty(t, k); }
+  });
+  var outer = new Proxy(inner, { get: (t, k, r) => k === 'key' ? 'key' : Reflect.get(t, k, r) });
+  var { data, n } = outer;
+  out.push(outer.key, data, n, Reflect.get(inner, 'data'), 'n' in outer, Reflect.has(outer, 'nope'));
+  outer.added = 5;
+  out.push(raw.added, Reflect.set(outer, 'more', 6, outer), raw.more, delete outer.n, Reflect.deleteProperty(outer, 'more'), 'n' in raw, raw.more);
+  var bare = new Proxy(new Proxy(raw, {}), {});
+  out.push(bare.data, 'data' in bare, Reflect.get(bare, 'data'), Reflect.set(bare, 'z', 9), raw.z, bare.z, delete bare.z, raw.z);
+  var defined = [];
+  var watched = new Proxy({}, { defineProperty: (t, k, d) => { defined.push(k + Object.keys(d).length); return Reflect.defineProperty(t, k, d); } });
+  out.push(Reflect.set(watched, 'a', 1), Reflect.set(watched, 'a', 2), watched.a, defined.join());
+  var list = new Proxy([1, 2], { get: (t, k, r) => Reflect.get(t, k, r), set: (t, k, v, r) => Reflect.set(t, k, v, r) });
+  list.push(3); list[0] = 7;
+  out.push(list.length, list[0], list.map(x => x * 2).join('+'));
+  var revoked = Proxy.revocable({}, {}); revoked.revoke();
+  try { Reflect.get(revoked.proxy, 'x'); } catch (e) { out.push(e.name); }
+  return out.join() + ' | ' + seen.join();
+}"#
+            )
+            .expect("run"),
+            "key,1,2,1,true,false,5,true,6,true,true,false,,1,true,1,true,9,9,true,,true,true,2,a4,a1,3,7,14+4+6,TypeError | \
+get data,get n,get data,has n,has nope,set added,set more,delete n,delete more"
+        );
+    }
+
+    #[test]
     fn a_parent_that_returns_an_object_gives_it_to_every_class_below() {
         assert_eq!(
             Driver::run(
