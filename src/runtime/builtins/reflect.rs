@@ -428,6 +428,9 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
             ctx.heap,
         )));
     }
+    if super::generic::is_proxy(&target, ctx.heap) {
+        return super::proxy::trapped_call(args, ctx, "defineProperty", &|a, c| reflect_define_property(a, c));
+    }
     let step = native_call::to_property_key(
         key,
         ctx.heap,
@@ -452,7 +455,7 @@ pub fn reflect_get_own_property_descriptor(
             ctx.heap,
         )));
     }
-    Ok(super::object::get_own_property_descriptor(a, ctx.heap))
+    super::proxy::own_descriptor(a, ctx)
 }
 
 pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -485,7 +488,15 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
 pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     require_object(&target, "ownKeys", ctx.heap)?;
-    Ok(super::object::object_descriptors::get_own_property_names(&[target], ctx.heap))
+    let names = super::object::object_descriptors::get_own_property_names(&[target.clone()], ctx.heap);
+    let symbols = super::object::object_descriptors::get_own_property_symbols(&[target], ctx.heap);
+    if let (Value::Array(names), Value::Array(symbols)) = (&names, &symbols) {
+        for index in 0..ctx.heap.array_len(*symbols) {
+            let symbol = ctx.heap.get_array_prop(*symbols, &index.to_string());
+            ctx.heap.array_push(*names, symbol);
+        }
+    }
+    Ok(names)
 }
 
 pub fn reflect_get_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

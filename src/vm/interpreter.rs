@@ -266,6 +266,13 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
             .collect()
     });
     let name = shortcuts.get(&builtin_id)?;
+    // The method itself has to be read by script: through a trap or a getter.
+    if let Value::Object(object) = receiver
+        && (heap.is_proxy_object(*object) || heap.js_accessor(*object, name).is_some())
+        && let Some(caller) = heap.generic_builtin(&format!("call.{name}"))
+    {
+        return Some(caller);
+    }
     let callee = match receiver {
         Value::Object(object) => heap.get_prop(*object, name),
         Value::Undefined | Value::Null => return None,
@@ -5748,7 +5755,7 @@ fn proxy_get(
             None => ProxyOutcome::Handled,
         });
     }
-    let key_value = Value::String(JsStr::from(key.to_string()));
+    let key_value = heap.property_key_value(key);
     proxy_operation(
         program,
         heap,
@@ -5777,7 +5784,7 @@ fn proxy_set(
     if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
         return Ok(ProxyOutcome::NotProxy);
     }
-    let key_value = Value::String(JsStr::from(key.to_string()));
+    let key_value = heap.property_key_value(key);
     let written = value.clone();
     // An assignment is an expression: its value stays on the stack, as for accessors.
     state.stack.push(written.clone());
@@ -5802,9 +5809,7 @@ fn proxy_set(
         vec![key_value, written.clone(), object.clone()],
         true,
         |heap, target| {
-            if let Value::Object(target_id) = target {
-                heap.set_prop(*target_id, key, written);
-            }
+            crate::runtime::builtins::proxy::ordinary_set(target, key, written, heap);
             None
         },
     )
@@ -5820,7 +5825,7 @@ fn proxy_has(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(JsStr::from(key.to_string()));
+    let key_value = heap.property_key_value(key);
     proxy_operation(
         program,
         heap,
@@ -5832,11 +5837,7 @@ fn proxy_has(
         vec![key_value],
         false,
         |heap, target| {
-            let found = match target {
-                Value::Object(target_id) => heap.object_has_property(*target_id, key),
-                _ => false,
-            };
-            Some(Value::Bool(found))
+            Some(Value::Bool(crate::runtime::builtins::proxy::ordinary_has(target, key, heap)))
         },
     )
 }
@@ -5851,7 +5852,7 @@ fn proxy_delete(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let key_value = Value::String(JsStr::from(key.to_string()));
+    let key_value = heap.property_key_value(key);
     proxy_operation(
         program,
         heap,

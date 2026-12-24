@@ -365,6 +365,309 @@
     return out;
   };
 
+  // Array methods on a proxy or another object that is no array: every access goes through
+  // its traps and accessors.
+  function each(name, run) {
+    generic[name] = function (visit, thisArg) {
+      var source = Object(this), length = toLength(source.length);
+      callback(visit);
+      return run(source, length, function (value, index) { return call(visit, thisArg, value, index, source); });
+    };
+  }
+  each('forEach', function (source, length, visit) {
+    for (var i = 0; i < length; i++) if (i in source) visit(source[i], i);
+  });
+  each('some', function (source, length, visit) {
+    for (var i = 0; i < length; i++) if (i in source && visit(source[i], i)) return true;
+    return false;
+  });
+  each('every', function (source, length, visit) {
+    for (var i = 0; i < length; i++) if (i in source && !visit(source[i], i)) return false;
+    return true;
+  });
+  function finder(name, last, wantsIndex) {
+    each(name, function (source, length, visit) {
+      for (var n = 0; n < length; n++) {
+        var i = last ? length - 1 - n : n, value = source[i];
+        if (visit(value, i)) return wantsIndex ? i : value;
+      }
+      return wantsIndex ? -1 : undefined;
+    });
+  }
+  finder('find', false, false);
+  finder('findIndex', false, true);
+  finder('findLast', true, false);
+  finder('findLastIndex', true, true);
+  function reducer(name, last) {
+    generic[name] = function (visit, first) {
+      var source = Object(this), length = toLength(source.length), n = 0, value = first, i;
+      callback(visit);
+      if (arguments.length < 2) {
+        for (; n < length; n++) if ((i = last ? length - 1 - n : n) in source) break;
+        if (n >= length) throw new TypeError('Reduce of empty array with no initial value');
+        value = source[i];
+        n++;
+      }
+      for (; n < length; n++) if ((i = last ? length - 1 - n : n) in source) value = visit(value, source[i], i, source);
+      return value;
+    };
+  }
+  reducer('reduce', false);
+  reducer('reduceRight', true);
+  function setLength(target, length) {
+    target.length = length;
+    return length;
+  }
+  generic.push = function (...items) {
+    var target = Object(this), length = toLength(target.length);
+    if (length + items.length > MAX_LENGTH) throw new TypeError('Array is too long');
+    for (var i = 0; i < items.length; i++) target[length++] = items[i];
+    return setLength(target, length);
+  };
+  generic.pop = function () {
+    var target = Object(this), length = toLength(target.length);
+    if (length === 0) return void setLength(target, 0);
+    var value = target[length - 1];
+    delete target[length - 1];
+    setLength(target, length - 1);
+    return value;
+  };
+  generic.shift = function () {
+    var target = Object(this), length = toLength(target.length);
+    if (length === 0) return void setLength(target, 0);
+    var value = target[0];
+    for (var i = 1; i < length; i++) move(target, i, i - 1);
+    delete target[length - 1];
+    setLength(target, length - 1);
+    return value;
+  };
+  generic.unshift = function (...items) {
+    var target = Object(this), length = toLength(target.length), added = items.length, i;
+    if (length + added > MAX_LENGTH) throw new TypeError('Array is too long');
+    if (added > 0) {
+      for (i = length; i > 0; i--) move(target, i - 1, i + added - 1);
+      for (i = 0; i < added; i++) target[i] = items[i];
+    }
+    return setLength(target, length + added);
+  };
+  generic.reverse = function () {
+    var target = Object(this), length = toLength(target.length);
+    for (var low = 0, high = length - 1; low < high; low++, high--) {
+      var hasLow = low in target, first = hasLow ? target[low] : undefined;
+      var hasHigh = high in target, last = hasHigh ? target[high] : undefined;
+      if (hasHigh) target[low] = last;
+      else if (hasLow) delete target[low];
+      if (hasLow) target[high] = first;
+      else if (hasHigh) delete target[high];
+    }
+    return target;
+  };
+  generic.fill = function (value, start, end) {
+    var target = Object(this), length = toLength(target.length), i = relative(start, length);
+    for (var to = end === undefined ? length : relative(end, length); i < to; i++) target[i] = value;
+    return target;
+  };
+  generic.copyWithin = function (to, start, end) {
+    var target = Object(this), length = toLength(target.length);
+    to = relative(to, length);
+    var from = relative(start, length), count = min((end === undefined ? length : relative(end, length)) - from, length - to);
+    var step = from < to && to < from + count ? -1 : 1;
+    if (step < 0) from += count - 1, to += count - 1;
+    for (; count > 0; count--, from += step, to += step) move(target, from, to);
+    return target;
+  };
+  generic.sort = function (compare) {
+    if (compare !== undefined) callback(compare);
+    var target = Object(this), length = toLength(target.length), values = [], i;
+    for (i = 0; i < length; i++) if (i in target) put(values, values.length, target[i]);
+    call(NativeArray.prototype.sort, values, compare);
+    for (i = 0; i < values.length; i++) target[i] = values[i];
+    for (; i < length; i++) if (i in target) delete target[i];
+    return target;
+  };
+  generic.indexOf = function (wanted, start) {
+    var source = Object(this), length = toLength(source.length);
+    for (var i = length && relative(start, length); i < length; i++) if (i in source && source[i] === wanted) return i;
+    return -1;
+  };
+  generic.lastIndexOf = function (wanted, start) {
+    var source = Object(this), length = toLength(source.length);
+    if (length === 0) return -1;
+    var i = arguments.length > 1 ? toInteger(start) : length - 1;
+    for (i = i < 0 ? length + i : min(i, length - 1); i >= 0; i--) if (i in source && source[i] === wanted) return i;
+    return -1;
+  };
+  generic.includes = function (wanted, start) {
+    var source = Object(this), length = toLength(source.length);
+    for (var i = length && relative(start, length); i < length; i++) {
+      var value = source[i];
+      if (value === wanted || value !== value && wanted !== wanted) return true;
+    }
+    return false;
+  };
+  generic.at = function (index) {
+    var source = Object(this), length = toLength(source.length);
+    index = toInteger(index);
+    if (index < 0) index += length;
+    return index < 0 || index >= length ? undefined : source[index];
+  };
+  // A plain array with the proxy's elements, for the methods that only read.
+  function copied(source) {
+    var length = toLength(source.length), out = [];
+    for (var i = 0; i < length; i++) put(out, i, source[i]);
+    return out;
+  }
+  ['toLocaleString', 'toReversed', 'toSorted', 'toSpliced', 'with'].forEach(function (name) {
+    var native = NativeArray.prototype[name];
+    generic[name] = function (...args) { return call(native, copied(Object(this)), ...args); };
+  });
+  var join = NativeArray.prototype.join;
+  generic.join = function (separator) {
+    var source = Object(this), length = toLength(source.length);
+    separator = separator === undefined ? ',' : `${separator}`;
+    var values = [];
+    for (var i = 0; i < length; i++) put(values, i, source[i]);
+    return call(join, values, separator);
+  };
+  generic['Array.toString'] = function () {
+    var target = Object(this), own = target.join;
+    return typeof own === 'function' ? call(own, target) : call(Object.prototype.toString, target);
+  };
+  var arrayIteratorPrototype = getPrototypeOf([][iteratorSymbol]());
+  function walker(name, pick) {
+    generic[name] = function () {
+      var source = Object(this), index = 0;
+      return create(arrayIteratorPrototype, {
+        next: {
+          value: function next() {
+            if (source === undefined || index >= toLength(source.length)) return source = undefined, { value: undefined, done: true };
+            return { value: pick(source, index++), done: false };
+          }
+        }
+      });
+    };
+  }
+  walker('values', function (source, index) { return source[index]; });
+  walker('keys', function (source, index) { return index; });
+  walker('entries', function (source, index) { return [index, source[index]]; });
+  generic.iterate = function () {
+    var method = this[iteratorSymbol];
+    if (typeof method !== 'function') throw new TypeError('object is not iterable');
+    var iterator = call(method, this);
+    if (!isObject(iterator)) throw new TypeError('Result of the Symbol.iterator method is not an object');
+    return iterator;
+  };
+
+  // `proxy.slice()` where the interpreter knows the method by name only.
+  ['add', 'get', 'set', 'has', 'getTime', 'toString', 'toISOString', 'hasOwnProperty', 'propertyIsEnumerable', 'charAt', 'repeat', 'split',
+    'toLowerCase', 'toUpperCase', 'trim', 'concat', 'fill', 'includes', 'indexOf', 'join', 'reverse', 'shift', 'slice', 'unshift'].forEach(function (name) {
+    generic['call.' + name] = function (...args) {
+      var method = this[name];
+      if (typeof method !== 'function') throw new TypeError(`${name} is not a function`);
+      return call(method, this, ...args);
+    };
+  });
+
+  // `Object` functions that take a proxy.
+  var ownKeys = Reflect.ownKeys, descriptorOf = Reflect.getOwnPropertyDescriptor;
+  function enumerable(object, visit) {
+    var keys = ownKeys(object);
+    for (var i = 0; i < keys.length; i++) {
+      var found = descriptorOf(object, keys[i]);
+      if (found !== undefined && found.enumerable) visit(keys[i]);
+    }
+  }
+  function listing(name, pick) {
+    generic['Object.' + name] = function () {
+      var source = Object(this), out = [];
+      enumerable(source, function (key) { if (typeof key === 'string') put(out, out.length, pick(source, key)); });
+      return out;
+    };
+  }
+  listing('keys', function (source, key) { return key; });
+  listing('values', function (source, key) { return source[key]; });
+  listing('entries', function (source, key) { return [key, source[key]]; });
+  function named(name, kind) {
+    generic['Object.' + name] = function () {
+      var keys = ownKeys(this), out = [];
+      for (var i = 0; i < keys.length; i++) if (typeof keys[i] === kind) put(out, out.length, keys[i]);
+      return out;
+    };
+  }
+  named('getOwnPropertyNames', 'string');
+  named('getOwnPropertySymbols', 'symbol');
+  generic['Object.assign'] = function (...sources) {
+    var target = Object(this);
+    for (var i = 0; i < sources.length; i++) {
+      if (sources[i] === undefined || sources[i] === null) continue;
+      var source = Object(sources[i]);
+      enumerable(source, function (key) { target[key] = source[key]; });
+    }
+    return target;
+  };
+  generic['Object.getOwnPropertyDescriptors'] = function () {
+    var keys = ownKeys(this), out = {};
+    for (var i = 0; i < keys.length; i++) {
+      var found = descriptorOf(this, keys[i]);
+      if (found !== undefined) put(out, keys[i], found);
+    }
+    return out;
+  };
+  generic['Object.defineProperties'] = function (properties) {
+    var target = this, all = [];
+    enumerable(Object(properties), function (key) { put(all, all.length, [key, properties[key]]); });
+    for (var i = 0; i < all.length; i++) defineProperty(target, all[i][0], all[i][1]);
+    return target;
+  };
+  generic['Object.hasOwnProperty'] = generic['Object.hasOwn'] = function (key) {
+    return descriptorOf(this, key) !== undefined;
+  };
+  generic['Object.propertyIsEnumerable'] = function (key) {
+    var found = descriptorOf(this, key);
+    return found !== undefined && found.enumerable;
+  };
+  generic['Object.defineProperty'] = function (key, descriptor) {
+    if (!isObject(descriptor)) throw new TypeError('Property description must be an object');
+    if (!Reflect.defineProperty(this, key, descriptor)) throw new TypeError(`Cannot define property ${String(key)}: refused by the proxy`);
+    return this;
+  };
+  generic['Object.toString'] = function () {
+    var tag = this[Symbol.toStringTag];
+    return `[object ${typeof tag === 'string' ? tag : isArray(this) ? 'Array' : typeof this === 'function' ? 'Function' : 'Object'}]`;
+  };
+  function restrict(name, writable) {
+    generic['Object.' + name] = function () {
+      if (!Reflect.preventExtensions(this)) throw new TypeError(`Object.${name} was refused by the proxy`);
+      var keys = ownKeys(this);
+      for (var i = 0; i < keys.length; i++) {
+        var found = descriptorOf(this, keys[i]);
+        if (found !== undefined) defineProperty(this, keys[i], writable || !('value' in found) ? { configurable: false } : { configurable: false, writable: false });
+      }
+      return this;
+    };
+    generic['Object.' + (writable ? 'isSealed' : 'isFrozen')] = function () {
+      if (Reflect.isExtensible(this)) return false;
+      var keys = ownKeys(this);
+      for (var i = 0; i < keys.length; i++) {
+        var found = descriptorOf(this, keys[i]);
+        if (found !== undefined && (found.configurable || !writable && found.writable)) return false;
+      }
+      return true;
+    };
+  }
+  restrict('freeze', false);
+  restrict('seal', true);
+  // What `JSON.stringify` walks in place of a proxy: a plain copy of what it shows.
+  generic.jsonCopy = function (key) {
+    var value = this, method = value.toJSON;
+    if (typeof method === 'function') value = call(method, value, key);
+    if (!isObject(value) || typeof value === 'function' || !generic.isProxy(value)) return value;
+    if (isArray(value)) return copied(value);
+    var out = {};
+    enumerable(value, function (name) { if (typeof name === 'string') put(out, name, value[name]); });
+    return out;
+  };
+
   // Promise
   function capability(constructor) {
     if (!isConstructor(constructor)) throw new TypeError('Promise method called on a value that is not a constructor');

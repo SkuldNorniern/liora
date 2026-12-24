@@ -86,3 +86,22 @@ t('super in literals', () => {
   }
   return topLevel.x() === 'p3!' && topLevel.z === 'p3' && made.map(o => o.x()).join() === '0,10,20' && classes.map(C => new C().x()).join() === '1,2,3';
 });
+t('proxy traps see symbols', () => { const s = Symbol.for('q'); const p = new Proxy({}, { get: (o, k) => k === s, has: (o, k) => k === s, set: (o, k) => (seen = k, true) }); p[s] = 1; return p[s] && s in p && seen === s; });
+t('proxied arrays', () => {
+  const log = [];
+  const watched = target => new Proxy(target, {
+    get(o, k) { log.push(String(k)); return Reflect.get(o, k); },
+    set(o, k, v) { log.push('=' + String(k)); o[k] = v; return true; },
+  });
+  const p = watched([3, 1, 2]);
+  p.push(5); p.sort(); p.shift();
+  const [first, ...others] = p;
+  return Array.isArray(p) && first === 2 && others.join() === '3,5' && [...p].join() === '2,3,5' && [0].concat(p).length === 4 && p.map(v => v * 2).join() === '4,6,10'
+    && log.includes('=3') && log.includes('shift') && JSON.stringify({ p }) === '{"p":[2,3,5]}' && Object.prototype.toString.call(p) === '[object Array]';
+});
+t('proxied objects', () => {
+  const p = new Proxy({ a: 1, b: 2 }, { get: (o, k) => typeof k === 'string' && o[k] ? o[k] * 10 : o[k], ownKeys: o => Reflect.ownKeys(o).concat('c') });
+  const { a, ...rest } = p;
+  return Object.keys(p).join() === 'a,b' && JSON.stringify({ ...p }) === '{"a":10,"b":20}' && a === 10 && rest.b === 20 && JSON.stringify(Object.assign({}, p)) === '{"a":10,"b":20}'
+    && JSON.stringify(p) === '{"a":10,"b":20}' && Object.entries(p).length === 2;
+});

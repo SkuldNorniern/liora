@@ -352,7 +352,7 @@ pub fn for_each_value_with(
         return NativeStep::Done(finish(heap));
     }
     let method = match &iterable {
-        Value::Object(id) => heap.get_prop(*id, "Symbol.iterator"),
+        Value::Object(id) => super::generic::proxy_iterate(&iterable, heap).unwrap_or_else(|| heap.get_prop(*id, "Symbol.iterator")),
         Value::Generator(_) => {
             return iterate_steps(iterable, heap, each, finish, abrupt);
         }

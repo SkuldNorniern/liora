@@ -33,7 +33,7 @@ pub mod native_call;
 mod number;
 mod object;
 pub(crate) mod promise;
-mod proxy;
+pub(crate) mod proxy;
 mod weakref;
 pub mod wasm_native;
 mod reflect;
@@ -2015,7 +2015,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "getOwnPropertyDescriptor",
-        entry: BuiltinEntry::Normal(object::get_own_property_descriptor),
+        entry: BuiltinEntry::Throwing(proxy::own_descriptor),
     },
     BuiltinDef {
         category: "Object",

@@ -973,6 +973,7 @@ impl Heap {
         let generic_id = self.alloc_object();
         self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));
         self.set_prop(generic_id, "isPromise", Value::Builtin(b("Promise", "isPromise")));
+        self.set_prop(generic_id, "isProxy", Value::Builtin(b("Proxy", "isProxy")));
         self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);

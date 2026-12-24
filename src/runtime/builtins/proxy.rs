@@ -31,7 +31,7 @@ fn proxy_parts(target: &Value, heap: &Heap) -> Option<(Value, Value)> {
     Some((proxy_target, proxy_handler))
 }
 
-fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
+pub(crate) fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
     match target {
         Value::Object(id) => heap.object_has_property(*id, key),
         Value::Array(id) => heap.array_has_property(*id, key),
@@ -76,7 +76,7 @@ fn ordinary_get(target: &Value, key: &str, heap: &Heap) -> Value {
     }
 }
 
-fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut Heap) -> bool {
+pub(crate) fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut Heap) -> bool {
     match target {
         Value::Object(id) => {
             heap.set_prop(*id, key, value);
@@ -373,6 +373,11 @@ fn forward_to_target(
 /// `Object.keys` / `Object.getOwnPropertyNames` / `Reflect.ownKeys` on a proxy.
 pub fn own_keys_trapped(args: &[Value], ctx: &mut BuiltinContext, operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>) -> Result<Value, BuiltinError> {
     trapped_call(args, ctx, "ownKeys", operation)
+}
+
+/// `Object.getOwnPropertyDescriptor` and the `Reflect` one.
+pub fn own_descriptor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "getOwnPropertyDescriptor", &|a, c| Ok(super::object::get_own_property_descriptor(a, c.heap)))
 }
 
 pub fn object_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

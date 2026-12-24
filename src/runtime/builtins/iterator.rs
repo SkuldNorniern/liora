@@ -512,6 +512,9 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             _ => fallback.into(),
         }))
     };
+    if let Some(callee) = super::generic::proxy_iterate(&val, ctx.heap) {
+        return Err(BuiltinError::Invoke { callee, this_arg: val, args: Vec::new(), new_object: None });
+    }
     match val {
         Value::Generator(_) => Ok(val),
         // An array whose `Symbol.iterator` is not the builtin iterates through

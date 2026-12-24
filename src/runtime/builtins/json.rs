@@ -285,6 +285,24 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
             } => match *stage {
                 0 => {
                     *stage = 1;
+                    if super::generic::is_proxy(value, heap)
+                        && !is_callable_value(value, heap)
+                        && let Some(callee) = heap.generic_builtin("jsonCopy")
+                    {
+                        let this_arg = value.clone();
+                        let args = vec![Value::String(JsStr::from(key.clone()))];
+                        return NativeStep::Call {
+                            callee,
+                            this_arg,
+                            args,
+                            then: Box::new(move |result, heap| {
+                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
+                                    *value = result;
+                                }
+                                ser_step(stack, filter, heap)
+                            }),
+                        };
+                    }
                     let to_json = to_json_method(heap, value);
                     if is_callable_value(&to_json, heap) {
                         let this_arg = value.clone();
@@ -429,6 +447,9 @@ enum Norm {
     Circular,
 }
 
+/// How deep values may nest before the walk counts as a cycle.
+const MAX_DEPTH: usize = 10_000;
+
 fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
     let value = match &value {
         Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(value),
@@ -451,7 +472,8 @@ fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> N
         (Ser::Obj { source: Value::Array(a), .. }, Value::Array(b)) => a == b,
         _ => false,
     });
-    if cyclic {
+    // A proxy that contains itself shows up as ever new copies.
+    if cyclic || stack.len() > MAX_DEPTH {
         return Norm::Circular;
     }
     let (out, keys) = if is_array {

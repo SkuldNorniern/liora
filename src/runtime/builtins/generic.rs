@@ -15,6 +15,10 @@ enum Kind {
     /// Also creates a RegExp through the receiver's species.
     RegExpSpecies,
     Promise,
+    /// Native for arrays and `arguments`.
+    ArrayRead,
+    /// An `Object` function: native unless an argument is a proxy.
+    Object,
     /// A static whose `this` is the constructor to use.
     ArrayStatic,
     PromiseStatic,
@@ -30,6 +34,10 @@ fn kind_of(index: usize) -> Option<Kind> {
                     Some(match (def.category, def.name) {
                         ("Array", "map" | "filter" | "slice" | "splice" | "concat" | "flat" | "flatMap") => Kind::Array,
                         ("Array", "from" | "of") => Kind::ArrayStatic,
+                        ("Array", "isArray" | "create" | "appendOne" | "appendSpread") => return None,
+                        ("Array", _) => Kind::ArrayRead,
+                        ("Object", "keys" | "values" | "entries" | "assign" | "getOwnPropertyNames" | "getOwnPropertySymbols" | "getOwnPropertyDescriptors" | "defineProperties" | "defineProperty" | "toString"
+                            | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed") => Kind::Object,
                         ("RegExp", "symbol_replace" | "symbol_match" | "symbol_search" | "test" | "toString" | "get_flags") => Kind::RegExp,
                         ("RegExp", "symbol_matchAll" | "symbol_split") => Kind::RegExpSpecies,
                         ("Promise", "then" | "catch" | "finally") => Kind::Promise,
@@ -72,6 +80,15 @@ fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
         && (BUILTINS[index].name == "then" || !heap.exotic_has_own(promise, "then"))
 }
 
+pub(super) fn is_proxy(value: &Value, heap: &Heap) -> bool {
+    matches!(value, Value::Object(id) if heap.is_proxy_object(*id))
+}
+
+/// The call that makes a proxy's iterator: its `Symbol.iterator` method is read through the trap.
+pub(super) fn proxy_iterate(value: &Value, heap: &Heap) -> Option<Value> {
+    if is_proxy(value, heap) { heap.generic_builtin("iterate") } else { None }
+}
+
 /// The arguments the native builtin sees, or the call that replaces it.
 pub(super) enum Route<'a> {
     Native(&'a [Value]),
@@ -84,8 +101,22 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
     let Some(this) = args.first() else { return Route::Native(args) };
     let mut receiver = this.clone();
     let native = match (kind, this) {
-        (Kind::Array, Value::Array(id)) => is_plain_array(*id, index, heap),
-        (Kind::Array, _) => true,
+        (Kind::Array, Value::Array(id)) => {
+            is_plain_array(*id, index, heap) && !(BUILTINS[index].name == "concat" && args.iter().any(|value| is_proxy(value, heap)))
+        }
+        (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
+            !heap.is_proxy_object(*id)
+                && (super::internal::is_arguments_object(heap, *id) || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
+        }
+        (Kind::Array | Kind::ArrayRead, _) => true,
+        (Kind::Object, _) => {
+            if args.iter().any(|value| is_proxy(value, heap))
+                && let Some(callee) = heap.generic_builtin(&format!("Object.{}", BUILTINS[index].name))
+            {
+                return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });
+            }
+            true
+        }
         (Kind::RegExp | Kind::RegExpSpecies, Value::Object(id)) => is_plain_regexp(*id, kind == Kind::RegExpSpecies, heap),
         // Functions and arrays are objects too; a primitive throws natively.
         (Kind::RegExp | Kind::RegExpSpecies, _) => false,
@@ -96,11 +127,17 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             is_plain_promise(&receiver, index, heap)
         }
         (Kind::Promise, _) => false,
-        (Kind::ArrayStatic, value) => *value == Value::Undefined || *value == heap.intrinsic("Array"),
+        (Kind::ArrayStatic, value) => {
+            (*value == Value::Undefined || *value == heap.intrinsic("Array")) && !args.get(1).is_some_and(|items| is_proxy(items, heap))
+        }
         (Kind::PromiseStatic, value) => *value == heap.intrinsic("Promise"),
     };
     let is_static = matches!(kind, Kind::ArrayStatic | Kind::PromiseStatic);
-    if !native && let Some(callee) = heap.generic_builtin(BUILTINS[index].name) {
+    let name = match (kind, BUILTINS[index].name) {
+        (Kind::ArrayRead, "toString") => "Array.toString",
+        (_, name) => name,
+    };
+    if !native && let Some(callee) = heap.generic_builtin(name) {
         return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });
     }
     Route::Native(if is_static { &args[1..] } else { args })

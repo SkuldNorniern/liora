@@ -1,4 +1,5 @@
 use super::Heap;
+use crate::runtime::{JsStr, Value};
 
 impl Heap {
     pub fn symbol_for(&mut self, key: &str) -> usize {
@@ -37,6 +38,14 @@ impl Heap {
             .enumerate()
             .find(|(id, description)| !self.user_symbols.contains(id) && description.as_deref() == Some(key))
             .map(|(id, _)| id)
+    }
+
+    /// The value a script sees for a property key: its symbol, or the string.
+    pub fn property_key_value(&self, key: &str) -> Value {
+        match self.symbol_id_for_property_key(key) {
+            Some(id) => Value::Symbol(id),
+            None => Value::String(JsStr::from(key)),
+        }
     }
 
     pub fn symbol_description(&self, symbol_id: usize) -> Option<&str> {

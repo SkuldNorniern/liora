@@ -41,8 +41,12 @@ pub fn unshift(args: &[Value], heap: &mut Heap) -> Value {
     Value::Int(new_len)
 }
 
-pub fn is_array(args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(matches!(args.first(), Some(Value::Array(_))))
+pub fn is_array(args: &[Value], heap: &mut Heap) -> Value {
+    let mut value = args.first().cloned();
+    while let Some(Value::Object(id)) = value {
+        value = if heap.is_proxy_object(id) { heap.proxy_target_value(id) } else { None };
+    }
+    Value::Bool(matches!(value, Some(Value::Array(_))))
 }
 
 pub fn at(args: &[Value], heap: &mut Heap) -> Value {
