@@ -4467,8 +4467,11 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     }
     // Stack: [..., ctor_fn]
 
-    // Install prototype methods and static members.
-    for member in &ce.body.members {
+    // Install prototype methods and static members. Every method exists before the first static
+    // field's value runs.
+    let is_field = |member: &&ClassMember| matches!(member.kind, ClassMemberKind::Field(_));
+    let methods = ce.body.members.iter().filter(|member| !is_field(member));
+    for member in methods.chain(ce.body.members.iter().filter(is_field)) {
         // Skip constructor – already compiled above.
         if !member.is_static
             && let ClassMemberKey::Ident(name) = &member.key

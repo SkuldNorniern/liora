@@ -506,6 +506,12 @@ impl Heap {
     }
 
     pub fn object_has_property(&self, object_id: usize, key: &str) -> bool {
+        if key.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && let Some(view) = self.typed_views.get(&object_id)
+            && let Ok(index) = key.parse::<usize>()
+        {
+            return index < self.typed_length(*view);
+        }
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {
             if let Some(object) = self.objects.get(id) {

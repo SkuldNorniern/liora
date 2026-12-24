@@ -106,7 +106,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         }
         (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
             !heap.is_proxy_object(*id)
-                && (super::internal::is_arguments_object(heap, *id) || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
+                && (super::internal::is_arguments_object(heap, *id) || heap.typed_view(*id).is_some() || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
         (Kind::Array | Kind::ArrayRead, _) => true,
         (Kind::Object, _) => {

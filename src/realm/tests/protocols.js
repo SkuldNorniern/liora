@@ -105,3 +105,5 @@ t('proxied objects', () => {
   return Object.keys(p).join() === 'a,b' && JSON.stringify({ ...p }) === '{"a":10,"b":20}' && a === 10 && rest.b === 20 && JSON.stringify(Object.assign({}, p)) === '{"a":10,"b":20}'
     && JSON.stringify(p) === '{"a":10,"b":20}' && Object.entries(p).length === 2;
 });
+t('static fields run after every method exists', () => class C { static A = C.make(2); static make(n) { return n + C.#one(); } static #one() { return 1; } }.A === 3);
+t('typed array indices', () => { const u = new Uint8Array(3); return 0 in u && !(5 in u) && Reflect.has(u, 1) && Array.prototype.map.call(u, v => v + 1).join() === '1,1,1'; });
