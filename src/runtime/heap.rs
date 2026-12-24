@@ -83,6 +83,10 @@ pub struct Heap {
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
     /// Continuation of a builtin that just asked the VM for a call.
+    /// The values of the running script while it is stopped for a collection.
+    pub(crate) running: Vec<Value>,
+    /// How many runs of the interpreter are inside each other.
+    pub(crate) run_depth: u32,
     native_then: Option<crate::runtime::builtins::native_call::Parked>,
     /// Embedder getters and setters, per object and property name.
     host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
@@ -217,6 +221,8 @@ impl Default for Heap {
             objects: Vec::new(),
             host_functions: HashMap::default(),
             host_accessors: HashMap::default(),
+            running: Vec::new(),
+            run_depth: 0,
             native_then: None,
             array_buffers: HashMap::default(),
             typed_views: HashMap::default(),

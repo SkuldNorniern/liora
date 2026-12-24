@@ -186,6 +186,29 @@ impl<'a> RunState<'a> {
         true
     }
 
+    /// Every value this run holds, or `None` when some are out of sight: native code waiting for a
+    /// call keeps its own, and compiled code is known by function slots a collection reuses.
+    fn values(&self) -> Option<Vec<Value>> {
+        if !self.native_chains.is_empty() || !self.tiering.is_off() {
+            return None;
+        }
+        let mut values = self.stack.clone();
+        values.extend([&self.pending_new_target, &self.intercepted, &self.pending_throw].into_iter().flatten().cloned());
+        for frame in &self.frames {
+            values.extend([frame.this_value.clone(), frame.new_target.clone()]);
+            values.extend(frame.new_object.map(Value::Object));
+            values.extend(frame.dynamic_function_id.map(Value::DynamicFunction));
+            values.extend(frame.generator_id.map(Value::Generator));
+        }
+        for chunk in &self.chunks_stack {
+            values.extend(chunk.constants.iter().filter_map(|constant| match constant {
+                ConstEntry::DynamicFunction(function) => Some(Value::DynamicFunction(*function)),
+                _ => None,
+            }));
+        }
+        Some(values)
+    }
+
     fn throw_into_handler_slot(&mut self, slot: usize, v: Value, is_fin: bool, hpc: usize, heap: &mut Heap) {
         let frame_idx = self.frames.len().saturating_sub(1);
         if let Some(f) = self.frames.get(frame_idx) {
@@ -1048,9 +1071,33 @@ pub fn interpret_program_with_heap_and_entry(
     run_entry(program, heap, entry, None, trace, cancel, enable_jit, enable_infinite_loop_detection, jit_report)
 }
 
+/// Whether a running script should stop for a collection.
+fn wants_collection(heap: &Heap) -> bool {
+    static STRESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    heap.wants_collection() || heap.nears_limit() || heap.grew_a_little() && *STRESS.get_or_init(|| std::env::var_os("LIORA_GC_STRESS").is_some())
+}
+
 /// Runs function `entry` of `program`, or `nested` when it is given.
 #[allow(clippy::too_many_arguments)]
 fn run_entry(
+    program: &Program,
+    heap: &mut Heap,
+    entry: usize,
+    nested: Option<&Rc<BytecodeChunk>>,
+    trace: bool,
+    cancel: Option<&AtomicBool>,
+    enable_jit: bool,
+    enable_infinite_loop_detection: bool,
+    jit_report: Option<&mut JitTieringStats>,
+) -> Result<Completion, VmError> {
+    heap.run_depth += 1;
+    let result = run_frames(program, heap, entry, nested, trace, cancel, enable_jit, enable_infinite_loop_detection, jit_report);
+    heap.run_depth -= 1;
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_frames(
     program: &Program,
     heap: &mut Heap,
     entry: usize,
@@ -1212,6 +1259,11 @@ fn run_entry(
                     },
                 });
                 return Err(VmError::Cancelled);
+            }
+            if heap.run_depth == 1 && wants_collection(heap) && let Some(values) = state.values() {
+                heap.running = values;
+                crate::host::collect_via_host(heap);
+                heap.running = Vec::new();
             }
             if heap.over_hard_limit() {
                 // Past the limit and its slack: stop the run, not catchable.

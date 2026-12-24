@@ -2220,6 +2220,26 @@ mod gc_mark_tests {
     }
 
     #[test]
+    fn a_running_script_does_not_pile_up_its_garbage() {
+        let mut realm = Realm::new();
+        let source = r#"
+            var sum = 0;
+            class Node { constructor(i) { this.i = i; this.list = [i, { i }]; } get value() { return this.list[1].i; } }
+            function* count(n) { for (var i = 0; i < n; i++) yield new Node(i); }
+            function run(depth) {
+                var keep = new Node(7), read = () => keep.value, weak = new WeakMap([[keep, { held: 5 }]]);
+                if (depth) return run(depth - 1) + read();
+                for (const node of count(60000)) { var text = 'n' + node.i; sum += node.value; }
+                return read() + weak.get(keep).held + text.length;
+            }
+            var out = run(3) + '|' + sum;
+        "#;
+        realm.run_script(&Silent, source).expect("runs");
+        assert_eq!(realm.get_global("out").to_string(), "39|1799970000");
+        assert!(realm.heap.objects_in_use() < 150_000, "{} object slots", realm.heap.objects_in_use());
+    }
+
+    #[test]
     fn a_short_script_is_compiled_once() {
         let host = Silent;
         let mut realm = Realm::new();

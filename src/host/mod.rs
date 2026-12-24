@@ -40,6 +40,11 @@ pub trait HostHooks {
     fn import_module(&self, _specifier: &str, _referrer: &str, _request: ImportRequestId) -> bool {
         false
     }
+    /// Called while a script runs, when enough was allocated for a collection: makes it, naming
+    /// the values the host holds as for [`Realm::collect`](crate::realm::Realm::collect).
+    fn collect(&self, heap: &mut Heap) {
+        heap.collect(&mut |_| Vec::new());
+    }
 }
 
 struct HostGuard<'a> {
@@ -63,6 +68,18 @@ where
         let _guard = HostGuard { cell, previous };
         f()
     })
+}
+
+/// Lets the active host make a collection.
+pub(crate) fn collect_via_host(heap: &mut Heap) {
+    let active = CURRENT_HOST.with(|cell| *cell.borrow());
+    match active {
+        // SAFETY: the pointer is only set inside `with_host`; we are in that call tree.
+        Some(host) => unsafe { &*host }.collect(heap),
+        None => {
+            heap.collect(&mut |_| Vec::new());
+        }
+    }
 }
 
 /// Called by builtin print. Returns true if host handled it, false for default stdout.

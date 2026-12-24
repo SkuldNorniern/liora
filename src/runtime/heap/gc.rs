@@ -1,8 +1,9 @@
 //! The collector: a mark and sweep over the heap's tables (see docs/liora/gc.md).
 //!
-//! It runs only while no script does (`Realm::collect` needs the realm for
-//! itself), so every live value is reachable from the heap's own tables, the
-//! values the embedder rooted, and what the embedder names while marking.
+//! It runs between scripts (`Realm::collect`), or between two instructions of a
+//! script no native code waits for. So every live value is reachable from the
+//! heap's own tables, the running script's stack (`Heap::running`), the values
+//! the embedder rooted, and what the embedder names while marking.
 //! Freed slots keep their index and are handed out again: nothing moves.
 
 use super::Heap;
@@ -151,7 +152,7 @@ pub(super) struct Free {
 }
 
 /// Bytes a heap may allocate between two collections, at least.
-const MIN_GROWTH: usize = 64 << 20;
+const MIN_GROWTH: usize = 32 << 20;
 
 impl Heap {
     /// Keeps `value` alive until `remove_root`; returns the handle to release it with.
@@ -167,13 +168,30 @@ impl Heap {
         self.roots.remove(&id.0);
     }
 
+    /// Object slots made so far, used or free.
+    #[cfg(test)]
+    pub(crate) fn objects_in_use(&self) -> usize {
+        self.objects.len()
+    }
+
     /// Whether enough was allocated since the last collection to make one worth its time.
     pub fn wants_collection(&self) -> bool {
         self.mem_bytes > self.live_bytes + self.live_bytes.max(MIN_GROWTH)
     }
 
-    /// Frees every value that nothing can reach. No script may be running.
-    pub(crate) fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
+    /// Whether the script is about to be told that memory is out.
+    pub(crate) fn nears_limit(&self) -> bool {
+        self.over_limit() && !self.oom_signalled
+    }
+
+    /// Enough for a collection under test, where they are to come often.
+    pub(crate) fn grew_a_little(&self) -> bool {
+        self.mem_bytes > self.live_bytes + self.live_bytes / 8 + (1 << 12)
+    }
+
+    /// Frees every value that nothing can reach. A running script must have its values in
+    /// `running`; `HostHooks::collect` is called with them there.
+    pub fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
         self.native_then = None;
         let marks = self.mark(more);
         let stats = self.sweep(&marks);
@@ -237,7 +255,7 @@ impl Heap {
         for id in intrinsic.chain(self.intrinsics.values().copied()).chain(holders).chain(lists).chain(buffers) {
             marks.push(&Value::Object(id));
         }
-        self.template_strings.values().chain(self.roots.values()).for_each(|value| marks.push(value));
+        self.template_strings.values().chain(self.roots.values()).chain(&self.running).for_each(|value| marks.push(value));
         self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
         for job in &self.jobs {
             match job {
