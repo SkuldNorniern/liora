@@ -2996,11 +2996,16 @@ pub(crate) fn eval_text(text: &str, ctx: &mut BuiltinContext) -> Result<Value, B
 pub const ARRAY_PUSH_BUILTIN_ID: u16 = 1;
 
 pub fn resolve(category: &str, name: &str) -> Option<u16> {
-    BUILTINS
-        .iter()
-        .enumerate()
-        .find(|(_, b)| b.category == category && b.name == name)
-        .and_then(|(i, _)| u16::try_from(i).ok())
+    type Ids = crate::fast_hash::HashMap<(&'static str, &'static str), u16>;
+    static IDS: std::sync::LazyLock<Ids> = std::sync::LazyLock::new(|| {
+        let mut ids = Ids::default();
+        for (id, builtin) in (0..=u16::MAX).zip(BUILTINS.iter()) {
+            // Of two with the same name the first one counts.
+            ids.entry((builtin.category, builtin.name)).or_insert(id);
+        }
+        ids
+    });
+    IDS.get(&(category, name)).copied()
 }
 
 pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
