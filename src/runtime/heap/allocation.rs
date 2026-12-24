@@ -170,13 +170,17 @@ impl Heap {
             internal::PROXY_OBJECT_MARKER,
             Value::Bool(true),
         );
+        self.any_proxy = true;
+        if let Some(object) = self.objects.get_mut(proxy_object_id) {
+            object.proxy = true;
+        }
         self.set_prop(proxy_object_id, internal::PROXY_TARGET_VALUE, target);
         self.set_prop(proxy_object_id, internal::PROXY_HANDLER_VALUE, handler);
         proxy_object_id
     }
 
     pub fn is_proxy_object(&self, object_id: usize) -> bool {
-        internal::is_proxy_object(self, object_id)
+        self.objects.get(object_id).is_some_and(|object| object.proxy)
     }
 
     pub fn proxy_target_value(&self, proxy_object_id: usize) -> Option<Value> {
@@ -209,8 +213,47 @@ impl Heap {
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true, on_chain: Default::default() };
+        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        self.note_proxy_prototype(prototype);
         place(&mut self.objects, &mut self.free.objects, object)
+    }
+
+    #[inline]
+    fn note_proxy_prototype(&mut self, prototype: Option<usize>) {
+        if self.any_proxy && !self.proxy_prototypes && prototype.is_some_and(|id| self.is_proxy_object(id)) {
+            self.proxy_prototypes = true;
+        }
+    }
+
+    /// The proxy that `object_id` inherits `key` from: the first on its prototype chain, when
+    /// nothing before it has the property.
+    pub(crate) fn inherited_proxy(&self, object_id: usize, key: &str) -> Option<usize> {
+        if !self.proxy_prototypes {
+            return None;
+        }
+        let mut at = object_id;
+        loop {
+            if self.object_has_own_property(at, key) {
+                return None;
+            }
+            at = self.get_proto(at)?;
+            if self.is_proxy_object(at) {
+                return Some(at);
+            }
+        }
+    }
+
+    /// Asks the host (`HostHooks::named`) for each property that `object_id` lacks.
+    pub fn ask_host_for_names(&mut self, object_id: usize) {
+        self.reshaped(object_id);
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.host_names = true;
+        }
+    }
+
+    /// Whether the host is to say what `key` is on `object_id`.
+    pub(crate) fn is_host_named(&self, object_id: usize, key: &str) -> bool {
+        self.objects.get(object_id).is_some_and(|object| object.host_names) && !self.object_has_property(object_id, key)
     }
 
     pub fn get_proto(&self, object_id: usize) -> Option<usize> {
@@ -238,6 +281,7 @@ impl Heap {
             }
         }
         self.reshaped(object_id);
+        self.note_proxy_prototype(prototype);
         if let Some(object) = self.objects.get_mut(object_id) {
             object.prototype = prototype;
         }

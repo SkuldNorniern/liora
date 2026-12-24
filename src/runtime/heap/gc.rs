@@ -466,7 +466,7 @@ impl Heap {
         self.free.objects = sweep_slots(&mut self.objects, &marks.objects, |object| {
             bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
             object.props.values().for_each(|value| bytes.add_text(value));
-        }, || super::HeapObject { props: PropertyMap::new(), prototype: None, extensible: true, on_chain: Default::default() });
+        }, || super::HeapObject { props: PropertyMap::new(), prototype: None, extensible: true, on_chain: Default::default(), host_names: false, proxy: false });
         self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, |elements| {
             bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
             elements.iter().for_each(|value| bytes.add_text(value));

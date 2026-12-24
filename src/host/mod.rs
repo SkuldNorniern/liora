@@ -40,6 +40,10 @@ pub trait HostHooks {
     fn import_module(&self, _specifier: &str, _referrer: &str, _request: ImportRequestId) -> bool {
         false
     }
+    /// What `key` is on an object of [`Heap::ask_host_for_names`] that has no such property.
+    fn named(&self, _object: usize, _key: &str, _heap: &mut Heap) -> Option<Value> {
+        None
+    }
     /// Called while a script runs, when enough was allocated for a collection: makes it, naming
     /// the values the host holds as for [`Realm::collect`](crate::realm::Realm::collect).
     fn collect(&self, heap: &mut Heap) {
@@ -80,6 +84,13 @@ pub(crate) fn collect_via_host(heap: &mut Heap) {
             heap.collect(&mut |_| Vec::new());
         }
     }
+}
+
+/// What the active host knows `key` of `object` to be.
+pub(crate) fn named_via_host(object: usize, key: &str, heap: &mut Heap) -> Option<Value> {
+    let active = CURRENT_HOST.with(|cell| *cell.borrow());
+    // SAFETY: the pointer is only set inside `with_host`; we are in that call tree.
+    active.and_then(|host| unsafe { &*host }.named(object, key, heap))
 }
 
 /// Called by builtin print. Returns true if host handled it, false for default stdout.

@@ -2220,6 +2220,46 @@ mod gc_mark_tests {
     }
 
     #[test]
+    fn a_proxy_answers_for_what_inherits_from_it() {
+        let mut realm = Realm::new();
+        let source = r#"
+            var seen = [];
+            var p = new Proxy({ plain: 5 }, {
+                get(t, k, r) { if (typeof k === 'string') seen.push(k + (r === o)); return k === 'tag' ? 'got' : t[k]; },
+                has(t, k) { return k === 'tag'; }
+            });
+            var o = Object.create(p); o.own = 1;
+            var out = [o.tag, o.own, o.plain, o['t' + 'ag'], 'tag' in o, 'own' in o, 'none' in o, o.none];
+            class G { set() {} } Object.setPrototypeOf(G.prototype, p);
+            function F() {} F.prototype = p;
+            out.push(new G().tag, typeof new G().set, new F().tag);
+            var bare = Object.create(new Proxy({ get own() { return this.mine; } }, {})); bare.mine = 3;
+            out.push(bare.own);
+            out = out.join() + '|' + seen.slice(0, 4).join();
+        "#;
+        realm.run_script(&Silent, source).expect("runs");
+        assert_eq!(realm.get_global("out").to_string(), "got,1,5,got,true,true,false,,got,function,got,3|tagtrue,plaintrue,tagtrue,nonetrue");
+    }
+
+    #[test]
+    fn the_host_names_what_an_object_lacks() {
+        struct Names;
+        impl HostHooks for Names {
+            fn print(&self, _args: &[&str]) {}
+            fn named(&self, _object: usize, key: &str, _heap: &mut crate::runtime::Heap) -> Option<Value> {
+                (key == "found").then_some(Value::Int(7))
+            }
+        }
+        let mut realm = Realm::new();
+        let global = realm.heap_mut().global_object();
+        realm.heap_mut().ask_host_for_names(global);
+        let source = "var out = [typeof found, found + 1, globalThis.found, 'found' in globalThis, 'other' in globalThis, typeof other, globalThis.other]; \
+            try { other; } catch (e) { out.push(e.name); } found = 2; out.push(found, (function () { return found; })()); out = out.join();";
+        realm.run_script(&Names, source).expect("runs");
+        assert_eq!(realm.get_global("out").to_string(), "number,8,7,true,false,undefined,,ReferenceError,2,2");
+    }
+
+    #[test]
     fn a_running_script_does_not_pile_up_its_garbage() {
         let mut realm = Realm::new();
         let source = r#"

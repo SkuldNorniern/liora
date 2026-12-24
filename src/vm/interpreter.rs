@@ -2997,7 +2997,8 @@ fn run_frames(
                     continue;
                 }
                 state.frames[frame_idx].pc = pc;
-                if !heap.object_has_property(heap.global_object(), name) {
+                let id = heap.global_object();
+                if !heap.object_has_property(id, name) && (!heap.is_host_named(id, name) || crate::host::named_via_host(id, name, heap).is_none()) {
                     let thrown = create_native_error(heap, "ReferenceError", format!("{name} is not defined"));
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                         return Ok(completion);
@@ -5458,10 +5459,22 @@ fn proxy_get(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+    let Value::Object(id) = object else {
         return Ok(ProxyOutcome::NotProxy);
+    };
+    let mut asked = *id;
+    if !heap.is_proxy_object(*id) {
+        if heap.is_host_named(*id, key) {
+            let value = crate::host::named_via_host(*id, key, heap).unwrap_or(Value::Undefined);
+            state.stack.push(value);
+            return Ok(ProxyOutcome::Handled);
+        }
+        match heap.inherited_proxy(*id, key) {
+            Some(proxy) => asked = proxy,
+            None => return Ok(ProxyOutcome::NotProxy),
+        }
     }
-    let (proxy, target) = forwarded_proxy(heap, object, "get");
+    let (proxy, target) = forwarded_proxy(heap, &Value::Object(asked), "get");
     if let Some(target) = target
         && let Some(getter) = heap.host_getter(target, key).or_else(|| heap.accessor_getter(target, key))
     {
@@ -5544,10 +5557,22 @@ fn proxy_has(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
+    let Value::Object(id) = object else {
         return Ok(ProxyOutcome::NotProxy);
+    };
+    let mut asked = *id;
+    if !heap.is_proxy_object(*id) {
+        if heap.is_host_named(*id, key) {
+            let known = crate::host::named_via_host(*id, key, heap).is_some();
+            state.stack.push(Value::Bool(known));
+            return Ok(ProxyOutcome::Handled);
+        }
+        match heap.inherited_proxy(*id, key) {
+            Some(proxy) => asked = proxy,
+            None => return Ok(ProxyOutcome::NotProxy),
+        }
     }
-    let (proxy, _) = forwarded_proxy(heap, object, "has");
+    let (proxy, _) = forwarded_proxy(heap, &Value::Object(asked), "has");
     let key_value = heap.property_key_value(key);
     proxy_operation(
         program,

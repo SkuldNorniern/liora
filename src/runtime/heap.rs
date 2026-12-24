@@ -35,6 +35,9 @@ struct HeapObject {
     extensible: bool,
     /// A remembered lookup went through this object (see `shapes`).
     on_chain: std::cell::Cell<bool>,
+    /// The host may know properties this object does not have (`Heap::ask_host_for_names`).
+    host_names: bool,
+    proxy: bool,
 }
 
 /// Host bindings behind an accessor property, from `Heap::define_host_accessor`.
@@ -87,6 +90,10 @@ pub struct Heap {
     pub(crate) running: Vec<Value>,
     /// How many runs of the interpreter are inside each other.
     pub(crate) run_depth: u32,
+    /// Whether a proxy may be the prototype of something.
+    proxy_prototypes: bool,
+    /// Whether any proxy was made.
+    any_proxy: bool,
     native_then: Option<crate::runtime::builtins::native_call::Parked>,
     /// Embedder getters and setters, per object and property name.
     host_accessors: HashMap<usize, HashMap<String, HostAccessor>>,
@@ -223,6 +230,8 @@ impl Default for Heap {
             host_accessors: HashMap::default(),
             running: Vec::new(),
             run_depth: 0,
+            proxy_prototypes: false,
+            any_proxy: false,
             native_then: None,
             array_buffers: HashMap::default(),
             typed_views: HashMap::default(),
