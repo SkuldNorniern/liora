@@ -1704,6 +1704,7 @@ fn store_value_to_expression(
                 }
             }
         }
+        Expression::Identifier(id) => store_identifier_from_slot_default(id, effective_slot, span, ctx)?,
         _ => {
             return Err(LowerError::Unsupported(
                 "object pattern target must be identifier or member expression".to_string(),

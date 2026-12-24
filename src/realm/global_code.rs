@@ -10,13 +10,14 @@
 //! goes to the global object, so scripts, and functions from earlier
 //! scripts, all see one binding.
 //!
-//! Not converted, and so still local to the script: destructuring
-//! declarations, class declarations, and functions declared inside blocks.
+//! Destructuring declarations keep their form, with each name a target to assign to.
+//!
+//! Not converted, and so still local to the script: functions declared inside blocks.
 
 use crate::diagnostics::Span;
 use crate::frontend::ast::{
-    AssignExpr, BinaryExpr, BinaryOp, Binding, EmptyStmt, Expression, ExpressionStmt, ForInOfLeft,
-    FunctionDeclStmt, FunctionExprData, IdentifierExpr, NodeId, Statement, VarDeclarator,
+    AssignExpr, BinaryExpr, BinaryOp, Binding, BlockStmt, ClassDeclStmt, ClassExprData, EmptyStmt, Expression, ExpressionStmt, ForInOfLeft,
+    FunctionDeclStmt, FunctionExprData, IdentifierExpr, NodeId, ObjectPatternTarget, Statement, VarDeclStmt, VarDeclarator,
 };
 
 /// Node ids for synthetic nodes, clear of the parser's (sequential) and the
@@ -43,6 +44,10 @@ impl GlobalCode {
                 Statement::FunctionDecl(function) => {
                     code.declare(&function.name);
                     hoisted.push(code.function_assignment(function));
+                }
+                Statement::ClassDecl(class) => {
+                    code.declare(&class.name);
+                    rest.push(code.class_assignment(class));
                 }
                 Statement::LetDecl(decl) => {
                     rest.push(code.declarations(decl.declarations, decl.span, true));
@@ -117,6 +122,51 @@ impl GlobalCode {
         self.expression_statement(assignment, span)
     }
 
+    /// `class A {}` as `A = class A {}`.
+    fn class_assignment(&mut self, class: ClassDeclStmt) -> Statement {
+        let ClassDeclStmt { id, span, name, superclass, body } = class;
+        let value = Expression::ClassExpr(ClassExprData { id, span, name: Some(name.clone()), superclass, body });
+        let assignment = self.assign(&name, value, span);
+        self.expression_statement(assignment, span)
+    }
+
+    /// The pattern with every name it binds declared, and assigned to instead.
+    fn assigning(&mut self, binding: Binding, span: Span) -> Binding {
+        match binding {
+            Binding::Ident(name) => {
+                self.declare(&name);
+                Binding::Target(Box::new(self.identifier(&name, span)))
+            }
+            Binding::ObjectPattern(props) => Binding::ObjectPattern(
+                props
+                    .into_iter()
+                    .map(|mut prop| {
+                        prop.target = match prop.target {
+                            ObjectPatternTarget::Ident(name) => {
+                                self.declare(&name);
+                                ObjectPatternTarget::Expr(self.identifier(&name, span))
+                            }
+                            ObjectPatternTarget::Pattern(nested) => ObjectPatternTarget::Pattern(Box::new(self.assigning(*nested, span))),
+                            other => other,
+                        };
+                        prop.shorthand = false;
+                        prop
+                    })
+                    .collect(),
+            ),
+            Binding::ArrayPattern(elements) => Binding::ArrayPattern(
+                elements
+                    .into_iter()
+                    .map(|mut element| {
+                        element.binding = element.binding.map(|binding| self.assigning(binding, span));
+                        element
+                    })
+                    .collect(),
+            ),
+            target => target,
+        }
+    }
+
     /// `var a = 1, b` as the expression `a = 1`, declaring both. `None`
     /// when nothing is assigned. Destructuring keeps the declaration.
     fn declarators_expression(
@@ -165,6 +215,9 @@ impl GlobalCode {
         span: Span,
         lexical: bool,
     ) -> Statement {
+        if declarations.iter().any(|decl| !matches!(decl.binding, Binding::Ident(_))) {
+            return self.pattern_declarations(declarations, span);
+        }
         match self.declarators_expression(&declarations) {
             Some(Some(expression)) => self.expression_statement(expression, span),
             Some(None) => Statement::Empty(EmptyStmt {
@@ -182,6 +235,21 @@ impl GlobalCode {
                 declarations,
             }),
         }
+    }
+
+    /// Declarations with patterns among them, one statement each.
+    fn pattern_declarations(&mut self, declarations: Vec<VarDeclarator>, span: Span) -> Statement {
+        let body = declarations
+            .into_iter()
+            .map(|mut decl| {
+                if matches!(decl.binding, Binding::Ident(_)) {
+                    return self.declarations(vec![decl], span, false);
+                }
+                decl.binding = self.assigning(decl.binding, span);
+                Statement::VarDecl(VarDeclStmt { id: self.id(), span, declarations: vec![decl] })
+            })
+            .collect();
+        Statement::Block(BlockStmt { id: self.id(), span, body })
     }
 
     /// Converts `var` wherever it appears in `statement`, short of nested
@@ -317,9 +385,9 @@ mod tests {
     }
 
     #[test]
-    fn destructuring_stays_declared() {
-        let (body, names) = rewrite("var { a } = o;");
-        assert!(names.is_empty());
-        assert!(matches!(body[0], Statement::VarDecl(_)));
+    fn destructuring_assigns_to_the_names_it_declares() {
+        let (body, names) = rewrite("var { a, b: [c] } = o;");
+        assert_eq!(names, ["a", "c"]);
+        assert!(matches!(body[0], Statement::Block(_)));
     }
 }
