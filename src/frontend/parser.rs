@@ -1805,10 +1805,8 @@ impl Parser {
         } else {
             ArrowBody::Expression(Box::new(self.parse_expression_no_comma()?))
         };
-        let end_span = match &body {
-            ArrowBody::Block(s) => s.span(),
-            ArrowBody::Expression(e) => e.span(),
-        };
+        // The last token read: the span of `(a)` is that of `a`.
+        let end_span = self.tokens.get(self.pos.wrapping_sub(1)).map_or(start_span, |token| token.span);
         let span = start_span.merge(end_span);
         Ok((
             Expression::ArrowFunction(ArrowFunctionExpr {
