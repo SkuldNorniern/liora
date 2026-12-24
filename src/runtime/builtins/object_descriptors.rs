@@ -189,6 +189,9 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 let length = crate::vm::props::resolve_get_prop(target, "length", None, heap);
                 return create_data_descriptor(length, false, false, true, heap);
             }
+            if dynamic && key == "name" {
+                heap.function_object_mut(true, *index);
+            }
             match heap.function_object(dynamic, *index) {
                 Some(holder) if heap.object_has_own_property(holder, &key) => {
                     if key == "name" {

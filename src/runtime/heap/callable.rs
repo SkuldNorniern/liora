@@ -162,6 +162,11 @@ impl Heap {
         if proto.is_some() {
             self.set_prototype(id, proto);
         }
+        if let Some(name) = self.declared_name(dynamic, index)
+            && let Some(object) = self.objects.get_mut(id)
+        {
+            object.props.insert_with_attrs("name".to_string(), name, super::property_map::attr::CONFIGURABLE);
+        }
         self.function_objects.insert((dynamic, index), id);
         id
     }
@@ -198,10 +203,12 @@ impl Heap {
     }
 
     fn own_data(&self, dynamic: bool, index: usize, key: &str) -> Value {
-        self.function_object(dynamic, index)
-            .and_then(|id| self.objects.get(id))
-            .and_then(|object| object.props.get(key).cloned())
-            .unwrap_or(Value::Undefined)
+        match self.function_object(dynamic, index) {
+            Some(id) => self.objects.get(id).and_then(|object| object.props.get(key).cloned()),
+            None if key == "name" => self.declared_name(dynamic, index),
+            None => None,
+        }
+        .unwrap_or(Value::Undefined)
     }
 
     fn set_own(&mut self, dynamic: bool, index: usize, key: &str, value: Value) {
@@ -303,7 +310,10 @@ impl Heap {
     }
 
     pub fn dynamic_function_has_own_property(&self, index: usize, key: &str) -> bool {
-        self.function_object(true, index).is_some_and(|id| self.object_has_own_property(id, key))
+        match self.function_object(true, index) {
+            Some(id) => self.object_has_own_property(id, key),
+            None => key == "name" && self.declared_name(true, index).is_some(),
+        }
     }
 
     pub fn function_keys(&self, function_index: usize) -> Vec<String> {
@@ -311,7 +321,10 @@ impl Heap {
     }
 
     pub fn dynamic_function_keys(&self, index: usize) -> Vec<String> {
-        self.function_object(true, index).map(|id| self.object_property_names(id)).unwrap_or_default()
+        match self.function_object(true, index) {
+            Some(id) => self.object_property_names(id),
+            None => self.declared_name(true, index).map(|_| "name".to_string()).into_iter().collect(),
+        }
     }
 
     pub fn delete_function_prop(&mut self, function_index: usize, key: &str) {
@@ -323,6 +336,9 @@ impl Heap {
 
     pub fn delete_dynamic_function_prop(&mut self, index: usize, key: &str) {
         self.touch_prop_key(key);
+        if key == "name" {
+            self.function_object_mut(true, index);
+        }
         if let Some(id) = self.function_object(true, index) {
             self.delete_prop(id, key);
         }
@@ -371,15 +387,12 @@ pub fn refuses_function_write(heap: &Heap, value: &crate::runtime::Value, key: &
 }
 
 impl Heap {
-    /// Gives a new closure the name its source declares: a read-only `name`
-    /// (configurable, not writable), unless the holder already has one.
-    pub fn define_declared_name(&mut self, dynamic_index: usize, name: &str) {
-        self.touch_prop_key(name);
-        let holder = self.function_object_mut(true, dynamic_index);
-        if let Some(object) = self.objects.get_mut(holder)
-            && !object.props.contains_key("name")
-        {
-            object.props.insert_with_attrs("name".to_string(), Value::String(JsStr::from(name.to_string())), super::property_map::attr::CONFIGURABLE);
+    /// The name a closure's source declares. It becomes an own `name` when the
+    /// closure gets an object for its properties; until then reads compute it.
+    fn declared_name(&self, dynamic: bool, index: usize) -> Option<Value> {
+        if !dynamic {
+            return None;
         }
+        self.dynamic_chunks.get(index)?.declared_name().map(|name| Value::String(JsStr::from(name)))
     }
 }

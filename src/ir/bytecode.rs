@@ -241,7 +241,9 @@ impl BytecodeChunk {
             Some(rest) => rest.trim_start().trim_start_matches('*').trim_start(),
             None => match text.strip_prefix("class") {
                 Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
-                _ => text,
+                // A method's name has its parameters after it; `x => ...` has none.
+                _ if text.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#')).trim_start().starts_with('(') && !text.starts_with("async(") => text,
+                _ => return None,
             },
         };
         let name: String = text.chars().enumerate().take_while(|(i, c)| (*i == 0 && *c == '#') || c.is_alphanumeric() || *c == '_' || *c == '$').map(|(_, c)| c).collect();

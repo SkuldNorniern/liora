@@ -1472,16 +1472,12 @@ pub fn interpret_program_with_heap_and_entry(
                         if callee_chunk.captured_names.is_empty() {
                             // Each evaluation makes its own function value, so closures have
                             // distinct identity, properties and prototypes; the code is shared.
-                            let declared = callee_chunk.declared_name();
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
                                 program.shared_chunk_or_copy(*func_idx, callee_chunk)
                             };
                             let closure = heap.alloc_shared_dynamic_function(shared);
-                            if let Some(name) = declared {
-                                heap.define_declared_name(closure, &name);
-                            }
                             Value::DynamicFunction(closure)
                         } else {
                             let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };
@@ -1570,16 +1566,12 @@ pub fn interpret_program_with_heap_and_entry(
                         if callee_chunk.captured_names.is_empty() {
                             // Each evaluation makes its own function value, so closures have
                             // distinct identity, properties and prototypes; the code is shared.
-                            let declared = callee_chunk.declared_name();
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
                                 program.shared_chunk_or_copy(*func_idx, callee_chunk)
                             };
                             let closure = heap.alloc_shared_dynamic_function(shared);
-                            if let Some(name) = declared {
-                                heap.define_declared_name(closure, &name);
-                            }
                             Value::DynamicFunction(closure)
                         } else {
                             let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };

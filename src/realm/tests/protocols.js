@@ -146,3 +146,11 @@ t('static blocks see the class', () => {
   class A extends P { static x = 1; static { this.q = this.x + 1; this.f = () => this; this.v = super.s(); } static w = super.s(); static { ({ e: [A.i] } = { e: [typeof this] }); } }
   return A.q === 2 && A.f() === A && A.i === 'function' && A.v === 7 && A.w === 7;
 });
+t('closures keep their names', () => {
+  function D() { return D; }
+  function F() { return () => F; }
+  const G = function H() { return H; }, own = Object.getOwnPropertyDescriptor(D, 'name');
+  const names = [D.name, F.name, G.name, (x => x).name, (function () { return D; }).name, D.hasOwnProperty('name'), own.value, own.enumerable, own.writable].join();
+  delete F.name;
+  return names === 'D,F,H,,,true,D,false,false' && F.name === '' && Object.keys(D).length === 0;
+});
