@@ -1,4 +1,4 @@
-use crate::runtime::JsStr;
+use crate::runtime::js_str::{JsStr, TextBuilder};
 use super::{Heap, Value};
 use crate::fast_hash::HashSet;
 
@@ -378,26 +378,25 @@ pub fn json_parse(s: &str, heap: &mut Heap) -> Result<Value, JsonParseError> {
     Ok(val)
 }
 
-fn escape_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000C}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < ' ' => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
+fn write_quoted(s: &str, out: &mut TextBuilder) {
+    out.push("\"");
+    let mut plain = 0;
+    for (at, byte) in s.bytes().enumerate().filter(|(_, byte)| *byte < b' ' || matches!(byte, b'"' | b'\\')) {
+        out.push(&s[plain..at]);
+        plain = at + 1;
+        match byte {
+            b'"' => out.push("\\\""),
+            b'\\' => out.push("\\\\"),
+            0x08 => out.push("\\b"),
+            0x0c => out.push("\\f"),
+            b'\n' => out.push("\\n"),
+            b'\r' => out.push("\\r"),
+            b'\t' => out.push("\\t"),
+            _ => out.push(&format!("\\u{byte:04x}")),
         }
     }
-    out.push('"');
-    out
+    out.push(&s[plain..]);
+    out.push("\"");
 }
 
 #[derive(Debug)]
@@ -405,74 +404,67 @@ pub struct JsonStringifyError {
     pub circular: bool,
 }
 
-fn json_stringify_impl(
-    v: &Value,
-    heap: &Heap,
-    seen: &mut HashSet<usize>,
-) -> Result<Option<String>, JsonStringifyError> {
+/// Writes `v`; `false`, with nothing written, for what JSON leaves out.
+fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextBuilder) -> Result<bool, JsonStringifyError> {
     match v {
-        Value::Undefined
-        | Value::Symbol(_)
-        | Value::BigInt(_)
-        | Value::Function(_)
-        | Value::DynamicFunction(_)
-        | Value::Builtin(_)
-        | Value::BoundBuiltin(_, _, _)
-        | Value::BoundFunction(_)
-        | Value::Generator(_)
-        | Value::Promise(_) | Value::Cell(_) => Ok(None),
-        Value::Null => Ok(Some("null".to_string())),
-        Value::Bool(b) => Ok(Some(if *b { "true" } else { "false" }.to_string())),
-        Value::Int(n) => Ok(Some(n.to_string())),
-        Value::Number(n) => {
-            if n.is_finite() {
-                Ok(Some(super::value::number_to_js_string(*n)))
-            } else {
-                Ok(Some("null".to_string()))
-            }
-        }
-        Value::String(s) => Ok(Some(escape_string(s))),
-        Value::Map(_) | Value::Set(_) | Value::Date(_) => Ok(None),
+        Value::Null => out.push("null"),
+        Value::Bool(b) => out.push(if *b { "true" } else { "false" }),
+        Value::Int(n) => out.push(&n.to_string()),
+        Value::Number(n) if n.is_finite() => out.push(&super::value::number_to_js_string(*n)),
+        Value::Number(_) => out.push("null"),
+        Value::String(s) => write_quoted(s, out),
         Value::Object(id) => {
             if !seen.insert(*id) {
                 return Err(JsonStringifyError { circular: true });
             }
-            let keys = heap.object_keys(*id);
-            let mut parts: Vec<String> = Vec::new();
-            for key in keys {
-                let val = heap.get_prop(*id, &key);
-                if let Ok(Some(s)) = json_stringify_impl(&val, heap, seen) {
-                    parts.push(format!("{}:{}", escape_string(&key), s));
+            out.push("{");
+            let mut first = true;
+            for key in heap.object_keys(*id) {
+                if out.is_full() {
+                    break;
+                }
+                let before = out.len();
+                if !first {
+                    out.push(",");
+                }
+                write_quoted(&key, out);
+                out.push(":");
+                if let Ok(true) = write_json(&heap.get_prop(*id, &key), heap, seen, out) {
+                    first = false;
+                } else {
+                    out.truncate(before);
                 }
             }
+            out.push("}");
             seen.remove(id);
-            Ok(Some(format!("{{{}}}", parts.join(","))))
         }
         Value::Array(id) => {
             if !seen.insert(*id) {
                 return Err(JsonStringifyError { circular: true });
             }
-            let elements = heap.array_elements(*id).unwrap_or(&[]);
-            let mut parts: Vec<String> = Vec::new();
-            for v in elements {
-                match json_stringify_impl(v, heap, seen) {
-                    Ok(Some(s)) => parts.push(s),
-                    Ok(None) => parts.push("null".to_string()),
-                    Err(e) => {
-                        seen.remove(id);
-                        return Err(e);
-                    }
+            out.push("[");
+            for (index, v) in heap.array_elements(*id).unwrap_or(&[]).iter().enumerate() {
+                if out.is_full() {
+                    break;
+                }
+                if index > 0 {
+                    out.push(",");
+                }
+                if !write_json(v, heap, seen, out)? {
+                    out.push("null");
                 }
             }
+            out.push("]");
             seen.remove(id);
-            Ok(Some(format!("[{}]", parts.join(","))))
         }
+        _ => return Ok(false),
     }
+    Ok(true)
 }
 
 pub fn json_stringify(v: &Value, heap: &Heap) -> Result<Option<String>, JsonStringifyError> {
-    let mut seen = HashSet::default();
-    json_stringify_impl(v, heap, &mut seen)
+    let mut out = TextBuilder::default();
+    Ok(write_json(v, heap, &mut HashSet::default(), &mut out)?.then(|| out.finish()))
 }
 
 #[cfg(test)]

@@ -653,6 +653,23 @@ mod tests {
     }
 
     #[test]
+    fn a_text_that_would_be_too_long_is_a_range_error() {
+        let source = "var tried = (name, make) => { try { console.log(name, make().length); } catch (e) { console.log(name, e instanceof RangeError && e.message); } };
+            var big = 'x'.repeat(2 ** 16), many = Array(8200).fill(big), sum = add => { let s = add; for (let i = 0; i < 40; i++) s += s; return s; };
+            tried('repeat', () => 'ab'.repeat(2 ** 31)); tried('start', () => 'x'.padStart(2 ** 31)); tried('end', () => 'x'.padEnd(2 ** 40, 'ab'));
+            tried('add', () => sum('x')); tried('add wide', () => sum('\u{d55c}')); tried('add object', () => { let s = 'x'; for (let i = 0; i < 40; i++) s += { toString: () => s }; return s + ''.concat(); });
+            tried('join', () => many.join()); tried('nested', () => [many, many].toString()); tried('json', () => JSON.stringify({ many })); tried('concat', () => ''.concat(...many));
+            tried('replace', () => 'x'.repeat(8200).replaceAll('x', big)); tried('fine', () => many.slice(0, 3).join());";
+        let refused = |name: &str| format!("{name} Invalid string length");
+        let mut expected: Vec<String> = ["repeat", "start", "end", "add", "add wide", "add object", "join", "nested", "json", "concat", "replace"].map(refused).to_vec();
+        expected.push("fine 196610".to_string());
+        assert_eq!(run(&[source]), expected);
+        // What a callback returns is put together after it.
+        let source = "var big = 'x'.repeat(2 ** 16); try { 'x'.repeat(8200).replace(/x/g, () => big); } catch (e) { console.log(e.message); }";
+        assert_eq!(run(&[source]), ["Invalid string length"]);
+    }
+
+    #[test]
     fn functions_know_the_names_they_were_given() {
         let source = "const own = f => [f.name, Object.getOwnPropertyNames(f).includes('name'), JSON.stringify(Object.getOwnPropertyDescriptor(f, 'name'))].join();
             const a = () => 1, b = function () {}, c = class {}, d = class extends c {}, o = { m() {}, k: () => 2, get g() { return 1 } };

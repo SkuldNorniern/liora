@@ -1465,6 +1465,19 @@ fn run_frames(
             opcode: op,
             stack_len: stack_len_at_op,
         };
+        // A sum too long to be a text is a catchable error.
+        macro_rules! refuse_long_text {
+            () => {
+                if crate::runtime::js_str::take_refusal() {
+                    state.stack.pop();
+                    let thrown = create_native_error(heap, "RangeError", "Invalid string length".to_string());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+            };
+        }
         match op {
             // ---- Stack / Locals ----
             0x01 => {
@@ -1633,6 +1646,7 @@ fn run_frames(
                         }
                     };
                     state.stack.push(sum);
+                    refuse_long_text!();
                 }
             }
             0x6c => {
@@ -1650,6 +1664,7 @@ fn run_frames(
                     }
                 } else {
                     state.stack.push(add_values(&lhs, &rhs));
+                    refuse_long_text!();
                 }
             }
             0x69..=0x6b | 0x6d | 0x6e => {
@@ -4197,6 +4212,11 @@ fn continue_chain(
             }
         };
         let (callee, this_arg, args) = match step {
+            NativeStep::Done(_) if crate::runtime::js_str::take_refusal() => {
+                let thrown = create_native_error(heap, "RangeError", "Invalid string length".to_string());
+                next = Next::Thrown(thrown);
+                continue;
+            }
             NativeStep::Done(result) => {
                 next = Next::Value(result);
                 continue;

@@ -896,8 +896,14 @@ pub fn join(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         None | Some(Value::Undefined) => ",".to_string(),
         Some(v) => v.to_string(),
     };
-    let text: Vec<String> = elements(ctx.heap, target.view, target.length).iter().map(Value::to_string).collect();
-    Ok(Value::String(JsStr::from(text.join(&separator))))
+    let mut text = crate::runtime::js_str::TextBuilder::default();
+    for (index, value) in elements(ctx.heap, target.view, target.length).iter().enumerate() {
+        if index > 0 {
+            text.push(&separator);
+        }
+        text.push(&value.to_string());
+    }
+    Ok(Value::String(JsStr::from(text.finish())))
 }
 
 pub fn to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

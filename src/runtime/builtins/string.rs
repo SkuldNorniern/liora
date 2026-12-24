@@ -103,7 +103,7 @@ fn padding(args: &[Value], text: &JsStr) -> JsStr {
     if missing == 0 || unit.is_empty() {
         return JsStr::default();
     }
-    JsStr::from(unit.repeat(missing.div_ceil(unit.units()))).slice_units(0, missing)
+    unit.repeat(missing.div_ceil(unit.units())).slice_units(0, missing)
 }
 
 pub fn pad_end(args: &[Value], _heap: &mut Heap) -> Value {
@@ -121,10 +121,9 @@ pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
     let n = if count.is_nan() || count < 0.0 || count.is_infinite() {
         0
     } else {
-        count as i32
+        count as usize
     };
-    let n = n.max(0) as usize;
-    Value::String(JsStr::from(s.repeat(n)))
+    Value::String(s.repeat(n))
 }
 
 pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {

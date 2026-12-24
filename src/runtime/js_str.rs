@@ -48,6 +48,62 @@ pub struct JsStr {
     buffer: NonNull<Header>,
 }
 
+/// The longest text, in bytes. Longer ones are refused (see [`take_refusal`]).
+pub const LONGEST: usize = (1 << 29) - 24;
+
+thread_local!(static REFUSED: Cell<bool> = const { Cell::new(false) });
+
+/// Whether a text over [`LONGEST`] was asked for since the last call; an empty one was made
+/// instead, and the script is to get a RangeError.
+#[inline]
+pub fn take_refusal() -> bool {
+    REFUSED.get() && REFUSED.replace(false)
+}
+
+/// A text put together piece by piece. Once it would pass [`LONGEST`] it is refused and holds
+/// nothing, so pieces that repeat cannot use up the memory.
+#[derive(Default)]
+pub struct TextBuilder {
+    text: String,
+    full: bool,
+}
+
+impl TextBuilder {
+    pub fn push(&mut self, piece: &str) {
+        if self.full {
+            return;
+        }
+        if self.text.len() + piece.len() > LONGEST {
+            REFUSED.set(true);
+            *self = TextBuilder { text: String::new(), full: true };
+            return;
+        }
+        self.text.push_str(piece);
+    }
+
+    /// Whether it was refused: nothing more needs to be added.
+    pub fn is_full(&self) -> bool {
+        self.full
+    }
+
+    pub fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// Takes back what was added after `len`.
+    pub fn truncate(&mut self, len: usize) {
+        self.text.truncate(len);
+    }
+
+    pub fn finish(self) -> String {
+        self.text
+    }
+}
+
 /// Set in `size` when the text is ASCII.
 const ASCII: u32 = 1 << 31;
 
@@ -64,7 +120,11 @@ impl JsStr {
     /// A buffer with room for `capacity` bytes, holding `parts` one after the other.
     fn build(parts: [&str; 2], ascii: bool, capacity: usize, appended: bool) -> JsStr {
         let len = parts[0].len() + parts[1].len();
-        let capacity = u32::try_from(capacity.max(len)).ok().filter(|capacity| *capacity < ASCII).expect("string too long");
+        if len > LONGEST {
+            REFUSED.set(true);
+            return JsStr::default();
+        }
+        let capacity = u32::try_from(capacity.max(len)).expect("string size");
         let layout = layout(capacity as usize);
         // SAFETY: the layout is never empty (it has the header), the header is written before
         // anything reads it, and both parts fit into `capacity` bytes behind it.
@@ -167,6 +227,15 @@ impl JsStr {
         SINGLE.with(|single| single[usize::from(byte & 127)].clone())
     }
 
+    /// This text `count` times.
+    pub fn repeat(&self, count: usize) -> JsStr {
+        if self.bytes().checked_mul(count).is_none_or(|len| len > LONGEST) {
+            REFUSED.set(true);
+            return JsStr::default();
+        }
+        JsStr::from(self.as_str().repeat(count))
+    }
+
     /// This text followed by `tail`.
     pub fn append(&self, tail: &str) -> JsStr {
         if tail.is_empty() {
@@ -183,7 +252,7 @@ impl JsStr {
             return JsStr::with(self.buffer, len + tail.len(), ascii);
         }
         let total = len + tail.len();
-        let capacity = if header.appended { (total + total / 2).max(64) } else { total };
+        let capacity = if header.appended { (total + total / 2).clamp(64, LONGEST.max(total)) } else { total };
         JsStr::build([self, tail], ascii, capacity, true)
     }
 

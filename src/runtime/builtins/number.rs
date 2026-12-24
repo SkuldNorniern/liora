@@ -17,7 +17,9 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
     // Arrays convert through their string form (ToPrimitive).
     let n = match value {
         Value::Array(id) => {
-            let text = super::array::join_elements(heap, *id, ",", &mut Vec::new());
+            let mut text = crate::runtime::js_str::TextBuilder::default();
+            super::array::join_elements(heap, *id, ",", &mut Vec::new(), &mut text);
+            let text = text.finish();
             to_number(&Value::String(JsStr::from(text)))
         }
         _ => to_number(value),

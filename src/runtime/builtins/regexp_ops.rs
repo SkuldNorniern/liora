@@ -3,7 +3,7 @@
 //! `replace`, `replaceAll` and `split`. Positions are character indices.
 //! Function replacers are called through [`native_call`](super::native_call).
 use super::iterator::{IteratorKind, Walk, Yields};
-use crate::runtime::JsStr;
+use crate::runtime::js_str::{JsStr, TextBuilder};
 
 use std::rc::Rc;
 
@@ -421,17 +421,21 @@ fn replacement_matches(input: &Value, pattern: Option<&Value>, all: bool, heap: 
     Ok(Replacement { text, input, matches, regex: None })
 }
 
-fn assemble(replacement: &Replacement, pieces: &[String]) -> String {
-    let mut out = String::with_capacity(replacement.input.as_str().len());
+fn assemble(replacement: &Replacement, pieces: impl IntoIterator<Item = String>) -> String {
+    let mut out = TextBuilder::default();
+    let own = |from: usize, to: usize| replacement.text[from..to].iter().collect::<String>();
     let mut last = 0;
     for (captures, piece) in replacement.matches.iter().zip(pieces) {
         let (start, end) = captures[0].unwrap_or((last, last));
-        out.extend(&replacement.text[last..start]);
-        out.push_str(piece);
+        out.push(&own(last, start));
+        out.push(&piece);
         last = end;
+        if out.is_full() {
+            break;
+        }
     }
-    out.extend(&replacement.text[last..]);
-    out
+    out.push(&own(last, replacement.text.len()));
+    out.finish()
 }
 
 /// `String.prototype.replace` and `replaceAll`.
@@ -441,9 +445,9 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
     if !is_callable_value(&with, heap) {
         let template = text_of(&with);
         let names = replacement.regex.as_ref().map(|r| r.names.clone()).unwrap_or_default();
-        let pieces: Vec<String> =
-            replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names)).collect();
-        return Ok(Value::String(JsStr::from(assemble(&replacement, &pieces))));
+        // One at a time: together they may be far longer than any text.
+        let pieces = replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names));
+        return Ok(Value::String(JsStr::from(assemble(&replacement, pieces))));
     }
     let replacement = Rc::new(replacement);
     let shared = replacement.clone();
@@ -468,7 +472,7 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
             pieces.push(text_of(&value));
             true
         }),
-        finish: Rc::new(move |_, pieces| Value::String(JsStr::from(assemble(&replacement, &pieces)))),
+        finish: Rc::new(move |_, pieces| Value::String(JsStr::from(assemble(&replacement, pieces)))),
     };
     native_call::run(each.start(Vec::new(), heap), heap)
 }

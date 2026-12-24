@@ -1,4 +1,4 @@
-use crate::runtime::JsStr;
+use crate::runtime::js_str::{JsStr, TextBuilder};
 use super::{strict_eq, to_number};
 use crate::runtime::{Heap, Value};
 
@@ -607,7 +607,9 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
     let Value::Array(id) = arr else {
         return Value::Undefined;
     };
-    Value::String(JsStr::from(join_elements(heap, *id, &sep, &mut Vec::new())))
+    let mut text = TextBuilder::default();
+    join_elements(heap, *id, &sep, &mut Vec::new(), &mut text);
+    Value::String(JsStr::from(text.finish()))
 }
 
 /// Whether joining the array runs no script: it holds primitives and arrays of them.
@@ -630,23 +632,26 @@ pub(crate) fn joins_natively(heap: &Heap, id: usize) -> bool {
 
 /// `join`: `undefined` and `null` are empty, nested arrays join with
 /// commas, and an array met again inside itself is empty (no cycles).
-pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>) -> String {
+pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>, text: &mut TextBuilder) {
     if open.contains(&id) {
-        return String::new();
+        return;
     }
     open.push(id);
-    let parts: Vec<String> = heap
-        .array_elements(id)
-        .unwrap_or(&[])
-        .iter()
-        .map(|value| match value {
-            Value::Undefined | Value::Null => String::new(),
-            Value::Array(inner) => join_elements(heap, *inner, ",", open),
-            other => other.to_string(),
-        })
-        .collect();
+    for (index, value) in heap.array_elements(id).unwrap_or(&[]).iter().enumerate() {
+        if text.is_full() {
+            break;
+        }
+        if index > 0 {
+            text.push(sep);
+        }
+        match value {
+            Value::Undefined | Value::Null => {}
+            Value::Array(inner) => join_elements(heap, *inner, ",", open, text),
+            Value::String(piece) => text.push(piece),
+            other => text.push(&other.to_string()),
+        }
+    }
     open.pop();
-    parts.join(sep)
 }
 
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
