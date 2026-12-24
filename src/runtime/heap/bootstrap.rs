@@ -1627,7 +1627,7 @@ impl Heap {
                 .props
                 .iter()
                 .filter_map(|(key, value)| match value {
-                    Value::Object(id) if key.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => Some((key.clone(), *id)),
+                    Value::Object(id) if key.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => Some((key.to_string(), *id)),
                     _ => None,
                 })
                 .collect(),
@@ -1655,7 +1655,7 @@ impl Heap {
                 .props
                 .iter()
                 .filter_map(|(key, value)| match value {
-                    Value::Object(id) => Some((key.clone(), *id)),
+                    Value::Object(id) => Some((key.to_string(), *id)),
                     _ => None,
                 })
                 .collect(),
@@ -1688,7 +1688,7 @@ impl Heap {
         for id in objects {
             let data = self.objects.get(id).into_iter().flat_map(|object| object.props.keys());
             let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());
-            let keys: Vec<String> = data.chain(accessors).cloned().collect();
+            let keys: Vec<String> = data.chain(accessors.map(String::as_str)).map(str::to_string).collect();
             for key in keys {
                 if let Some(attrs) = self.own_property_attrs(id, &key)
                     && attrs & attr::ENUMERABLE != 0

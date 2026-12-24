@@ -176,7 +176,9 @@ impl Heap {
     pub(crate) fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
         self.native_then = None;
         let marks = self.mark(more);
-        self.sweep(&marks)
+        let stats = self.sweep(&marks);
+        super::property_map::prune_key_tables();
+        stats
     }
 
     /// Everything reachable from the heap's roots, the rooted values and `more`.

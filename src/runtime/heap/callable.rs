@@ -105,7 +105,7 @@ impl Heap {
         if let Some(name) = self.declared_name(dynamic, index)
             && let Some(object) = self.objects.get_mut(id)
         {
-            object.props.insert_with_attrs("name".to_string(), name, super::property_map::attr::CONFIGURABLE);
+            object.props.insert_with_attrs("name", name, super::property_map::attr::CONFIGURABLE);
         }
         self.function_objects.insert((dynamic, index), id);
         id
@@ -160,9 +160,9 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(id) {
             if key == "name" {
                 // `name` is read-only and not enumerable (but configurable).
-                object.props.insert_with_attrs(key.to_string(), value, super::property_map::attr::CONFIGURABLE);
+                object.props.insert_with_attrs(key, value, super::property_map::attr::CONFIGURABLE);
             } else {
-                object.props.insert(key.to_string(), value);
+                object.props.insert(key, value);
             }
         }
     }

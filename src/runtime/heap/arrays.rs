@@ -283,10 +283,10 @@ impl Heap {
             if index < MAX_ARRAY_LENGTH {
                 self.write_array_index(array_id, index, value);
             } else if let Some(properties) = self.array_props.get_mut(array_id) {
-                properties.insert(key.to_string(), value);
+                properties.insert(key, value);
             }
         } else if let Some(properties) = self.array_props.get_mut(array_id) {
-            properties.insert(key.to_string(), value);
+            properties.insert(key, value);
         }
     }
 
@@ -483,7 +483,7 @@ impl Heap {
                 properties
                     .iter_with_attrs()
                     .filter(|(_, _, attrs)| attrs & super::property_map::attr::ENUMERABLE != 0)
-                    .map(|(key, value, _)| (key.clone(), value.clone()))
+                    .map(|(key, value, _)| (key.to_string(), value.clone()))
                     .collect()
             })
             .unwrap_or_default()
@@ -554,7 +554,7 @@ impl Heap {
     pub(crate) fn define_array_named(&mut self, array_id: usize, key: &str, value: Value, attrs: u8) {
         self.touch_prop_key(key);
         if let Some(properties) = self.array_props.get_mut(array_id) {
-            properties.insert_with_attrs(key.to_string(), value, attrs);
+            properties.insert_with_attrs(key, value, attrs);
         }
     }
 

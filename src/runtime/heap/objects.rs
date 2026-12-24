@@ -218,7 +218,7 @@ impl Heap {
         self.take_host_accessor(object_id, key);
         self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.props.insert_with_attrs(key.to_string(), value, attrs);
+            object.props.insert_with_attrs(key, value, attrs);
         }
     }
 
@@ -281,7 +281,7 @@ impl Heap {
     pub fn own_keys(&self, object_id: usize) -> Vec<String> {
         let host = self.host_accessors.get(&object_id);
         let accessors = self.js_accessors.get(&object_id);
-        let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().cloned().collect()).unwrap_or_default();
+        let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().map(str::to_string).collect()).unwrap_or_default();
         if host.is_none() && accessors.is_none() {
             return keys;
         }
@@ -354,8 +354,8 @@ impl Heap {
             let keys: Vec<String> = object
                 .props
                 .iter()
-                .filter(|(key, value)| matches!(value, Value::Builtin(_)) || key.as_str() == "constructor")
-                .map(|(key, _)| key.clone())
+                .filter(|(key, value)| matches!(value, Value::Builtin(_)) || *key == "constructor")
+                .map(|(key, _)| key.to_string())
                 .collect();
             for key in keys {
                 object.props.set_attrs(&key, attr::HIDDEN);
@@ -467,7 +467,7 @@ impl Heap {
         let is_new = self.objects.get(object_id).is_some_and(|object| !object.props.contains_key(key));
         self.charge(if is_new { Self::PROP_BYTES + key.len() } else { 0 } + Self::value_bytes(&value));
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.props.insert(key.to_string(), value);
+            object.props.insert(key, value);
         }
     }
 
@@ -545,7 +545,7 @@ impl Heap {
         let mut current = Some(object_id);
         while let Some(id) = current {
             let Some(object) = self.objects.get(id) else { break };
-            let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());
+            let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys()).map(String::as_str);
             for key in object.props.keys().chain(accessors) {
                 if let Ok(index) = key.parse::<usize>()
                     && index < limit
@@ -587,7 +587,7 @@ impl Heap {
                     .props
                     .iter_with_attrs()
                     .filter(|(key, _, attrs)| !internal::is_internal_key(key) && attrs & attr::ENUMERABLE != 0)
-                    .map(|(key, _, _)| key.clone())
+                    .map(|(key, _, _)| key.to_string())
                     .collect()
             })
             .unwrap_or_default();

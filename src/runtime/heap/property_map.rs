@@ -1,12 +1,24 @@
 //! An object's own properties, in the order the spec enumerates them:
-//! array indices ascending, then other keys in insertion order. Small
-//! objects (most of them) are a plain vector searched linearly; past
-//! [`INDEXED_FROM`] entries a hash index is kept as well.
+//! array indices ascending, then other keys in insertion order.
+//!
+//! Objects given the same keys in the same order share one [`KeyTable`]; each keeps only its
+//! values. A table grows at its end while objects agree on the next key and branches where they
+//! do not. An object that removes or changes a key, has array indices or grows past
+//! [`SHARED_MAX`] keeps its keys to itself.
 
+use crate::fast_hash::{FastHasher, HashMap};
 use crate::runtime::Value;
-use crate::fast_hash::HashMap;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::hash::Hasher;
+use std::rc::Rc;
 
-const INDEXED_FROM: usize = 12;
+const FIRST_BLOCK: usize = 4;
+const BLOCKS: usize = 4;
+/// Blocks of 4, 8, 16 and 32 keys.
+const SHARED_MAX: usize = FIRST_BLOCK * ((1 << BLOCKS) - 1);
+/// Tables with more keys than this are searched by hash.
+const INDEXED_FROM: usize = 8;
+const PROBES: usize = 128;
 
 /// Property attributes, as bits.
 pub mod attr {
@@ -19,10 +31,11 @@ pub mod attr {
     pub const HIDDEN: u8 = WRITABLE | CONFIGURABLE;
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct PropertyMap {
-    entries: Vec<(String, Value, u8)>,
-    index: Option<HashMap<String, usize>>,
+fn hash_of(key: &str) -> u32 {
+    let mut hasher = FastHasher::default();
+    hasher.write(key.as_bytes());
+    let hash = hasher.finish();
+    (hash ^ (hash >> 32)) as u32
 }
 
 fn array_index(key: &str) -> Option<u32> {
@@ -33,24 +46,232 @@ fn array_index(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|n| *n != u32::MAX)
 }
 
+#[derive(Clone, Debug)]
+struct Entry {
+    key: Rc<str>,
+    hash: u32,
+    attrs: u8,
+}
+
+impl Entry {
+    #[inline(always)]
+    fn is(&self, key: &str, hash: u32) -> bool {
+        self.hash == hash && *self.key == *key
+    }
+}
+
+/// Keys shared by objects; an object with `n` values has the first `n`. Entries never change
+/// once written, so a position found stays right.
+#[derive(Debug)]
+struct KeyTable {
+    len: Cell<usize>,
+    blocks: [OnceCell<Box<[OnceCell<Entry>]>>; BLOCKS],
+    /// Positions plus one, by key hash.
+    probes: OnceCell<Box<[Cell<u8>; PROBES]>>,
+    /// Tables that go on differently after some of these keys, by [`branch_id`].
+    branches: RefCell<HashMap<u64, Rc<KeyTable>>>,
+}
+
+/// Where position `i` is: its block and its place there.
+#[inline(always)]
+fn place(i: usize) -> (usize, usize) {
+    let block = ((i / FIRST_BLOCK + 1).ilog2()) as usize;
+    (block, i - FIRST_BLOCK * ((1 << block) - 1))
+}
+
+fn branch_id(at: usize, hash: u32, attrs: u8) -> u64 {
+    u64::from(hash) << 16 | (at as u64) << 8 | u64::from(attrs)
+}
+
+thread_local! {
+    /// The table without keys; every other table is reached through its branches.
+    static ROOT: KeyTable = KeyTable::new();
+}
+
+impl KeyTable {
+    fn new() -> Self {
+        Self { len: Cell::new(0), blocks: Default::default(), probes: OnceCell::new(), branches: RefCell::default() }
+    }
+
+    #[inline(always)]
+    fn entry(&self, i: usize) -> &Entry {
+        let (block, at) = place(i);
+        self.blocks[block].get().and_then(|block| block[at].get()).expect("a key exists for every value")
+    }
+
+    #[inline]
+    fn position(&self, key: &str, hash: u32) -> Option<usize> {
+        let len = self.len.get();
+        if len <= INDEXED_FROM {
+            return (0..len).find(|&i| self.entry(i).is(key, hash));
+        }
+        let probes = self.probes.get()?;
+        let mut at = hash as usize % PROBES;
+        loop {
+            match probes[at].get() {
+                0 => return None,
+                found if self.entry(usize::from(found) - 1).is(key, hash) => return Some(usize::from(found) - 1),
+                _ => at = (at + 1) % PROBES,
+            }
+        }
+    }
+
+    fn append(&self, entry: Entry) {
+        let i = self.len.get();
+        let (block, at) = place(i);
+        let hash = entry.hash;
+        let slots = self.blocks[block].get_or_init(|| (0..FIRST_BLOCK << block).map(|_| OnceCell::new()).collect());
+        let fresh = slots[at].set(entry).is_ok();
+        debug_assert!(fresh, "a key is written once");
+        self.len.set(i + 1);
+        if i + 1 == INDEXED_FROM + 1 {
+            let probes = self.probes.get_or_init(|| Box::new([const { Cell::new(0) }; PROBES]));
+            (0..=i).for_each(|i| Self::index(probes, self.entry(i).hash, i));
+        } else if let Some(probes) = self.probes.get() {
+            Self::index(probes, hash, i);
+        }
+    }
+
+    fn index(probes: &[Cell<u8>; PROBES], hash: u32, i: usize) {
+        let mut at = hash as usize % PROBES;
+        while probes[at].get() != 0 {
+            at = (at + 1) % PROBES;
+        }
+        probes[at].set(i as u8 + 1);
+    }
+
+    /// The table holding this one's first `at` keys and then `key`.
+    fn branch(&self, at: usize, key: &str, hash: u32, attrs: u8) -> Rc<KeyTable> {
+        let make = || {
+            let table = KeyTable::new();
+            (0..at).for_each(|i| table.append(self.entry(i).clone()));
+            table.append(Entry { key: Rc::from(key), hash, attrs });
+            Rc::new(table)
+        };
+        let mut branches = self.branches.borrow_mut();
+        let found = branches.entry(branch_id(at, hash, attrs)).or_insert_with(make);
+        if found.entry(at).is(key, hash) { Rc::clone(found) } else { make() }
+    }
+
+    /// Drops branches no object uses; whether any is left.
+    fn prune(&self) -> bool {
+        let mut branches = self.branches.borrow_mut();
+        branches.retain(|_, table| table.prune() || Rc::strong_count(table) > 1);
+        if branches.capacity() > 64 && branches.len() * 4 < branches.capacity() {
+            branches.shrink_to_fit();
+        }
+        !branches.is_empty()
+    }
+}
+
+/// Lets go of key tables no object uses any more.
+pub(crate) fn prune_key_tables() {
+    ROOT.with(KeyTable::prune);
+}
+
+/// Keys of one object only.
+#[derive(Clone, Debug, Default)]
+struct OwnKeys {
+    entries: Vec<Entry>,
+    index: Option<HashMap<Rc<str>, usize>>,
+}
+
+impl OwnKeys {
+    #[inline]
+    fn position(&self, key: &str, hash: u32) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(key).copied(),
+            None => self.entries.iter().position(|entry| entry.is(key, hash)),
+        }
+    }
+
+    fn push(&mut self, entry: Entry) {
+        if let Some(index) = &mut self.index {
+            index.insert(Rc::clone(&entry.key), self.entries.len());
+        }
+        self.entries.push(entry);
+        if self.index.is_none() && self.entries.len() > INDEXED_FROM {
+            self.index = Some(self.entries.iter().enumerate().map(|(i, entry)| (Rc::clone(&entry.key), i)).collect());
+        }
+    }
+
+    fn remove(&mut self, i: usize) {
+        let removed = self.entries.remove(i);
+        if let Some(index) = &mut self.index {
+            index.remove(&removed.key);
+            for entry in &self.entries[i..] {
+                if let Some(slot) = index.get_mut(&entry.key) {
+                    *slot -= 1;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+enum Keys {
+    #[default]
+    None,
+    Shared(Rc<KeyTable>),
+    Own(Box<OwnKeys>),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PropertyMap {
+    keys: Keys,
+    values: Vec<Value>,
+}
+
 impl PropertyMap {
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[inline(always)]
     fn position(&self, key: &str) -> Option<usize> {
-        match &self.index {
-            Some(index) => index.get(key).copied(),
-            None => self.entries.iter().position(|(k, _, _)| k == key),
+        match &self.keys {
+            Keys::None => None,
+            _ => self.position_hashed(key, hash_of(key)),
+        }
+    }
+
+    #[inline(always)]
+    fn position_hashed(&self, key: &str, hash: u32) -> Option<usize> {
+        match &self.keys {
+            Keys::None => None,
+            Keys::Shared(table) => table.position(key, hash).filter(|&i| i < self.values.len()),
+            Keys::Own(own) => own.position(key, hash),
+        }
+    }
+
+    #[inline(always)]
+    fn entry(&self, i: usize) -> &Entry {
+        match &self.keys {
+            Keys::Own(own) => &own.entries[i],
+            Keys::Shared(table) => table.entry(i),
+            Keys::None => unreachable!("an object without keys has no positions"),
+        }
+    }
+
+    /// The keys as this object's alone, to change them.
+    fn own(&mut self) -> &mut OwnKeys {
+        if !matches!(self.keys, Keys::Own(_)) {
+            let mut own = OwnKeys::default();
+            (0..self.values.len()).for_each(|i| own.push(self.entry(i).clone()));
+            self.keys = Keys::Own(Box::new(own));
+        }
+        match &mut self.keys {
+            Keys::Own(own) => own,
+            _ => unreachable!("made just above"),
         }
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.position(key).map(|i| &self.entries[i].1)
+        self.position(key).map(|i| &self.values[i])
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        self.position(key).map(|i| &mut self.entries[i].1)
+        self.position(key).map(|i| &mut self.values[i])
     }
 
     pub fn contains_key(&self, key: &str) -> bool {
@@ -59,114 +280,131 @@ impl PropertyMap {
 
     /// Sets `key`, keeping its place and attributes when it already exists;
     /// a new key gets the default attributes.
-    pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
-        if let Some(i) = self.position(&key) {
-            return Some(std::mem::replace(&mut self.entries[i].1, value));
+    pub fn insert(&mut self, key: &str, value: Value) -> Option<Value> {
+        let hash = hash_of(key);
+        if let Some(i) = self.position_hashed(key, hash) {
+            return Some(std::mem::replace(&mut self.values[i], value));
         }
-        self.push(key, value, attr::DEFAULT);
+        self.push(key, hash, value, attr::DEFAULT);
         None
     }
 
     /// Sets `key` with `attrs`, keeping its place when it already exists.
-    pub fn insert_with_attrs(&mut self, key: String, value: Value, attrs: u8) {
-        if let Some(i) = self.position(&key) {
-            self.entries[i].1 = value;
-            self.entries[i].2 = attrs;
+    pub fn insert_with_attrs(&mut self, key: &str, value: Value, attrs: u8) {
+        let hash = hash_of(key);
+        if let Some(i) = self.position_hashed(key, hash) {
+            self.values[i] = value;
+            self.set_attrs_at(i, attrs);
             return;
         }
-        self.push(key, value, attrs);
+        self.push(key, hash, value, attrs);
     }
 
-    fn push(&mut self, key: String, value: Value, attrs: u8) {
-        if let Some(index) = &mut self.index {
-            index.insert(key.clone(), self.entries.len());
+    fn push(&mut self, key: &str, hash: u32, value: Value, attrs: u8) {
+        let at = self.values.len();
+        if !matches!(self.keys, Keys::Own(_)) && (at == SHARED_MAX || array_index(key).is_some()) {
+            self.own();
         }
-        self.entries.push((key, value, attrs));
-        if self.index.is_none() && self.entries.len() > INDEXED_FROM {
-            self.index = Some(self.entries.iter().enumerate().map(|(i, (k, _, _))| (k.clone(), i)).collect());
+        match &mut self.keys {
+            Keys::Own(own) => own.push(Entry { key: Rc::from(key), hash, attrs }),
+            Keys::None => self.keys = Keys::Shared(ROOT.with(|root| root.branch(0, key, hash, attrs))),
+            Keys::Shared(table) if table.len.get() == at => table.append(Entry { key: Rc::from(key), hash, attrs }),
+            Keys::Shared(table) => {
+                let next = table.entry(at);
+                if !next.is(key, hash) || next.attrs != attrs {
+                    *table = table.branch(at, key, hash, attrs);
+                }
+            }
         }
+        self.values.push(value);
     }
 
     pub fn attrs(&self, key: &str) -> Option<u8> {
-        self.position(key).map(|i| self.entries[i].2)
+        self.position(key).map(|i| self.entry(i).attrs)
+    }
+
+    fn set_attrs_at(&mut self, i: usize, attrs: u8) {
+        if self.entry(i).attrs != attrs {
+            self.own().entries[i].attrs = attrs;
+        }
     }
 
     pub fn set_attrs(&mut self, key: &str, attrs: u8) -> bool {
-        match self.position(key) {
-            Some(i) => {
-                self.entries[i].2 = attrs;
-                true
-            }
-            None => false,
+        let found = self.position(key);
+        if let Some(i) = found {
+            self.set_attrs_at(i, attrs);
         }
+        found.is_some()
     }
 
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let i = self.position(key)?;
-        let (_, value, _) = self.entries.remove(i);
-        if let Some(index) = &mut self.index {
-            index.remove(key);
-            for (k, _, _) in &self.entries[i..] {
-                if let Some(slot) = index.get_mut(k) {
-                    *slot -= 1;
-                }
-            }
+        // Without its last key an object still has the first ones of the same table.
+        if matches!(self.keys, Keys::Own(_)) || i + 1 != self.values.len() {
+            self.own().remove(i);
         }
-        Some(value)
+        Some(self.values.remove(i))
     }
 
-    /// Capacity of the entry table (bytes are not counted here; entries are).
+    /// Capacity of the value table (bytes are not counted here; entries are).
     pub fn capacity_hint(&self) -> usize {
-        self.entries.capacity()
+        self.values.capacity()
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.values.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.values.is_empty()
     }
 
     /// Entry positions in enumeration order.
     fn order(&self) -> impl Iterator<Item = usize> + '_ {
-        let mut indices: Vec<(u32, usize)> =
-            self.entries.iter().enumerate().filter_map(|(i, (k, _, _))| array_index(k).map(|n| (n, i))).collect();
+        // Shared tables have no array indices.
+        let mut indices: Vec<(u32, usize)> = match &self.keys {
+            Keys::Own(own) => own.entries.iter().enumerate().filter_map(|(i, entry)| array_index(&entry.key).map(|n| (n, i))).collect(),
+            _ => Vec::new(),
+        };
         indices.sort_unstable();
-        let numeric = indices.into_iter().map(|(_, i)| i);
-        let named = self.entries.iter().enumerate().filter(|(_, (k, _, _))| array_index(k).is_none()).map(|(i, _)| i);
-        numeric.chain(named)
+        let mixed = !indices.is_empty();
+        let named = (0..self.values.len()).filter(move |&i| !mixed || array_index(&self.entry(i).key).is_none());
+        indices.into_iter().map(|(_, i)| i).chain(named)
     }
 
     /// Entries in enumeration order.
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
-        self.order().map(move |i| (&self.entries[i].0, &self.entries[i].1))
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.order().map(move |i| (&*self.entry(i).key, &self.values[i]))
     }
 
     /// Entries with their attributes, in enumeration order.
-    pub fn iter_with_attrs(&self) -> impl Iterator<Item = (&String, &Value, u8)> {
-        self.order().map(move |i| (&self.entries[i].0, &self.entries[i].1, self.entries[i].2))
+    pub fn iter_with_attrs(&self) -> impl Iterator<Item = (&str, &Value, u8)> {
+        self.order().map(move |i| {
+            let entry = self.entry(i);
+            (&*entry.key, &self.values[i], entry.attrs)
+        })
     }
 
     /// Changes every entry's attributes.
     pub fn update_attrs(&mut self, mut change: impl FnMut(&Value, u8) -> u8) {
-        for entry in &mut self.entries {
-            entry.2 = change(&entry.1, entry.2);
+        for i in 0..self.values.len() {
+            let attrs = change(&self.values[i], self.entry(i).attrs);
+            self.set_attrs_at(i, attrs);
         }
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = &String> {
-        self.iter().map(|(k, _)| k)
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.order().map(move |i| &*self.entry(i).key)
     }
 
     pub fn values(&self) -> impl Iterator<Item = &Value> {
-        self.entries.iter().map(|(_, v, _)| v)
+        self.values.iter()
     }
 }
 
 impl<'a> IntoIterator for &'a PropertyMap {
-    type Item = (&'a String, &'a Value);
-    type IntoIter = Box<dyn Iterator<Item = (&'a String, &'a Value)> + 'a>;
+    type Item = (&'a str, &'a Value);
+    type IntoIter = Box<dyn Iterator<Item = (&'a str, &'a Value)> + 'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         Box::new(self.iter())
@@ -177,32 +415,102 @@ impl<'a> IntoIterator for &'a PropertyMap {
 mod tests {
     use super::*;
 
+    fn with(keys: &[&str]) -> PropertyMap {
+        let mut map = PropertyMap::new();
+        for (i, key) in keys.iter().enumerate() {
+            map.insert(key, Value::Int(i as i32));
+        }
+        map
+    }
+
+    fn table(map: &PropertyMap) -> &Rc<KeyTable> {
+        match &map.keys {
+            Keys::Shared(table) => table,
+            other => panic!("not shared: {other:?}"),
+        }
+    }
+
+    fn keys(map: &PropertyMap) -> Vec<&str> {
+        map.keys().collect()
+    }
+
     #[test]
     fn keys_follow_the_spec_order() {
-        let mut map = PropertyMap::new();
-        for key in ["b", "2", "a", "0", "10", "01"] {
-            map.insert(key.to_string(), Value::Null);
-        }
-        let keys: Vec<&str> = map.keys().map(String::as_str).collect();
-        assert_eq!(keys, ["0", "2", "10", "b", "a", "01"]);
+        assert_eq!(keys(&with(&["b", "2", "a", "0", "10", "01"])), ["0", "2", "10", "b", "a", "01"]);
     }
 
     #[test]
     fn large_maps_stay_consistent_through_removal() {
-        let mut map = PropertyMap::new();
-        for i in 0..40 {
-            map.insert(format!("k{i}"), Value::Int(i));
+        for count in [9, 40, 60, 61, 200] {
+            let mut map = PropertyMap::new();
+            for i in 0..count {
+                map.insert(&format!("k{i}"), Value::Int(i));
+            }
+            assert_eq!(map.remove("k5"), Some(Value::Int(5)));
+            map.insert("k1", Value::Int(100));
+            assert_eq!(map.get("k6"), Some(&Value::Int(6)));
+            assert_eq!(map.get("k1"), Some(&Value::Int(100)));
+            assert!(!map.contains_key("k5"));
+            assert_eq!(map.keys().nth(1), Some("k1"));
+            assert_eq!(map.keys().nth(5), Some("k6"));
+            assert_eq!(map.len(), count as usize - 1);
         }
-        assert_eq!(map.remove("k5"), Some(Value::Int(5)));
-        map.insert("k1".to_string(), Value::Int(100));
-        assert_eq!(map.get("k6"), Some(&Value::Int(6)));
-        assert_eq!(map.get("k1"), Some(&Value::Int(100)));
-        assert!(!map.contains_key("k5"));
-        assert_eq!(map.keys().nth(1).map(String::as_str), Some("k1"));
-        assert_eq!(map.len(), 39);
+    }
+
+    #[test]
+    fn equal_objects_share_their_keys() {
+        let (a, b) = (with(&["x", "y", "z"]), with(&["x", "y"]));
+        assert!(Rc::ptr_eq(table(&a), table(&b)));
+        // The longer object's key is not the shorter one's.
+        assert!(b.get("z").is_none() && !b.contains_key("z"));
+        assert_eq!(keys(&b), ["x", "y"]);
+    }
+
+    #[test]
+    fn differing_objects_branch_and_meet_again() {
+        let a = with(&["p", "q", "r"]);
+        let (b, c) = (with(&["p", "s", "q"]), with(&["p", "s", "q"]));
+        assert!(!Rc::ptr_eq(table(&a), table(&b)));
+        assert!(Rc::ptr_eq(table(&b), table(&c)));
+        assert_eq!(keys(&a), ["p", "q", "r"]);
+        assert_eq!(keys(&b), ["p", "s", "q"]);
+        assert_eq!(b.get("q"), Some(&Value::Int(2)));
+    }
+
+    #[test]
+    fn a_changed_object_leaves_the_others_alone() {
+        let a = with(&["m", "n", "o"]);
+        let (mut b, mut c, mut d) = (a.clone(), a.clone(), a.clone());
+        b.remove("m");
+        c.set_attrs("n", attr::HIDDEN);
+        d.remove("o");
+        d.insert("w", Value::Null);
+        assert_eq!(keys(&a), ["m", "n", "o"]);
+        assert_eq!(a.attrs("n"), Some(attr::DEFAULT));
+        assert_eq!(c.attrs("n"), Some(attr::HIDDEN));
+        assert_eq!(keys(&b), ["n", "o"]);
+        assert_eq!(keys(&d), ["m", "n", "w"]);
+    }
+
+    #[test]
+    fn attributes_are_part_of_what_is_shared() {
+        let mut a = PropertyMap::new();
+        a.insert_with_attrs("h", Value::Null, attr::HIDDEN);
+        let b = with(&["h"]);
+        assert_eq!((a.attrs("h"), b.attrs("h")), (Some(attr::HIDDEN), Some(attr::DEFAULT)));
+    }
+
+    #[test]
+    fn unused_tables_are_let_go() {
+        let kept = with(&["prune-a", "prune-b"]);
+        drop(with(&["prune-a", "prune-c"]));
+        drop(with(&["prune-d"]));
+        prune_key_tables();
+        assert_eq!(table(&kept).branches.borrow().len(), 0);
+        assert!(Rc::ptr_eq(table(&kept), table(&with(&["prune-a"]))));
+        ROOT.with(|root| assert!(!root.branches.borrow().contains_key(&branch_id(0, hash_of("prune-d"), attr::DEFAULT))));
     }
 }
-
 /// An object's accessor properties (getter, setter) in definition order,
 /// which is the order they enumerate in.
 #[derive(Debug, Clone, Default)]
