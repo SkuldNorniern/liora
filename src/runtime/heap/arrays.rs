@@ -132,7 +132,6 @@ impl Heap {
         if let Some(array_id) = self.free.arrays.pop() {
             return array_id;
         }
-        self.array_props.push(crate::runtime::heap::property_map::PropertyMap::new());
         self.arrays.push(Vec::new());
         self.arrays.len() - 1
     }
@@ -184,7 +183,7 @@ impl Heap {
     /// Whether iterating `array_id` reaches the builtin `expected` through
     /// `Array.prototype[Symbol.iterator]`: no own or subclass override.
     pub fn array_iterates_with_builtin(&self, array_id: usize, expected: i32) -> bool {
-        if self.array_props.get(array_id).is_some_and(|props| props.contains_key("Symbol.iterator")) {
+        if self.array_props.get(&array_id).is_some_and(|props| props.contains_key("Symbol.iterator")) {
             return false;
         }
         let own = if self.exotic_prototypes.is_empty() { None } else { self.exotic_prototype(&Value::Array(array_id)) };
@@ -205,13 +204,13 @@ impl Heap {
                 if index < elements.len() {
                     return elements[index].clone();
                 }
-                if let Some(properties) = self.array_props.get(array_id)
+                if let Some(properties) = self.array_props.get(&array_id)
                     && let Some(value) = properties.get(key)
                 {
                     return value.clone();
                 }
             }
-            if let Some(properties) = self.array_props.get(array_id)
+            if let Some(properties) = self.array_props.get(&array_id)
                 && let Some(value) = properties.get(key)
             {
                 return value.clone();
@@ -250,7 +249,7 @@ impl Heap {
                 self.array_holes.entry(array_id).or_default().insert_range(index, index + 1);
             }
             true
-        } else if let Some(properties) = self.array_props.get_mut(array_id) {
+        } else if let Some(properties) = self.array_props.get_mut(&array_id) {
             if properties.attrs(key).is_some_and(flags) {
                 return false;
             }
@@ -282,11 +281,11 @@ impl Heap {
         if let Ok(index) = key.parse::<usize>() {
             if index < MAX_ARRAY_LENGTH {
                 self.write_array_index(array_id, index, value);
-            } else if let Some(properties) = self.array_props.get_mut(array_id) {
-                properties.insert(key, value);
+            } else {
+                self.array_props.entry(array_id).or_default().insert(key, value);
             }
-        } else if let Some(properties) = self.array_props.get_mut(array_id) {
-            properties.insert(key, value);
+        } else {
+            self.array_props.entry(array_id).or_default().insert(key, value);
         }
     }
 
@@ -462,7 +461,7 @@ impl Heap {
             {
                 return !self.array_is_hole(array_id, index);
             }
-            if let Some(properties) = self.array_props.get(array_id)
+            if let Some(properties) = self.array_props.get(&array_id)
                 && properties.contains_key(key)
             {
                 return true;
@@ -478,7 +477,7 @@ impl Heap {
     /// insertion order, with their values.
     pub fn array_own_properties(&self, array_id: usize) -> Vec<(String, Value)> {
         self.array_props
-            .get(array_id)
+            .get(&array_id)
             .map(|properties| {
                 properties
                     .iter_with_attrs()
@@ -499,7 +498,7 @@ impl Heap {
             return index < elements.len() && !self.array_is_hole(array_id, index);
         }
         self.array_props
-            .get(array_id)
+            .get(&array_id)
             .map(|properties| properties.contains_key(key))
             .unwrap_or(false)
     }
@@ -547,14 +546,14 @@ impl Heap {
 
     /// The attributes of a named (non-index) own property of an array.
     pub fn array_named_attrs(&self, array_id: usize, key: &str) -> Option<u8> {
-        self.array_props.get(array_id)?.attrs(key)
+        self.array_props.get(&array_id)?.attrs(key)
     }
 
     /// Stores a named own property of an array with exact attributes.
     pub(crate) fn define_array_named(&mut self, array_id: usize, key: &str, value: Value, attrs: u8) {
         self.touch_prop_key(key);
-        if let Some(properties) = self.array_props.get_mut(array_id) {
-            properties.insert_with_attrs(key, value, attrs);
+        if array_id < self.arrays.len() {
+            self.array_props.entry(array_id).or_default().insert_with_attrs(key, value, attrs);
         }
     }
 
@@ -586,7 +585,7 @@ impl Heap {
         if frozen {
             entry.length_writable = false;
         }
-        if let Some(properties) = self.array_props.get_mut(array_id) {
+        if let Some(properties) = self.array_props.get_mut(&array_id) {
             properties.update_attrs(|_, attrs| {
                 let attrs = attrs & !super::property_map::attr::CONFIGURABLE;
                 if frozen { attrs & !super::property_map::attr::WRITABLE } else { attrs }
@@ -605,7 +604,7 @@ impl Heap {
             self.array_element_attrs(array_id, index).is_some_and(|flags| flags & attr::CONFIGURABLE == 0 && (!frozen || flags & attr::WRITABLE == 0))
         });
         elements_closed
-            && self.array_props.get(array_id).is_none_or(|properties| {
+            && self.array_props.get(&array_id).is_none_or(|properties| {
                 properties.iter_with_attrs().all(|(_, _, flags)| flags & attr::CONFIGURABLE == 0 && (!frozen || flags & attr::WRITABLE == 0))
             })
     }

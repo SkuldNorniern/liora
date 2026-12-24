@@ -322,7 +322,7 @@ impl Heap {
                 if let Some(elements) = self.arrays.get(*id) {
                     elements.iter().for_each(|element| marks.push(element));
                 }
-                if let Some(props) = self.array_props.get(*id) {
+                if let Some(props) = self.array_props.get(id) {
                     props.values().for_each(|value| marks.push(value));
                 }
             }
@@ -471,7 +471,13 @@ impl Heap {
             bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
             elements.iter().for_each(|value| bytes.add_text(value));
         }, Vec::new);
-        sweep_slots(&mut self.array_props, &marks.arrays, |props| bytes.add(props.len() * Self::PROP_BYTES), PropertyMap::new);
+        self.array_props.retain(|id, props| {
+            let live = marks.arrays.has(*id);
+            if live {
+                bytes.add(props.len() * Self::PROP_BYTES);
+            }
+            live
+        });
         for (tables, live, walked, free) in [
             (&mut self.maps, &marks.maps, &walked_maps, &mut self.free.maps),
             (&mut self.sets, &marks.sets, &walked_sets, &mut self.free.sets),

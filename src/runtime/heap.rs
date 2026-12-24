@@ -106,7 +106,8 @@ pub struct Heap {
     /// `length` of each of the running program's functions, by index.
     pub(crate) static_function_lengths: Vec<u32>,
     arrays: Vec<Vec<Value>>,
-    array_props: Vec<property_map::PropertyMap>,
+    /// Properties of arrays beyond their elements, for the few that have any.
+    array_props: HashMap<usize, property_map::PropertyMap>,
     /// The indices of each array's holes (missing elements), for arrays that have any.
     array_holes: HashMap<usize, arrays::HoleSet>,
     /// Attributes arrays need beyond the ordinary ones (see `arrays::ArrayAttrs`).
@@ -243,7 +244,7 @@ impl Default for Heap {
             accessor_attrs: HashMap::default(),
             static_function_lengths: Vec::new(),
             arrays: Vec::new(),
-            array_props: Vec::new(),
+            array_props: HashMap::default(),
             array_holes: HashMap::default(),
             array_attrs: HashMap::default(),
             template_strings: HashMap::default(),
@@ -453,7 +454,7 @@ impl Heap {
     pub fn stats_line(&self) -> String {
         let props: usize = self.objects.iter().map(|o| o.props.len()).sum();
         let array_elems: usize = self.arrays.iter().map(|a| a.len()).sum();
-        let array_props: usize = self.array_props.iter().map(|p| p.len()).sum();
+        let array_props: usize = self.array_props.values().map(|p| p.len()).sum();
         let map_entries: usize = self.maps.iter().map(|t| t.index.len()).sum();
         let set_entries: usize = self.sets.iter().map(|t| t.index.len()).sum();
         let buffer_bytes: usize = self.array_buffers.values().map(|b| b.bytes.len()).sum();
