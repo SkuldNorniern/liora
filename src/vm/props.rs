@@ -153,7 +153,7 @@ impl Heap {
             Value::Object(id) => (*id, false),
             Value::Array(id) if key == "length" => return Some(Value::Int(self.array_len(*id) as i32)),
             Value::Array(id) => (*id, true),
-            Value::String(text) if key == "length" => return text.is_ascii().then(|| Value::Int(text.len() as i32)),
+            Value::String(text) if key == "length" => return Some(Value::Int(text.units() as i32)),
             // A string has no named properties of its own but `length`.
             Value::String(_) if key.as_bytes().first().is_some_and(|b| !b.is_ascii_digit()) => (self.string_prototype()?, false),
             _ => return None,
@@ -266,18 +266,11 @@ pub(crate) fn resolve_get_prop(
         Value::Map(_) => or_prototype(|| primitive_map_method(key), "Map", key, heap),
         Value::Set(id) if key == "size" => Value::Int(heap.set_size(*id) as i32),
         Value::Set(_) => or_prototype(|| primitive_set_method(key), "Set", key, heap),
-        Value::String(s) if key == "length" => Value::Int(if s.is_ascii() { s.len() } else { s.encode_utf16().count() } as i32),
+        Value::String(s) if key == "length" => Value::Int(s.units() as i32),
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
                 // Indices count UTF-16 code units, as in JavaScript.
-                if s.is_ascii() {
-                    s.as_bytes().get(idx).map(|b| Value::String(JsStr::from((*b as char).to_string()))).unwrap_or(Value::Undefined)
-                } else {
-                    s.encode_utf16()
-                        .nth(idx)
-                        .map(|u| Value::String(JsStr::from(String::from_utf16_lossy(&[u]))))
-                        .unwrap_or(Value::Undefined)
-                }
+                s.char_at(idx).map_or(Value::Undefined, Value::String)
             } else {
                 if let Some(cache) = cache
                     && let Some(proto) = heap.string_prototype()

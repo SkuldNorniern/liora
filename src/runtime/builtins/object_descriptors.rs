@@ -213,9 +213,9 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 Value::Undefined
             }
         }
-        Value::String(text) if key == "length" => create_data_descriptor(Value::Int(text.encode_utf16().count() as i32), false, false, false, heap),
-        Value::String(text) => match key.parse::<usize>().ok().and_then(|index| text.chars().nth(index)) {
-            Some(c) => create_data_descriptor(Value::String(JsStr::from(c.to_string())), false, true, false, heap),
+        Value::String(text) if key == "length" => create_data_descriptor(Value::Int(text.units() as i32), false, false, false, heap),
+        Value::String(text) => match key.parse::<usize>().ok().and_then(|index| text.char_at(index)) {
+            Some(c) => create_data_descriptor(Value::String(c), false, true, false, heap),
             None => Value::Undefined,
         },
         other => match heap.exotic_object(other) {
@@ -255,7 +255,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         Value::Function(function_index) => heap.function_keys(*function_index),
         Value::DynamicFunction(index) => heap.dynamic_function_keys(*index),
         Value::String(s) => {
-            let mut keys: Vec<String> = (0..s.chars().count()).map(|i| i.to_string()).collect();
+            let mut keys: Vec<String> = (0..s.units()).map(|i| i.to_string()).collect();
             keys.push("length".to_string());
             keys
         }

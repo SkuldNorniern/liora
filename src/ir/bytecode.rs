@@ -196,6 +196,8 @@ pub enum Opcode {
     Decrement = 0x6b,
     /// `Add` for template parts: the right side converts with the string hint.
     Concat = 0x6c,
+    Negate = 0x6d,
+    UnaryPlus = 0x6e,
 }
 
 #[cfg(test)]

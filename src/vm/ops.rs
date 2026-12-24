@@ -204,8 +204,8 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
         return v;
     }
     match (a, b) {
-        (Value::String(x), Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
-        (Value::String(x), y) => Value::String(JsStr::from(format!("{}{}", x, y))),
+        (Value::String(x), Value::String(y)) => Value::String(x.append(y)),
+        (Value::String(x), y) => Value::String(x.append(&y.to_string())),
         (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
         (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
@@ -652,19 +652,46 @@ pub(crate) fn uint32_value(n: u32) -> Value {
 }
 
 /// A numeric, relational or bitwise operator (by opcode) on primitives.
-/// `ToNumeric` (0x69), `Increment` (0x6a) or `Decrement` (0x6b) of a primitive.
+/// Why an operator refuses its operands, both primitives: a Symbol has no number or text, and
+/// arithmetic does not mix BigInt with other numbers. One operand of a unary operator comes twice.
+pub(crate) fn operand_error(op: u8, a: &Value, b: &Value) -> Option<&'static str> {
+    use Value::{BigInt, Int, Number, String, Symbol};
+    match (a, b) {
+        (Int(_) | Number(_), Int(_) | Number(_)) => None,
+        (String(_), String(_)) if op != 0x6e => None,
+        (Symbol(_), _) | (_, Symbol(_)) => Some(if op == 0x10 && (matches!(a, String(_)) || matches!(b, String(_))) {
+            "Cannot convert a Symbol value to a string"
+        } else {
+            "Cannot convert a Symbol value to a number"
+        }),
+        (BigInt(_), BigInt(_)) if op == 0x6e => Some("Cannot convert a BigInt value to a number"),
+        (BigInt(_), BigInt(_)) if op == 0x23 => Some("BigInts have no unsigned right shift, use >> instead"),
+        (BigInt(_), BigInt(_)) => None,
+        (BigInt(_), String(_)) | (String(_), BigInt(_)) if op == 0x10 => None,
+        // Comparisons take both kinds.
+        (BigInt(_), _) | (_, BigInt(_)) if !matches!(op, 0x14 | 0x19 | 0x1a | 0x1b) => {
+            Some("Cannot mix BigInt and other types, use explicit conversions")
+        }
+        _ => None,
+    }
+}
+
+/// `ToNumeric` (0x69), `Increment` (0x6a), `Decrement` (0x6b), `Negate` (0x6d) or `UnaryPlus`
+/// (0x6e) of a primitive.
 pub(crate) fn update_value(op: u8, value: &Value) -> Value {
     if matches!(value, Value::BigInt(_)) {
         let one = Value::BigInt("1".to_string());
         return match op {
             0x69 => value.clone(),
             0x6a => add_values(value, &one),
+            0x6d => sub_values(&Value::BigInt("0".to_string()), value),
             _ => sub_values(value, &one),
         };
     }
     let number = builtins::to_number(value);
     builtins::number_to_value(match op {
-        0x69 => number,
+        0x69 | 0x6e => number,
+        0x6d => -number,
         0x6a => number + 1.0,
         _ => number - 1.0,
     })

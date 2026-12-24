@@ -16,8 +16,11 @@ fn html_escape(s: &str) -> String {
     out
 }
 
-fn string_html_receiver(args: &[Value]) -> String {
-    args.first().map(to_prop_key).unwrap_or_default()
+fn string_html_receiver(args: &[Value]) -> JsStr {
+    match args.first() {
+        Some(Value::String(text)) => text.clone(),
+        other => other.map(to_prop_key).unwrap_or_default().into(),
+    }
 }
 
 /// `__liora_template(place)`: the strings of the tagged template at `place`, once it has run;
@@ -46,112 +49,71 @@ pub fn string(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn includes(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = string_html_receiver(args);
-    let search = args.get(1).map(|v| v.to_string()).unwrap_or_default();
-    let pos = args
-        .get(2)
-        .map(|v| super::to_number(v) as usize)
-        .unwrap_or(0);
-    Value::Bool(s.get(pos..).unwrap_or("").contains(search.as_str()))
+    let s = this_text(args);
+    let from = search_position(args, s.units(), 0);
+    Value::Bool(s.find_units(&needle(args), from).is_some())
 }
 
 pub fn trim(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     Value::String(JsStr::from(s.trim_matches(super::regex_engine::is_space).to_string()))
 }
 
 pub fn to_lower_case(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     Value::String(JsStr::from(s.to_lowercase()))
 }
 
 pub fn to_upper_case(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     Value::String(JsStr::from(s.to_uppercase()))
 }
 
 pub fn starts_with(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = string_html_receiver(args);
-    let search = args.get(1).map(|v| v.to_string()).unwrap_or_default();
-    let pos = args.get(2).map(super::to_number).unwrap_or(0.0);
-    let pos = if pos.is_nan() || pos < 0.0 {
-        0
-    } else {
-        pos.min(s.len() as f64) as usize
-    };
-    Value::Bool(s.get(pos..).unwrap_or("").starts_with(&search))
+    let s = this_text(args);
+    let from = search_position(args, s.units(), 0);
+    let needle = needle(args);
+    Value::Bool(if from == 0 { s.starts_with(needle.as_str()) } else { s.slice_units(from, from + needle.units()) == needle })
 }
 
 pub fn ends_with(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = string_html_receiver(args);
-    let search = args.get(1).map(|v| v.to_string()).unwrap_or_default();
-    let len = s.len() as f64;
-    let end = args.get(2).map(super::to_number).unwrap_or(len);
-    let end = if end.is_nan() || end < 0.0 {
-        len
-    } else {
-        end.min(len)
+    let s = this_text(args);
+    let end = match args.get(2) {
+        None | Some(Value::Undefined) => s.units(),
+        Some(_) => search_position(args, s.units(), 0),
     };
-    let end_pos = (end as usize).min(s.len());
-    Value::Bool(s.get(..end_pos).unwrap_or("").ends_with(&search))
+    let needle = needle(args);
+    Value::Bool(end >= needle.units() && s.slice_units(end - needle.units(), end) == needle)
 }
 
 pub fn pad_start(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = string_html_receiver(args);
-    let target_len = args
-        .get(1)
-        .map(|v| super::to_number(v) as usize)
-        .unwrap_or(0);
-    let pad_str = args
-        .get(2)
-        .map(|v| v.to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| " ".to_string());
-    if s.len() >= target_len {
-        return Value::String(JsStr::from(s));
+    let s = this_text(args);
+    let padding = padding(args, &s);
+    Value::String(padding.append(&s))
+}
+
+/// What `padStart` and `padEnd` add to reach the asked length.
+fn padding(args: &[Value], text: &JsStr) -> JsStr {
+    let wanted = args.get(1).map(to_number).filter(|n| *n > 0.0).map_or(0, |n| n as usize);
+    let unit = match args.get(2) {
+        None | Some(Value::Undefined) => JsStr::from(" "),
+        Some(value) => text_of(value),
+    };
+    let missing = wanted.saturating_sub(text.units());
+    if missing == 0 || unit.is_empty() {
+        return JsStr::default();
     }
-    let needed = target_len - s.len();
-    let pad_repeated: String = pad_str.chars().cycle().take(needed).collect();
-    Value::String(JsStr::from(format!("{}{}", pad_repeated, s)))
+    JsStr::from(unit.repeat(missing.div_ceil(unit.units()))).slice_units(0, missing)
 }
 
 pub fn pad_end(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = string_html_receiver(args);
-    let target_len = args
-        .get(1)
-        .map(|v| super::to_number(v) as usize)
-        .unwrap_or(0);
-    let pad_str = args
-        .get(2)
-        .map(|v| v.to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| " ".to_string());
-    if s.len() >= target_len {
-        return Value::String(JsStr::from(s));
-    }
-    let needed = target_len - s.len();
-    let pad_repeated: String = pad_str.chars().cycle().take(needed).collect();
-    Value::String(JsStr::from(format!("{}{}", s, pad_repeated)))
+    let s = this_text(args);
+    let padding = padding(args, &s);
+    Value::String(s.append(&padding))
 }
 
 pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     let count = match args.get(1) {
         Some(v) => super::to_number(v),
         None => 0.0,
@@ -166,18 +128,14 @@ pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
-    let mut s = String::new();
-    for v in args {
-        let n = super::to_number(v);
-        let code = if n.is_nan() || n.is_infinite() {
-            0
-        } else {
-            n as i32
-        };
-        if let Some(c) = char::from_u32(code as u32 & 0xFFFF) {
-            s.push(c);
-        }
+    if let [Value::Int(code @ 0..=127)] = args {
+        return Value::String(JsStr::of_ascii(*code as u8));
     }
+    let units = args.iter().map(|v| {
+        let n = super::to_number(v);
+        if n.is_finite() { (n.trunc() % 65536.0) as i32 as u16 } else { 0 }
+    });
+    let s: String = char::decode_utf16(units).map(|unit| unit.unwrap_or('\u{FFFD}')).collect();
     Value::String(JsStr::from(s))
 }
 
@@ -335,163 +293,65 @@ pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 }
 
 pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => return Value::Undefined,
-    };
-    let idx = args.get(1).map(to_number).unwrap_or(f64::NAN);
-    let i = if idx.is_nan() || idx.is_infinite() {
-        0
-    } else {
-        idx as i32
-    };
-    let chars: Vec<u16> = s.encode_utf16().collect();
-    let len = chars.len() as i32;
-    let pos = if i < 0 { len + i } else { i };
-    if pos < 0 || pos >= len {
-        return Value::Undefined;
-    }
-    let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
-    Value::String(JsStr::from(ch))
+    let s = this_text(args);
+    let index = args.get(1).map(to_number).unwrap_or(0.0).trunc();
+    let index = if index.is_nan() { 0.0 } else { index };
+    let index = if index < 0.0 { index + s.units() as f64 } else { index };
+    if index < 0.0 { Value::Undefined } else { s.char_at(index as usize).map_or(Value::Undefined, Value::String) }
 }
 
-thread_local! {
-    /// The string `charAt` and `charCodeAt` last read, and whether it is ASCII. Holding the
-    /// string keeps its allocation alive, so a pointer match means the same text. A loop that reads
-    /// a long string one unit at a time then costs O(1) per read instead of a copy of the string.
-    static LAST_READ: std::cell::RefCell<Option<(JsStr, bool)>> = const { std::cell::RefCell::new(None) };
-}
-
-fn is_ascii_cached(s: &JsStr) -> bool {
-    LAST_READ.with(|cell| {
-        let mut last = cell.borrow_mut();
-        if let Some((text, ascii)) = last.as_ref()
-            && JsStr::ptr_eq(text, s)
-        {
-            return *ascii;
+/// The position argument of `charAt` and the like; `None` lies outside every string.
+fn position(args: &[Value]) -> Option<usize> {
+    match args.get(1) {
+        Some(Value::Int(index)) => usize::try_from(*index).ok(),
+        None => Some(0),
+        Some(value) => {
+            let index = to_number(value).trunc();
+            if index.is_nan() { Some(0) } else { (index >= 0.0).then_some(index as usize) }
         }
-        let ascii = s.as_str().is_ascii();
-        *last = Some((s.clone(), ascii));
-        ascii
-    })
-}
-
-/// The UTF-16 unit at `index` of a string, without copying the string.
-fn unit_at(s: &JsStr, index: usize) -> Option<u16> {
-    if is_ascii_cached(s) {
-        return s.as_str().as_bytes().get(index).map(|b| u16::from(*b));
     }
-    s.as_str().encode_utf16().nth(index)
 }
 
 pub fn char_at(args: &[Value], _heap: &mut Heap) -> Value {
-    let idx = args.get(1).map(to_number).unwrap_or(0.0);
-    let i = if idx.is_nan() || idx.is_infinite() {
-        0
-    } else {
-        idx as i32
-    };
-    if let Some(Value::String(x)) = args.first() {
-        if i < 0 {
-            return Value::String(JsStr::from(String::new()));
-        }
-        return match unit_at(x, i as usize) {
-            Some(unit) => Value::String(JsStr::from(String::from_utf16_lossy(&[unit]))),
-            None => Value::String(JsStr::from(String::new())),
-        };
+    let Some(index) = position(args) else { return Value::String(JsStr::default()) };
+    Value::String(match args.first() {
+        Some(Value::String(text)) => text.char_at(index),
+        _ => this_text(args).char_at(index),
     }
-    let s = match args.first() {
-        Some(v) => v.to_string(),
-        None => String::new(),
-    };
-    let chars: Vec<u16> = s.encode_utf16().collect();
-    let len = chars.len() as i32;
-    let pos = if i < 0 { (len + i).max(0) } else { i.min(len) };
-    let ch = chars.get(pos as usize).map(|u| String::from_utf16_lossy(&[*u])).unwrap_or_default();
-    Value::String(JsStr::from(ch))
+    .unwrap_or_default())
 }
 
 pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
-    let idx = args.get(1).map(to_number).unwrap_or(0.0);
-    let i = if idx.is_nan() || idx.is_infinite() {
-        0
-    } else {
-        idx as i32
-    };
-    if i < 0 {
-        return Value::Number(f64::NAN);
-    }
-    if let Some(Value::String(x)) = args.first() {
-        return Value::Number(unit_at(x, i as usize).map_or(f64::NAN, f64::from));
-    }
-    let s = match args.first() {
-        Some(v) => v.to_string(),
-        None => return Value::Number(f64::NAN),
-    };
-    let chars: Vec<u16> = s.encode_utf16().collect();
-    let code = chars.get(i as usize).map_or(f64::NAN, |u| *u as f64);
-    Value::Number(code)
+    let unit = position(args).and_then(|index| match args.first() {
+        Some(Value::String(text)) => text.unit_at(index),
+        _ => this_text(args).unit_at(index),
+    });
+    unit.map_or(Value::Number(f64::NAN), |unit| Value::Int(i32::from(unit)))
 }
 
 pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => return Value::Undefined,
-    };
-    let idx = args.get(1).map(to_number).unwrap_or(0.0);
-    let i = if idx.is_nan() {
-        0i64
-    } else if idx.is_infinite() {
-        return Value::Undefined;
-    } else {
-        idx.trunc() as i64
-    };
-    if i < 0 {
-        return Value::Undefined;
-    }
-    let units: Vec<u16> = s.encode_utf16().collect();
-    let pos = i as usize;
-    if pos >= units.len() {
-        return Value::Undefined;
-    }
-    let first = units[pos];
-    let code_point = if (0xD800..=0xDBFF).contains(&first) && pos + 1 < units.len() {
-        let second = units[pos + 1];
-        if (0xDC00..=0xDFFF).contains(&second) {
-            0x10000 + (((first as u32 - 0xD800) << 10) | (second as u32 - 0xDC00))
-        } else {
-            first as u32
-        }
-    } else {
-        first as u32
-    };
-    Value::Number(code_point as f64)
+    let s = this_text(args);
+    let Some(index) = position(args) else { return Value::Undefined };
+    let Some(first) = s.unit_at(index) else { return Value::Undefined };
+    let pair = s.unit_at(index + 1).and_then(|second| char::decode_utf16([first, second]).next()?.ok());
+    Value::Int(pair.map_or(i32::from(first), |character| character as i32))
 }
 
 fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
-    let s = match receiver {
-        Value::String(x) => x.to_string(),
-        _ => receiver.to_string().into(),
-    };
+    let s = text_of(receiver);
     let parts: Vec<Value> = match sep_val {
-        None | Some(Value::Undefined) => vec![Value::String(JsStr::from(s.clone()))],
+        None | Some(Value::Undefined) => vec![Value::String(s)],
         Some(v) => {
-            let sep = v.to_string();
+            let sep = text_of(v);
             if sep.is_empty() {
-                s.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()
+                (0..s.units().min(limit)).filter_map(|index| s.char_at(index)).map(Value::String).collect()
             } else {
-                s.split(&sep)
-                    .map(|p| Value::String(JsStr::from(p.to_string())))
-                    .collect()
+                s.split(sep.as_str()).take(limit).map(|part| Value::String(JsStr::from(part))).collect()
             }
         }
     };
     let new_id = heap.alloc_array();
-    for p in parts.into_iter().take(limit) {
-        heap.array_push(new_id, p);
-    }
+    heap.array_splice(new_id, if limit == 0 { Vec::new() } else { parts });
     Value::Array(new_id)
 }
 
@@ -610,15 +470,10 @@ pub fn sup(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     let start = args.get(1).map(to_number).unwrap_or(0.0);
     let len_val = args.get(2).map(to_number);
-    let chars: Vec<u16> = s.encode_utf16().collect();
-    let len_i = chars.len() as i32;
+    let len_i = s.units() as i32;
     let start_i = if start.is_nan() || start.is_infinite() {
         0
     } else {
@@ -638,19 +493,13 @@ pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
             }
         })
         .unwrap_or(len_i);
-    let take_count = (count as usize).min(chars.len().saturating_sub(from));
-    let result = String::from_utf16_lossy(&chars[from..from + take_count]);
-    Value::String(JsStr::from(result))
+    let take_count = (count as usize).min(s.units().saturating_sub(from));
+    Value::String(s.slice_units(from, from + take_count))
 }
 
 pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
-    let string_value = match args.first() {
-        Some(Value::String(value)) => value.to_string(),
-        Some(value) => value.to_string().into(),
-        None => String::new(),
-    };
-    let chars: Vec<u16> = string_value.encode_utf16().collect();
-    let string_length = chars.len() as i32;
+    let text = this_text(args);
+    let string_length = text.units() as i32;
 
     let start_number = args.get(1).map(to_number).unwrap_or(0.0);
     let end_number = args.get(2).map(to_number);
@@ -679,25 +528,16 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
         (end_index, start_index)
     };
 
-    let result = String::from_utf16_lossy(&chars[from_index as usize..to_index as usize]);
-    Value::String(JsStr::from(result))
+    Value::String(text.slice_units(from_index as usize, to_index as usize))
 }
 
 pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     Value::String(JsStr::from(s.trim_start_matches(super::regex_engine::is_space).to_string()))
 }
 
 pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
-    };
+    let s = this_text(args);
     Value::String(JsStr::from(s.trim_end_matches(super::regex_engine::is_space).to_string()))
 }
 
@@ -761,7 +601,7 @@ mod tests {
         let mut heap = Heap::new();
         let args = [Value::String(JsStr::from("hello".to_string())), Value::Int(1)];
         let result = char_code_at(&args, &mut heap);
-        assert_eq!(result, Value::Number(101.0), "'e' has code 101");
+        assert_eq!(result, Value::Int(101), "'e' has code 101");
     }
 
     #[test]
@@ -770,15 +610,15 @@ mod tests {
         let text = Value::String(JsStr::from("a".repeat(200_000)));
         let mut total = 0.0;
         for i in 0..200_000 {
-            if let Value::Number(code) = char_code_at(&[text.clone(), Value::Int(i)], &mut heap) {
-                total += code;
+            if let Value::Int(code) = char_code_at(&[text.clone(), Value::Int(i)], &mut heap) {
+                total += f64::from(code);
             }
         }
         assert_eq!(total, 97.0 * 200_000.0);
         let mixed = Value::String(JsStr::from("é😀a".to_string()));
-        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(1)], &mut heap), Value::Number(f64::from(0xD83Du16)));
-        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(2)], &mut heap), Value::Number(f64::from(0xDE00u16)));
-        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(3)], &mut heap), Value::Number(97.0));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(1)], &mut heap), Value::Int(0xD83D));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(2)], &mut heap), Value::Int(0xDE00));
+        assert_eq!(char_code_at(&[mixed.clone(), Value::Int(3)], &mut heap), Value::Int(97));
         assert!(matches!(char_code_at(&[mixed, Value::Int(4)], &mut heap), Value::Number(n) if n.is_nan()));
     }
 
@@ -816,7 +656,7 @@ mod tests {
         let mut heap = Heap::new();
         let args = [Value::String(JsStr::from("hello".to_string())), Value::Int(1)];
         let result = code_point_at(&args, &mut heap);
-        assert_eq!(result, Value::Number(101.0));
+        assert_eq!(result, Value::Int(101));
     }
 
     #[test]
@@ -825,10 +665,10 @@ mod tests {
         let at_start = [Value::String(JsStr::from("😀".to_string())), Value::Int(0)];
         let at_second_unit = [Value::String(JsStr::from("😀".to_string())), Value::Int(1)];
 
-        assert_eq!(code_point_at(&at_start, &mut heap), Value::Number(128512.0));
+        assert_eq!(code_point_at(&at_start, &mut heap), Value::Int(128512));
         assert_eq!(
             code_point_at(&at_second_unit, &mut heap),
-            Value::Number(56832.0)
+            Value::Int(56832)
         );
     }
 }
@@ -852,12 +692,20 @@ pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
 }
 
 /// The receiver as a string (`this` is `args[0]`).
-fn this_text(args: &[Value]) -> String {
-    match args.first() {
-        Some(Value::String(text)) => text.to_string().into(),
-        Some(other) => other.to_string(),
-        None => String::new(),
+fn this_text(args: &[Value]) -> JsStr {
+    args.first().map(text_of).unwrap_or_default()
+}
+
+fn text_of(value: &Value) -> JsStr {
+    match value {
+        Value::String(text) => text.clone(),
+        other => JsStr::from(other.to_string()),
     }
+}
+
+/// The text to look for: a missing argument searches for "undefined".
+fn needle(args: &[Value]) -> JsStr {
+    args.get(1).map(text_of).unwrap_or_else(|| "undefined".into())
 }
 
 /// A relative index (`slice`-style: negative counts from the end) clamped to `len`.
@@ -873,10 +721,10 @@ fn relative_index(value: Option<&Value>, len: usize, default: usize) -> usize {
 }
 
 pub fn slice(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
-    let start = relative_index(args.get(1), chars.len(), 0);
-    let end = relative_index(args.get(2), chars.len(), chars.len());
-    Value::String(if start < end { String::from_utf16_lossy(&chars[start..end]).into() } else { String::new().into() })
+    let text = this_text(args);
+    let start = relative_index(args.get(1), text.units(), 0);
+    let end = relative_index(args.get(2), text.units(), text.units());
+    Value::String(text.slice_units(start, end))
 }
 
 fn search_position(args: &[Value], len: usize, default: usize) -> usize {
@@ -890,43 +738,29 @@ fn search_position(args: &[Value], len: usize, default: usize) -> usize {
 }
 
 pub fn index_of(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
-    let needle: Vec<u16> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).encode_utf16().collect();
-    let from = match args.get(2) {
-        None | Some(Value::Undefined) => 0,
-        Some(v) => {
-            let n = super::to_number(v);
-            if n.is_nan() { 0 } else { n.trunc().clamp(0.0, chars.len() as f64) as usize }
-        }
-    };
-    let found = (from..=chars.len().saturating_sub(needle.len()))
-        .find(|&i| i + needle.len() <= chars.len() && chars[i..i + needle.len()] == needle[..]);
-    Value::Int(found.map(|i| i as i32).unwrap_or(-1))
+    let text = this_text(args);
+    let from = search_position(args, text.units(), 0);
+    Value::Int(text.find_units(&needle(args), from).map_or(-1, |index| index as i32))
 }
 
 pub fn last_index_of(args: &[Value], _heap: &mut Heap) -> Value {
-    let chars: Vec<u16> = this_text(args).encode_utf16().collect();
-    let needle: Vec<u16> = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()).encode_utf16().collect();
-    if needle.len() > chars.len() {
-        return Value::Int(-1);
-    }
-    let from = search_position(args, chars.len(), chars.len()).min(chars.len() - needle.len());
-    let found = (0..=from).rev().find(|&i| chars[i..i + needle.len()] == needle[..]);
-    Value::Int(found.map(|i| i as i32).unwrap_or(-1))
+    let text = this_text(args);
+    let from = search_position(args, text.units(), text.units());
+    Value::Int(text.rfind_units(&needle(args), from).map_or(-1, |index| index as i32))
 }
 
 pub fn concat(args: &[Value], _heap: &mut Heap) -> Value {
     let mut text = this_text(args);
     for part in args.iter().skip(1) {
-        text.push_str(&part.to_string());
+        text = text.append(&text_of(part));
     }
-    Value::String(JsStr::from(text))
+    Value::String(text)
 }
 
 /// Compares by code points (no locale data): negative, zero or positive.
 pub fn locale_compare(args: &[Value], _heap: &mut Heap) -> Value {
     let that = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into());
-    Value::Int(match this_text(args).cmp(&that) {
+    Value::Int(match this_text(args).as_str().cmp(that.as_str()) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
         std::cmp::Ordering::Greater => 1,
@@ -961,7 +795,7 @@ pub fn is_well_formed(_args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn to_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
-    Value::String(JsStr::from(this_text(args)))
+    Value::String(this_text(args))
 }
 
 /// `String.prototype.toString` / `valueOf`.

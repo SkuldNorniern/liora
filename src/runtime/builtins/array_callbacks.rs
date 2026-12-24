@@ -17,7 +17,7 @@ use crate::runtime::{Heap, Value};
 fn receiver_length(heap: &Heap, receiver: &Value) -> usize {
     match receiver {
         Value::Array(id) => heap.array_len(*id),
-        Value::String(text) => text.chars().count(),
+        Value::String(text) => text.units(),
         Value::Object(id) => {
             let length = to_number(&heap.get_prop(*id, "length"));
             if length.is_finite() && length > 0.0 { length.min(9_007_199_254_740_991.0) as usize } else { 0 }
@@ -32,7 +32,7 @@ fn element(heap: &Heap, receiver: &Value, index: usize) -> Value {
             .array_elements(*id)
             .and_then(|elements| elements.get(index).cloned())
             .unwrap_or(Value::Undefined),
-        Value::String(text) => text.chars().nth(index).map(|c| Value::String(JsStr::from(c.to_string()))).unwrap_or(Value::Undefined),
+        Value::String(text) => text.char_at(index).map_or(Value::Undefined, Value::String),
         Value::Object(id) => heap.get_prop(*id, &index.to_string()),
         _ => Value::Undefined,
     }
@@ -47,6 +47,11 @@ fn visited(heap: &Heap, receiver: &Value, length: usize) -> Rc<[usize]> {
         Value::Array(id) => (0..length).filter(|&index| !heap.array_is_hole(*id, index)).collect(),
         _ => (0..length).collect(),
     }
+}
+
+/// Whether an earlier callback removed the element: it is skipped then.
+fn gone(heap: &Heap, receiver: &Value, index: usize) -> bool {
+    matches!(receiver, Value::Array(id) if index >= heap.array_len(*id) || heap.array_is_hole(*id, index))
 }
 
 /// Room to reserve for results: never more than is cheap.
@@ -75,6 +80,9 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
 fn element_args<S>(receiver: Value, indices: Rc<[usize]>) -> Rc<dyn Fn(&mut Heap, &S, usize) -> Vec<Value>> {
     Rc::new(move |heap, _, n| {
         let index = indices[n];
+        if gone(heap, &receiver, index) {
+            return Vec::new();
+        }
         vec![element(heap, &receiver, index), index_value(index), receiver.clone()]
     })
 }
@@ -188,17 +196,25 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
         if let Err(step) = callable_step(&callee, heap, "filter") {
             return step;
         }
-        let kept = receiver.clone();
         let indices = visited(heap, &receiver, length);
-        let positions = indices.clone();
+        let build = element_args(receiver, indices.clone());
+        // The value the callback saw is the one kept.
+        let seen = Rc::new(std::cell::RefCell::new(Value::Undefined));
+        let kept = seen.clone();
         let each = Each {
             callee,
             this_arg,
             count: indices.len(),
-            args: element_args(receiver, indices),
-            step: Rc::new(move |heap, out: &mut Vec<Value>, n, value| {
+            args: Rc::new(move |heap, out: &Vec<Value>, n| {
+                let args = build(heap, out, n);
+                if let Some(value) = args.first() {
+                    *seen.borrow_mut() = value.clone();
+                }
+                args
+            }),
+            step: Rc::new(move |_, out: &mut Vec<Value>, _, value| {
                 if is_truthy(&value) {
-                    out.push(element(heap, &kept, positions[n]));
+                    out.push(kept.replace(Value::Undefined));
                 }
                 true
             }),
@@ -328,6 +344,9 @@ fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, r
             count: count - skip,
             args: Rc::new(move |heap, accumulator: &Value, n| {
                 let index = at(n + skip);
+                if gone(heap, &receiver, index) {
+                    return Vec::new();
+                }
                 vec![accumulator.clone(), element(heap, &receiver, index), index_value(index), receiver.clone()]
             }),
             step: Rc::new(|_, accumulator: &mut Value, _, value| {

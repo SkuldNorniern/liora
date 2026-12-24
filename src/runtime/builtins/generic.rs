@@ -108,7 +108,9 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             !heap.is_proxy_object(*id)
                 && (super::internal::is_arguments_object(heap, *id) || heap.typed_view(*id).is_some() || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
-        (Kind::Array | Kind::ArrayRead, _) => true,
+        (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null | Value::String(_)) => true,
+        // Functions and numbers have properties like any object.
+        (Kind::Array | Kind::ArrayRead, _) => false,
         (Kind::Object, _) => {
             if args.iter().any(|value| is_proxy(value, heap))
                 && let Some(callee) = heap.generic_builtin(&format!("Object.{}", BUILTINS[index].name))

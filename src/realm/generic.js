@@ -231,6 +231,10 @@
   };
 
   // Array
+  function objectOf(value) {
+    if (value === undefined || value === null) throw new TypeError('Array method called on null or undefined');
+    return Object(value);
+  }
   function arrayLike(source, length) {
     if (isArray(source)) {
       var constructor = source.constructor;
@@ -250,14 +254,14 @@
     if (typeof value !== 'function') throw new TypeError(typeof value === 'symbol' ? 'callback is not a function' : `${isObject(value) ? 'callback' : value} is not a function`);
   }
   generic.map = function (mapper, thisArg) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     callback(mapper);
     var out = arrayLike(source, length);
     for (var i = 0; i < length; i++) if (i in source) put(out, i, call(mapper, thisArg, source[i], i, source));
     return out;
   };
   generic.filter = function (keep, thisArg) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     callback(keep);
     var out = arrayLike(source, 0), count = 0;
     for (var i = 0; i < length; i++) {
@@ -268,14 +272,14 @@
     return out;
   };
   generic.slice = function (start, end) {
-    var source = Object(this), length = toLength(source.length), from = relative(start, length);
+    var source = objectOf(this), length = toLength(source.length), from = relative(start, length);
     var to = end === undefined ? length : relative(end, length), out = arrayLike(source, max(to - from, 0)), count = 0;
     for (; from < to; from++, count++) if (from in source) put(out, count, source[from]);
     out.length = count;
     return out;
   };
   generic.splice = function (start, deleted, ...items) {
-    var target = Object(this), length = toLength(target.length), from = relative(start, length), added = items.length;
+    var target = objectOf(this), length = toLength(target.length), from = relative(start, length), added = items.length;
     var removed = arguments.length === 0 ? 0 : arguments.length === 1 ? length - from : min(max(toInteger(deleted), 0), length - from);
     if (length + added - removed > MAX_LENGTH) throw new TypeError('Array is too long');
     var out = arrayLike(target, removed), i;
@@ -296,7 +300,7 @@
     else delete target[to];
   }
   generic.concat = function (...items) {
-    var source = Object(this), out = arrayLike(source, 0), count = 0;
+    var source = objectOf(this), out = arrayLike(source, 0), count = 0;
     for (var at = -1; at < items.length; at++) {
       var item = at < 0 ? source : items[at];
       var spread = false;
@@ -326,14 +330,14 @@
     return at;
   }
   generic.flat = function (depth) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     depth = depth === undefined ? 1 : max(toInteger(depth), 0);
     var out = arrayLike(source, 0);
     flatten(out, source, length, 0, depth);
     return out;
   };
   generic.flatMap = function (mapper, thisArg) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     callback(mapper);
     var out = arrayLike(source, 0);
     flatten(out, source, length, 0, 1, mapper, thisArg);
@@ -369,7 +373,7 @@
   // its traps and accessors.
   function each(name, run) {
     generic[name] = function (visit, thisArg) {
-      var source = Object(this), length = toLength(source.length);
+      var source = objectOf(this), length = toLength(source.length);
       callback(visit);
       return run(source, length, function (value, index) { return call(visit, thisArg, value, index, source); });
     };
@@ -400,7 +404,7 @@
   finder('findLastIndex', true, true);
   function reducer(name, last) {
     generic[name] = function (visit, first) {
-      var source = Object(this), length = toLength(source.length), n = 0, value = first, i;
+      var source = objectOf(this), length = toLength(source.length), n = 0, value = first, i;
       callback(visit);
       if (arguments.length < 2) {
         for (; n < length; n++) if ((i = last ? length - 1 - n : n) in source) break;
@@ -419,13 +423,13 @@
     return length;
   }
   generic.push = function (...items) {
-    var target = Object(this), length = toLength(target.length);
+    var target = objectOf(this), length = toLength(target.length);
     if (length + items.length > MAX_LENGTH) throw new TypeError('Array is too long');
     for (var i = 0; i < items.length; i++) target[length++] = items[i];
     return setLength(target, length);
   };
   generic.pop = function () {
-    var target = Object(this), length = toLength(target.length);
+    var target = objectOf(this), length = toLength(target.length);
     if (length === 0) return void setLength(target, 0);
     var value = target[length - 1];
     delete target[length - 1];
@@ -433,7 +437,7 @@
     return value;
   };
   generic.shift = function () {
-    var target = Object(this), length = toLength(target.length);
+    var target = objectOf(this), length = toLength(target.length);
     if (length === 0) return void setLength(target, 0);
     var value = target[0];
     for (var i = 1; i < length; i++) move(target, i, i - 1);
@@ -442,7 +446,7 @@
     return value;
   };
   generic.unshift = function (...items) {
-    var target = Object(this), length = toLength(target.length), added = items.length, i;
+    var target = objectOf(this), length = toLength(target.length), added = items.length, i;
     if (length + added > MAX_LENGTH) throw new TypeError('Array is too long');
     if (added > 0) {
       for (i = length; i > 0; i--) move(target, i - 1, i + added - 1);
@@ -451,7 +455,7 @@
     return setLength(target, length + added);
   };
   generic.reverse = function () {
-    var target = Object(this), length = toLength(target.length);
+    var target = objectOf(this), length = toLength(target.length);
     for (var low = 0, high = length - 1; low < high; low++, high--) {
       var hasLow = low in target, first = hasLow ? target[low] : undefined;
       var hasHigh = high in target, last = hasHigh ? target[high] : undefined;
@@ -463,12 +467,12 @@
     return target;
   };
   generic.fill = function (value, start, end) {
-    var target = Object(this), length = toLength(target.length), i = relative(start, length);
+    var target = objectOf(this), length = toLength(target.length), i = relative(start, length);
     for (var to = end === undefined ? length : relative(end, length); i < to; i++) target[i] = value;
     return target;
   };
   generic.copyWithin = function (to, start, end) {
-    var target = Object(this), length = toLength(target.length);
+    var target = objectOf(this), length = toLength(target.length);
     to = relative(to, length);
     var from = relative(start, length), count = min((end === undefined ? length : relative(end, length)) - from, length - to);
     var step = from < to && to < from + count ? -1 : 1;
@@ -478,7 +482,7 @@
   };
   generic.sort = function (compare) {
     if (compare !== undefined) callback(compare);
-    var target = Object(this), length = toLength(target.length), values = [], i;
+    var target = objectOf(this), length = toLength(target.length), values = [], i;
     for (i = 0; i < length; i++) if (i in target) put(values, values.length, target[i]);
     call(NativeArray.prototype.sort, values, compare);
     for (i = 0; i < values.length; i++) target[i] = values[i];
@@ -486,19 +490,19 @@
     return target;
   };
   generic.indexOf = function (wanted, start) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     for (var i = length && relative(start, length); i < length; i++) if (i in source && source[i] === wanted) return i;
     return -1;
   };
   generic.lastIndexOf = function (wanted, start) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     if (length === 0) return -1;
     var i = arguments.length > 1 ? toInteger(start) : length - 1;
     for (i = i < 0 ? length + i : min(i, length - 1); i >= 0; i--) if (i in source && source[i] === wanted) return i;
     return -1;
   };
   generic.includes = function (wanted, start) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     for (var i = length && relative(start, length); i < length; i++) {
       var value = source[i];
       if (value === wanted || value !== value && wanted !== wanted) return true;
@@ -506,7 +510,7 @@
     return false;
   };
   generic.at = function (index) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     index = toInteger(index);
     if (index < 0) index += length;
     return index < 0 || index >= length ? undefined : source[index];
@@ -519,24 +523,24 @@
   }
   ['toLocaleString', 'toReversed', 'toSorted', 'toSpliced', 'with'].forEach(function (name) {
     var native = NativeArray.prototype[name];
-    generic[name] = function (...args) { return call(native, copied(Object(this)), ...args); };
+    generic[name] = function (...args) { return call(native, copied(objectOf(this)), ...args); };
   });
   var join = NativeArray.prototype.join;
   generic.join = function (separator) {
-    var source = Object(this), length = toLength(source.length);
+    var source = objectOf(this), length = toLength(source.length);
     separator = separator === undefined ? ',' : `${separator}`;
     var values = [];
     for (var i = 0; i < length; i++) put(values, i, source[i]);
     return call(join, values, separator);
   };
   generic['Array.toString'] = function () {
-    var target = Object(this), own = target.join;
+    var target = objectOf(this), own = target.join;
     return typeof own === 'function' ? call(own, target) : call(Object.prototype.toString, target);
   };
   var arrayIteratorPrototype = getPrototypeOf([][iteratorSymbol]());
   function walker(name, pick) {
     generic[name] = function () {
-      var source = Object(this), index = 0;
+      var source = objectOf(this), index = 0;
       return create(arrayIteratorPrototype, {
         next: {
           value: function next() {
@@ -579,7 +583,7 @@
   }
   function listing(name, pick) {
     generic['Object.' + name] = function () {
-      var source = Object(this), out = [];
+      var source = objectOf(this), out = [];
       enumerable(source, function (key) { if (typeof key === 'string') put(out, out.length, pick(source, key)); });
       return out;
     };
@@ -597,7 +601,7 @@
   named('getOwnPropertyNames', 'string');
   named('getOwnPropertySymbols', 'symbol');
   generic['Object.assign'] = function (...sources) {
-    var target = Object(this);
+    var target = objectOf(this);
     for (var i = 0; i < sources.length; i++) {
       if (sources[i] === undefined || sources[i] === null) continue;
       var source = Object(sources[i]);

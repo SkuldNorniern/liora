@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, read_u32, setup_callee_locals};
-use super::ops::{primitive_binary, update_value, uint32_value, int_rem, 
+use super::ops::{operand_error, primitive_binary, update_value, uint32_value, int_rem, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
     sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
@@ -239,6 +239,14 @@ fn sync_mapped_local_from_arguments(
         return;
     };
     state.set_local_at(stack_base, num_locals, local_slot, value.clone());
+}
+
+/// An operator on primitives as a step: its value, or the TypeError for operands it refuses.
+fn operate(op: u8, a: &Value, b: &Value, heap: &mut Heap, run: impl FnOnce(&Value, &Value) -> Value) -> NativeStep {
+    match operand_error(op, a, b) {
+        Some(message) => NativeStep::Throw(create_native_error(heap, "TypeError", message.to_string())),
+        None => NativeStep::Done(run(a, b)),
+    }
 }
 
 /// Builtins the compiler calls for a method name alone (`x.add(v)` becomes
@@ -1734,16 +1742,27 @@ pub fn interpret_program_with_heap_and_entry(
                 if needs_to_primitive(&lhs, heap) || needs_to_primitive(&rhs, heap) {
                     // `+` converts objects with `ToPrimitive`, which may run script.
                     let step = to_primitive(lhs, Hint::Default, heap, Box::new(move |left, heap| {
-                        to_primitive(rhs, Hint::Default, heap, Box::new(move |right, _| NativeStep::Done(add_values(&left, &right))))
+                        to_primitive(rhs, Hint::Default, heap, Box::new(move |right, heap| operate(0x10, &left, &right, heap, add_values)))
                     }));
                     if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                         return Ok(completion);
                     }
                 } else {
-                    state.stack.push(match (&lhs, &rhs) {
+                    let sum = match (&lhs, &rhs) {
                         (Value::Int(a), Value::Int(b)) => int_add(*a, *b),
-                        _ => add_values(&lhs, &rhs),
-                    });
+                        (Value::Number(a), Value::Number(b)) => Value::Number(a + b),
+                        _ => {
+                            if let Some(message) = operand_error(op, &lhs, &rhs) {
+                                let thrown = create_native_error(heap, "TypeError", message.to_string());
+                                if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, trace_pc, thrown)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
+                            add_values(&lhs, &rhs)
+                        }
+                    };
+                    state.stack.push(sum);
                 }
             }
             0x6c => {
@@ -1763,21 +1782,34 @@ pub fn interpret_program_with_heap_and_entry(
                     state.stack.push(add_values(&lhs, &rhs));
                 }
             }
-            0x69..=0x6b => {
+            0x69..=0x6b | 0x6d | 0x6e => {
                 let value = state.stack.pop().ok_or_else(underflow)?;
                 match value {
                     Value::Int(n) => state.stack.push(match op {
-                        0x69 => value,
+                        0x69 | 0x6e => value,
                         0x6a => int_add(n, 1),
+                        0x6d if n == 0 => Value::Number(-0.0),
+                        0x6d => int_sub(0, n),
                         _ => int_sub(n, 1),
                     }),
                     value if needs_to_primitive(&value, heap) => {
-                        let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, _| NativeStep::Done(update_value(op, &primitive))));
+                        let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, heap| {
+                            operate(op, &primitive, &primitive, heap, |value, _| update_value(op, value))
+                        }));
                         if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                             return Ok(completion);
                         }
                     }
-                    value => state.stack.push(update_value(op, &value)),
+                    value => {
+                        if let Some(message) = operand_error(op, &value, &value) {
+                            let thrown = create_native_error(heap, "TypeError", message.to_string());
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                        state.stack.push(update_value(op, &value));
+                    }
                 }
             }
             0x27 if state.stack.last().is_some_and(|value| needs_to_primitive(value, heap)) => {
@@ -1791,14 +1823,18 @@ pub fn interpret_program_with_heap_and_entry(
             // go through `ToPrimitive` (number hint, left first), which may
             // run script, and the operator applies to the primitives.
             0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x19 | 0x1a | 0x1b | 0x1e | 0x1f | 0x23 | 0x24 | 0x25 | 0x26
-                if state.stack.len() >= 2
-                    && (needs_to_primitive(&state.stack[state.stack.len() - 1], heap)
-                        || needs_to_primitive(&state.stack[state.stack.len() - 2], heap)) =>
+                if state.stack.len() >= 2 && {
+                    let (l, r) = (&state.stack[state.stack.len() - 2], &state.stack[state.stack.len() - 1]);
+                    !matches!((l, r), (Value::Int(_) | Value::Number(_), Value::Int(_) | Value::Number(_)))
+                        && (needs_to_primitive(r, heap) || needs_to_primitive(l, heap) || operand_error(op, l, r).is_some())
+                } =>
             {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 let step = to_primitive(lhs, Hint::Number, heap, Box::new(move |left, heap| {
-                    to_primitive(rhs, Hint::Number, heap, Box::new(move |right, _| NativeStep::Done(primitive_binary(op, &left, &right))))
+                    to_primitive(rhs, Hint::Number, heap, Box::new(move |right, heap| {
+                        operate(op, &left, &right, heap, |left, right| primitive_binary(op, left, right))
+                    }))
                 }));
                 if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                     return Ok(completion);

@@ -7501,13 +7501,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             // integers integers).
             UnaryOp::Plus => {
                 compile_expression(&e.argument, ctx)?;
-                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                    value: HirConst::Int(1),
-                    span: e.span,
-                });
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::Mul { span: e.span });
+                op(ctx, HirOp::UnaryPlus { span: e.span });
             }
             UnaryOp::Minus => {
                 if let Expression::Literal(lit) = e.argument.as_ref()
@@ -7524,14 +7518,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     });
                     return Ok(());
                 }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                    value: HirConst::Float(-1.0),
-                    span: e.span,
-                });
                 compile_expression(&e.argument, ctx)?;
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::Mul { span: e.span });
+                op(ctx, HirOp::Negate { span: e.span });
             }
             UnaryOp::LogicalNot => {
                 compile_expression(&e.argument, ctx)?;

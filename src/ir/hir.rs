@@ -171,6 +171,8 @@ pub enum HirOp {
     ToNumeric { span: Span },
     /// Adds one to the numeric value of the top.
     Increment { span: Span },
+    Negate { span: Span },
+    UnaryPlus { span: Span },
     /// Takes one from the numeric value of the top.
     Decrement { span: Span },
     BitwiseNot {
@@ -303,6 +305,8 @@ impl HirOp {
             Self::Concat { span, .. } |
             Self::ToNumeric { span, .. } |
             Self::Increment { span, .. } |
+            Self::Negate { span, .. } |
+            Self::UnaryPlus { span, .. } |
             Self::Decrement { span, .. } |
             Self::Sub { span, .. } |
             Self::Mul { span, .. } |

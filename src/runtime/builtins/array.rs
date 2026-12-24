@@ -475,20 +475,9 @@ fn index_of_impl(args: &[Value], heap: &Heap) -> Value {
     let search = args.get(1).cloned().unwrap_or(Value::Undefined);
     let from_val = args.get(2);
     let idx = if let Value::String(s) = receiver {
-        // Positions are UTF-16 code units, as in JavaScript.
-        let units: Vec<u16> = s.encode_utf16().collect();
-        let needle: Vec<u16> = search.to_string().encode_utf16().collect();
-        let len = units.len() as i32;
-        let from = from_val
-            .map(|v| {
-                let n = to_number(v) as i32;
-                if n < 0 { (len + n).max(0) as usize } else { n.min(len) as usize }
-            })
-            .unwrap_or(0);
-        (from..=units.len().saturating_sub(needle.len()))
-            .find(|&i| i + needle.len() <= units.len() && units[i..i + needle.len()] == needle[..])
-            .map(|i| i as i32)
-            .unwrap_or(-1)
+        let len = s.units() as f64;
+        let from = from_val.map_or(0.0, |v| to_number(v).trunc().clamp(0.0, len));
+        s.find_units(&search.to_string(), if from.is_nan() { 0 } else { from as usize }).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
         let elements: Vec<Value> = heap
             .array_elements(*id)
@@ -530,48 +519,21 @@ fn last_index_of_impl(args: &[Value], heap: &Heap) -> Value {
     let search = args.get(1).cloned().unwrap_or(Value::Undefined);
     let from_val = args.get(2);
     let idx = if let Value::String(s) = receiver {
-        // Positions are UTF-16 code units, as in JavaScript.
-        let units: Vec<u16> = s.encode_utf16().collect();
-        let needle: Vec<u16> = search.to_string().encode_utf16().collect();
-        let len = units.len() as i32;
-        let from = from_val
-            .map(|v| {
-                let n = to_number(v);
-                if n.is_nan() || n.is_infinite() {
-                    len
-                } else {
-                    let n = n as i32;
-                    if n < 0 { (len + n).max(0) } else { n.min(len) }
-                }
-            })
-            .unwrap_or(len.max(0));
-        if needle.len() > units.len() {
-            -1
-        } else {
-            let last_start = (from as usize).min(units.len() - needle.len());
-            (0..=last_start)
-                .rev()
-                .find(|&i| units[i..i + needle.len()] == needle[..])
-                .map(|i| i as i32)
-                .unwrap_or(-1)
-        }
+        let from = from_val.map_or(f64::NAN, to_number);
+        let from = if from.is_nan() { s.units() } else { from.clamp(0.0, s.units() as f64) as usize };
+        s.rfind_units(&search.to_string(), from).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
         let elements: Vec<Value> = heap
             .array_elements(*id)
             .map(|s| s.to_vec())
             .unwrap_or_default();
-        let len = elements.len() as i32;
-        let from = from_val
-            .map(|v| {
-                let n = to_number(v);
-                if n.is_nan() || n.is_infinite() {
-                    len
-                } else {
-                    let n = n as i32;
-                    if n < 0 { (len + n).max(0) } else { n.min(len) }
-                }
-            })
-            .unwrap_or(len.max(0));
+        let len = elements.len() as f64;
+        // One past the last index to look at.
+        let from = from_val.map_or(len, |v| {
+            let n = to_number(v).trunc();
+            let n = if n.is_nan() { 0.0 } else { n };
+            if n < 0.0 { (len + n + 1.0).max(0.0) } else { (n + 1.0).min(len) }
+        });
         let mut found = -1i32;
         for (i, v) in elements.iter().take(from as usize).enumerate().rev() {
             if strict_eq(v, &search) && !heap.array_is_hole(*id, i) {

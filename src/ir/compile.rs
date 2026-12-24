@@ -52,6 +52,8 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             | HirOp::Concat { .. }
             | HirOp::ToNumeric { .. }
             | HirOp::Increment { .. }
+            | HirOp::Negate { .. }
+            | HirOp::UnaryPlus { .. }
             | HirOp::Decrement { .. }
             | HirOp::Sub { .. }
             | HirOp::Mul { .. }
@@ -223,6 +225,8 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::Concat { .. } => code.push(Opcode::Concat as u8),
                 HirOp::ToNumeric { .. } => code.push(Opcode::ToNumeric as u8),
                 HirOp::Increment { .. } => code.push(Opcode::Increment as u8),
+                HirOp::Negate { .. } => code.push(Opcode::Negate as u8),
+                HirOp::UnaryPlus { .. } => code.push(Opcode::UnaryPlus as u8),
                 HirOp::Decrement { .. } => code.push(Opcode::Decrement as u8),
                 HirOp::Sub { .. } => code.push(Opcode::Sub as u8),
                 HirOp::Mul { .. } => code.push(Opcode::Mul as u8),

@@ -97,7 +97,7 @@ pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
 }
 
 /// Calls `callee` once per index in `0..count`, in order. `args` builds each
-/// call's arguments; `step` sees each result and returns false to stop early;
+/// call's arguments (none at all skips the index); `step` sees each result and returns false to stop early;
 /// `finish` turns the state into the builtin's result.
 pub struct Each<S> {
     pub callee: Value,
@@ -113,11 +113,17 @@ impl<S: 'static> Each<S> {
         Rc::new(self).at(state, 0, heap)
     }
 
-    fn at(self: Rc<Self>, state: S, index: usize, heap: &mut Heap) -> NativeStep {
-        if index >= self.count {
-            return NativeStep::Done((self.finish)(heap, state));
-        }
-        let args = (self.args)(heap, &state, index);
+    fn at(self: Rc<Self>, state: S, mut index: usize, heap: &mut Heap) -> NativeStep {
+        let args = loop {
+            if index >= self.count {
+                return NativeStep::Done((self.finish)(heap, state));
+            }
+            let args = (self.args)(heap, &state, index);
+            if !args.is_empty() {
+                break args;
+            }
+            index += 1;
+        };
         let (callee, this_arg) = (self.callee.clone(), self.this_arg.clone());
         NativeStep::Call {
             callee,

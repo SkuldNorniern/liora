@@ -107,3 +107,17 @@ t('proxied objects', () => {
 });
 t('static fields run after every method exists', () => class C { static A = C.make(2); static make(n) { return n + C.#one(); } static #one() { return 1; } }.A === 3);
 t('typed array indices', () => { const u = new Uint8Array(3); return 0 in u && !(5 in u) && Reflect.has(u, 1) && Array.prototype.map.call(u, v => v + 1).join() === '1,1,1'; });
+t('operand errors', () => {
+  const refused = f => { try { f(); return 0; } catch (error) { return error instanceof TypeError ? 1 : 2; } };
+  const s = Symbol(), n = 5n, odd = { valueOf() { return s; } };
+  return [() => +s, () => -s, () => s * 2, () => s + '', () => +n, () => n + 1, () => n >>> 1n, () => s < 1, () => +odd, () => n * odd, () => -n, () => n + '', () => n < 6].map(refused).join('') === '1111111111000'
+    && -n === -5n && Object.is(-0, 0 * -1) && -'3' === -3 && +'4' === 4 && -[] === 0;
+});
+t('array callbacks see changes', () => {
+  const a = [1, 2, 3, 4], visited = [];
+  a.forEach(v => { visited.push(v); if (v === 1) a.pop(); if (v === 2) a[2] = 9; });
+  return visited.join() === '1,2,9' && [1, 2, 3].filter((v, i, all) => (all[i] = 0, true)).join() === '1,2,3' && [1, 2, 3].reduce((sum, v, i, all) => (all.length = 2, sum + v)) === 3;
+});
+t('lastIndexOf from an index', () => [1, 2, 3].lastIndexOf(3, 2) === 2 && [1, 2, 3].lastIndexOf(3, 1) === -1 && [1, 2, 3].lastIndexOf(1, -3) === 0 && [1].lastIndexOf(1, NaN) === 0);
+t('strings count UTF-16 units', () => '한'.padStart(3, 'ab') === 'ab한' && '한글'.startsWith('글', 1) && '한글'.endsWith('한', 1) && String.fromCharCode(0xD83D, 0xDE00) === '😀' && '한글'.includes('글', 1)
+  && 'abc'.at(-1) === 'c' && '😀a'.indexOf('a') === 2 && 'aXbX'.lastIndexOf('X', 2) === 1 && 'abc'.lastIndexOf('c', -5) === -1 && '한글'.split('').join('-') === '한-글' && 'a,b'.split(',', 1).join() === 'a');
