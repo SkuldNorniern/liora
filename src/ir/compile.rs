@@ -427,10 +427,11 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             rest_param_index: func.rest_param_index,
             param_slots: func.params.len() as u32,
             handlers,
+            // An arrow function sees the enclosing function's.
             arguments_slot: func
                 .named_locals
                 .iter()
-                .find_map(|(n, s)| (n == "arguments").then_some(*s)),
+                .find_map(|(n, s)| (n == "arguments" && !func.captured_names.contains(n)).then_some(*s)),
             is_generator: func.is_generator,
             is_async: func.is_async,
             no_construct: func.no_construct,

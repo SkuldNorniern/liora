@@ -5333,7 +5333,7 @@ fn compile_function_expr_to_hir(
         ctx.locals.insert(name.clone(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if !ctx.locals.contains_key("arguments") && may_use_arguments(&fe.source, fe.span) {
+    if !fe.is_arrow && !ctx.locals.contains_key("arguments") && may_use_arguments(&fe.source, fe.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
