@@ -91,7 +91,7 @@ impl Marks {
             Value::BoundFunction(bound) => {
                 self.objects.has(bound.object) && self.is_live(&bound.target) && self.is_live(&bound.this) && bound.args.iter().all(|arg| self.is_live(arg))
             }
-            Value::BoundBuiltin(_, bound, _) => self.is_live(bound),
+            Value::BoundBuiltin(_, _, bound) => self.is_live(bound),
             _ => true,
         }
     }
@@ -298,7 +298,7 @@ impl Heap {
             Value::Cell(cell) => return self.visit_cell(*cell, marks),
             // The holders of the program's own functions are roots.
             Value::Function(_) => return,
-            Value::BoundBuiltin(_, bound, _) => return marks.push(bound),
+            Value::BoundBuiltin(_, _, bound) => return marks.push(bound),
             Value::BoundFunction(bound) => {
                 marks.push(&Value::Object(bound.object));
                 marks.push(&bound.target);

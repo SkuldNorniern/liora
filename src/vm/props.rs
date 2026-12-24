@@ -329,7 +329,7 @@ pub(crate) fn resolve_get_prop(
         Value::Builtin(id) => or_prototype(|| builtin_prop(*id, key, heap), "Function", key, heap),
         Value::Generator(gen_id) => {
             if key == "Symbol.asyncIterator" && heap.generator_states.get(*gen_id).is_some_and(|state| state.async_requests.is_some()) {
-                return Value::BoundBuiltin(b("Generator", "self"), Box::new(Value::Generator(*gen_id)), false);
+                return Value::BoundBuiltin(b("Generator", "self"), false, Box::new(Value::Generator(*gen_id)));
             }
             let found = generator_prop(*gen_id, key);
             if !matches!(found, Value::Undefined) {
@@ -381,9 +381,9 @@ fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, h
 fn generator_prop(gen_id: usize, key: &str) -> Value {
     let gen_val = Box::new(Value::Generator(gen_id));
     match key {
-        "next" => Value::BoundBuiltin(b("Generator", "next"), gen_val, false),
-        "return" => Value::BoundBuiltin(b("Generator", "return"), gen_val, false),
-        "throw" => Value::BoundBuiltin(b("Generator", "throw"), gen_val, false),
+        "next" => Value::BoundBuiltin(b("Generator", "next"), false, gen_val),
+        "return" => Value::BoundBuiltin(b("Generator", "return"), false, gen_val),
+        "throw" => Value::BoundBuiltin(b("Generator", "throw"), false, gen_val),
         _ => Value::Undefined,
     }
 }
@@ -391,9 +391,9 @@ fn generator_prop(gen_id: usize, key: &str) -> Value {
 fn promise_prop(promise_id: usize, key: &str) -> Value {
     let id_val = Box::new(Value::Promise(promise_id));
     match key {
-        "then" => Value::BoundBuiltin(b("Promise", "then"), id_val, false),
-        "catch" => Value::BoundBuiltin(b("Promise", "catch"), id_val, false),
-        "finally" => Value::BoundBuiltin(b("Promise", "finally"), id_val, false),
+        "then" => Value::BoundBuiltin(b("Promise", "then"), false, id_val),
+        "catch" => Value::BoundBuiltin(b("Promise", "catch"), false, id_val),
+        "finally" => Value::BoundBuiltin(b("Promise", "finally"), false, id_val),
         _ => Value::Undefined,
     }
 }

@@ -261,7 +261,7 @@ pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
         (Value::Function(x), Value::Function(y)) => x == y,
         (Value::DynamicFunction(x), Value::DynamicFunction(y)) => x == y,
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
-        (Value::BoundBuiltin(a, b, e), Value::BoundBuiltin(c, d, f)) => a == c && b == d && e == f,
+        (Value::BoundBuiltin(a, e, b), Value::BoundBuiltin(c, f, d)) => a == c && b == d && e == f,
         (Value::BoundFunction(x), Value::BoundFunction(y)) => x == y,
         (Value::Generator(x), Value::Generator(y)) => x == y,
         (Value::Promise(x), Value::Promise(y)) => x == y,

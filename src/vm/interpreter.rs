@@ -979,7 +979,7 @@ fn value_fingerprint(value: &Value) -> u64 {
         Value::Function(id) => 0x7000_0000_0000_0000 | (*id as u64),
         Value::DynamicFunction(id) => 0x7100_0000_0000_0000 | (*id as u64),
         Value::Builtin(id) => 0x7200_0000_0000_0000 | (*id as u64),
-        Value::BoundBuiltin(id, _, append_target) => {
+        Value::BoundBuiltin(id, append_target, _) => {
             0x7300_0000_0000_0000 | (*id as u64) | (u64::from(*append_target) << 8)
         }
         Value::BoundFunction(bound) => 0x7400_0000_0000_0000 | (bound.object as u64),
@@ -2577,7 +2577,7 @@ fn run_frames(
                             return Ok(c);
                         }
                     }
-                    Value::BoundBuiltin(builtin_id, bound_val, _append_target) => {
+                    Value::BoundBuiltin(builtin_id, _append_target, bound_val) => {
                         let mut call_args = Vec::with_capacity(args.len() + 1);
                         call_args.push(bound_val.as_ref().clone());
                         call_args.extend(args);
@@ -4538,7 +4538,7 @@ fn apply_invoke_once(
                 return Err(VmError::InvalidConstIndex(*func_idx));
                 return Ok(None);
             }
-            Value::BoundBuiltin(builtin_id, bound_val, _append_target) => {
+            Value::BoundBuiltin(builtin_id, _append_target, bound_val) => {
                 let mut call_args = Vec::with_capacity(args.len() + 1);
                 call_args.push(bound_val.as_ref().clone());
                 call_args.extend(std::mem::take(&mut args));

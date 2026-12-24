@@ -16,6 +16,7 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::{JsStr, Value};
 
 const SIZE: usize = std::mem::size_of::<Value>();
+const WORDS: i16 = (SIZE / 8) as i16;
 /// Longer functions stay with the interpreter.
 const LONGEST: usize = 6_000;
 /// Locals and operands must be within reach of a 16-bit offset.
@@ -615,9 +616,9 @@ impl Compiler<'_> {
     }
 
     /// Moves a value's bytes. The payload of what needs no counting is in the first two words.
-    fn copy_bytes(&mut self, from: (u32, i16), to: (u32, i16), words: i16) {
+    fn copy_bytes(&mut self, from: (u32, i16), to: (u32, i16)) {
         let word = self.int();
-        for index in 0..words {
+        for index in 0..WORDS {
             self.emit.load(I64, word, from.0, from.1 + 8 * index);
             self.emit.store(Int::Reg(word), to.0, to.1 + 8 * index);
         }
@@ -626,7 +627,7 @@ impl Compiler<'_> {
     /// Copies a value that stays where it is, too.
     fn copy_value(&mut self, from: (u32, i16), to: (u32, i16), kinds: Kinds) {
         if kinds & COUNTED == 0 {
-            self.copy_bytes(from, to, 2);
+            self.copy_bytes(from, to);
             return;
         }
         let (plain, counted, done) = (self.emit.label(), self.emit.label(), self.emit.label());
@@ -635,7 +636,7 @@ impl Compiler<'_> {
         self.emit.compare(IntCmpOp::SLt, small, Int::Reg(tag), Int::Is(tag::STRING));
         self.emit.branch(small, plain, counted);
         self.emit.start(plain);
-        self.copy_bytes(from, to, 2);
+        self.copy_bytes(from, to);
         self.emit.jump(done);
         self.emit.start(counted);
         let (source, place) = (self.address(from.0, from.1), self.address(to.0, to.1));
@@ -674,7 +675,7 @@ impl Compiler<'_> {
         match operand {
             Operand::Home(_) => {}
             Operand::Local(slot) => self.copy_value((LOCALS, local_at(slot)), home, self.state.kinds[slot]),
-            Operand::This => self.copy_bytes((THIS, 0), home, 2),
+            Operand::This => self.copy_bytes((THIS, 0), home),
             _ => self.store(operand, home.0, home.1),
         }
     }
@@ -1338,7 +1339,7 @@ impl Compiler<'_> {
             self.settle(value, depth);
             let to = self.shared_local(slot);
             self.drop_value(to, 0, ANY);
-            self.copy_bytes((LOCALS, self.home(depth)), (to, 0), if kinds & COUNTED == 0 { 2 } else { 3 });
+            self.copy_bytes((LOCALS, self.home(depth)), (to, 0));
             return Some(());
         } else {
             (LOCALS, local_at(slot))
@@ -1346,7 +1347,7 @@ impl Compiler<'_> {
         match value {
             Operand::Home(_) => {
                 self.drop_value(to.0, to.1, self.state.kinds[slot]);
-                self.copy_bytes((LOCALS, self.home(depth)), to, if kinds & COUNTED == 0 { 2 } else { 3 });
+                self.copy_bytes((LOCALS, self.home(depth)), to);
                 self.state.known[slot] = None;
             }
             Operand::Local(_) | Operand::This => {
@@ -1634,7 +1635,7 @@ impl Compiler<'_> {
                 self.emit.call(helpers::set_element as *const () as usize, &[Int::Reg(CONTEXT), target, at, from, Int::Is(owned)], ok);
                 self.need(ok, out);
                 if let Operand::Home(kinds) = value {
-                    self.copy_bytes((LOCALS, self.home(depth + 2)), (LOCALS, self.home(depth)), if kinds & COUNTED == 0 { 2 } else { 3 });
+                    self.copy_bytes((LOCALS, self.home(depth + 2)), (LOCALS, self.home(depth)));
                 }
                 self.push(value);
             }
@@ -1656,15 +1657,15 @@ impl Compiler<'_> {
         match (a, b) {
             (Operand::Home(_), Operand::Home(_)) => {
                 let (one, two) = (self.int(), self.int());
-                for word in 0..3 {
+                for word in 0..WORDS {
                     self.emit.load(I64, one, first.0, first.1 + 8 * word);
                     self.emit.load(I64, two, second.0, second.1 + 8 * word);
                     self.emit.store(Int::Reg(two), first.0, first.1 + 8 * word);
                     self.emit.store(Int::Reg(one), second.0, second.1 + 8 * word);
                 }
             }
-            (Operand::Home(_), _) => self.copy_bytes(first, second, 3),
-            (_, Operand::Home(_)) => self.copy_bytes(second, first, 3),
+            (Operand::Home(_), _) => self.copy_bytes(first, second),
+            (_, Operand::Home(_)) => self.copy_bytes(second, first),
             _ => {}
         }
         self.state.stack.swap(low, low + 1);
@@ -1706,7 +1707,7 @@ mod tests {
             (Value::Cell(1), tag::CELL),
             (Value::String("a".into()), tag::STRING),
             (Value::BigInt("1".into()), tag::BIGINT),
-            (Value::BoundBuiltin(1, Box::new(Value::Null), false), 19),
+            (Value::BoundBuiltin(1, false, Box::new(Value::Null)), 19),
         ];
         for (value, expected) in pairs {
             assert_eq!(tag(value.clone()), expected, "{value:?}");

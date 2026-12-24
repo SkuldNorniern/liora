@@ -47,8 +47,8 @@ fn resolving_functions(heap: &mut Heap, promise: usize) -> (Value, Value) {
     let token = heap.alloc_bare_object();
     let bound = pack(heap, vec![Value::Promise(promise), Value::Object(token)]);
     (
-        Value::BoundBuiltin(b("resolve_fn"), Box::new(bound.clone()), false),
-        Value::BoundBuiltin(b("reject_fn"), Box::new(bound), false),
+        Value::BoundBuiltin(b("resolve_fn"), false, Box::new(bound.clone())),
+        Value::BoundBuiltin(b("reject_fn"), false, Box::new(bound)),
     )
 }
 
@@ -104,7 +104,7 @@ pub fn promise_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<V
         then: Box::new(move |_, _| NativeStep::Done(Value::Promise(promise))),
         catch: Box::new(move |thrown, heap| {
             let packed = match &reject {
-                Value::BoundBuiltin(_, bound, _) => unpack(heap, Some(bound)),
+                Value::BoundBuiltin(_, _, bound) => unpack(heap, Some(bound)),
                 _ => Vec::new(),
             };
             if let Some(promise) = spend(heap, &packed) {
@@ -163,8 +163,8 @@ pub fn promise_finally(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     }
     let fulfilled = pack(ctx.heap, vec![on_finally.clone(), Value::Bool(false)]);
     let rejected = pack(ctx.heap, vec![on_finally, Value::Bool(true)]);
-    let then_finally = Value::BoundBuiltin(b("finallyStep"), Box::new(fulfilled), false);
-    let catch_finally = Value::BoundBuiltin(b("finallyStep"), Box::new(rejected), false);
+    let then_finally = Value::BoundBuiltin(b("finallyStep"), false, Box::new(fulfilled));
+    let catch_finally = Value::BoundBuiltin(b("finallyStep"), false, Box::new(rejected));
     Ok(then_on(ctx.heap, id, then_finally, catch_finally))
 }
 
@@ -182,7 +182,7 @@ pub fn finally_step(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         then: Box::new(move |result, heap| {
             let waited = heap.promise_resolve(result);
             let pass = pack(heap, vec![outcome, Value::Bool(rethrow)]);
-            let pass_on = Value::BoundBuiltin(b("passOutcome"), Box::new(pass), false);
+            let pass_on = Value::BoundBuiltin(b("passOutcome"), false, Box::new(pass));
             NativeStep::Done(then_on(heap, waited, pass_on, Value::Undefined))
         }),
     };
@@ -289,7 +289,7 @@ fn combinator(args: &[Value], ctx: &mut BuiltinContext, kind: Combinator) -> Res
             }
             let element = |heap: &mut Heap, name: &str| {
                 let bound = pack(heap, vec![Value::Object(state), Value::Int(position as i32)]);
-                Value::BoundBuiltin(b(name), Box::new(bound), false)
+                Value::BoundBuiltin(b(name), false, Box::new(bound))
             };
             let (resolve, reject) = resolving_functions(heap, result);
             let (on_fulfilled, on_rejected) = match kind {
@@ -396,7 +396,7 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 // An `await` resumes its async function: with the value, or by throwing.
                 let name = if reaction.kind == ReactionKind::Fulfill { "asyncResume" } else { "asyncThrow" };
                 return NativeStep::Call {
-                    callee: Value::BoundBuiltin(b(name), Box::new(Value::Generator(generator)), false),
+                    callee: Value::BoundBuiltin(b(name), false, Box::new(Value::Generator(generator))),
                     this_arg: Value::Undefined,
                     args: vec![argument],
                     then: Box::new(move |_, heap| run_jobs(heap, done)),
@@ -467,7 +467,7 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 then: Box::new(move |_, heap| run_jobs(heap, done)),
                 catch: Box::new(move |thrown, heap| {
                     let packed = match &reject_on_throw {
-                        Value::BoundBuiltin(_, bound, _) => unpack(heap, Some(bound)),
+                        Value::BoundBuiltin(_, _, bound) => unpack(heap, Some(bound)),
                         _ => Vec::new(),
                     };
                     if let Some(promise) = spend(heap, &packed) {

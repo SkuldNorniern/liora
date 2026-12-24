@@ -1,6 +1,6 @@
 //! JavaScript string text.
 //!
-//! A [`JsStr`] is a shared, immutable piece of UTF-8 text with its UTF-16 length. Text and
+//! A [`JsStr`] is a shared, immutable piece of UTF-8 text that knows its UTF-16 length. Text and
 //! reference count live in one allocation. The allocation may have spare room behind the text:
 //! `s += x` writes into it when `s` is the newest text there, so building a string piece by piece
 //! costs what is added, not what is already there. Older handles keep seeing their own length.
@@ -19,7 +19,18 @@ struct Header {
     capacity: u32,
     /// The text came from an append, so another one is likely.
     appended: bool,
-    marks: Cell<Option<Box<Vec<u32>>>>,
+    /// Of a text that is not ASCII, once its UTF-16 units matter.
+    marks: Cell<Option<Box<Marks>>>,
+}
+
+/// Where UTF-16 units are in a buffer. Every text in it is the start of the newest, so what is
+/// found for one holds for all that are long enough.
+struct Marks {
+    /// A length in bytes and what it is in units.
+    known: (u32, u32),
+    /// The byte of the character holding unit `n * MARK_STEP`, times two, plus one when the unit
+    /// is its second half.
+    at: Vec<u32>,
 }
 
 const TEXT_AT: usize = std::mem::size_of::<Header>();
@@ -28,12 +39,17 @@ const TEXT_AT: usize = std::mem::size_of::<Header>();
 const MARK_STEP: usize = 64;
 
 /// Immutable, cheaply clonable JavaScript string text. Cloning bumps a count; the bytes are shared.
+///
+/// It is packed so that a `Value` has room for it beside its tag in 16 bytes.
+#[repr(C, packed(4))]
 pub struct JsStr {
+    /// The length in bytes, and `ASCII`.
+    size: u32,
     buffer: NonNull<Header>,
-    len: u32,
-    /// UTF-16 length. Equal to `len` exactly when the text is ASCII.
-    units: u32,
 }
+
+/// Set in `size` when the text is ASCII.
+const ASCII: u32 = 1 << 31;
 
 fn layout(capacity: usize) -> Layout {
     Layout::from_size_align(TEXT_AT + capacity, std::mem::align_of::<Header>()).expect("string size")
@@ -46,9 +62,9 @@ pub fn utf16_len(text: &str) -> usize {
 
 impl JsStr {
     /// A buffer with room for `capacity` bytes, holding `parts` one after the other.
-    fn build(parts: [&str; 2], units: usize, capacity: usize, appended: bool) -> JsStr {
+    fn build(parts: [&str; 2], ascii: bool, capacity: usize, appended: bool) -> JsStr {
         let len = parts[0].len() + parts[1].len();
-        let capacity = u32::try_from(capacity.max(len)).expect("string too long");
+        let capacity = u32::try_from(capacity.max(len)).ok().filter(|capacity| *capacity < ASCII).expect("string too long");
         let layout = layout(capacity as usize);
         // SAFETY: the layout is never empty (it has the header), the header is written before
         // anything reads it, and both parts fit into `capacity` bytes behind it.
@@ -58,13 +74,23 @@ impl JsStr {
             let text = buffer.as_ptr().cast::<u8>().add(TEXT_AT);
             std::ptr::copy_nonoverlapping(parts[0].as_ptr(), text, parts[0].len());
             std::ptr::copy_nonoverlapping(parts[1].as_ptr(), text.add(parts[0].len()), parts[1].len());
-            JsStr { buffer, len: len as u32, units: units as u32 }
+            JsStr::with(buffer, len, ascii)
         }
+    }
+
+    fn with(buffer: NonNull<Header>, len: usize, ascii: bool) -> JsStr {
+        JsStr { size: len as u32 | if ascii { ASCII } else { 0 }, buffer }
+    }
+
+    /// The length in bytes.
+    #[inline(always)]
+    fn bytes(&self) -> usize {
+        (self.size & !ASCII) as usize
     }
 
     fn header(&self) -> &Header {
         // SAFETY: a handle keeps its buffer alive, and the header is only changed through cells.
-        unsafe { self.buffer.as_ref() }
+        unsafe { &*self.buffer.as_ptr() }
     }
 
     fn text_start(&self) -> *mut u8 {
@@ -75,12 +101,12 @@ impl JsStr {
     pub fn as_str(&self) -> &str {
         // SAFETY: the first `len` bytes were written as whole `str`s before this handle was made,
         // and are never written again: an append only writes behind `used`, which is not below it.
-        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.text_start(), self.len as usize)) }
+        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.text_start(), self.bytes())) }
     }
 
     /// Whether two handles share the same text.
     pub fn ptr_eq(a: &JsStr, b: &JsStr) -> bool {
-        a.buffer == b.buffer && a.len == b.len
+        a.address() == b.address() && a.bytes() == b.bytes()
     }
 
     /// Where the text is, the same for all handles of it.
@@ -96,11 +122,40 @@ impl JsStr {
 
     /// The UTF-16 length: what `length` is in JavaScript.
     pub fn units(&self) -> usize {
-        self.units as usize
+        if self.is_ascii() { self.bytes() } else { self.marked(|marks| marks.known.1 as usize) }
     }
 
+    #[inline(always)]
     pub fn is_ascii(&self) -> bool {
-        self.len == self.units
+        self.size & ASCII != 0
+    }
+
+    /// Reads the marks, which cover this whole text and say how many units it has.
+    fn marked<T>(&self, read: impl FnOnce(&Marks) -> T) -> T {
+        let header = self.header();
+        let mut marks = header.marks.take().unwrap_or_else(|| Box::new(Marks { known: (0, 0), at: vec![0] }));
+        let len = self.bytes();
+        if marks.known.0 as usize != len {
+            // On from the last mark within this text.
+            let mut mark = marks.at.partition_point(|at| (at / 2) as usize <= len) - 1;
+            let mut byte = (marks.at[mark] / 2) as usize;
+            let mut unit = mark * MARK_STEP - (marks.at[mark] % 2) as usize;
+            for character in self.as_str()[byte..].chars() {
+                let next = (mark + 1) * MARK_STEP;
+                if unit + character.len_utf16() > next {
+                    mark += 1;
+                    if mark == marks.at.len() {
+                        marks.at.push(byte as u32 * 2 + (next - unit) as u32);
+                    }
+                }
+                unit += character.len_utf16();
+                byte += character.len_utf8();
+            }
+            marks.known = (len as u32, unit as u32);
+        }
+        let result = read(&marks);
+        header.marks.set(Some(marks));
+        result
     }
 
     /// The text of one ASCII character, shared between all its uses.
@@ -118,18 +173,18 @@ impl JsStr {
             return self.clone();
         }
         let header = self.header();
-        let (len, units) = (self.len as usize, self.units() + utf16_len(tail));
-        if header.used.get() == self.len && len + tail.len() <= header.capacity as usize {
+        let (len, ascii) = (self.bytes(), self.is_ascii() && tail.is_ascii());
+        if header.used.get() as usize == len && len + tail.len() <= header.capacity as usize {
             // SAFETY: the bytes from `used` to `capacity` belong to no text yet, so nothing refers
             // to them, and `tail` fits. `tail` may lie in this buffer, but only below `used`.
             unsafe { std::ptr::copy_nonoverlapping(tail.as_ptr(), self.text_start().add(len), tail.len()) };
             header.used.set((len + tail.len()) as u32);
-            header.handles.set(header.handles.get() + 1);
-            return JsStr { buffer: self.buffer, len: (len + tail.len()) as u32, units: units as u32 };
+            header.handles.set(header.handles.get().checked_add(1).expect("string handles"));
+            return JsStr::with(self.buffer, len + tail.len(), ascii);
         }
         let total = len + tail.len();
         let capacity = if header.appended { (total + total / 2).max(64) } else { total };
-        JsStr::build([self, tail], units, capacity, true)
+        JsStr::build([self, tail], ascii, capacity, true)
     }
 
     /// Where UTF-16 unit `unit` is: the byte its character starts at, and whether the unit is the
@@ -139,20 +194,10 @@ impl JsStr {
             return (unit, false);
         }
         if unit >= self.units() {
-            return (self.len as usize, false);
+            return (self.bytes(), false);
         }
-        let header = self.header();
-        let mut marks = header.marks.take().unwrap_or_else(|| Box::new(vec![0]));
         let text = self.as_str();
-        // Each mark is the byte of the character holding unit `n * MARK_STEP`, times two, plus one
-        // when the unit is its second half.
-        while marks.len() <= unit / MARK_STEP {
-            let last = marks[marks.len() - 1];
-            let (byte, half) = walk(text, (last / 2) as usize, last % 2 == 1, MARK_STEP);
-            marks.push(byte as u32 * 2 + u32::from(half));
-        }
-        let mark = marks[unit / MARK_STEP];
-        header.marks.set(Some(marks));
+        let mark = self.marked(|marks| marks.at[unit / MARK_STEP]);
         walk(text, (mark / 2) as usize, mark % 2 == 1, unit % MARK_STEP)
     }
 
@@ -192,7 +237,7 @@ impl JsStr {
             if to - from == 1 {
                 return JsStr::of_ascii(self.as_bytes()[from]);
             }
-            return JsStr::build([&self.as_str()[from..to], ""], to - from, 0, false);
+            return JsStr::build([&self.as_str()[from..to], ""], true, 0, false);
         }
         let ((mut start, cut_start), (end, cut_end)) = (self.locate(from), self.locate(to));
         if cut_start {
@@ -200,7 +245,7 @@ impl JsStr {
         }
         let middle = &self.as_str()[start..end];
         if !cut_start && !cut_end {
-            return JsStr::build([middle, ""], to - from, 0, false);
+            return JsStr::build([middle, ""], middle.is_ascii(), 0, false);
         }
         let half = |cut: bool| if cut { "\u{FFFD}" } else { "" };
         JsStr::from(format!("{}{middle}{}", half(cut_start), half(cut_end)))
@@ -222,7 +267,7 @@ impl JsStr {
     /// The UTF-16 index of the last `needle` that starts at or before `from`.
     pub fn rfind_units(&self, needle: &str, from: usize) -> Option<usize> {
         let (start, _) = self.locate(from.min(self.units()));
-        let mut end = (start + needle.len()).min(self.len as usize);
+        let mut end = (start + needle.len()).min(self.bytes());
         while !self.as_str().is_char_boundary(end) {
             end -= 1;
         }
@@ -249,7 +294,7 @@ impl Clone for JsStr {
     fn clone(&self) -> JsStr {
         let handles = &self.header().handles;
         handles.set(handles.get().checked_add(1).expect("string handles"));
-        JsStr { ..*self }
+        JsStr { size: self.size, buffer: self.buffer }
     }
 }
 
@@ -269,14 +314,14 @@ impl Drop for JsStr {
 
 impl Default for JsStr {
     fn default() -> JsStr {
-        thread_local!(static EMPTY: JsStr = JsStr::build(["", ""], 0, 0, false));
+        thread_local!(static EMPTY: JsStr = JsStr::build(["", ""], true, 0, false));
         EMPTY.with(Clone::clone)
     }
 }
 
 impl From<&str> for JsStr {
     fn from(text: &str) -> JsStr {
-        if text.is_empty() { JsStr::default() } else { JsStr::build([text, ""], utf16_len(text), 0, false) }
+        if text.is_empty() { JsStr::default() } else { JsStr::build([text, ""], text.is_ascii(), 0, false) }
     }
 }
 
@@ -319,7 +364,7 @@ impl std::borrow::Borrow<str> for JsStr {
 
 impl PartialEq for JsStr {
     fn eq(&self, other: &JsStr) -> bool {
-        self.len == other.len && (self.buffer == other.buffer || self.as_str() == other.as_str())
+        self.bytes() == other.bytes() && (self.address() == other.address() || self.as_str() == other.as_str())
     }
 }
 
@@ -389,6 +434,23 @@ mod tests {
         assert!(first.ends_with("!1") && second.ends_with("!2") && base.ends_with('!'));
         let doubled = base.append(&base);
         assert_eq!(doubled.len(), base.len() * 2);
+    }
+
+    #[test]
+    fn older_texts_of_a_buffer_have_their_own_units() {
+        let mut text = JsStr::from("x");
+        let mut kept = Vec::new();
+        for round in 0..300 {
+            text = text.append(["a", "한", "😀", "é😀"][round % 4]);
+            kept.push((text.clone(), text.encode_utf16().count()));
+        }
+        // Longest first, so that marks exist past the shorter ones; then again the other way.
+        for (text, units) in kept.iter().rev().chain(&kept) {
+            assert_eq!(text.units(), *units);
+            let last = text.encode_utf16().last();
+            assert_eq!(text.unit_at(units - 1), last);
+            assert_eq!(text.unit_at(*units), None);
+        }
     }
 
     #[test]

@@ -135,7 +135,7 @@ pub fn drain(gen_id: usize, heap: &mut Heap, result: Value) -> NativeStep {
         let name = if front.kind == AsyncGenKind::Throw { "asyncThrow" } else { "asyncResume" };
         let resume = super::resolve("Promise", name).expect("async resume builtins are registered");
         return NativeStep::Call {
-            callee: Value::BoundBuiltin(resume, Box::new(Value::Generator(gen_id)), false),
+            callee: Value::BoundBuiltin(resume, false, Box::new(Value::Generator(gen_id))),
             this_arg: Value::Undefined,
             args: vec![front.value],
             then: Box::new(move |_, _| NativeStep::Done(result)),
@@ -164,7 +164,7 @@ pub fn settle_request(gen_id: usize, heap: &mut Heap, outcome: Result<Value, Val
     }
     if more {
         let drain = super::resolve("Promise", "asyncGenDrain").expect("asyncGenDrain is registered");
-        heap.enqueue_microtask(Value::BoundBuiltin(drain, Box::new(Value::Generator(gen_id)), false));
+        heap.enqueue_microtask(Value::BoundBuiltin(drain, false, Box::new(Value::Generator(gen_id))));
     }
 }
 

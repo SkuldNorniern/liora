@@ -234,8 +234,8 @@ pub fn revocable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
     };
     let revoke = Value::BoundBuiltin(
         crate::runtime::builtins::resolve("Proxy", "revoke").expect("Proxy.revoke builtin"),
-        Box::new(Value::Object(proxy_id)),
         false,
+        Box::new(Value::Object(proxy_id)),
     );
     let out = ctx.heap.alloc_object();
     ctx.heap.set_prop(out, "proxy", Value::Object(proxy_id));

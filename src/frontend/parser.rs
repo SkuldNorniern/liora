@@ -4699,7 +4699,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn call_targets_are_early_errors_only_in_strict_code() {
         let strict_error = |source: &str| {
             let script = Parser::new(source).parse().unwrap();

@@ -46,15 +46,15 @@ pub enum Value {
     String(JsStr),
     /// Its decimal digits.
     BigInt(JsStr),
-    /// (builtin_id, bound_value, binds_function_target)
+    /// (builtin_id, binds_function_target, bound_value)
     /// binds_function_target=true: call.bind(target) binds Function.prototype.call target
     /// binds_function_target=false: method.bind(this_val) binds normal this receiver
-    BoundBuiltin(u16, Box<Value>, bool),
+    BoundBuiltin(u16, bool, Box<Value>),
     /// What a script's `bind` returned.
     BoundFunction(std::rc::Rc<BoundFunction>),
 }
 
-const _: () = assert!(std::mem::size_of::<Value>() == 24 && std::mem::size_of::<Option<Value>>() == 24);
+const _: () = assert!(std::mem::size_of::<Value>() == 16 && std::mem::size_of::<Option<Value>>() == 16);
 
 impl Value {
     pub fn to_i64(&self) -> i64 {
