@@ -108,13 +108,14 @@ impl Heap {
             object.props.insert_with_attrs("name", name, super::property_map::attr::CONFIGURABLE);
         }
         self.function_objects.insert((dynamic, index), id);
+        self.function_holders.insert(id, (dynamic, index));
         id
     }
 
     /// The function whose property holder is `holder_id`, if any: a function's
     /// `[[Prototype]]` is stored as its holder, but scripts see the function.
     pub fn function_for_holder(&self, holder_id: usize) -> Option<Value> {
-        self.function_objects.iter().find(|(_, id)| **id == holder_id).map(|(&(dynamic, index), _)| {
+        self.function_holders.get(&holder_id).map(|&(dynamic, index)| {
             if dynamic { Value::DynamicFunction(index) } else { Value::Function(index) }
         })
     }

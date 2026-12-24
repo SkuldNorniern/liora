@@ -270,7 +270,6 @@ impl Driver {
             entry,
             init_entry,
             global_funcs,
-            shared_chunks: Default::default(),
             nested: None,
         };
         let (result, heap, jit_stats) =

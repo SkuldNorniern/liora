@@ -100,7 +100,6 @@ impl Realm {
                 entry: 0,
                 init_entry: None,
                 global_funcs: Vec::new(),
-                shared_chunks: Default::default(),
             nested: None,
         },
             modules: crate::fast_hash::HashSet::default(),

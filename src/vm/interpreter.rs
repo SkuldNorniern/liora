@@ -569,7 +569,6 @@ pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
         entry: 0,
         init_entry: None,
         global_funcs: Vec::new(),
-        shared_chunks: Default::default(),
             nested: None,
         };
     interpret_program(&program)
@@ -1074,11 +1073,7 @@ fn run_entry(
     // that are never filled by the normal DynamicFunction mechanism because the
     // driver invokes them directly by chunk index. Seed those slots from globalThis.
     for cap_name in &entry_chunk.captured_names {
-        if let Some(&slot) = entry_chunk
-            .named_locals
-            .iter()
-            .find_map(|(n, s)| (n == cap_name).then_some(s))
-        {
+        if let Some(slot) = entry_chunk.slot_named(cap_name) {
             let val = heap.get_global(cap_name);
             if !matches!(val, Value::Undefined) && (slot as usize) < num_locals {
                 stack[slot as usize] = val;
@@ -1086,7 +1081,12 @@ fn run_entry(
         }
     }
     if nested.is_none() {
-        heap.static_function_lengths = (0..program.chunks.len()).map(|i| program.chunks.length(i).unwrap_or(0)).collect();
+        // A realm's table only grows; a different program's is taken over whole.
+        let (known, all) = (heap.static_function_lengths.len(), program.chunks.len());
+        let same = known <= all && known.checked_sub(1).is_none_or(|last| program.chunks.length(last) == Some(heap.static_function_lengths[last]));
+        let from = if same { known } else { 0 };
+        heap.static_function_lengths.truncate(from);
+        heap.static_function_lengths.extend((from..all).map(|i| program.chunks.length(i).unwrap_or(0)));
     }
     // An indirect eval runs its code with `this` as the global object, even when strict.
     let entry_this = if std::mem::take(&mut heap.indirect_eval_this) {
@@ -4334,18 +4334,12 @@ fn apply_invoke_once(
                         .iter()
                         .any(|captured_name| captured_name == "__super__")
                         && let Some(caller_frame) = state.frames.last()
-                        && let Some((_, caller_super_slot)) = current_chunk
-                            .named_locals
-                            .iter()
-                            .find(|(name, _)| name == "__super__")
-                        && let Some((_, callee_super_slot)) = callee_chunk
-                            .named_locals
-                            .iter()
-                            .find(|(name, _)| name == "__super__")
+                        && let Some(caller_super_slot) = current_chunk.slot_named("__super__")
+                        && let Some(callee_super_slot) = callee_chunk.slot_named("__super__")
                     {
-                        let caller_index = caller_frame.stack_base + *caller_super_slot as usize;
+                        let caller_index = caller_frame.stack_base + caller_super_slot as usize;
                         if let Some(super_value) = state.stack.get(caller_index).cloned() {
-                            let callee_slot = *callee_super_slot as usize;
+                            let callee_slot = callee_super_slot as usize;
                             if callee_slot < callee_locals.len() {
                                 callee_locals[callee_slot] = super_value;
                             }
@@ -4835,7 +4829,6 @@ mod tests {
             entry: 0,
             init_entry: Some(0),
             global_funcs: vec![],
-            shared_chunks: Default::default(),
             nested: None,
         };
         assert!(matches!(

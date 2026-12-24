@@ -13,6 +13,7 @@ pub struct BytecodeChunk {
     pub code: Vec<u8>,
     pub constants: Vec<ConstEntry>,
     pub num_locals: u32,
+    /// The local variables and their slots, sorted by name.
     pub named_locals: Vec<(String, u32)>,
     pub mapped_arguments_slots: Vec<Option<u32>>,
     pub captured_names: Vec<String>,
@@ -61,9 +62,14 @@ impl BytecodeChunk {
     /// around it makes closures of this code, so `outer` is always the same.
     pub fn capture_slots(&self, outer: &BytecodeChunk) -> &[(Option<u32>, u32)] {
         self.capture_slots.get_or_init(|| {
-            let slot_in = |chunk: &BytecodeChunk, name: &String| chunk.named_locals.iter().find(|(local, _)| local == name).map(|(_, slot)| *slot);
-            self.captured_names.iter().filter_map(|name| Some((slot_in(outer, name), slot_in(self, name)?))).collect()
+            self.captured_names.iter().filter_map(|name| Some((outer.slot_named(name), self.slot_named(name)?))).collect()
         })
+    }
+
+    /// The slot of the local variable `name`.
+    pub fn slot_named(&self, name: &str) -> Option<u32> {
+        let at = self.named_locals.binary_search_by(|(local, _)| local.as_str().cmp(name)).ok()?;
+        Some(self.named_locals[at].1)
     }
 
     /// Whether a function of this code starts with a `prototype` object.

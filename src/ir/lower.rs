@@ -1393,7 +1393,7 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
         .iter()
         .map(|(name, slot)| (name.clone(), *slot))
         .collect();
-    named_locals.sort_by_key(|(_, slot)| *slot);
+    named_locals.sort_unstable();
     named_locals
 }
 
@@ -1426,9 +1426,25 @@ fn inherit_outer_aliases(ctx: &mut LowerCtx<'_>) {
         ctx.locals.scopes.push((*aliases).clone());
     }
 }
+/// Names in the order they came, each once.
+#[derive(Default)]
+struct NameList {
+    names: Vec<String>,
+    seen: HashSet<String>,
+}
+
+impl NameList {
+    fn add(&mut self, name: &str) {
+        if !self.seen.contains(name) {
+            self.seen.insert(name.to_string());
+            self.names.push(name.to_string());
+        }
+    }
+}
+
 /// Names a statement list declares lexically (`let`, `const`, `class`).
 fn lexical_names_of(statements: &[Statement]) -> Vec<String> {
-    let mut names = Vec::new();
+    let mut names = NameList::default();
     for statement in statements {
         match statement {
             Statement::LetDecl(LetDeclStmt { declarations, .. })
@@ -1437,11 +1453,11 @@ fn lexical_names_of(statements: &[Statement]) -> Vec<String> {
                     collect_hoisted_var_names_from_binding(&declaration.binding, &mut names);
                 }
             }
-            Statement::ClassDecl(class) => names.push(class.name.clone()),
+            Statement::ClassDecl(class) => names.add(&class.name),
             _ => {}
         }
     }
-    names
+    names.names
 }
 
 /// Names a loop head declares with `let` or `const`.
@@ -1456,7 +1472,9 @@ fn loop_head_lexical_names(stmt: &Statement) -> Vec<String> {
         Statement::ForIn(ForInStmt { left, .. }) | Statement::ForOf(ForOfStmt { left, .. }) => match left {
             ForInOfLeft::LetDecl(name) | ForInOfLeft::ConstDecl(name) => names.push(name.clone()),
             ForInOfLeft::LetBinding(binding) | ForInOfLeft::ConstBinding(binding) => {
-                collect_hoisted_var_names_from_binding(binding, &mut names);
+                let mut bound = NameList::default();
+                collect_hoisted_var_names_from_binding(binding, &mut bound);
+                names = bound.names;
             }
             _ => {}
         },
@@ -2616,27 +2634,21 @@ fn compile_declarator(
     Ok(())
 }
 
-fn push_unique_name(name: &str, out: &mut Vec<String>) {
-    if !out.iter().any(|existing| existing == name) {
-        out.push(name.to_string());
-    }
-}
-
-fn collect_hoisted_var_names_from_binding(binding: &Binding, out: &mut Vec<String>) {
+fn collect_hoisted_var_names_from_binding(binding: &Binding, out: &mut NameList) {
     for name in binding.names() {
-        push_unique_name(name, out);
+        out.add(name);
     }
 }
 
-fn collect_hoisted_var_names_from_for_in_of_left(left: &ForInOfLeft, out: &mut Vec<String>) {
+fn collect_hoisted_var_names_from_for_in_of_left(left: &ForInOfLeft, out: &mut NameList) {
     match left {
-        ForInOfLeft::VarDecl(name) => push_unique_name(name, out),
+        ForInOfLeft::VarDecl(name) => out.add(name),
         ForInOfLeft::VarBinding(binding) => collect_hoisted_var_names_from_binding(binding, out),
         _ => {}
     }
 }
 
-fn collect_hoisted_var_names_from_statement(stmt: &Statement, out: &mut Vec<String>) {
+fn collect_hoisted_var_names_from_statement(stmt: &Statement, out: &mut NameList) {
     match stmt {
         Statement::VarDecl(v) => {
             for decl in &v.declarations {
@@ -2885,9 +2897,9 @@ fn compile_function(
     }
     bind_this_for_arrows(&mut ctx, span, f.contains_arrow);
     bind_new_target_for_arrows(&mut ctx, span, f.contains_arrow);
-    let mut hoisted_var_names = Vec::new();
+    let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
-    for hoisted_var_name in hoisted_var_names {
+    for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
     for with_binding_name in ctx.with_binding_names.clone() {
@@ -3071,7 +3083,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
 
             // The block's lexical bindings exist before its hoisted functions
             // are compiled, so those functions can close over them.
-            let mut lexical_names = Vec::new();
+            let mut lexical_names = NameList::default();
             for statement in &b.body {
                 match statement {
                     Statement::LetDecl(LetDeclStmt { declarations, .. })
@@ -3080,11 +3092,11 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                             collect_hoisted_var_names_from_binding(&declaration.binding, &mut lexical_names);
                         }
                     }
-                    Statement::ClassDecl(class) => lexical_names.push(class.name.clone()),
+                    Statement::ClassDecl(class) => lexical_names.add(&class.name),
                     _ => {}
                 }
             }
-            for name in lexical_names {
+            for name in lexical_names.names {
                 ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
             }
 
@@ -5339,9 +5351,9 @@ fn compile_function_expr_to_hir(
     }
     bind_this_for_arrows(&mut ctx, span, fe.contains_arrow);
     bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow);
-    let mut hoisted_var_names = Vec::new();
+    let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
-    for hoisted_var_name in hoisted_var_names {
+    for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
     for with_binding_name in ctx.with_binding_names.clone() {
@@ -9601,7 +9613,6 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs,
-            shared_chunks: Default::default(),
             nested: None,
         };
         let completion = crate::vm::interpret_program(&program).expect("interpret");
@@ -9655,7 +9666,6 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs: Vec::new(),
-            shared_chunks: Default::default(),
             nested: None,
         };
         let completion = crate::vm::interpret_program(&program).expect("interpret");

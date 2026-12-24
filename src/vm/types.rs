@@ -85,9 +85,6 @@ pub struct Program {
     pub entry: usize,
     pub init_entry: Option<usize>,
     pub global_funcs: Vec<(String, usize)>,
-    /// One shared chunk per function of this program, so closures made from a
-    /// function share its code while each evaluation gets its own function value.
-    pub shared_chunks: std::rc::Rc<std::cell::RefCell<crate::fast_hash::HashMap<usize, std::rc::Rc<BytecodeChunk>>>>,
     /// The code of an eval or of a function constructor's body. `chunks` are then those of the
     /// program that called it, so its functions are found while this code runs.
     pub nested: Option<NestedCode>,
@@ -109,16 +106,11 @@ impl Program {
             entry: 0,
             init_entry: None,
             global_funcs: Vec::new(),
-            shared_chunks: outer.map(|program| std::rc::Rc::clone(&program.shared_chunks)).unwrap_or_default(),
             nested: Some(code),
         }
     }
 
     pub fn shared_chunk(&self, index: usize) -> std::rc::Rc<BytecodeChunk> {
-        self.shared_chunks
-            .borrow_mut()
-            .entry(index)
-            .or_insert_with(|| std::rc::Rc::new(self.chunks.get(index).expect("function index").clone()))
-            .clone()
+        std::rc::Rc::clone(self.chunks.shared(index).expect("function index"))
     }
 }

@@ -24,7 +24,7 @@ pub struct PendingChunk {
 
 #[derive(Debug, Clone)]
 struct Slot {
-    chunk: OnceCell<BytecodeChunk>,
+    chunk: OnceCell<Rc<BytecodeChunk>>,
     pending: RefCell<Option<PendingChunk>>,
     length: u32,
 }
@@ -45,10 +45,15 @@ impl ChunkTable {
 
     /// The bytecode of function `index`, compiling it if this is its first use.
     pub fn get(&self, index: usize) -> Option<&BytecodeChunk> {
+        self.shared(index).map(|chunk| &**chunk)
+    }
+
+    /// The same bytecode, as the closures of the function share it.
+    pub fn shared(&self, index: usize) -> Option<&Rc<BytecodeChunk>> {
         let slot = self.slots.get(index)?;
         Some(slot.chunk.get_or_init(|| {
             let pending = slot.pending.borrow_mut().take().expect("a lazy chunk keeps its source until built");
-            build(pending)
+            Rc::new(build(pending))
         }))
     }
 
@@ -59,7 +64,7 @@ impl ChunkTable {
 
     pub fn push(&mut self, chunk: BytecodeChunk) {
         let length = chunk.length;
-        self.slots.push(Slot { chunk: OnceCell::from(chunk), pending: RefCell::new(None), length });
+        self.slots.push(Slot { chunk: OnceCell::from(Rc::new(chunk)), pending: RefCell::new(None), length });
     }
 
     pub fn push_pending(&mut self, pending: PendingChunk) {

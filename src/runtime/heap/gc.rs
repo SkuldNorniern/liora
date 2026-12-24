@@ -493,6 +493,7 @@ impl Heap {
         self.array_holes.retain(|id, _| marks.arrays.has(*id));
         self.array_attrs.retain(|id, _| marks.arrays.has(*id));
         self.function_objects.retain(|(dynamic, index), _| !dynamic || marks.functions.has(*index));
+        self.function_holders.retain(|_, (dynamic, index)| !*dynamic || marks.functions.has(*index));
         self.exotic_prototypes.retain(|key, _| marks.is_key_live(*key));
         self.exotic_objects.retain(|key, _| marks.is_key_live(*key));
 

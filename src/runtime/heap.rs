@@ -181,6 +181,8 @@ pub struct Heap {
     /// The object holding a function's own properties, made on first
     /// use, by (closure?, index).
     function_objects: HashMap<(bool, usize), usize>,
+    /// The same the other way round.
+    function_holders: HashMap<usize, (bool, usize)>,
     deleted_builtin_props: HashMap<u16, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<std::rc::Rc<BytecodeChunk>>,
@@ -271,6 +273,7 @@ impl Default for Heap {
             string_prototype_id: std::cell::Cell::new(None),
             regexp_prototype_id: None,
             function_objects: HashMap::default(),
+            function_holders: HashMap::default(),
             deleted_builtin_props: HashMap::default(),
             is_html_dda_object_id: None,
             dynamic_chunks: Vec::new(),
