@@ -100,6 +100,7 @@ impl GeneratorState {
             dynamic_function_id: None,
             async_requests: None,
             busy: false,
+            return_pending: false,
         }
     }
 }
