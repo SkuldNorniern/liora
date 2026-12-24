@@ -1465,24 +1465,20 @@ impl Parser {
                 let block = block?;
                 self.check_static_block(block_start, self.pos, &block)?;
                 let block_span = block.span();
-                let fe = FunctionExprData {
+                // An arrow: `this` in the block is the class.
+                let block_fn = ArrowFunctionExpr {
                     id: self.next_id(),
                     span: block_span,
-                    name: None,
                     params: Vec::new(),
-                    body: std::rc::Rc::new(block),
-                    is_generator: false,
+                    body: ArrowBody::Block(std::rc::Rc::new(block)),
                     is_async: false,
-                    inferred_name: false,
-                    is_arrow: false,
-                    is_method: false,
-                    contains_arrow: false,
+                    name: None,
                     source: Some(self.source.clone()),
                 };
                 let init = Expression::Call(crate::frontend::ast::CallExpr {
                     id: self.next_id(),
                     span: block_span,
-                    callee: Box::new(Expression::FunctionExpr(fe)),
+                    callee: Box::new(Expression::ArrowFunction(block_fn)),
                     args: Vec::new(),
                 });
                 members.push(ClassMember {

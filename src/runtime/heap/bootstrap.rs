@@ -1675,6 +1675,28 @@ impl Heap {
                 }
             }
         }
+        self.hide_builtin_keys();
+    }
+
+    /// No property of a built-in object is enumerable.
+    fn hide_builtin_keys(&mut self) {
+        use super::property_map::attr;
+        let mut objects: Vec<usize> = self.intrinsics.values().copied().filter(|&id| id != self.global_object_id).collect();
+        let prototypes: Vec<usize> = objects.iter().filter_map(|&id| self.get_prop(id, "prototype").as_object_id()).collect();
+        objects.extend(prototypes);
+        objects.extend([self.typed_array_prototype_id, self.typed_array_constructor_id, self.generator_prototype_id].into_iter().flatten());
+        for id in objects {
+            let data = self.objects.get(id).into_iter().flat_map(|object| object.props.keys());
+            let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());
+            let keys: Vec<String> = data.chain(accessors).cloned().collect();
+            for key in keys {
+                if let Some(attrs) = self.own_property_attrs(id, &key)
+                    && attrs & attr::ENUMERABLE != 0
+                {
+                    self.set_own_property_attrs(id, &key, attrs & !attr::ENUMERABLE);
+                }
+            }
+        }
     }
 
     /// Keeps a script text alive, so its address stays unique while frames name it.

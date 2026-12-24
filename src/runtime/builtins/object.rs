@@ -10,7 +10,7 @@ pub(crate) mod object_descriptors;
 pub(super) fn visible_object_keys(heap: &Heap, object_id: usize) -> Vec<String> {
     heap.object_keys(object_id)
         .into_iter()
-        .filter(|key| !internal::should_hide_from_object_keys(heap, object_id, key))
+        .filter(|key| !internal::should_hide_from_object_keys(heap, object_id, key) && !(key.starts_with("Symbol.") && heap.symbol_id_for_property_key(key).is_some()))
         .collect()
 }
 
@@ -389,20 +389,26 @@ pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
         // parent supplies its static members.
         let proto = match args.get(1) {
             Some(Value::Null) => None,
-            Some(value @ (Value::Function(_) | Value::DynamicFunction(_))) => heap.function_holder(value),
-            Some(Value::Object(id)) => Some(*id),
-            _ => return Value::Bool(false),
+            Some(value) => match heap.chain_object(value) {
+                Some(id) => Some(id),
+                None => return Value::Bool(false),
+            },
+            None => return Value::Bool(false),
         };
         heap.set_prototype(holder, proto);
         return args[0].clone();
     }
-    let target = match args.first() {
-        Some(Value::Object(id)) => *id,
-        _ => return Value::Bool(false),
-    };
     let proto = match args.get(1) {
-        Some(Value::Object(id)) => Some(*id),
         Some(Value::Null) => None,
+        Some(value) => match heap.chain_object(value) {
+            Some(id) => Some(id),
+            None => return Value::Bool(false),
+        },
+        None => return Value::Bool(false),
+    };
+    let target = match (args.first(), proto) {
+        (Some(Value::Object(id)), _) => *id,
+        (Some(value), Some(proto)) if heap.set_exotic_prototype(value, proto) => return value.clone(),
         _ => return Value::Bool(false),
     };
     heap.set_prototype(target, proto);
@@ -431,11 +437,11 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     if let Some(proto_id) = args.first().and_then(|value| heap.exotic_prototype(value)) {
-        return Value::Object(proto_id);
+        return holder_value(heap, proto_id);
     }
     match args.first() {
         Some(Value::Object(id)) => match heap.get_proto(*id) {
-            Some(proto_id) => Value::Object(proto_id),
+            Some(proto_id) => holder_value(heap, proto_id),
             None => Value::Null,
         },
         Some(Value::Array(_)) => heap.array_prototype_value(),
@@ -445,7 +451,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Function(index)) => function_holder_prototype(heap, false, *index),
         Some(Value::DynamicFunction(index)) => function_holder_prototype(heap, true, *index),
         Some(Value::BoundFunction(bound)) => match heap.get_proto(bound.object) {
-            Some(id) => heap.function_for_holder(id).unwrap_or(Value::Object(id)),
+            Some(id) => holder_value(heap, id),
             None => Value::Null,
         },
         Some(Value::BoundBuiltin(_, _, _)) => function_prototype_value(heap),
@@ -475,10 +481,16 @@ fn function_prototype_value(heap: &Heap) -> Value {
     }
 }
 
+/// The value a prototype chain id belongs to: a function or array whose
+/// object it is, or that object.
+fn holder_value(heap: &Heap, id: usize) -> Value {
+    heap.function_for_holder(id).unwrap_or_else(|| heap.chain_value(id))
+}
+
 fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Value {
     let holder = heap.function_object_mut(dynamic, index);
     match heap.get_proto(holder) {
-        Some(parent) => heap.function_for_holder(parent).unwrap_or(Value::Object(parent)),
+        Some(parent) => holder_value(heap, parent),
         None => Value::Null,
     }
 }
@@ -1041,11 +1053,11 @@ fn collection_prototype(heap: &Heap, constructor: &str) -> Value {
 /// and a `Properties` argument other than undefined defines properties.
 pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
     let prototype = match args.first() {
-        Some(Value::Object(id)) => Some(*id),
         Some(Value::Null) => None,
-        // Functions, arrays and other objects without an object id have no
+        Some(value @ (Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..))) => ctx.heap.chain_object(value),
+        // Maps, dates and other objects without an object id have no
         // prototype slot here; they read as having no prototype.
-        Some(Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)) => None,
+        Some(Value::Builtin(_) | Value::BoundBuiltin(..) | Value::Map(_) | Value::Set(_) | Value::Date(_)) => None,
         _ => {
             return Err(builtins::BuiltinError::Throw(builtins::error::type_error(
                 &[Value::String(JsStr::from("Object prototype may only be an Object or null".to_string()))],

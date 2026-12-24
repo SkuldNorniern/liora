@@ -93,7 +93,7 @@ impl GetPropCache {
             crate::vm::profile::copy_string(v);
             return v.clone();
         }
-        if !is_array && heap.typed_view(obj_id).is_some() {
+        if !is_array && (heap.typed_view(obj_id).is_some() || heap.may_read_standin(key)) {
             // Elements live in a buffer other views can change: never cached.
             return heap.get_prop(obj_id, key);
         }

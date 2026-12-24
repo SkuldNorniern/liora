@@ -46,7 +46,7 @@ pub fn is_array(args: &[Value], heap: &mut Heap) -> Value {
     while let Some(Value::Object(id)) = value {
         value = if heap.is_proxy_object(id) { heap.proxy_target_value(id) } else { None };
     }
-    Value::Bool(matches!(value, Some(Value::Array(_))))
+    Value::Bool(matches!(value, Some(Value::Array(id)) if !heap.is_list(id)))
 }
 
 pub fn at(args: &[Value], heap: &mut Heap) -> Value {
@@ -432,7 +432,7 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
                 _ => Value::Undefined,
             };
             if let Value::Array(id) = v
-                && (spreadable == Value::Undefined || super::is_truthy(&spreadable))
+                && ((spreadable == Value::Undefined && !heap.is_list(*id)) || super::is_truthy(&spreadable))
             {
                 push_from(heap, *id, &mut to_push);
             } else if let Value::Object(id) = v

@@ -104,6 +104,10 @@ pub struct Heap {
     exotic_prototypes: HashMap<subclass::ExoticKey, usize>,
     /// Own properties of the same values (see `exotic_object`).
     exotic_objects: HashMap<subclass::ExoticKey, usize>,
+    /// Prototypes of embedder lists (see `alloc_list`).
+    list_prototypes: Vec<usize>,
+    /// Objects standing in for an array on a prototype chain -> that array.
+    array_standins: HashMap<usize, usize>,
     global_object_id: usize,
     /// Values the embedder keeps alive across script runs (see `Realm::root`).
     pub(crate) roots: HashMap<u64, Value>,
@@ -227,6 +231,8 @@ impl Default for Heap {
             error_object_ids: HashSet::new(),
             exotic_prototypes: HashMap::new(),
             exotic_objects: HashMap::new(),
+            list_prototypes: Vec::new(),
+            array_standins: HashMap::new(),
             global_object_id: 0,
             roots: HashMap::new(),
             next_root: 1,

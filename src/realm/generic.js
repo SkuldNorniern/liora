@@ -581,6 +581,23 @@
       if (found !== undefined && found.enumerable) visit(keys[i]);
     }
   }
+  // `for (key in proxy)`: its enumerable keys, then those of its prototypes.
+  generic['Object.forInKeys'] = function () {
+    var out = [], seen = {}, object = this;
+    while (object !== null) {
+      var keys = ownKeys(object);
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        if (typeof key !== 'string' || seen['$' + key]) continue;
+        var found = descriptorOf(object, key);
+        if (found === undefined) continue;
+        seen['$' + key] = true;
+        if (found.enumerable) put(out, out.length, key);
+      }
+      object = getPrototypeOf(object);
+    }
+    return out;
+  };
   function listing(name, pick) {
     generic['Object.' + name] = function () {
       var source = objectOf(this), out = [];

@@ -441,6 +441,11 @@ impl Heap {
                     crate::vm::profile::bump(if id == object_id { crate::vm::profile::Counter::Own } else { crate::vm::profile::Counter::ProtoWalk });
                     return value.clone();
                 }
+                if let Some(array) = self.standin_array(id)
+                    && self.array_has_own_property(array, key)
+                {
+                    return self.get_array_prop(array, key);
+                }
                 current_object_id = object.prototype;
             } else {
                 break;
@@ -518,6 +523,7 @@ impl Heap {
                 if object.props.contains_key(key)
                     || self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))
                     || self.host_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))
+                    || self.standin_array(id).is_some_and(|array| self.array_has_own_property(array, key))
                 {
                     return true;
                 }
@@ -548,11 +554,23 @@ impl Heap {
                     indices.push(index);
                 }
             }
+            if let Some(array) = self.standin_array(id) {
+                indices.extend((0..self.array_len(array).min(limit)).filter(|&index| !self.array_is_hole(array, index)));
+            }
             current = object.prototype;
         }
         indices.sort_unstable();
         indices.dedup();
         indices
+    }
+
+    /// Whether an object on a prototype chain may add keys to a `for in` loop.
+    pub(crate) fn may_enumerate(&self, id: usize) -> bool {
+        use super::property_map::attr;
+        self.objects.get(id).is_some_and(|object| object.props.iter_with_attrs().any(|(_, _, attrs)| attrs & attr::ENUMERABLE != 0))
+            || self.js_accessors.contains_key(&id)
+            || self.host_accessors.contains_key(&id)
+            || self.standin_array(id).is_some()
     }
 
     /// The own enumerable string keys (`Object.keys`, `for-in`, spread).

@@ -230,7 +230,8 @@ impl Heap {
     }
 
     pub fn ensure_function_prototype(&mut self, func_index: usize) -> usize {
-        if let Value::Object(prototype_id) = self.get_function_prop(func_index, "prototype") {
+        let own = self.get_function_prop(func_index, "prototype");
+        if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
         let prototype_id = self.alloc_object();
@@ -252,7 +253,8 @@ impl Heap {
     }
 
     pub fn ensure_dynamic_function_prototype(&mut self, dynamic_function_index: usize) -> usize {
-        if let Value::Object(prototype_id) = self.get_dynamic_function_prop(dynamic_function_index, "prototype") {
+        let own = self.get_dynamic_function_prop(dynamic_function_index, "prototype");
+        if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
         let prototype_id = self.alloc_object();

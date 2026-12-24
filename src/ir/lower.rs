@@ -3653,7 +3653,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 span: f.span,
             });
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                builtin: b("Object", "keys"),
+                builtin: b("Object", "forInKeys"),
                 argc: 1,
                 span: f.span,
             });
@@ -3746,6 +3746,15 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 id: iter_value_slot,
                 span: f.span,
             });
+            // A key deleted since the loop began is skipped.
+            op(ctx, HirOp::LoadLocal { id: right_slot, span: f.span });
+            op(ctx, HirOp::LoadLocal { id: iter_value_slot, span: f.span });
+            op(ctx, HirOp::CallBuiltin { builtin: b("Object", "forInLive"), argc: 2, span: f.span });
+            op(ctx, HirOp::StoreLocal { id: cond_slot, span: f.span });
+            let live_id = ctx.blocks.len() as HirBlockId;
+            ctx.blocks.push(HirBlock { id: live_id, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
+            ctx.blocks[ctx.current_block].terminator = HirTerminator::Branch { cond: cond_slot, then_block: live_id, else_block: next_id };
+            ctx.current_block = live_id as usize;
             renew_bindings(&iteration_bindings, f.span, ctx);
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-in", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
@@ -5187,12 +5196,14 @@ const ARROW_THIS_NAME: &str = "%this";
 fn compile_static_initializer(init: &Expression, ctor_slot: u32, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let was_arrow = std::mem::replace(&mut ctx.is_arrow, true);
     let was_strict = std::mem::replace(&mut ctx.strict, true);
+    let was_static = std::mem::replace(&mut ctx.static_home, true);
     ctx.locals.push_scope();
     ctx.locals.bind_scoped(ARROW_THIS_NAME, ctor_slot);
     let result = compile_expression(init, ctx);
     ctx.locals.pop_scope();
     ctx.is_arrow = was_arrow;
     ctx.strict = was_strict;
+    ctx.static_home = was_static;
     result
 }
 

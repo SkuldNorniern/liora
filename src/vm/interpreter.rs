@@ -303,7 +303,7 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
 fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<usize> {
     let wrapper = match value {
         Value::Array(id) if !heap.array_has_own_property(*id, key) => {
-            return heap.array_prototype_value().as_object_id();
+            return heap.exotic_prototype(value).or_else(|| heap.array_prototype_value().as_object_id());
         }
         Value::String(_) => "String",
         Value::Number(_) | Value::Int(_) => "Number",
@@ -3441,7 +3441,7 @@ pub fn interpret_program_with_heap_and_entry(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.property_holder(&obj)
+                if let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.
@@ -3624,7 +3624,7 @@ pub fn interpret_program_with_heap_and_entry(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.property_holder(&obj)
+                if let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.
@@ -3840,7 +3840,7 @@ pub fn interpret_program_with_heap_and_entry(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.property_holder(&obj)
+                if let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.

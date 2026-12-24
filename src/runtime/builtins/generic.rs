@@ -37,7 +37,7 @@ fn kind_of(index: usize) -> Option<Kind> {
                         ("Array", "isArray" | "create" | "appendOne" | "appendSpread") => return None,
                         ("Array", _) => Kind::ArrayRead,
                         ("Object", "keys" | "values" | "entries" | "assign" | "getOwnPropertyNames" | "getOwnPropertySymbols" | "getOwnPropertyDescriptors" | "defineProperties" | "defineProperty" | "toString"
-                            | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed") => Kind::Object,
+                            | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed" | "forInKeys") => Kind::Object,
                         ("RegExp", "symbol_replace" | "symbol_match" | "symbol_search" | "test" | "toString" | "get_flags") => Kind::RegExp,
                         ("RegExp", "symbol_matchAll" | "symbol_split") => Kind::RegExpSpecies,
                         ("Promise", "then" | "catch" | "finally") => Kind::Promise,
@@ -68,7 +68,7 @@ fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
 }
 
 fn is_plain_array(id: usize, index: usize, heap: &Heap) -> bool {
-    heap.get_array_prop(id, "constructor") == heap.intrinsic("Array")
+    (heap.is_list(id) || heap.get_array_prop(id, "constructor") == heap.intrinsic("Array"))
         && (BUILTINS[index].name != "concat" || heap.get_array_prop(id, "Symbol.isConcatSpreadable") == Value::Undefined)
 }
 

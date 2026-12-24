@@ -16,6 +16,7 @@ mod dollar262;
 mod encode;
 pub(crate) mod error;
 mod eval;
+mod for_in;
 mod function_ctor;
 mod function_proto;
 pub(crate) mod generic;
@@ -2592,6 +2593,16 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Array",
         name: "appendOne",
         entry: BuiltinEntry::Normal(array_callbacks::append_one),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "forInKeys",
+        entry: BuiltinEntry::Normal(for_in::keys),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "forInLive",
+        entry: BuiltinEntry::Normal(for_in::live),
     },
     BuiltinDef {
         category: "Array",

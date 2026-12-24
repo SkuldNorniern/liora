@@ -155,6 +155,94 @@ impl Heap {
 }
 
 impl Heap {
+    /// The object id `value` has on a prototype chain. An array gets a stand-in
+    /// there: reads that reach it look into the array.
+    pub fn chain_object(&mut self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Object(id) => Some(*id),
+            Value::Array(array) => {
+                if let Some(&id) = self.exotic_objects.get(&(0, *array)) {
+                    return Some(id);
+                }
+                let prototype = self.exotic_prototype(value).or(self.array_prototype_id);
+                let id = self.alloc_object_with_prototype(prototype);
+                self.exotic_objects.insert((0, *array), id);
+                self.array_standins.insert(id, *array);
+                self.touch_all_props();
+                Some(id)
+            }
+            Value::Function(_) | Value::DynamicFunction(_) => self.function_holder(value),
+            Value::BoundFunction(bound) => Some(bound.object),
+            _ => None,
+        }
+    }
+
+    /// A list of the embedder's, such as a NodeList: elements like an array's,
+    /// but no array to scripts, inheriting from `prototype`.
+    pub fn alloc_list(&mut self, prototype: usize) -> usize {
+        if !self.list_prototypes.contains(&prototype) {
+            self.list_prototypes.push(prototype);
+        }
+        let array = self.alloc_array();
+        self.exotic_prototypes.insert((0, array), prototype);
+        array
+    }
+
+    /// Whether an array value is an embedder's list.
+    #[inline]
+    pub fn is_list(&self, array: usize) -> bool {
+        !self.list_prototypes.is_empty() && self.exotic_prototypes.get(&(0, array)).is_some_and(|proto| self.list_prototypes.contains(proto))
+    }
+
+    /// An array's stand-in, when it has one.
+    pub fn known_chain_object(&self, value: &Value) -> Option<usize> {
+        self.exotic_objects.get(&exotic_key(value)?).copied()
+    }
+
+    /// Where a store to `key` on `value` looks for a setter.
+    #[inline]
+    pub fn setter_holder(&self, value: &Value, key: &str) -> Option<usize> {
+        let Value::Array(id) = value else { return self.property_holder(value) };
+        if key == "length" || key.as_bytes().first().is_some_and(u8::is_ascii_digit) || self.array_has_own_property(*id, key) {
+            return None;
+        }
+        self.exotic_prototype(value).or(self.array_prototype_id)
+    }
+
+    /// The array `object_id` stands in for.
+    #[inline]
+    pub(crate) fn standin_array(&self, object_id: usize) -> Option<usize> {
+        if self.array_standins.is_empty() { None } else { self.array_standins.get(&object_id).copied() }
+    }
+
+    /// Whether a read of `key` may come from an array on a prototype chain,
+    /// whose elements and length change without a trace.
+    pub(crate) fn may_read_standin(&self, key: &str) -> bool {
+        !self.array_standins.is_empty() && (key == "length" || key.as_bytes().first().is_some_and(u8::is_ascii_digit))
+    }
+
+    /// The value an id on a prototype chain belongs to.
+    pub fn chain_value(&self, object_id: usize) -> Value {
+        match self.standin_array(object_id) {
+            Some(array) => Value::Array(array),
+            None => Value::Object(object_id),
+        }
+    }
+
+    /// Changes the prototype of a value without a prototype slot.
+    pub fn set_exotic_prototype(&mut self, value: &Value, prototype: usize) -> bool {
+        let Some(key) = exotic_key(value) else { return false };
+        self.touch_all_props();
+        if let Some(&own) = self.exotic_objects.get(&key) {
+            self.set_prototype(own, Some(prototype));
+            if self.get_proto(own) != Some(prototype) {
+                return false;
+            }
+        }
+        self.exotic_prototypes.insert(key, prototype);
+        true
+    }
+
     /// Gives `to` the prototype `from` has when `from` is a subclass instance
     /// (approximates `this.constructor[Symbol.species]` for derived promises).
     pub(crate) fn inherit_exotic_prototype(&mut self, from: &Value, to: &Value) {

@@ -379,7 +379,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
     }
     let constructor_name = get_constructor_name(constructor, heap);
     match (value, constructor_name.as_deref()) {
-        (Value::Array(_), Some("Array")) => true,
+        (Value::Array(id), Some("Array")) => !heap.is_list(*id),
         (
             Value::Array(_)
             | Value::Map(_)
@@ -426,16 +426,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
         }
         (Value::Object(id), Some("Object")) => !heap.is_error_object(*id),
         (Value::Object(id), _) => {
-            let constructor_proto = match constructor {
-                Value::Object(cid) => heap.get_prop(*cid, "prototype"),
-                Value::Function(fidx) => heap.get_function_prop(*fidx, "prototype"),
-                Value::DynamicFunction(didx) => heap.get_dynamic_function_prop(*didx, "prototype"),
-                _ => return false,
-            };
-            let proto_id = match &constructor_proto {
-                Value::Object(pid) => *pid,
-                _ => return false,
-            };
+            let Some(proto_id) = constructor_prototype_id(constructor, heap) else { return false };
             let mut current = Some(*id);
             let mut depth = 0;
             while let Some(obj_id) = current {
@@ -465,6 +456,7 @@ fn constructor_prototype_id(constructor: &Value, heap: &Heap) -> Option<usize> {
     };
     match prototype {
         Value::Object(pid) => Some(pid),
+        Value::Array(_) => heap.known_chain_object(&prototype),
         _ => None,
     }
 }

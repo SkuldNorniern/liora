@@ -184,10 +184,11 @@ impl Heap {
         if self.array_props.get(array_id).is_some_and(|props| props.contains_key("Symbol.iterator")) {
             return false;
         }
-        if !self.exotic_prototypes.is_empty() && self.exotic_prototype(&Value::Array(array_id)).is_some() {
+        let own = if self.exotic_prototypes.is_empty() { None } else { self.exotic_prototype(&Value::Array(array_id)) };
+        if own.is_some() && !self.is_list(array_id) {
             return false;
         }
-        let Some(proto) = self.array_prototype_id else { return false };
+        let Some(proto) = own.or(self.array_prototype_id) else { return false };
         matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if i32::from(found) == expected)
     }
 

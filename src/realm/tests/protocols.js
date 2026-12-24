@@ -121,3 +121,28 @@ t('array callbacks see changes', () => {
 t('lastIndexOf from an index', () => [1, 2, 3].lastIndexOf(3, 2) === 2 && [1, 2, 3].lastIndexOf(3, 1) === -1 && [1, 2, 3].lastIndexOf(1, -3) === 0 && [1].lastIndexOf(1, NaN) === 0);
 t('strings count UTF-16 units', () => '한'.padStart(3, 'ab') === 'ab한' && '한글'.startsWith('글', 1) && '한글'.endsWith('한', 1) && String.fromCharCode(0xD83D, 0xDE00) === '😀' && '한글'.includes('글', 1)
   && 'abc'.at(-1) === 'c' && '😀a'.indexOf('a') === 2 && 'aXbX'.lastIndexOf('X', 2) === 1 && 'abc'.lastIndexOf('c', -5) === -1 && '한글'.split('').join('-') === '한-글' && 'a,b'.split(',', 1).join() === 'a');
+t('for in', () => {
+  const r = [], see = (v, change) => { for (const k in v) { r.push(k); if (change) change(v); } };
+  see(Object.create({ a: 1, b: 2 }, { c: { value: 3, enumerable: true }, b: { value: 1 } })); see(null); see('ab'); see([, 1]);
+  see({ d: 1, e: 2, f: 3 }, o => delete o.e); see(new Proxy(Object.create({ g: 1 }), {})); see(new Map); see(/x/); see(new (class { m() {} })); see(new Uint8Array(1));
+  return r.join() === 'c,a,0,1,1,d,f,g,0';
+});
+t('Object.keys has no symbols', () => Object.keys({ get [Symbol.toStringTag]() { return 1; }, [Symbol.iterator]: 1, a: 1 }).join() === 'a' && Object.keys(Array.prototype).length === 0);
+t('arrays on prototype chains', () => {
+  const list = [1, 2]; list.extra = 9;
+  const o = Object.create(list); list.push(3);
+  function G() {} G.prototype = [4];
+  const g = new G; g.push(5);
+  return o.length === 3 && o[2] === 3 && o.extra === 9 && o.slice(0).length === 3 && Object.getPrototypeOf(o) === list && list.isPrototypeOf(o) && o instanceof Array
+    && g instanceof G && g.length === 2 && g[0] === 4 && G.prototype.length === 1 && !Array.isArray(g);
+});
+t('arrays take a prototype', () => {
+  const seen = [], proto = Object.create(Array.prototype); proto.push = function (v) { seen.push(v); return Array.prototype.push.call(this, v); };
+  const list = []; list.__proto__ = proto; list.push(4);
+  return seen.join() === '4' && list.length === 1 && Object.getPrototypeOf(list) === proto && list.map(x => x * 2)[0] === 8;
+});
+t('static blocks see the class', () => {
+  class P { static s() { return 7; } }
+  class A extends P { static x = 1; static { this.q = this.x + 1; this.f = () => this; this.v = super.s(); } static w = super.s(); static { ({ e: [A.i] } = { e: [typeof this] }); } }
+  return A.q === 2 && A.f() === A && A.i === 'function' && A.v === 7 && A.w === 7;
+});
