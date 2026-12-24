@@ -2213,6 +2213,9 @@ pub fn interpret_program_with_heap_and_entry(
                             // A derived constructor rebound `this` through `super(...)`.
                             f.this_value.clone()
                         }
+                    } else if matches!(val, Value::Undefined) && !matches!(f.new_target, Value::Undefined) {
+                        // Called by `super(...)`: the class below goes on with this one's `this`.
+                        f.this_value.clone()
                     } else {
                         val
                     }

@@ -774,6 +774,7 @@ fn compile_init_block(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        field_inits: None,
         is_arrow: false,
         chain_spine: None,
         chain_end_now: None,
@@ -1089,6 +1090,9 @@ struct LowerCtx<'a> {
     /// Set just before compiling an arrow function, which keeps the home
     /// of the function around it.
     next_is_arrow: bool,
+    /// In a constructor whose `super(...)` is part of a larger expression: the instance
+    /// fields, which are set as soon as it returns.
+    field_inits: Option<std::rc::Rc<Vec<Statement>>>,
     /// The function being compiled is an arrow: `this` comes from `%this`.
     is_arrow: bool,
     /// The member or call whose object is compiled next, and its chain end.
@@ -2652,6 +2656,7 @@ fn compile_function(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        field_inits: None,
         is_arrow: false,
         chain_spine: None,
         chain_end_now: None,
@@ -2832,6 +2837,10 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
                 ctx.current_loop_label = None;
             }
             return Ok(hit);
+        }
+        Statement::Block(b) if b.id == FIELD_INITS => {
+            ctx.field_inits = Some(std::rc::Rc::new(b.body.clone()));
+            return Ok(false);
         }
         Statement::Block(b) => {
             if std::mem::take(&mut ctx.function_body) {
@@ -4203,9 +4212,7 @@ fn compile_super_call(
         let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
         let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
         compile_call_with_spread(&super_expr, Some(&this_expr), args, None, ctx, span)?;
-        op(ctx, HirOp::BindSuperThis { span });
-        refresh_arrow_this(ctx, span);
-        return Ok(());
+        return bind_super_result(ctx, span);
     }
     // super(...args) compiles to SuperClass.call(this, ...args)
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
@@ -4269,8 +4276,18 @@ fn compile_super_call(
             span,
         },
     );
+    bind_super_result(ctx, span)
+}
+
+/// `this` is what `super(...)` gave, and it gets the class's instance fields.
+fn bind_super_result(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
     op(ctx, HirOp::BindSuperThis { span });
     refresh_arrow_this(ctx, span);
+    if let Some(inits) = ctx.field_inits.clone() {
+        for init in inits.iter() {
+            compile_statement(init, ctx)?;
+        }
+    }
     Ok(())
 }
 
@@ -4815,6 +4832,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 }
 
 
+/// Marks the block that carries a constructor's instance fields to its `super(...)`.
+const FIELD_INITS: NodeId = NodeId(u32::MAX - 1);
+
 /// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
 /// start of the constructor, or right after `super(...)` in a subclass.
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
@@ -4838,9 +4858,12 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
                 ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => MemberProperty::Identifier(name.clone()),
                 ClassMemberKey::Computed(key) => MemberProperty::Expression(key.clone()),
             };
-            let value = init.clone().unwrap_or_else(|| {
+            let mut value = init.clone().unwrap_or_else(|| {
                 Box::new(Expression::Identifier(IdentifierExpr { id: synthetic, span, name: "undefined".to_string() }))
             });
+            if let ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) = &m.key {
+                crate::frontend::ast::name_anonymous_function(&mut value, name.strip_prefix("__liora_").filter(|own| own.starts_with('#')).unwrap_or(name));
+            }
             Some(Statement::Expression(ExpressionStmt {
                 id: synthetic,
                 span,
@@ -4863,7 +4886,7 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
         return ctor;
     }
     if let Statement::Block(block) = std::rc::Rc::make_mut(&mut ctor.body) {
-        let at = if ce.superclass.is_some() {
+        let own_statement = if ce.superclass.is_some() {
             block
                 .body
                 .iter()
@@ -4871,11 +4894,17 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
                     matches!(statement, Statement::Expression(e)
                         if matches!(e.expression.as_ref(), Expression::Call(call) if matches!(call.callee.as_ref(), Expression::Super(_))))
                 })
-                .map_or(0, |i| i + 1)
+                .map(|i| i + 1)
         } else {
-            0
+            Some(0)
         };
-        block.body.splice(at..at, assignments);
+        match own_statement {
+            Some(at) => {
+                block.body.splice(at..at, assignments);
+            }
+            // Lowering puts them where the call is.
+            None => block.body.insert(0, Statement::Block(BlockStmt { id: FIELD_INITS, span, body: assignments })),
+        }
     }
     ctor
 }
@@ -5076,6 +5105,7 @@ fn compile_function_expr_to_hir(
         static_home: false,
         next_static_home: false,
         next_is_arrow: false,
+        field_inits: None,
         is_arrow: fe.is_arrow,
         chain_spine: None,
         chain_end_now: None,

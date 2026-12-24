@@ -881,6 +881,29 @@ function main() {
     }
 
     #[test]
+    fn a_parent_that_returns_an_object_gives_it_to_every_class_below() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var made = {};
+  function Host() { return made; }
+  class P extends Host { base = 1; }
+  class Q extends P { #own = 2; own() { return this.#own; } constructor(...a) { super(...a); } }
+  class T extends Q { a = 3; constructor(x) { super(x), this.seen = this.a; } }
+  class U extends Q { a = 4; constructor(x) { if (x) { let r = super(1); this.same = r === this; } else super(); } }
+  var t = new T(5);
+  var first = (t === made) + made.base * 10 + t.own() * 100 + made.seen * 1000;
+  var u = new U(1);
+  class N { f = () => 1; #g = function () {}; name() { return this.f.name + this.#g.name; } }
+  return first + u.a * 10000 + u.same * 100000 + (new N().name() === 'f#g') * 1000000;
+}"
+            )
+            .ok(),
+            Some(1 + 10 + 200 + 3000 + 40000 + 100000 + 1000000)
+        );
+    }
+
+    #[test]
     fn static_fields_and_blocks_run_once_on_the_class() {
         assert_eq!(
             Driver::run(
