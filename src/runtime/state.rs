@@ -5,6 +5,8 @@ use crate::ir::bytecode::BytecodeChunk;
 pub enum GeneratorStatus {
     NotStarted,
     Suspended,
+    /// Its frame is on the stack, which holds its locals and operands.
+    Running,
     Completed,
 }
 
@@ -58,7 +60,7 @@ pub enum Job {
 
 #[derive(Debug, Clone)]
 pub struct GeneratorState {
-    pub chunk: BytecodeChunk,
+    pub chunk: std::rc::Rc<BytecodeChunk>,
     pub is_dynamic: bool,
     pub dyn_index: usize,
     pub pc: usize,
@@ -84,7 +86,7 @@ impl GeneratorState {
     /// The state of no generator: what a freed slot holds.
     pub(crate) fn finished() -> Self {
         Self {
-            chunk: BytecodeChunk::default(),
+            chunk: Default::default(),
             is_dynamic: false,
             dyn_index: 0,
             pc: 0,

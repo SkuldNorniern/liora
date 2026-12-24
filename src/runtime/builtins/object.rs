@@ -907,6 +907,33 @@ mod tests {
     }
 
     #[test]
+    fn a_generator_is_not_resumed_while_it_runs_or_after_it_throws() {
+        let result = crate::driver::Driver::run(
+            "function main() { let r = 0; let it; function* g() { try { it.next(); } catch (e) { if (e instanceof TypeError) r += 1; } yield 5; throw 7; } it = g(); if (it.next().value === 5) r += 2; try { it.next(); } catch (e) { if (e === 7) r += 4; } if (it.next().done) r += 8; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 15);
+    }
+
+    #[test]
+    fn closures_share_captured_variables_with_a_suspended_generator() {
+        let result = crate::driver::Driver::run(
+            "function main() { let add; function* g(n) { add = d => { n += d; }; while (true) { yield n; n += 1; } } let it = g(10); let r = it.next().value; add(5); r = r * 100 + it.next().value; let fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i++); } fs[0](); return r * 100 + fs[0]() * 10 + fs[2](); }",
+        )
+        .expect("run");
+        assert_eq!(result, 101612);
+    }
+
+    #[test]
+    fn an_arrow_function_uses_the_arguments_around_it() {
+        let result = crate::driver::Driver::run(
+            "function main() { function f(a) { return (b => b * 100 + arguments[0] * 10 + arguments.length)(3); } return f(1, 2); }",
+        )
+        .expect("run");
+        assert_eq!(result, 312);
+    }
+
+    #[test]
     fn inherited_call_slot_does_not_make_an_object_callable() {
         let result = crate::driver::Driver::run("function main() { let o = Object.create(Math.max); let r = 0; if (typeof o === 'object') r += 1; try { o(1); } catch (e) { r += 2; } return r; }").expect("run");
         assert_eq!(result, 3, "an object only inheriting a builtin's call slot is not callable");

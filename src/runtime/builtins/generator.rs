@@ -35,7 +35,7 @@ pub fn generator_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
         return native_call::run(step, ctx.heap);
     }
     if let Some(gs) = ctx.heap.get_generator_mut(gen_id)
-        && gs.status == GeneratorStatus::Suspended
+        && matches!(gs.status, GeneratorStatus::Suspended | GeneratorStatus::Running)
     {
         // The `yield` it is paused at returns, running any `finally` first.
         gs.return_pending = true;

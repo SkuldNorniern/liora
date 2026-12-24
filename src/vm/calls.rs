@@ -165,16 +165,7 @@ pub(crate) fn setup_callee_locals(
             }
         }
     }
-    let arguments_slot = chunk
-        .arguments_slot
-        .or_else(|| {
-            chunk
-                .named_locals
-                .iter()
-                .find_map(|(name, slot)| (name == "arguments").then_some(*slot))
-        })
-        .map(|s| s as usize);
-    if let Some(arguments_slot) = arguments_slot
+    if let Some(arguments_slot) = chunk.arguments_slot.map(|slot| slot as usize)
         && arguments_slot < locals.len()
     {
         let arguments_object_id = heap.alloc_arguments_object(args, callee, chunk.is_strict);

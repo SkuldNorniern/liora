@@ -1976,7 +1976,7 @@ fn run_entry(
                     if callee.is_generator {
                         let gen_id = create_generator_state_static(
                             heap,
-                            callee,
+                            &program.shared_chunk(func_idx),
                             func_idx,
                             &args,
                             Value::Undefined,
@@ -2272,7 +2272,7 @@ fn run_entry(
                             if callee_chunk.is_generator {
                                 let gen_id = create_generator_state_static(
                                     heap,
-                                    callee_chunk,
+                                    &program.shared_chunk(func_idx),
                                     func_idx,
                                     &args,
                                     this_value.clone(),
@@ -3711,6 +3711,11 @@ fn propagate_call_throw(
         let popped_frame = state.frames.pop();
         if let Some(frame) = popped_frame.as_ref() {
             let waiting = state.native_chains.remove(&frame.id);
+            if let Some(gs) = frame.generator_id.and_then(|id| heap.get_generator_mut(id))
+                && gs.async_requests.is_none()
+            {
+                gs.status = crate::runtime::GeneratorStatus::Completed;
+            }
             if let Some(gen_id) = frame.generator_id
                 && heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some())
             {
@@ -4215,7 +4220,7 @@ fn apply_invoke_once(
                     if callee_chunk.is_generator {
                         let gen_id = create_generator_state_static(
                             heap,
-                            callee_chunk,
+                            &program.shared_chunk(*func_idx),
                             *func_idx,
                             &args,
                             this_arg.clone(),
@@ -4440,14 +4445,14 @@ fn apply_invoke_once(
 
 fn create_generator_state_static(
     heap: &mut crate::runtime::Heap,
-    chunk: &BytecodeChunk,
+    chunk: &Rc<BytecodeChunk>,
     func_idx: usize,
     args: &[Value],
     this_value: Value,
 ) -> usize {
     let locals = setup_static_function_locals(chunk, args, func_idx, heap);
     let gs = crate::runtime::GeneratorState {
-        chunk: chunk.clone(),
+        chunk: Rc::clone(chunk),
         is_dynamic: false,
         dyn_index: func_idx,
         pc: 0,
@@ -4466,7 +4471,7 @@ fn create_generator_state_static(
 
 fn create_generator_state(
     heap: &mut crate::runtime::Heap,
-    chunk: &BytecodeChunk,
+    chunk: &Rc<BytecodeChunk>,
     dyn_index: usize,
     is_dynamic: bool,
     args: &[Value],
@@ -4479,7 +4484,7 @@ fn create_generator_state(
         }
     }
     let gs = crate::runtime::GeneratorState {
-        chunk: chunk.clone(),
+        chunk: Rc::clone(chunk),
         is_dynamic,
         dyn_index,
         pc: 0,
@@ -4504,24 +4509,23 @@ fn resume_generator(
     sent_value: Value,
     throwing: bool,
 ) -> Result<Option<Value>, ()> {
-    let gs = match heap.get_generator(gen_id) {
-        Some(gs) => gs.clone(),
-        None => return Err(()),
+    let Some(gs) = heap.get_generator_mut(gen_id) else {
+        return Err(());
     };
-    state.resume_return = gs.return_pending;
-    if let Some(gs) = heap.get_generator_mut(gen_id) {
-        gs.return_pending = false;
+    let returning = std::mem::take(&mut gs.return_pending);
+    if matches!(gs.status, crate::runtime::GeneratorStatus::Running) {
+        state.pending_throw = Some(create_native_error(heap, "TypeError", "Generator is already running".to_string()));
+        return Ok(None);
     }
+    state.resume_return = returning;
     if throwing && !matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
         // Nothing to throw into: the throw goes to the caller.
-        if let Some(gs) = heap.get_generator_mut(gen_id) {
-            gs.status = crate::runtime::GeneratorStatus::Completed;
-        }
+        gs.status = crate::runtime::GeneratorStatus::Completed;
         state.pending_throw = Some(sent_value);
         return Ok(None);
     }
     match gs.status {
-        crate::runtime::GeneratorStatus::Completed => {
+        crate::runtime::GeneratorStatus::Completed | crate::runtime::GeneratorStatus::Running => {
             // A finished generator answers `{ value: undefined, done: true }` at once.
             let done_obj = heap.alloc_object();
             heap.set_prop(done_obj, "value", Value::Undefined);
@@ -4532,17 +4536,18 @@ fn resume_generator(
         crate::runtime::GeneratorStatus::NotStarted
         | crate::runtime::GeneratorStatus::Suspended => {
             let stack_base = state.stack.len();
-            state.stack.extend(gs.locals.iter().cloned());
-            state.stack.extend(gs.operand_stack.iter().cloned());
+            let num_locals = gs.locals.len();
+            state.stack.append(&mut gs.locals);
+            state.stack.append(&mut gs.operand_stack);
             if throwing {
                 state.pending_throw = Some(sent_value);
             } else if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
                 state.stack.push(sent_value);
             }
             let is_async = gs.async_promise.is_some() || gs.async_requests.is_some();
-            let num_locals = gs.locals.len();
+            gs.status = crate::runtime::GeneratorStatus::Running;
             if gs.is_dynamic {
-                state.chunks_stack.push(Rc::new(gs.chunk.clone()));
+                state.chunks_stack.push(Rc::clone(&gs.chunk));
                 let frame_id = state.allocate_frame_id();
                 state.frames.push(Frame {
                     id: frame_id,
@@ -4577,9 +4582,6 @@ fn resume_generator(
                     is_async,
                 });
             }
-            if let Some(gs) = heap.get_generator_mut(gen_id) {
-                gs.status = crate::runtime::GeneratorStatus::Suspended;
-            }
         }
     }
     Ok(None)
@@ -4613,7 +4615,11 @@ fn suspend_async(
     let gen_id = match frame.generator_id {
         Some(id) => id,
         None => {
-            let chunk = resolve_active_chunk(program, state, frame.chunk_index, frame.is_dynamic)?.as_chunk().clone();
+            let chunk = if frame.is_dynamic {
+                state.chunks_stack.get(frame.chunk_index).cloned().ok_or(VmError::InvalidConstIndex(frame.chunk_index))?
+            } else {
+                program.shared_chunk(frame.chunk_index)
+            };
             let promise = heap.alloc_promise(crate::runtime::PromiseState::Pending);
             heap.alloc_generator(crate::runtime::GeneratorState {
                 chunk,
