@@ -2,6 +2,8 @@ use super::{Heap, b, place};
 use crate::runtime::Value;
 use crate::runtime::builtins::internal;
 
+const INDEX_NAMES: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
 impl Heap {
     pub fn is_html_dda_object(&self, object_id: usize) -> bool {
         self.is_html_dda_object_id == Some(object_id)
@@ -125,6 +127,7 @@ impl Heap {
     }
 
     pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>, strict: bool) -> usize {
+        use super::property_map::attr;
         let prototype = match self.intrinsic("Object") {
             Value::Object(object_constructor_id) => {
                 match self.get_prop(object_constructor_id, "prototype") {
@@ -135,34 +138,28 @@ impl Heap {
             _ => None,
         };
         let arguments_object_id = self.alloc_object_with_prototype(prototype);
-        for (index, value) in args.iter().enumerate() {
-            self.set_prop(arguments_object_id, &index.to_string(), value.clone());
+        self.charge((args.len() + 4) * Self::PROP_BYTES + args.iter().map(Self::value_bytes).sum::<usize>());
+        // The object is new: nothing remembers a lookup on it, so its properties are set directly.
+        if let Some(object) = self.objects.get_mut(arguments_object_id) {
+            for (index, value) in args.iter().enumerate() {
+                match INDEX_NAMES.get(index) {
+                    Some(name) => object.props.insert(name, value.clone()),
+                    None => object.props.insert(&index.to_string(), value.clone()),
+                };
+            }
+            object.props.insert(internal::ARGUMENTS_LENGTH_PROPERTY, Value::Int(args.len() as i32));
+            object.props.insert(internal::ARGUMENTS_OBJECT_MARKER, Value::Bool(true));
+            // `arguments[Symbol.iterator]` is `Array.prototype.values`, own and not enumerable.
+            object.props.insert_with_attrs("Symbol.iterator", Value::Builtin(b("Array", "values")), attr::HIDDEN);
+            if !strict && let Some(callee) = callee {
+                object.props.insert_with_attrs(internal::ARGUMENTS_CALLEE_PROPERTY, callee, attr::HIDDEN);
+            }
         }
-        self.set_prop(
-            arguments_object_id,
-            internal::ARGUMENTS_LENGTH_PROPERTY,
-            Value::Int(args.len() as i32),
-        );
         if strict {
             // A strict function's `arguments.callee` throws on access.
             let thrower = Value::Builtin(b("Arguments", "throwTypeError"));
             self.define_js_accessor(arguments_object_id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
-        } else if let Some(callee_value) = callee {
-            self.set_prop(
-                arguments_object_id,
-                internal::ARGUMENTS_CALLEE_PROPERTY,
-                callee_value,
-            );
-            self.set_own_property_attrs(arguments_object_id, internal::ARGUMENTS_CALLEE_PROPERTY, super::property_map::attr::HIDDEN);
         }
-        self.set_prop(
-            arguments_object_id,
-            internal::ARGUMENTS_OBJECT_MARKER,
-            Value::Bool(true),
-        );
-        // `arguments[Symbol.iterator]` is `Array.prototype.values`, own and not enumerable.
-        self.set_prop(arguments_object_id, "Symbol.iterator", Value::Builtin(b("Array", "values")));
-        self.set_own_property_attrs(arguments_object_id, "Symbol.iterator", super::property_map::attr::HIDDEN);
         arguments_object_id
     }
 

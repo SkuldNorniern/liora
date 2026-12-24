@@ -3,8 +3,8 @@
 //!
 //! Objects given the same keys in the same order share one [`KeyTable`]; each keeps only its
 //! values. A table grows at its end while objects agree on the next key and branches where they
-//! do not. An object that removes or changes a key, has array indices or grows past
-//! [`SHARED_MAX`] keeps its keys to itself.
+//! do not. An object that removes or changes a key, has array indices other than 0, 1, 2... at its
+//! start or grows past [`SHARED_MAX`] keeps its keys to itself.
 
 use crate::fast_hash::{FastHasher, HashMap};
 use crate::runtime::Value;
@@ -352,9 +352,14 @@ impl PropertyMap {
         self.push(key, hash, value, attrs);
     }
 
+    /// Whether every key so far is an array index, and `index` comes next.
+    fn next_is_index(&self, at: usize, index: u32) -> bool {
+        index as usize == at && (at == 0 || array_index(&self.entry(at - 1).key).is_some())
+    }
+
     fn push(&mut self, key: &str, hash: u32, value: Value, attrs: u8) {
         let at = self.values.len();
-        if !matches!(self.keys, Keys::Own(_)) && (at == SHARED_MAX || array_index(key).is_some()) {
+        if !matches!(self.keys, Keys::Own(_)) && (at == SHARED_MAX || array_index(key).is_some_and(|index| !self.next_is_index(at, index))) {
             self.own();
         }
         match &mut self.keys {
@@ -415,7 +420,7 @@ impl PropertyMap {
 
     /// Entry positions in enumeration order.
     fn order(&self) -> impl Iterator<Item = usize> + '_ {
-        // Shared tables have no array indices.
+        // In a shared table array indices come first and in order.
         let mut indices: Vec<(u32, usize)> = match &self.keys {
             Keys::Own(own) => own.entries.iter().enumerate().filter_map(|(i, entry)| array_index(&entry.key).map(|n| (n, i))).collect(),
             _ => Vec::new(),
@@ -509,6 +514,16 @@ mod tests {
             assert_eq!(map.keys().nth(5), Some("k6"));
             assert_eq!(map.len(), count as usize - 1);
         }
+    }
+
+    #[test]
+    fn leading_indices_are_shared_and_others_are_not() {
+        let list = with(&["0", "1", "length"]);
+        assert!(Rc::ptr_eq(table(&list), table(&with(&["0", "1", "length"]))));
+        let mut late = with(&["0", "a"]);
+        late.insert("1", Value::Null);
+        assert_eq!((late.is_shared(), keys(&late)), (false, vec!["0", "1", "a"]));
+        assert_eq!(keys(&with(&["1", "0"])), ["0", "1"]);
     }
 
     #[test]
