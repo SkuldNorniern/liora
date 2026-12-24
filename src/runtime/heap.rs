@@ -181,11 +181,6 @@ pub struct Heap {
     pub dynamic_captures: Vec<Vec<DynamicCapture>>,
     /// Captured variables shared between a frame and its closures.
     pub(crate) capture_cells: Vec<Value>,
-    /// The live frame a cell mirrors, until it exits: `(frame id, index in
-    /// the frame stack, local slot)`.
-    pub(crate) cell_owner: Vec<Option<(usize, usize, u32)>>,
-    /// Cells per live frame: `(slot, cell)`.
-    pub(crate) cells_by_frame: HashMap<usize, Vec<(u32, usize)>>,
     pub generator_states: Vec<GeneratorState>,
     pub promises: Vec<PromiseRecord>,
     /// Promise jobs waiting for the next microtask checkpoint.
@@ -273,8 +268,6 @@ impl Default for Heap {
             dynamic_chunks: Vec::new(),
             dynamic_captures: Vec::new(),
             capture_cells: Vec::new(),
-            cell_owner: Vec::new(),
-            cells_by_frame: HashMap::new(),
             generator_states: Vec::new(),
             promises: Vec::new(),
             jobs: std::collections::VecDeque::new(),
@@ -442,7 +435,7 @@ impl Heap {
         let array_string_bytes: usize = self.arrays.iter().map(|a| a.iter().map(Self::value_bytes).sum::<usize>()).sum();
         let prop_capacity: usize = self.objects.iter().map(|o| o.props.capacity_hint()).sum();
         format!(
-            "charged={} string_bytes={} prop_cap={} script_text_bytes={} unique_chunk_code_bytes={} dyn_chunks={} dyn_captures={} capture_cells={} cells_by_frame={} function_objects={} objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
+            "charged={} string_bytes={} prop_cap={} script_text_bytes={} unique_chunk_code_bytes={} dyn_chunks={} dyn_captures={} capture_cells={} function_objects={} objects={} props={} arrays={} array_elems={} array_props={} maps={} map_entries={} sets={} set_entries={} symbols={} buffers={} buffer_bytes={} js_accessors={} symbol_registry={}",
             self.mem_bytes,
             prop_string_bytes + array_string_bytes,
             prop_capacity,
@@ -451,7 +444,6 @@ impl Heap {
             self.dynamic_chunks.len(),
             self.dynamic_captures.iter().map(|c| c.len()).sum::<usize>(),
             self.capture_cells.len(),
-            self.cells_by_frame.values().map(|c| c.len()).sum::<usize>(),
             self.function_objects.len(),
             self.objects.len(),
             props,

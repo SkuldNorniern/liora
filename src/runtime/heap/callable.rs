@@ -24,8 +24,6 @@ impl Heap {
         self.place_function(std::rc::Rc::new(chunk), captures)
     }
 
-    /// The cell for local `slot` of live frame `frame_id`, made on first use
-    /// with `value`.
     /// A function with captures whose code is already shared (no per-closure copy of the chunk).
     pub fn alloc_shared_dynamic_function_with_captures(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Vec<DynamicCapture>) -> usize {
         self.charge(Self::OBJECT_BYTES + Self::CAPTURE_BYTES * captures.len());
@@ -42,83 +40,37 @@ impl Heap {
         index
     }
 
-    pub(crate) fn capture_cell_for(&mut self, frame_id: usize, frame_index: usize, slot: u32, value: Value) -> usize {
-        let cells = self.cells_by_frame.entry(frame_id).or_default();
-        if let Some((_, cell)) = cells.iter().find(|(s, _)| *s == slot) {
+    /// A cell holding a variable that closures share.
+    pub(crate) fn alloc_cell(&mut self, value: Value) -> usize {
+        self.charge(Self::CAPTURE_CELL_BYTES);
+        super::place(&mut self.capture_cells, &mut self.free.cells, value)
+    }
+
+    /// The cell of the variable in a local slot; its value moves there on first use.
+    pub(crate) fn share_local(&mut self, local: &mut Value) -> usize {
+        if let Value::Cell(cell) = local {
             return *cell;
         }
-        let cell = super::place(&mut self.capture_cells, &mut self.free.cells, value);
-        let owner = Some((frame_id, frame_index, slot));
-        if cell < self.cell_owner.len() {
-            self.cell_owner[cell] = owner;
-        } else {
-            self.cell_owner.push(owner);
-        }
-        cells.push((slot, cell));
-        self.charge(Self::CAPTURE_CELL_BYTES);
+        let cell = self.alloc_cell(std::mem::replace(local, Value::Undefined));
+        *local = Value::Cell(cell);
         cell
     }
 
-    /// The frame is exiting: its cells keep the slots' last values.
-    #[inline]
-    pub(crate) fn flush_frame_cells(&mut self, frame_id: usize, read: impl Fn(u32) -> Option<Value>) {
-        if self.cells_by_frame.is_empty() {
-            return;
-        }
-        let Some(cells) = self.cells_by_frame.remove(&frame_id) else {
-            return;
-        };
-        for (slot, cell) in cells {
-            if let Some(value) = read(slot) {
-                self.capture_cells[cell] = value;
-            }
-            self.cell_owner[cell] = None;
+    /// The value of the variable in a local slot.
+    #[inline(always)]
+    pub(crate) fn local<'a>(&'a self, local: &'a Value) -> &'a Value {
+        match local {
+            Value::Cell(cell) => &self.capture_cells[*cell],
+            value => value,
         }
     }
 
-    /// The variable in `slot` gets a new binding: the closures that share
-    /// its cell keep `value` (the old binding's last value) there.
-    pub(crate) fn renew_frame_cell(&mut self, frame_id: usize, slot: u32, value: Value) {
-        let Some(cells) = self.cells_by_frame.get_mut(&frame_id) else { return };
-        let Some(at) = cells.iter().position(|(s, _)| *s == slot) else { return };
-        let (_, cell) = cells.remove(at);
-        self.capture_cells[cell] = value;
-        self.cell_owner[cell] = None;
-    }
-
-    /// The frame is suspending (a `yield` or an `await`): its cells keep
-    /// the slots' values and are handed back for the frame that resumes.
-    pub(crate) fn suspend_frame_cells(&mut self, frame_id: usize, read: impl Fn(u32) -> Option<Value>) -> Vec<(u32, usize)> {
-        let cells = self.cells_by_frame.remove(&frame_id).unwrap_or_default();
-        for &(slot, cell) in &cells {
-            if let Some(value) = read(slot) {
-                self.capture_cells[cell] = value;
-            }
-            self.cell_owner[cell] = None;
+    #[inline(always)]
+    pub(crate) fn assign_local(&mut self, local: &mut Value, value: Value) {
+        match local {
+            Value::Cell(cell) => self.capture_cells[*cell] = value,
+            local => *local = value,
         }
-        cells
-    }
-
-    /// A resumed frame owns its cells again; returns each slot's current
-    /// value, which closures may have changed while it was suspended.
-    pub(crate) fn resume_frame_cells(&mut self, cells: &[(u32, usize)], frame_id: usize, frame_index: usize) -> Vec<(u32, Value)> {
-        let mut values = Vec::with_capacity(cells.len());
-        for &(slot, cell) in cells {
-            self.cell_owner[cell] = Some((frame_id, frame_index, slot));
-            values.push((slot, self.capture_cells[cell].clone()));
-        }
-        if !cells.is_empty() {
-            self.cells_by_frame.entry(frame_id).or_default().extend_from_slice(cells);
-        }
-        values
-    }
-
-    /// A capture's value when no frame is at hand: its cell, else its copy.
-    pub(crate) fn capture_snapshot(&self, capture: &DynamicCapture) -> Value {
-        capture
-            .cell
-            .and_then(|cell| self.capture_cells.get(cell).cloned())
-            .unwrap_or_else(|| capture.value.clone())
     }
 
     pub fn dynamic_captures_slice(&self, dynamic_function_index: usize) -> &[DynamicCapture] {

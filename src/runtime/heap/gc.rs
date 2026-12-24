@@ -174,8 +174,6 @@ impl Heap {
 
     /// Frees every value that nothing can reach. No script may be running.
     pub(crate) fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
-        // Frames of finished runs own nothing any more.
-        self.cells_by_frame.clear();
         self.native_then = None;
         let marks = self.mark(more);
         self.sweep(&marks)
@@ -276,6 +274,7 @@ impl Heap {
             Value::Promise(id) => marks.promises.insert(*id),
             Value::Generator(id) => marks.generators.insert(*id),
             Value::DynamicFunction(index) => return self.visit_function(*index, marks),
+            Value::Cell(cell) => return self.visit_cell(*cell, marks),
             // The holders of the program's own functions are roots.
             Value::Function(_) => return,
             Value::BoundBuiltin(_, bound, _) => return marks.push(bound),
@@ -341,7 +340,6 @@ impl Heap {
     fn visit_generator(&self, state: &GeneratorState, marks: &mut Marks) {
         state.locals.iter().chain(&state.operand_stack).for_each(|value| marks.push(value));
         marks.push(&state.this_value);
-        state.cells.iter().for_each(|(_, cell)| self.visit_cell(*cell, marks));
         if let Some(promise) = state.async_promise {
             marks.push(&Value::Promise(promise));
         }
@@ -366,10 +364,7 @@ impl Heap {
             marks.push(&Value::Object(holder));
         }
         for capture in self.dynamic_captures_slice(index) {
-            marks.push(&capture.value);
-            if let Some(cell) = capture.cell {
-                self.visit_cell(cell, marks);
-            }
+            self.visit_cell(capture.cell, marks);
         }
         if let Some(chunk) = self.dynamic_chunks.get(index)
             && marks.chunks.insert(std::rc::Rc::as_ptr(chunk))
@@ -480,7 +475,6 @@ impl Heap {
         self.free.functions = sweep_slots(&mut self.dynamic_chunks, &marks.functions, |_| bytes.add(Self::OBJECT_BYTES), || std::rc::Rc::clone(&no_code));
         sweep_slots(&mut self.dynamic_captures, &marks.functions, |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Vec::new);
         self.free.cells = sweep_slots(&mut self.capture_cells, &marks.cells, |_| bytes.add(Self::CAPTURE_CELL_BYTES), || Value::Undefined);
-        self.cell_owner.iter_mut().for_each(|owner| *owner = None);
 
         let live = |id: &usize| marks.objects.has(*id);
         self.host_functions.retain(|id, _| live(id));

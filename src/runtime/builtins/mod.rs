@@ -183,7 +183,7 @@ pub(crate) fn to_number(v: &Value) -> f64 {
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_)
         | Value::Generator(_)
-        | Value::Promise(_) => f64::NAN,
+        | Value::Promise(_) | Value::Cell(_) => f64::NAN,
     }
 }
 
@@ -207,7 +207,7 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_)
         | Value::Generator(_)
-        | Value::Promise(_) => true,
+        | Value::Promise(_) | Value::Cell(_) => true,
     }
 }
 
@@ -230,7 +230,7 @@ pub(crate) fn to_prop_key(v: &Value) -> String {
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_) => "function".to_string(),
         Value::Generator(_) => "[object Generator]".to_string(),
-        Value::Promise(_) => "[object Promise]".to_string(),
+        Value::Promise(_) | Value::Cell(_) => "[object Promise]".to_string(),
     }
 }
 

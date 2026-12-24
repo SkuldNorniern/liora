@@ -46,6 +46,8 @@ pub enum Value {
     Generator(usize),
     /// Index into heap.promises
     Promise(usize),
+    /// Only in a frame's local slots: the variable lives in this capture cell.
+    Cell(usize),
 }
 
 impl Value {
@@ -152,7 +154,7 @@ impl Value {
             | Value::BoundBuiltin(_, _, _)
             | Value::BoundFunction(_) => "function",
             Value::Generator(_) => "object",
-            Value::Promise(_) => "object",
+            Value::Promise(_) | Value::Cell(_) => "object",
         }
     }
 }
@@ -181,7 +183,7 @@ impl std::fmt::Display for Value {
                 write!(f, "[object Function]")
             }
             Value::Generator(_) => write!(f, "[object Generator]"),
-            Value::Promise(_) => write!(f, "[object Promise]"),
+            Value::Promise(_) | Value::Cell(_) => write!(f, "[object Promise]"),
         }
     }
 }

@@ -66,9 +66,6 @@ pub struct GeneratorState {
     pub operand_stack: Vec<Value>,
     pub status: GeneratorStatus,
     pub this_value: Value,
-    /// Closure cells of the suspended frame's variables, by slot; the frame
-    /// that resumes it owns them again.
-    pub cells: Vec<(u32, usize)>,
     /// For an async function: the promise its completion settles.
     pub async_promise: Option<usize>,
     /// The closure whose captured variables the frame works on.
@@ -95,7 +92,6 @@ impl GeneratorState {
             operand_stack: Vec::new(),
             status: GeneratorStatus::Completed,
             this_value: Value::Undefined,
-            cells: Vec::new(),
             async_promise: None,
             dynamic_function_id: None,
             async_requests: None,
@@ -119,16 +115,11 @@ pub struct AsyncGenRequest {
     pub promise: usize,
 }
 
-#[derive(Debug, Clone)]
+/// A variable a closure captured: the cell it shares, and its local slot in the closure.
+#[derive(Debug, Clone, Copy)]
 pub struct DynamicCapture {
-    pub name: String,
     pub inner_slot: u32,
-    pub outer_slot: Option<u32>,
-    pub outer_frame_id: Option<usize>,
-    pub value: Value,
-    /// The binding cell this capture shares with the defining frame and
-    /// every other closure over the same variable.
-    pub cell: Option<usize>,
+    pub cell: usize,
 }
 
 /// A promise rejection the host should hear about, in the order it happened.

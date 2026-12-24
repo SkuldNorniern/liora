@@ -88,19 +88,34 @@ impl<'a> RunState<'a> {
         id
     }
 
+    /// Assigns the variable in `slot`, in its cell when closures share it.
     #[inline(always)]
-    fn set_local_at(&mut self, stack_base: usize, num_locals: usize, slot: usize, v: Value) {
+    fn set_local_at(&mut self, stack_base: usize, num_locals: usize, slot: usize, v: Value, heap: &mut Heap) {
         if slot < num_locals
-            && let Some(ptr) = self.stack.get_mut(stack_base + slot)
+            && let Some(local) = self.stack.get_mut(stack_base + slot)
         {
-            *ptr = v;
+            heap.assign_local(local, v);
         }
     }
 
-    fn throw_into_handler_slot(&mut self, slot: usize, v: Value, is_fin: bool, hpc: usize) {
+    /// Puts what a function closes over into the slots of its new frame.
+    #[inline(always)]
+    fn place_captures(&mut self, stack_base: usize, num_locals: usize, function: usize, heap: &Heap) {
+        for capture in heap.dynamic_captures_slice(function) {
+            let slot = capture.inner_slot as usize;
+            if slot < num_locals
+                && let Some(local) = self.stack.get_mut(stack_base + slot)
+            {
+                *local = Value::Cell(capture.cell);
+            }
+        }
+    }
+
+    fn throw_into_handler_slot(&mut self, slot: usize, v: Value, is_fin: bool, hpc: usize, heap: &mut Heap) {
         let frame_idx = self.frames.len().saturating_sub(1);
         if let Some(f) = self.frames.get(frame_idx) {
-            self.set_local_at(f.stack_base, f.num_locals, slot, v);
+            let (base, locals) = (f.stack_base, f.num_locals);
+            self.set_local_at(base, locals, slot, v, heap);
         }
         if let Some(f) = self.frames.get_mut(frame_idx) {
             f.rethrow_after_finally = is_fin;
@@ -163,12 +178,13 @@ fn current_arguments_object_id(
     chunk: &BytecodeChunk,
     stack_base: usize,
     num_locals: usize,
+    heap: &Heap,
 ) -> Option<usize> {
     let arguments_slot = chunk.arguments_slot? as usize;
     if arguments_slot >= num_locals {
         return None;
     }
-    match state.stack.get(stack_base + arguments_slot) {
+    match state.stack.get(stack_base + arguments_slot).map(|local| heap.local(local)) {
         Some(Value::Object(arguments_object_id)) => Some(*arguments_object_id),
         _ => None,
     }
@@ -202,7 +218,7 @@ fn sync_mapped_arguments_from_local(
     heap: &mut Heap,
 ) {
     let Some(arguments_object_id) =
-        current_arguments_object_id(state, chunk, stack_base, num_locals)
+        current_arguments_object_id(state, chunk, stack_base, num_locals, heap)
     else {
         return;
     };
@@ -226,9 +242,10 @@ fn sync_mapped_local_from_arguments(
     target_object_id: usize,
     key: &str,
     value: &Value,
+    heap: &mut Heap,
 ) {
     let Some(arguments_object_id) =
-        current_arguments_object_id(state, chunk, stack_base, num_locals)
+        current_arguments_object_id(state, chunk, stack_base, num_locals, heap)
     else {
         return;
     };
@@ -241,7 +258,7 @@ fn sync_mapped_local_from_arguments(
     let Some(local_slot) = mapped_argument_slot(chunk, argument_index) else {
         return;
     };
-    state.set_local_at(stack_base, num_locals, local_slot, value.clone());
+    state.set_local_at(stack_base, num_locals, local_slot, value.clone(), heap);
 }
 
 /// An operator on primitives as a step: its value, or the TypeError for operands it refuses.
@@ -374,7 +391,7 @@ fn set_object_property_with_arguments_mapping(
     heap.note_written(object_id, key, value);
     if had_own_property {
         sync_mapped_local_from_arguments(
-            state, chunk, stack_base, num_locals, object_id, key, value,
+            state, chunk, stack_base, num_locals, object_id, key, value, heap,
         );
     }
     None
@@ -384,6 +401,7 @@ fn set_object_property_with_arguments_mapping(
 fn collect_eval_scope_bindings(
     program: &Program,
     state: &RunState<'_>,
+    heap: &Heap,
     aliases: &[(String, String)],
 ) -> (Vec<(String, Value)>, HashMap<String, usize>) {
     let mut bindings_by_name: HashMap<String, (usize, Value)> = HashMap::new();
@@ -401,7 +419,7 @@ fn collect_eval_scope_bindings(
             }
             let absolute_slot = frame.stack_base + slot_index;
             if let Some(value) = state.stack.get(absolute_slot) {
-                bindings_by_name.insert(name.clone(), (absolute_slot, value.clone()));
+                bindings_by_name.insert(name.clone(), (absolute_slot, heap.local(value).clone()));
             }
         }
     }
@@ -427,13 +445,14 @@ fn sync_eval_scope_bindings_to_stack(
     state: &mut RunState<'_>,
     writeback_targets: &HashMap<String, usize>,
     updated_bindings: Vec<(String, Value)>,
+    heap: &mut Heap,
 ) {
     for (name, updated_value) in updated_bindings {
         let Some(slot) = writeback_targets.get(&name) else {
             continue;
         };
         if let Some(local_slot) = state.stack.get_mut(*slot) {
-            *local_slot = updated_value;
+            heap.assign_local(local_slot, updated_value);
         }
     }
 }
@@ -672,168 +691,43 @@ fn normalize_builtin_throw_value(heap: &mut Heap, thrown: Value) -> Value {
     }
 }
 
-/// The cell a new closure shares for `name`: the enclosing closure's own
-/// cell when the variable is captured from further out, else the defining
-/// frame's cell for that slot.
-fn shared_cell(
-    state: &RunState<'_>,
-    frame_idx: usize,
-    name: &str,
-    outer_slot: Option<u32>,
-    outer_frame_id: Option<usize>,
-    value: &Value,
+/// A function value of `callee` made in the frame at `stack_base`, which runs
+/// `outer`: the variables it captures move to cells both share.
+fn make_closure(
+    stack: &mut [Value],
     heap: &mut Heap,
-) -> Option<usize> {
-    // The compiler reuses one `__super__` slot for every class in a scope;
-    // each class's methods keep the superclass they were made with.
-    if name == "__super__" {
-        return None;
+    outer: &BytecodeChunk,
+    callee: Rc<BytecodeChunk>,
+    stack_base: usize,
+    num_locals: usize,
+) -> Value {
+    if callee.captured_names.is_empty() {
+        return Value::DynamicFunction(heap.alloc_shared_dynamic_function(callee));
     }
-    let inherited = state
-        .frames
-        .get(frame_idx)
-        .and_then(|frame| frame.dynamic_function_id)
-        .and_then(|id| {
-            heap.dynamic_captures_slice(id)
-                .iter()
-                .find(|c| c.name == name && Some(c.inner_slot) == outer_slot)
-                .and_then(|c| c.cell)
-        });
-    inherited.or_else(|| match (outer_slot, outer_frame_id) {
-        (Some(slot), Some(frame)) => Some(heap.capture_cell_for(frame, frame_idx, slot, value.clone())),
-        _ => None,
-    })
+    let captures = callee
+        .capture_slots(outer)
+        .iter()
+        .map(|&(outer_slot, inner_slot)| {
+            let local = outer_slot
+                .map(|slot| slot as usize)
+                .filter(|slot| *slot < num_locals)
+                .and_then(|slot| stack.get_mut(stack_base + slot));
+            let cell = match local {
+                Some(local) => heap.share_local(local),
+                None => heap.alloc_cell(Value::Undefined),
+            };
+            DynamicCapture { inner_slot, cell }
+        })
+        .collect();
+    Value::DynamicFunction(heap.alloc_shared_dynamic_function_with_captures(callee, captures))
 }
 
-/// A capture's value as a call starts: the defining frame's slot while it
-/// runs, else the shared cell.
-fn capture_current(state: &RunState<'_>, heap: &Heap, capture: &DynamicCapture) -> Value {
-    let Some(cell) = capture.cell else {
-        // No shared cell: the variable still lives in its frame while that
-        // frame runs, so read it there rather than a creation-time copy.
-        if let (Some(slot), Some(frame_id)) = (capture.outer_slot, capture.outer_frame_id)
-            && let Some(frame) = state.frames.iter().rev().find(|frame| frame.id == frame_id)
-            && (slot as usize) < frame.num_locals
-            && let Some(value) = state.stack.get(frame.stack_base + slot as usize)
-        {
-            return value.clone();
-        }
-        return capture.value.clone();
-    };
-    if let Some(Some((frame_id, frame_index, slot))) = heap.cell_owner.get(cell)
-        && let Some(frame) = state.frames.get(*frame_index)
-        && frame.id == *frame_id
-        && (*slot as usize) < frame.num_locals
-        && let Some(value) = state.stack.get(frame.stack_base + *slot as usize)
-    {
-        return value.clone();
-    }
-    heap.capture_snapshot(capture)
-}
-
-/// Closures work on copies of the variables they capture. When control
-/// moves to a deeper frame (a call), the frame left behind publishes its
-/// copies first and the new frame reloads its own, so it sees those writes;
-/// when control returns to a frame, that frame reloads its copies, so it
-/// sees what its callees assigned.
 /// Whether an environment variable asked for per-instruction diagnostics.
 fn instructions_watched() -> bool {
     static WATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *WATCHED.get_or_init(|| {
         crate::vm::profile::enabled() || std::env::var_os("LIORA_HEAP_STATS").is_some()
     })
-}
-
-fn switch_frames(state: &mut RunState<'_>, heap: &mut Heap, before: Option<(usize, usize)>, now: (usize, usize)) {
-    if let Some((depth, id)) = before
-        && depth < now.0
-        && let Some(caller) = state.frames.get(depth - 1).filter(|f| f.id == id).cloned()
-    {
-        publish_captures(state, heap, &caller);
-    }
-    reload_captures(state, heap, now.0 - 1);
-}
-
-fn reload_captures(state: &mut RunState<'_>, heap: &Heap, index: usize) {
-    let Some(frame) = state.frames.get(index) else { return };
-    let Some(dynamic_id) = frame.dynamic_function_id else { return };
-    let (base, locals) = (frame.stack_base, frame.num_locals);
-    let fresh: Vec<(usize, Value)> = heap
-        .dynamic_captures_slice(dynamic_id)
-        .iter()
-        .map(|capture| (capture.inner_slot as usize, capture_current(state, heap, capture)))
-        .collect();
-    for (slot, value) in fresh {
-        state.set_local_at(base, locals, slot, value);
-    }
-}
-
-fn write_back_dynamic_captures_for_frame(state: &mut RunState<'_>, heap: &mut Heap, frame: &Frame) {
-    // Closures over this frame's variables keep their last values.
-    heap.flush_frame_cells(frame.id, |slot| {
-        ((slot as usize) < frame.num_locals)
-            .then(|| state.stack.get(frame.stack_base + slot as usize).cloned())
-            .flatten()
-    });
-    publish_captures(state, heap, frame);
-}
-
-/// Writes a closure frame's copies of captured variables back to their
-/// cells and owning frames. The frame stays live and keeps its own cells.
-fn publish_captures(state: &mut RunState<'_>, heap: &mut Heap, frame: &Frame) {
-    let Some(dynamic_function_id) = frame.dynamic_function_id else {
-        return;
-    };
-    let mut cell_writes: Vec<(usize, Value)> = Vec::new();
-    if let Some(captures) = heap.dynamic_captures.get_mut(dynamic_function_id) {
-        for capture in captures.iter_mut() {
-            let inner_index = frame.stack_base + capture.inner_slot as usize;
-            let captured_value = state
-                .stack
-                .get(inner_index)
-                .cloned()
-                .unwrap_or(Value::Undefined);
-            capture.value = captured_value.clone();
-            if let Some(cell) = capture.cell {
-                cell_writes.push((cell, captured_value.clone()));
-            }
-            // With a cell, the cell reaches the frame (while it owns it).
-            if capture.cell.is_none()
-                && let (Some(outer_slot), Some(outer_frame_id)) = (capture.outer_slot, capture.outer_frame_id)
-            {
-                let outer_frame = state
-                    .frames
-                    .iter()
-                    .rev()
-                    .find(|outer| outer.id == outer_frame_id)
-                    .map(|outer| (outer.stack_base, outer.num_locals));
-                if let Some((outer_base, outer_locals)) = outer_frame {
-                    let outer_slot = outer_slot as usize;
-                    if outer_slot < outer_locals {
-                        let outer_index = outer_base + outer_slot;
-                        if let Some(slot) = state.stack.get_mut(outer_index) {
-                            *slot = captured_value.clone();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for (cell, value) in cell_writes {
-        // A cell whose owning frame still runs lives in that frame's slot.
-        if let Some(Some((frame_id, frame_index, slot))) = heap.cell_owner.get(cell).copied()
-            && let Some(owner) = state.frames.get(frame_index).filter(|f| f.id == frame_id)
-            && (slot as usize) < owner.num_locals
-        {
-            let index = owner.stack_base + slot as usize;
-            if let Some(target) = state.stack.get_mut(index) {
-                *target = value.clone();
-            }
-        }
-        if let Some(slot) = heap.capture_cells.get_mut(cell) {
-            *slot = value;
-        }
-    }
 }
 
 fn interpret_program_with_trace_and_limit(
@@ -991,7 +885,7 @@ fn value_fingerprint(value: &Value) -> u64 {
         }
         Value::BoundFunction(bound) => 0x7400_0000_0000_0000 | (bound.object as u64),
         Value::Generator(id) => 0x8000_0000_0000_0000 | (*id as u64),
-        Value::Promise(id) => 0x9000_0000_0000_0000 | (*id as u64),
+        Value::Promise(id) | Value::Cell(id) => 0x9000_0000_0000_0000 | (*id as u64),
     }
 }
 
@@ -1004,6 +898,7 @@ fn hash_execution_state(
     stack: &[Value],
     stack_base: usize,
     num_locals: usize,
+    heap: &Heap,
 ) -> u64 {
     let mut hash = (chunk_index as u64)
         .wrapping_mul(31)
@@ -1020,7 +915,7 @@ fn hash_execution_state(
             if let Some(local_value) = stack.get(local_index) {
                 hash = hash
                     .wrapping_mul(131)
-                    .wrapping_add(value_fingerprint(local_value));
+                    .wrapping_add(value_fingerprint(heap.local(local_value)));
             }
         }
     } else {
@@ -1029,7 +924,7 @@ fn hash_execution_state(
             if let Some(local_value) = stack.get(local_index) {
                 hash = hash
                     .wrapping_mul(131)
-                    .wrapping_add(value_fingerprint(local_value));
+                    .wrapping_add(value_fingerprint(heap.local(local_value)));
             }
         }
         let tail_start = num_locals.saturating_sub(LOCAL_SAMPLE_SIZE);
@@ -1038,7 +933,7 @@ fn hash_execution_state(
             if let Some(local_value) = stack.get(local_index) {
                 hash = hash
                     .wrapping_mul(131)
-                    .wrapping_add(value_fingerprint(local_value));
+                    .wrapping_add(value_fingerprint(heap.local(local_value)));
             }
         }
     }
@@ -1184,7 +1079,6 @@ fn run_entry(
                     active = None;
                     continue;
                 }
-                switch_frames(&mut state, heap, active, now);
                 active = Some(now);
             }
             if let Some(thrown) = state.pending_throw.take() {
@@ -1268,6 +1162,7 @@ fn run_entry(
                     &state.stack,
                     stack_base,
                     num_locals,
+                    heap,
                 );
                 recent_cycle_hashes.push_back(h);
                 let max_samples = MAX_CYCLE_PERIOD * (CYCLE_THRESHOLD + 1);
@@ -1345,80 +1240,13 @@ fn run_entry(
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
-                        let callee_chunk = if dynamic {
-                            heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
+                        let callee = if dynamic {
+                            heap.dynamic_chunks.get(*func_idx).cloned()
                         } else {
-                            program.chunks.get(*func_idx)
+                            program.chunks.get(*func_idx).map(|_| program.shared_chunk(*func_idx))
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
-                        if callee_chunk.captured_names.is_empty() {
-                            // Each evaluation makes its own function value, so closures have
-                            // distinct identity, properties and prototypes; the code is shared.
-                            let shared = if dynamic {
-                                heap.dynamic_chunks[*func_idx].clone()
-                            } else {
-                                program.shared_chunk(*func_idx)
-                            };
-                            let closure = heap.alloc_shared_dynamic_function(shared);
-                            Value::DynamicFunction(closure)
-                        } else {
-                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk(*func_idx) };
-                            let callee_chunk: &BytecodeChunk = &shared_callee;
-                            let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
-                            let mut captured_slots: Vec<DynamicCapture> = Vec::new();
-                            for capture_name in &callee_chunk.captured_names {
-                                let outer_slot =
-                                    chunk.named_locals.iter().find_map(|(name, slot)| {
-                                        (name == capture_name).then_some(*slot)
-                                    });
-                                let inner_slot =
-                                    callee_chunk.named_locals.iter().find_map(|(name, slot)| {
-                                        (name == capture_name).then_some(*slot)
-                                    });
-                                if let Some(inner_slot) = inner_slot {
-                                    let captured_value = outer_slot
-                                        .map(|s| {
-                                            let s = s as usize;
-                                            if s < num_locals {
-                                                state
-                                                    .stack
-                                                    .get(stack_base + s)
-                                                    .cloned()
-                                                    .unwrap_or(Value::Undefined)
-                                            } else {
-                                                Value::Undefined
-                                            }
-                                        })
-                                        .unwrap_or(Value::Undefined);
-                                    let cell = shared_cell(
-                                        &state,
-                                        frame_idx,
-                                        capture_name,
-                                        outer_slot,
-                                        outer_frame_id,
-                                        &captured_value,
-                                        heap,
-                                    );
-                                    captured_slots.push(DynamicCapture {
-                                        name: capture_name.clone(),
-                                        inner_slot,
-                                        outer_slot,
-                                        outer_frame_id: if outer_slot.is_some() {
-                                            outer_frame_id
-                                        } else {
-                                            None
-                                        },
-                                        value: captured_value,
-                                        cell,
-                                    });
-                                }
-                            }
-                            let dynamic_index = heap.alloc_shared_dynamic_function_with_captures(
-                                shared_callee,
-                                captured_slots,
-                            );
-                            Value::DynamicFunction(dynamic_index)
-                        }
+                        make_closure(&mut state.stack, heap, chunk, callee, stack_base, num_locals)
                     }
                     c => c.to_value(),
                 };
@@ -1439,80 +1267,13 @@ fn run_entry(
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
-                        let callee_chunk = if dynamic {
-                            heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
+                        let callee = if dynamic {
+                            heap.dynamic_chunks.get(*func_idx).cloned()
                         } else {
-                            program.chunks.get(*func_idx)
+                            program.chunks.get(*func_idx).map(|_| program.shared_chunk(*func_idx))
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
-                        if callee_chunk.captured_names.is_empty() {
-                            // Each evaluation makes its own function value, so closures have
-                            // distinct identity, properties and prototypes; the code is shared.
-                            let shared = if dynamic {
-                                heap.dynamic_chunks[*func_idx].clone()
-                            } else {
-                                program.shared_chunk(*func_idx)
-                            };
-                            let closure = heap.alloc_shared_dynamic_function(shared);
-                            Value::DynamicFunction(closure)
-                        } else {
-                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk(*func_idx) };
-                            let callee_chunk: &BytecodeChunk = &shared_callee;
-                            let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
-                            let mut captured_slots: Vec<DynamicCapture> = Vec::new();
-                            for capture_name in &callee_chunk.captured_names {
-                                let outer_slot =
-                                    chunk.named_locals.iter().find_map(|(name, slot)| {
-                                        (name == capture_name).then_some(*slot)
-                                    });
-                                let inner_slot =
-                                    callee_chunk.named_locals.iter().find_map(|(name, slot)| {
-                                        (name == capture_name).then_some(*slot)
-                                    });
-                                if let Some(inner_slot) = inner_slot {
-                                    let captured_value = outer_slot
-                                        .map(|s| {
-                                            let s = s as usize;
-                                            if s < num_locals {
-                                                state
-                                                    .stack
-                                                    .get(stack_base + s)
-                                                    .cloned()
-                                                    .unwrap_or(Value::Undefined)
-                                            } else {
-                                                Value::Undefined
-                                            }
-                                        })
-                                        .unwrap_or(Value::Undefined);
-                                    let cell = shared_cell(
-                                        &state,
-                                        frame_idx,
-                                        capture_name,
-                                        outer_slot,
-                                        outer_frame_id,
-                                        &captured_value,
-                                        heap,
-                                    );
-                                    captured_slots.push(DynamicCapture {
-                                        name: capture_name.clone(),
-                                        inner_slot,
-                                        outer_slot,
-                                        outer_frame_id: if outer_slot.is_some() {
-                                            outer_frame_id
-                                        } else {
-                                            None
-                                        },
-                                        value: captured_value,
-                                        cell,
-                                    });
-                                }
-                            }
-                            let dynamic_index = heap.alloc_shared_dynamic_function_with_captures(
-                                shared_callee,
-                                captured_slots,
-                            );
-                            Value::DynamicFunction(dynamic_index)
-                        }
+                        make_closure(&mut state.stack, heap, chunk, callee, stack_base, num_locals)
                     }
                     c => c.to_value(),
                 };
@@ -1528,7 +1289,7 @@ fn run_entry(
                     state
                         .stack
                         .get(stack_base + slot)
-                        .cloned()
+                        .map(|local| heap.local(local).clone())
                         .unwrap_or(Value::Undefined)
                 } else {
                     Value::Undefined
@@ -1543,7 +1304,7 @@ fn run_entry(
                     state
                         .stack
                         .get(stack_base + slot)
-                        .cloned()
+                        .map(|local| heap.local(local).clone())
                         .unwrap_or(Value::Undefined)
                 } else {
                     Value::Undefined
@@ -1557,7 +1318,7 @@ fn run_entry(
                 if slot < num_locals
                     && let Some(ptr) = state.stack.get_mut(stack_base + slot)
                 {
-                    *ptr = val.clone();
+                    heap.assign_local(ptr, val.clone());
                     sync_mapped_arguments_from_local(
                         &mut state, &chunk, stack_base, num_locals, slot, &val, heap,
                     );
@@ -1570,7 +1331,7 @@ fn run_entry(
                 if slot < num_locals
                     && let Some(ptr) = state.stack.get_mut(stack_base + slot)
                 {
-                    *ptr = val.clone();
+                    heap.assign_local(ptr, val.clone());
                     sync_mapped_arguments_from_local(
                         &mut state, &chunk, stack_base, num_locals, slot, &val, heap,
                     );
@@ -1879,7 +1640,7 @@ fn run_entry(
                     | Value::Builtin(_)
                     | Value::BoundBuiltin(_, _, _)
                     | Value::BoundFunction(_) => "function",
-                    Value::Generator(_) | Value::Promise(_) => "object",
+                    Value::Generator(_) | Value::Promise(_) | Value::Cell(_) => "object",
                 };
                 state.stack.push(Value::String(JsStr::from(s.to_string())));
             }
@@ -2043,9 +1804,6 @@ fn run_entry(
                 } else {
                     Value::Undefined
                 };
-                if let Some(ref f) = popped {
-                    write_back_dynamic_captures_for_frame(&mut state, heap, f);
-                }
                 if let Some(ref f) = popped
                     && f.is_dynamic
                 {
@@ -2157,7 +1915,7 @@ fn run_entry(
                     let thrown_val = state
                         .stack
                         .get(stack_base + slot)
-                        .cloned()
+                        .map(|local| heap.local(local).clone())
                         .unwrap_or(Value::Undefined);
                     if let Some(completion) = propagate_call_throw(
                         program, heap, &mut state, &chunk, trace_pc, thrown_val,
@@ -2307,6 +2065,7 @@ fn run_entry(
                         collect_eval_scope_bindings(
                             program,
                             &state,
+                            heap,
                             chunk
                                 .eval_scopes
                                 .iter()
@@ -2336,6 +2095,7 @@ fn run_entry(
                         &mut state,
                         writeback_targets,
                         updated_eval_bindings,
+                        heap,
                     );
                     heap.clear_eval_scope_bindings();
                     heap.direct_eval = false;
@@ -2485,14 +2245,7 @@ fn run_entry(
                         let num_locals = callee_locals.len();
                         let stack_base = state.stack.len();
                         state.stack.extend(callee_locals);
-                        for capture in heap.dynamic_captures_slice(heap_idx) {
-                            state.set_local_at(
-                                stack_base,
-                                num_locals,
-                                capture.inner_slot as usize,
-                                capture_current(&state, heap, capture),
-                            );
-                        }
+                        state.place_captures(stack_base, num_locals, heap_idx, heap);
                         state.chunks_stack.push(callee_chunk);
                         let frame_id = state.allocate_frame_id();
                         state.frames.push(Frame {
@@ -2894,14 +2647,7 @@ fn run_entry(
                         let num_locals = callee_locals.len();
                         let stack_base = state.stack.len();
                         state.stack.extend(callee_locals);
-                        for capture in heap.dynamic_captures_slice(heap_idx) {
-                            state.set_local_at(
-                                stack_base,
-                                num_locals,
-                                capture.inner_slot as usize,
-                                capture_current(&state, heap, capture),
-                            );
-                        }
+                        state.place_captures(stack_base, num_locals, heap_idx, heap);
                         state.chunks_stack.push(callee_chunk);
                         let frame_id = state.allocate_frame_id();
                         state.frames.push(Frame {
@@ -3770,16 +3516,10 @@ fn run_entry(
                         .get(frame.stack_base + frame.num_locals..)
                         .unwrap_or(&[])
                         .to_vec();
-                    // Closures over the frame's variables keep them in cells
-                    // until the generator resumes.
-                    let suspended = state.frames[frame_idx].clone();
-                    let cells = heap.suspend_frame_cells(suspended.id, |slot| locals.get(slot as usize).cloned());
-                    publish_captures(&mut state, heap, &suspended);
                     if let Some(gs) = heap.get_generator_mut(gen_id) {
                         gs.pc = pc;
                         gs.locals = locals;
                         gs.operand_stack = operand;
-                        gs.cells = cells;
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
                     state.frames.truncate(frame_idx);
@@ -3812,14 +3552,10 @@ fn run_entry(
                         .get(stack_base + num_locals..)
                         .unwrap_or(&[])
                         .to_vec();
-                    let suspended = state.frames[frame_idx].clone();
-                    let cells = heap.suspend_frame_cells(suspended.id, |slot| locals.get(slot as usize).cloned());
-                    publish_captures(&mut state, heap, &suspended);
                     if let Some(gs) = heap.get_generator_mut(gen_id) {
                         gs.pc = pc;
                         gs.locals = locals;
                         gs.operand_stack = operand;
-                        gs.cells = cells;
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
                     }
                     let frame_id = state.frames[frame_idx].id;
@@ -3879,11 +3615,13 @@ fn run_entry(
 
             // ---- RenewBinding ----
             0x2d => {
-                let slot = u16::from_le_bytes([code[pc], code[pc + 1]]) as u32;
+                let slot = read_u16(code, pc) as usize;
                 pc += 2;
-                let frame = &state.frames[frame_idx];
-                let value = state.stack.get(frame.stack_base + slot as usize).cloned().unwrap_or(Value::Undefined);
-                heap.renew_frame_cell(frame.id, slot, value);
+                if slot < num_locals
+                    && let Some(local) = state.stack.get_mut(stack_base + slot)
+                {
+                    *local = heap.local(local).clone();
+                }
             }
 
             // ---- Await ----
@@ -3910,7 +3648,7 @@ fn run_entry(
                             crate::runtime::PromiseState::Rejected(err) => {
                                 let throw_pc = trace_pc;
                                 if let Some((hpc, slot, is_fin)) = find_handler(&chunk, throw_pc) {
-                                    state.throw_into_handler_slot(slot, err.clone(), is_fin, hpc);
+                                    state.throw_into_handler_slot(slot, err.clone(), is_fin, hpc, heap);
                                     pc = hpc;
                                 } else {
                                     state.frames[frame_idx].pc = pc;
@@ -3964,7 +3702,7 @@ fn propagate_call_throw(
     state.call_threw = true;
     annotate_error(heap, &thrown_value, current_chunk, throw_pc, program, state);
     if let Some((handler_pc, slot, is_finally)) = find_handler(current_chunk, throw_pc) {
-        state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc);
+        state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc, heap);
         return Ok(None);
     }
 
@@ -3973,7 +3711,6 @@ fn propagate_call_throw(
         let popped_frame = state.frames.pop();
         if let Some(frame) = popped_frame.as_ref() {
             let waiting = state.native_chains.remove(&frame.id);
-            write_back_dynamic_captures_for_frame(state, heap, frame);
             if let Some(gen_id) = frame.generator_id
                 && heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some())
             {
@@ -4033,7 +3770,7 @@ fn propagate_call_throw(
         if let Some((handler_pc, slot, is_finally)) =
             find_handler(caller_chunk.as_chunk(), caller_pc)
         {
-            state.set_local_at(stack_base, num_locals, slot, uncaught_value.clone());
+            state.set_local_at(stack_base, num_locals, slot, uncaught_value.clone(), heap);
             state.frames[caller_index].rethrow_after_finally = is_finally;
             state.frames[caller_index].pc = handler_pc;
             return Ok(None);
@@ -4453,14 +4190,7 @@ fn apply_invoke_once(
                 let num_locals = callee_locals.len();
                 let stack_base = state.stack.len();
                 state.stack.extend(callee_locals);
-                for capture in heap.dynamic_captures_slice(*heap_idx) {
-                    state.set_local_at(
-                        stack_base,
-                        num_locals,
-                        capture.inner_slot as usize,
-                        capture_current(&state, heap, capture),
-                    );
-                }
+                state.place_captures(stack_base, num_locals, *heap_idx, heap);
                 state.chunks_stack.push(callee_chunk);
                 let frame_id = state.allocate_frame_id();
                 state.frames.push(Frame {
@@ -4725,7 +4455,6 @@ fn create_generator_state_static(
         operand_stack: Vec::new(),
         status: crate::runtime::GeneratorStatus::NotStarted,
         this_value,
-        cells: Vec::new(),
         async_promise: None,
         dynamic_function_id: None,
         async_requests: chunk.is_async.then(std::collections::VecDeque::new),
@@ -4746,7 +4475,7 @@ fn create_generator_state(
     let mut locals = setup_dynamic_function_locals(chunk, args, dyn_index, heap);
     for capture in heap.dynamic_captures_slice(dyn_index) {
         if (capture.inner_slot as usize) < locals.len() {
-            locals[capture.inner_slot as usize] = heap.capture_snapshot(capture);
+            locals[capture.inner_slot as usize] = Value::Cell(capture.cell);
         }
     }
     let gs = crate::runtime::GeneratorState {
@@ -4758,7 +4487,6 @@ fn create_generator_state(
         operand_stack: Vec::new(),
         status: crate::runtime::GeneratorStatus::NotStarted,
         this_value,
-        cells: Vec::new(),
         async_promise: None,
         // Its frames work on the closure's captured variables.
         dynamic_function_id: is_dynamic.then_some(dyn_index),
@@ -4849,13 +4577,8 @@ fn resume_generator(
                     is_async,
                 });
             }
-            let (frame_id, frame_index) = (state.frames.last().map(|f| f.id).unwrap_or(0), state.frames.len() - 1);
-            for (slot, value) in heap.resume_frame_cells(&gs.cells, frame_id, frame_index) {
-                state.set_local_at(stack_base, num_locals, slot as usize, value);
-            }
             if let Some(gs) = heap.get_generator_mut(gen_id) {
                 gs.status = crate::runtime::GeneratorStatus::Suspended;
-                gs.cells.clear();
             }
         }
     }
@@ -4901,7 +4624,6 @@ fn suspend_async(
                 operand_stack: Vec::new(),
                 status: crate::runtime::GeneratorStatus::Suspended,
                 this_value: frame.this_value.clone(),
-                cells: Vec::new(),
                 async_promise: Some(promise),
                 dynamic_function_id: frame.dynamic_function_id,
                 async_requests: None,
@@ -4913,14 +4635,11 @@ fn suspend_async(
     let top = frame.stack_base + frame.num_locals;
     let locals = state.stack.get(frame.stack_base..top).unwrap_or(&[]).to_vec();
     let operands = state.stack.get(top..).unwrap_or(&[]).to_vec();
-    let cells = heap.suspend_frame_cells(frame.id, |slot| locals.get(slot as usize).cloned());
-    publish_captures(state, heap, &frame);
     let promise = match heap.get_generator_mut(gen_id) {
         Some(gs) => {
             gs.pc = resume_pc;
             gs.locals = locals;
             gs.operand_stack = operands;
-            gs.cells = cells;
             gs.status = crate::runtime::GeneratorStatus::Suspended;
             gs.async_promise
         }
@@ -5013,6 +4732,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5076,6 +4796,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5113,6 +4834,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5190,6 +4912,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5241,6 +4964,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5286,6 +5010,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5342,6 +5067,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5373,6 +5099,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5400,6 +5127,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,

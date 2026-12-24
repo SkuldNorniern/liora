@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 #[derive(Debug, Clone)]
 pub struct ExceptionHandler {
     pub try_start: u32,
@@ -38,6 +39,9 @@ pub struct BytecodeChunk {
     pub source_span: Option<FunctionSource>,
     /// The function's `length`.
     pub length: u32,
+    /// Where each captured variable is in the enclosing function's locals and
+    /// in this one's, worked out when the first closure is made.
+    pub capture_slots: OnceCell<Vec<(Option<u32>, u32)>>,
 }
 
 /// Where a function's text is: a byte range of the script it came from.
@@ -53,6 +57,15 @@ pub struct FunctionSource {
 }
 
 impl BytecodeChunk {
+    /// The captured variables as (slot in `outer`, slot here). Only the function
+    /// around it makes closures of this code, so `outer` is always the same.
+    pub fn capture_slots(&self, outer: &BytecodeChunk) -> &[(Option<u32>, u32)] {
+        self.capture_slots.get_or_init(|| {
+            let slot_in = |chunk: &BytecodeChunk, name: &String| chunk.named_locals.iter().find(|(local, _)| local == name).map(|(_, slot)| *slot);
+            self.captured_names.iter().filter_map(|name| Some((slot_in(outer, name), slot_in(self, name)?))).collect()
+        })
+    }
+
     /// Whether a function of this code starts with a `prototype` object.
     pub fn has_prototype(&self) -> bool {
         self.is_generator || !(self.is_async || self.no_construct)
@@ -225,6 +238,7 @@ mod tests {
             no_construct: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,

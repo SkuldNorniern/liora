@@ -355,6 +355,7 @@ mod tests {
             is_async: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
+            capture_slots: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,

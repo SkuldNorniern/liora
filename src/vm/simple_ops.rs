@@ -151,7 +151,7 @@ pub(super) fn run(
                 if slot >= num_locals {
                     break;
                 }
-                let value = stack[stack_base + slot].clone();
+                let value = heap.local(&stack[stack_base + slot]).clone();
                 stack.push(value);
                 pc += size;
             }
@@ -168,7 +168,7 @@ pub(super) fn run(
                     break;
                 }
                 if let Some(value) = stack.pop() {
-                    stack[stack_base + slot] = value;
+                    heap.assign_local(&mut stack[stack_base + slot], value);
                 }
                 pc += size;
             }

@@ -194,7 +194,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_) => "function".to_string(),
         Value::Generator(_) => "[object Generator]".to_string(),
-        Value::Promise(_) => "[object Promise]".to_string(),
+        Value::Promise(_) | Value::Cell(_) => "[object Promise]".to_string(),
     }
 }
 

@@ -562,7 +562,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Null) => "Null",
         Some(Value::Undefined) => "Undefined",
         Some(Value::Generator(_)) => "Generator",
-        Some(Value::Promise(_)) => "Promise",
+        Some(Value::Promise(_) | Value::Cell(_)) => "Promise",
         None => "Object",
     };
     Value::String(JsStr::from(format!("[object {}]", tag)))

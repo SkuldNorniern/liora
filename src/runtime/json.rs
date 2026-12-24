@@ -420,7 +420,7 @@ fn json_stringify_impl(
         | Value::BoundBuiltin(_, _, _)
         | Value::BoundFunction(_)
         | Value::Generator(_)
-        | Value::Promise(_) => Ok(None),
+        | Value::Promise(_) | Value::Cell(_) => Ok(None),
         Value::Null => Ok(Some("null".to_string())),
         Value::Bool(b) => Ok(Some(if *b { "true" } else { "false" }.to_string())),
         Value::Int(n) => Ok(Some(n.to_string())),
