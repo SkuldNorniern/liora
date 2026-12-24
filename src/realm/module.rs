@@ -159,7 +159,7 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
     block.body.extend(body);
 
     let mut rewriter = Rewriter { imports, scopes: Vec::new(), function_depth: 0, top_level_await: false };
-    rewriter.function_body(&function.params, std::rc::Rc::make_mut(&mut function.body));
+    rewriter.function_body(&mut function.params, std::rc::Rc::make_mut(&mut function.body));
     let is_async = rewriter.top_level_await;
     Ok((
         FunctionExprData {
@@ -361,13 +361,17 @@ impl Rewriter {
     }
 
     /// A function's parameters and body, in a scope with its own bindings.
-    fn function_body(&mut self, params: &[Param], body: &mut Statement) {
+    fn function_body(&mut self, params: &mut [Param], body: &mut Statement) {
         let mut names: HashSet<String> = param_names(params).into_iter().collect();
         hoisted_names(body, &mut names);
         if let Statement::Block(block) = &*body {
             names.extend(lexical_names(&block.body));
         }
         names.insert("arguments".into());
+        // Default values see the parameters, not imports of the same name.
+        let mut bound: HashSet<String> = param_names(params).into_iter().collect();
+        bound.insert("arguments".into());
+        self.with_scope(bound, |r| r.params(params));
         self.with_scope(names, |r| match body {
             Statement::Block(block) => block.body.iter_mut().for_each(|s| r.statement(s)),
             other => r.statement(other),
@@ -382,8 +386,7 @@ impl Rewriter {
         self.function_depth += 1;
         self.with_scope(own, |r| {
             let mut params = std::mem::take(&mut f.params);
-            r.params(&mut params);
-            r.function_body(&params, std::rc::Rc::make_mut(&mut f.body));
+            r.function_body(&mut params, std::rc::Rc::make_mut(&mut f.body));
             f.params = params;
         });
         self.function_depth -= 1;
@@ -529,8 +532,7 @@ impl Rewriter {
             Statement::FunctionDecl(f) => {
                 self.function_depth += 1;
                 let mut params = std::mem::take(&mut f.params);
-                self.params(&mut params);
-                self.function_body(&params, std::rc::Rc::make_mut(&mut f.body));
+                self.function_body(&mut params, std::rc::Rc::make_mut(&mut f.body));
                 f.params = params;
                 self.function_depth -= 1;
             }

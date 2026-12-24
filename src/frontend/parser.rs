@@ -1066,12 +1066,19 @@ impl Parser {
         Ok(Statement::Block(BlockStmt { id, span, body }))
     }
 
+    /// The span a function's text starts at: its `async` when it has one.
+    fn function_start(&mut self, is_async: bool) -> Result<Span, ParseError> {
+        let before = if is_async { self.pos.checked_sub(1).and_then(|at| self.tokens.get(at)).map(|t| t.span) } else { None };
+        let start = self.expect_span(TokenType::Function)?;
+        Ok(before.unwrap_or(start))
+    }
+
     fn parse_function_decl(&mut self) -> Result<Statement, ParseError> {
         self.parse_function_decl_with_async(false)
     }
 
     fn parse_function_decl_with_async(&mut self, is_async: bool) -> Result<Statement, ParseError> {
-        let start_span = self.expect_span(TokenType::Function)?;
+        let start_span = self.function_start(is_async)?;
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
 
@@ -1273,7 +1280,7 @@ impl Parser {
         &mut self,
         is_async: bool,
     ) -> Result<crate::frontend::ast::FunctionExprData, ParseError> {
-        let start_span = self.expect_span(TokenType::Function)?;
+        let start_span = self.function_start(is_async)?;
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
         let name = if matches!(

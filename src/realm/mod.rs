@@ -1896,6 +1896,18 @@ mod tests {
     }
 
     #[test]
+    fn default_values_see_parameters_before_imports() {
+        let lines = run_graph(
+            "main",
+            &[
+                ("main", "import { a as t } from './a.js'; function f(t, i = t[1]) { return i; } var g = function (t, i = t[1]) { return i; }, h = (t, i = t[1]) => i, o = { m(t, i = t[1]) { return i; } }; class C { m({ t }, i = t[1]) { return i; } } console.log(t, f([0, 1]), g([0, 2]), h([0, 3]), o.m([0, 4]), new C().m({ t: [0, 5] }));", &[("./a.js", "a")]),
+                ("a", "export var a = 'import';", &[]),
+            ],
+        );
+        assert_eq!(lines, ["import 1 2 3 4 5"]);
+    }
+
+    #[test]
     fn top_level_await_settles_before_importers_run() {
         let lines = run_graph(
             "main",
