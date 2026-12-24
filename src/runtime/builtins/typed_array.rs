@@ -104,13 +104,13 @@ fn is_bigint(kind: ElementKind) -> bool {
 fn to_bigint(value: &Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
     let text = match value {
         Value::BigInt(text) => return Ok(Value::BigInt(text.clone())),
-        Value::Bool(b) => return Ok(Value::BigInt(if *b { "1" } else { "0" }.to_string())),
-        Value::String(s) if s.trim().is_empty() => return Ok(Value::BigInt("0".to_string())),
+        Value::Bool(b) => return Ok(Value::BigInt(if *b { "1" } else { "0" }.into())),
+        Value::String(s) if s.trim().is_empty() => return Ok(Value::BigInt("0".to_string().into())),
         Value::String(s) => s.to_string().trim().to_string(),
         _ => return Err(type_error(heap, "Cannot convert value to a BigInt")),
     };
     match crate::runtime::bigint::BigInt::parse_radix(&text, 10) {
-        Some(big) => Ok(Value::BigInt(big.to_decimal())),
+        Some(big) => Ok(Value::BigInt(big.to_decimal().into())),
         None => Err(BuiltinError::Throw(error::syntax_error(&[Value::String(JsStr::from(format!("Cannot convert {text} to a BigInt")))], heap))),
     }
 }
@@ -1006,7 +1006,7 @@ fn sort_default(view: TypedView, length: usize, heap: &mut Heap) {
         let mut keyed: Vec<i128> = values.iter().map(|v| if let Value::BigInt(s) = v { s.parse::<i128>().unwrap_or(0) } else { 0 }).collect();
         keyed.sort_unstable();
         for (i, key) in keyed.into_iter().enumerate() {
-            heap.typed_set_value(view, i, &Value::BigInt(key.to_string()));
+            heap.typed_set_value(view, i, &Value::BigInt(key.to_string().into()));
         }
         return;
     }

@@ -643,6 +643,25 @@ mod tests {
     }
 
     #[test]
+    fn hot_operators_give_what_cold_ones_do() {
+        assert_eq!(run(&[include_str!("../vm/native/operators.js")]), ["checked 275400 bad 0"]);
+    }
+
+    #[test]
+    fn an_arrow_function_is_shown_to_its_last_paren() {
+        assert_eq!(run(&["console.log((() => (1)).toString(), (a => ({ a })).toString() + (async (b) => (b)(1)))"]), ["() => (1) a => ({ a })async (b) => (b)(1)"]);
+    }
+
+    #[test]
+    fn a_global_functions_arrows_share_its_this_and_arguments() {
+        let source = "function F(a) { this.x = a; var g = () => this.x + arguments.length; return { g }; }
+            function plain(a) { return a + 1; }
+            class A { constructor() { this.n = 1; } } class B extends A {} class C {}
+            console.log(new F(4).g(), plain(1), new B().n, new C() instanceof C, F.toString().length, plain.toString());";
+        assert_eq!(run(&[source]), ["5 2 1 true 84 function plain(a) { return a + 1; }"]);
+    }
+
+    #[test]
     fn own_methods_named_like_builtins_get_the_arguments_as_written() {
         let source = r#"
             var names = ['trim', 'toLowerCase', 'split', 'slice', 'indexOf', 'includes', 'join', 'shift', 'reverse', 'fill',
@@ -904,9 +923,10 @@ mod tests {
     fn interrupt_in_a_script_callback_reports_line_column_and_snippet() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let setter = cancel_after_delay(&flag);
         let mut realm = Realm::new();
+        realm.run_script(&host, "").expect("sets up");
         realm.set_interrupt_flag(Some(std::sync::Arc::clone(&flag)));
+        let setter = cancel_after_delay(&flag);
         let error = realm
             .run_script(&host, "function cb() {\n  while (true) {}\n}\ncb();")
             .unwrap_err()
@@ -924,9 +944,10 @@ mod tests {
     fn interrupt_in_an_engine_callback_still_reports_its_position() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let setter = cancel_after_delay(&flag);
         let mut realm = Realm::new();
+        realm.run_script(&host, "").expect("sets up");
         realm.set_interrupt_flag(Some(std::sync::Arc::clone(&flag)));
+        let setter = cancel_after_delay(&flag);
         let error = realm
             .run_native_script(
                 &host,
@@ -946,13 +967,10 @@ mod tests {
     fn interrupt_reports_the_position_it_stopped_at() {
         let host = Capture(Rc::new(RefCell::new(Vec::new())));
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let setter_flag = std::sync::Arc::clone(&flag);
-        let setter = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            setter_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
         let mut realm = Realm::new();
-        realm.set_interrupt_flag(Some(flag));
+        realm.run_script(&host, "").expect("sets up");
+        realm.set_interrupt_flag(Some(std::sync::Arc::clone(&flag)));
+        let setter = cancel_after_delay(&flag);
         let error = realm
             .run_script(&host, "function spin() {\n  while (true) {}\n}\nspin();")
             .unwrap_err()

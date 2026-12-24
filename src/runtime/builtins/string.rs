@@ -37,7 +37,7 @@ pub fn template_strings(args: &[Value], heap: &mut Heap) -> Value {
 
 pub fn string(args: &[Value], heap: &mut Heap) -> Value {
     let arg = match args.first() {
-        Some(Value::BigInt(digits)) => digits.clone(),
+        Some(Value::BigInt(digits)) => digits.to_string(),
         Some(Value::Symbol(id)) => match heap.symbol_description(*id) {
             Some(description) => format!("Symbol({})", description),
             None => "Symbol()".to_string(),

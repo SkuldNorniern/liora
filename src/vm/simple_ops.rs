@@ -102,6 +102,8 @@ pub(super) fn run(
             }
         }};
     }
+    // Compiled code goes on where it can.
+    let native = chunk.native.code().is_some();
     let mut left = budget;
     while left > 0 {
         let Some(op) = byte(pc) else { break };
@@ -260,6 +262,14 @@ pub(super) fn run(
                     let Some(value) = stack.pop() else { break };
                     if matches!(op, 0x30 | 0x64) { !is_truthy(&value) } else { is_nullish(&value) }
                 };
+                if taken && to <= pc {
+                    chunk.native.warm();
+                    if chunk.native.is_due() {
+                        pc = to;
+                        left -= 1;
+                        break;
+                    }
+                }
                 pc = if taken { to } else { from };
             }
             // CheckGlobal and the read that follows it
@@ -337,6 +347,9 @@ pub(super) fn run(
             _ => break,
         }
         left -= 1;
+        if native && chunk.native.takes_over(pc) {
+            break;
+        }
     }
     (pc, budget - left)
 }

@@ -43,6 +43,8 @@ pub struct BytecodeChunk {
     /// Where each captured variable is in the enclosing function's locals and
     /// in this one's, worked out when the first closure is made.
     pub capture_slots: OnceCell<Vec<(Option<u32>, u32)>>,
+    /// Its machine code, once it runs often.
+    pub native: crate::vm::native::Native,
 }
 
 /// Where a function's text is: a byte range of the script it came from.
@@ -245,6 +247,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,

@@ -1,0 +1,167 @@
+//! Machine code for functions that run often.
+//!
+//! A hot function's bytecode becomes MIR and Lamina's runtime encoder turns that into machine
+//! code. The code works on the interpreter's own frame: locals and operands stay where the
+//! interpreter keeps them, so at any instruction it can stop and the interpreter goes on from
+//! there. It stops for what it has no code for, for operands of a kind it did not expect, for
+//! calls and returns, and when its fuel runs out so interrupts and collections get their turn.
+//! It never runs script or a collection itself.
+
+mod compile;
+mod emit;
+mod helpers;
+
+use std::cell::{Cell, OnceCell};
+
+use lamina::runtime::ExecutableMemory;
+
+use super::types::Program;
+use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::{Heap, Value};
+
+/// Calls and loop turns after which a function is compiled.
+const HOT: u32 = 400;
+
+/// `HOT`, or what `LIORA_JIT_HOT` says; 1 compiles everything.
+fn hot() -> u32 {
+    static CHOSEN: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *CHOSEN.get_or_init(|| std::env::var("LIORA_JIT_HOT").ok().and_then(|text| text.parse().ok()).unwrap_or(HOT))
+}
+/// Loop turns and calls between two looks at interrupts and the heap's size.
+pub(super) const FUEL: i64 = 20_000;
+
+/// What compiled code works with; it knows the layout.
+#[repr(C)]
+pub(super) struct Context {
+    pub heap: *mut Heap,
+    pub fuel: i64,
+    pub this: *const Value,
+    pub cells: *const Value,
+    pub program: *const Program,
+}
+
+/// Why compiled code stopped, before the instruction it stopped at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Stop {
+    /// The interpreter runs this instruction.
+    Interpret,
+    Fuel,
+    Call,
+    Return,
+}
+
+type Entry = unsafe extern "C" fn(*mut Context, *mut Value, i64) -> i64;
+
+pub(super) struct Code {
+    _memory: ExecutableMemory,
+    entry: Entry,
+    /// Where the code can be entered: `(pc, operands on the stack there)`, by pc.
+    entries: Vec<(u32, u32)>,
+    pub max_depth: usize,
+    /// The chunk's constants as values; the code has their addresses.
+    _constants: Box<[Value]>,
+}
+
+impl Code {
+    /// The operands on the stack at `pc`, when the code can be entered there.
+    #[inline(always)]
+    pub fn depth_at(&self, pc: usize) -> Option<usize> {
+        if pc == 0 {
+            return Some(0);
+        }
+        let at = self.entries.binary_search_by_key(&(pc as u32), |entry| entry.0).ok()?;
+        Some(self.entries[at].1 as usize)
+    }
+
+    /// Runs from `pc` until the code stops: `(why, pc, operands on the stack)`.
+    ///
+    /// # Safety
+    /// `pc` is an entry with its operands above the locals at `locals`, there is room for
+    /// `max_depth` operands, and the operands belong to the code until it returns.
+    #[inline(always)]
+    pub unsafe fn run(&self, context: &mut Context, locals: *mut Value, pc: usize) -> (Stop, usize, usize) {
+        let out = unsafe { (self.entry)(context, locals, pc as i64) };
+        let stop = match out >> 56 {
+            0 => Stop::Interpret,
+            1 => Stop::Fuel,
+            2 => Stop::Call,
+            _ => Stop::Return,
+        };
+        (stop, (out & 0xffff_ffff) as usize, ((out >> 32) & 0xff_ffff) as usize)
+    }
+}
+
+/// A function's machine code, or how far it is from having any.
+#[derive(Default)]
+pub struct Native {
+    heat: Cell<u32>,
+    code: OnceCell<Option<Box<Code>>>,
+}
+
+impl Clone for Native {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Native {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Native({})", self.heat.get())
+    }
+}
+
+impl Native {
+    /// Counts a call or a loop turn.
+    #[inline(always)]
+    pub(super) fn warm(&self) {
+        self.heat.set(self.heat.get().saturating_add(1));
+    }
+
+    /// Hot, and compiling it was not tried yet.
+    #[inline(always)]
+    pub(super) fn is_due(&self) -> bool {
+        self.code.get().is_none() && self.heat.get() >= hot()
+    }
+
+    #[inline(always)]
+    pub(super) fn code(&self) -> Option<&Code> {
+        self.code.get()?.as_deref()
+    }
+
+    /// Whether the interpreter should hand over at `pc`.
+    #[inline(always)]
+    pub(super) fn takes_over(&self, pc: usize) -> bool {
+        self.code().is_some_and(|code| code.depth_at(pc).is_some())
+    }
+
+    #[cold]
+    pub(super) fn compile(&self, chunk: &BytecodeChunk, program: &Program, heap: &Heap) {
+        self.code.get_or_init(|| {
+            let captured = |constant: &ConstEntry| match constant {
+                ConstEntry::Function(index) => program.chunks.captured_names(*index),
+                ConstEntry::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|chunk| chunk.captured_names.clone()),
+                _ => None,
+            };
+            let code = compile::compile(chunk, &captured).map(Box::new);
+            log(|| format!("{} {} bytes -> {}", chunk.declared_name().unwrap_or_default(), chunk.code.len(), if code.is_some() { "ok" } else { "no" }));
+            code
+        });
+    }
+}
+
+/// Tells what was compiled and why not, when `LIORA_JIT_LOG` is set.
+fn log(line: impl FnOnce() -> String) {
+    static WANTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *WANTED.get_or_init(|| std::env::var_os("LIORA_JIT_LOG").is_some()) {
+        eprintln!("native: {}", line());
+    }
+}
+
+/// Whether functions may be compiled at all.
+pub(super) fn allowed() -> bool {
+    static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALLOWED.get_or_init(|| {
+        cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+            && std::env::var_os("LIORA_JIT").is_none_or(|value| value != "0")
+    })
+}

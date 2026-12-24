@@ -18,15 +18,16 @@ impl PartialEq for BoundFunction {
     }
 }
 
+/// Compiled code reads these: the variant's number is the first byte, its first field follows at the
+/// field's own alignment, and the variants from `String` on are the ones a plain copy cannot share.
 #[derive(Debug, Clone, PartialEq)]
+#[repr(u8)]
 pub enum Value {
     Undefined,
     Null,
     Bool(bool),
     Int(i32),
     Number(f64),
-    BigInt(String),
-    String(JsStr),
     Symbol(usize),
     Object(usize),
     Array(usize),
@@ -36,19 +37,24 @@ pub enum Value {
     Function(usize),
     DynamicFunction(usize),
     Builtin(u16),
-    /// (builtin_id, bound_value, binds_function_target)
-    /// binds_function_target=true: call.bind(target) binds Function.prototype.call target
-    /// binds_function_target=false: method.bind(this_val) binds normal this receiver
-    BoundBuiltin(u16, Box<Value>, bool),
-    /// What a script's `bind` returned.
-    BoundFunction(std::rc::Rc<BoundFunction>),
     /// Index into heap.generator_states
     Generator(usize),
     /// Index into heap.promises
     Promise(usize),
     /// Only in a frame's local slots: the variable lives in this capture cell.
     Cell(usize),
+    String(JsStr),
+    /// Its decimal digits.
+    BigInt(JsStr),
+    /// (builtin_id, bound_value, binds_function_target)
+    /// binds_function_target=true: call.bind(target) binds Function.prototype.call target
+    /// binds_function_target=false: method.bind(this_val) binds normal this receiver
+    BoundBuiltin(u16, Box<Value>, bool),
+    /// What a script's `bind` returned.
+    BoundFunction(std::rc::Rc<BoundFunction>),
 }
+
+const _: () = assert!(std::mem::size_of::<Value>() == 24 && std::mem::size_of::<Option<Value>>() == 24);
 
 impl Value {
     pub fn to_i64(&self) -> i64 {

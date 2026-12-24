@@ -2,6 +2,7 @@ mod calls;
 pub mod chunk_table;
 pub mod engine;
 pub mod interpreter;
+pub(crate) mod native;
 pub mod ops;
 pub mod profile;
 pub(crate) mod props;

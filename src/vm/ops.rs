@@ -181,7 +181,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
         Value::Int(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
-        Value::BigInt(s) => s.clone(),
+        Value::BigInt(s) => s.to_string(),
         Value::Null => "null".to_string(),
         Value::Undefined => "undefined".to_string(),
         Value::Symbol(id) => heap.map(|h| h.symbol_property_key(*id)).unwrap_or_else(|| format!("Symbol.{}", id)),
@@ -672,11 +672,11 @@ pub(crate) fn operand_error(op: u8, a: &Value, b: &Value) -> Option<&'static str
 /// (0x6e) of a primitive.
 pub(crate) fn update_value(op: u8, value: &Value) -> Value {
     if matches!(value, Value::BigInt(_)) {
-        let one = Value::BigInt("1".to_string());
+        let one = Value::BigInt("1".to_string().into());
         return match op {
             0x69 => value.clone(),
             0x6a => add_values(value, &one),
-            0x6d => sub_values(&Value::BigInt("0".to_string()), value),
+            0x6d => sub_values(&Value::BigInt("0".to_string().into()), value),
             _ => sub_values(value, &one),
         };
     }
@@ -749,5 +749,5 @@ pub(crate) fn bigint_binary(op: &str, a: &Value, b: &Value) -> Option<Value> {
         ">>" => x.shift(-shift_amount(&y)),
         _ => return None,
     };
-    Some(Value::BigInt(out.to_decimal()))
+    Some(Value::BigInt(out.to_decimal().into()))
 }

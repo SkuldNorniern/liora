@@ -216,7 +216,7 @@ pub(crate) fn to_prop_key(v: &Value) -> String {
         Value::String(s) => s.to_string().into(),
         Value::Int(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
-        Value::BigInt(s) => s.clone(),
+        Value::BigInt(s) => s.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Null => "null".to_string(),
         Value::Undefined => "undefined".to_string(),
@@ -3100,14 +3100,14 @@ mod tests {
     fn strict_eq_bigint() {
         use crate::runtime::Value;
         assert!(strict_eq(
-            &Value::BigInt("1".to_string()),
-            &Value::BigInt("1".to_string())
+            &Value::BigInt("1".to_string().into()),
+            &Value::BigInt("1".to_string().into())
         ));
         assert!(!strict_eq(
-            &Value::BigInt("1".to_string()),
-            &Value::BigInt("2".to_string())
+            &Value::BigInt("1".to_string().into()),
+            &Value::BigInt("2".to_string().into())
         ));
-        assert!(!strict_eq(&Value::BigInt("1".to_string()), &Value::Int(1)));
+        assert!(!strict_eq(&Value::BigInt("1".to_string().into()), &Value::Int(1)));
     }
 }
 

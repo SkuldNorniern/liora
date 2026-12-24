@@ -88,14 +88,14 @@ impl ElementKind {
                 for (i, slot) in b.iter_mut().enumerate() {
                     *slot = n(i);
                 }
-                Value::BigInt(crate::runtime::bigint::BigInt::from_i64(i64::from_le_bytes(b)).to_decimal())
+                Value::BigInt(crate::runtime::bigint::BigInt::from_i64(i64::from_le_bytes(b)).to_decimal().into())
             }
             Self::BigUint64 => {
                 let mut b = [0u8; 8];
                 for (i, slot) in b.iter_mut().enumerate() {
                     *slot = n(i);
                 }
-                Value::BigInt(crate::runtime::bigint::BigInt::from_u64(u64::from_le_bytes(b)).to_decimal())
+                Value::BigInt(crate::runtime::bigint::BigInt::from_u64(u64::from_le_bytes(b)).to_decimal().into())
             }
         }
     }

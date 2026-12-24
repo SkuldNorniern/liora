@@ -90,7 +90,7 @@ fn val_of(item: &Value, heap: &crate::runtime::Heap) -> Val {
 fn tagged(val: Val, heap: &mut crate::runtime::Heap) -> Value {
     let (tag, value) = match val {
         Val::I32(v) => (0, Value::Int(v)),
-        Val::I64(v) => (1, Value::BigInt(v.to_string())),
+        Val::I64(v) => (1, Value::BigInt(v.to_string().into())),
         Val::F32(bits) => (2, Value::Number(f32::from_bits(bits) as f64)),
         Val::F64(bits) => (3, Value::Number(f64::from_bits(bits))),
         Val::Ref(None) => (4, Value::Null),

@@ -57,6 +57,15 @@ impl ChunkTable {
         }))
     }
 
+    /// The variables function `index` captures, known without compiling it.
+    pub fn captured_names(&self, index: usize) -> Option<Vec<String>> {
+        let slot = self.slots.get(index)?;
+        match slot.chunk.get() {
+            Some(chunk) => Some(chunk.captured_names.clone()),
+            None => slot.pending.borrow().as_ref().map(|pending| pending.hir.captured_names.clone()),
+        }
+    }
+
     /// The `length` of function `index`, known without compiling it.
     pub fn length(&self, index: usize) -> Option<u32> {
         self.slots.get(index).map(|slot| slot.length)

@@ -129,7 +129,9 @@ impl<'a> RunState<'a> {
                 (self.chunks_stack.len() - 1, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, Some(function))
             }
             Value::Function(function) if self.tiering.is_off() => match program.chunks.get(function) {
-                Some(chunk) if plain(chunk) => (function, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, None),
+                Some(chunk) if plain(chunk) => {
+                    (function, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, None)
+                }
                 _ => return false,
             },
             _ => return false,
@@ -1097,6 +1099,90 @@ fn run_entry(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// How a run of compiled code ended.
+enum NativeRun {
+    /// There was none to run.
+    Idle,
+    /// The interpreter has the next instruction.
+    Stopped,
+    /// The main loop goes on from where the top frame is.
+    Moved,
+}
+
+/// Runs compiled code from the top frame's place, through its calls and returns, for as long as
+/// the frame on top has any.
+#[inline(always)]
+fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &mut i64) -> NativeRun {
+    let mut end = NativeRun::Idle;
+    loop {
+        let Some(frame) = state.frames.last() else { return end };
+        let chunk: &BytecodeChunk = if frame.is_dynamic {
+            match state.chunks_stack.get(frame.chunk_index) {
+                Some(chunk) => chunk,
+                None => return end,
+            }
+        } else {
+            match program.chunks.get(frame.chunk_index) {
+                Some(chunk) => chunk,
+                None => return end,
+            }
+        };
+        if frame.pc == 0 {
+            chunk.native.warm();
+        }
+        if chunk.native.is_due() {
+            chunk.native.compile(chunk, program, heap);
+        }
+        let Some(code) = chunk.native.code() else { return end };
+        let Some(depth) = code.depth_at(frame.pc) else { return end };
+        let (base, pc, floor) = (frame.stack_base, frame.pc, frame.stack_base + frame.num_locals);
+        if state.stack.len() != floor + depth || frame.num_locals != chunk.num_locals as usize {
+            return end;
+        }
+        state.stack.reserve(code.max_depth);
+        let mut context = super::native::Context {
+            heap,
+            fuel: *fuel,
+            this: &frame.this_value,
+            cells: heap.capture_cells.as_ptr(),
+            program,
+        };
+        // SAFETY: the frame's locals are at `base` and `depth` operands above them, with room for
+        // more; the vector lets go of the operands until the code says how many there are.
+        let (stop, pc) = unsafe {
+            state.stack.set_len(floor);
+            let locals = state.stack.as_mut_ptr().add(base);
+            let (stop, pc, depth) = code.run(&mut context, locals, pc);
+            state.stack.set_len(floor + depth);
+            (stop, pc)
+        };
+        *fuel = context.fuel;
+        let count = if stop == super::native::Stop::Call { chunk.code[pc + 1] as usize } else { 0 };
+        let at = state.frames.len() - 1;
+        state.frames[at].pc = pc;
+        end = NativeRun::Moved;
+        match stop {
+            super::native::Stop::Interpret => return NativeRun::Stopped,
+            super::native::Stop::Fuel => return end,
+            super::native::Stop::Call => {
+                if !state.enter_plain_call(program, heap, count) {
+                    return NativeRun::Stopped;
+                }
+                state.frames[at].pc = pc + 2;
+                *fuel -= 1;
+                if *fuel <= 0 || state.frames.len() > MAX_CALL_DEPTH {
+                    return end;
+                }
+            }
+            super::native::Stop::Return => {
+                if !state.leave_plain_call() {
+                    return NativeRun::Stopped;
+                }
+            }
+        }
+    }
+}
+
 fn run_frames(
     program: &Program,
     heap: &mut Heap,
@@ -1179,6 +1265,10 @@ fn run_frames(
     // Diagnostics that count every instruction, so none may run unseen.
     let watched = instructions_watched();
     let simple_loop = !trace && !watched;
+    let native = simple_loop && !enable_infinite_loop_detection && super::native::allowed();
+    let mut fuel = super::native::FUEL;
+    // Compiled code left the next instruction to the interpreter.
+    let mut stopped_here = false;
     let mut loop_counter: u32 = 0;
     let mut recent_cycle_hashes: VecDeque<u64> =
         VecDeque::with_capacity(MAX_CYCLE_PERIOD * (CYCLE_THRESHOLD + 1));
@@ -1308,6 +1398,23 @@ fn run_frames(
 
         // The run of simple instructions here, up to the next interrupt check.
         if simple_loop && heap.remaining_steps.is_none() {
+            if native && !std::mem::take(&mut stopped_here) && !state.define_next {
+                match run_native(program, heap, &mut state, &mut fuel) {
+                    NativeRun::Idle => {}
+                    NativeRun::Stopped => {
+                        stopped_here = true;
+                        continue;
+                    }
+                    NativeRun::Moved => {
+                        if fuel <= 0 {
+                            // The next turn looks at interrupts and the heap.
+                            fuel = super::native::FUEL;
+                            loop_counter |= CHECK_INTERVAL_MASK;
+                        }
+                        continue;
+                    }
+                }
+            }
             let budget = CHECK_INTERVAL_MASK - (loop_counter & CHECK_INTERVAL_MASK);
             let (stop, ran) = super::simple_ops::run(
                 &mut state.stack,
@@ -1325,7 +1432,7 @@ fn run_frames(
                 pc = stop;
                 frame_pc = stop;
                 state.frames[frame_idx].pc = stop;
-                if ran == budget {
+                if ran == budget || (native && (chunk.native.is_due() || chunk.native.takes_over(stop))) {
                     continue;
                 }
             }
@@ -4840,7 +4947,7 @@ impl ConstEntry {
             ConstEntry::Bool(b) => Value::Bool(*b),
             ConstEntry::Int(n) => i32::try_from(*n).map(Value::Int).unwrap_or(Value::Number(*n as f64)),
             ConstEntry::Float(n) => Value::Number(*n),
-            ConstEntry::BigInt(s) => Value::BigInt(s.clone()),
+            ConstEntry::BigInt(s) => Value::BigInt(s.as_str().into()),
             ConstEntry::String(s) => Value::String(s.clone()),
             ConstEntry::Null => Value::Null,
             ConstEntry::Undefined => Value::Undefined,
@@ -4874,6 +4981,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -4937,6 +5045,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -4975,6 +5084,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5053,6 +5163,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5105,6 +5216,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5151,6 +5263,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5208,6 +5321,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5240,6 +5354,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
@@ -5268,6 +5383,7 @@ mod tests {
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             capture_slots: Default::default(),
+            native: Default::default(),
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,

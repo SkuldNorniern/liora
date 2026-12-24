@@ -44,14 +44,14 @@ pub fn bigint_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     let value = value_arg(args);
     match value {
         Value::BigInt(text) => Ok(Value::BigInt(text)),
-        Value::Int(number) => Ok(Value::BigInt(number.to_string())),
-        Value::Bool(flag) => Ok(Value::BigInt(if flag { "1" } else { "0" }.to_string())),
+        Value::Int(number) => Ok(Value::BigInt(number.to_string().into())),
+        Value::Bool(flag) => Ok(Value::BigInt(if flag { "1" } else { "0" }.into())),
         Value::Number(number) => match BigInt::from_f64(number) {
-            Some(big) => Ok(Value::BigInt(big.to_decimal())),
+            Some(big) => Ok(Value::BigInt(big.to_decimal().into())),
             None => Err(throw_error(ctx, "RangeError", "cannot convert non-integer Number to BigInt")),
         },
         Value::String(text) => match parse_bigint_text(&text) {
-            Some(big) => Ok(Value::BigInt(big.to_decimal())),
+            Some(big) => Ok(Value::BigInt(big.to_decimal().into())),
             None => Err(throw_error(ctx, "SyntaxError", "cannot convert string to BigInt")),
         },
         Value::Undefined | Value::Null => {
@@ -82,13 +82,13 @@ fn bits_arg(args: &[Value], ctx: &mut BuiltinContext) -> Result<u64, BuiltinErro
 pub fn bigint_as_int_n(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let bits = bits_arg(args, ctx)?;
     let x = bigint_arg(args, 1, ctx, "asIntN")?;
-    Ok(Value::BigInt(x.as_int_n(bits).to_decimal()))
+    Ok(Value::BigInt(x.as_int_n(bits).to_decimal().into()))
 }
 
 pub fn bigint_as_uint_n(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let bits = bits_arg(args, ctx)?;
     let x = bigint_arg(args, 1, ctx, "asUintN")?;
-    Ok(Value::BigInt(x.as_uint_n(bits).to_decimal()))
+    Ok(Value::BigInt(x.as_uint_n(bits).to_decimal().into()))
 }
 
 /// `BigInt.prototype.toString([radix])`; `this` is args[0].
@@ -107,7 +107,7 @@ pub fn bigint_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 /// `BigInt.prototype.valueOf()`.
 pub fn bigint_value_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let x = bigint_arg(args, 0, ctx, "prototype.valueOf")?;
-    Ok(Value::BigInt(x.to_decimal()))
+    Ok(Value::BigInt(x.to_decimal().into()))
 }
 
 pub fn iterator_from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
