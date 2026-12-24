@@ -110,6 +110,7 @@ impl GlobalCode {
             is_async: function.is_async,
             inferred_name: true,
             is_arrow: false,
+            is_method: false,
             contains_arrow: false,
         });
         let assignment = self.assign(&name, value, span);

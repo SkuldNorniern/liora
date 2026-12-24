@@ -344,6 +344,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),

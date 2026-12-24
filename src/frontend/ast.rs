@@ -537,6 +537,8 @@ pub struct FunctionExprData {
     pub contains_arrow: bool,
     /// An arrow function: `this` is the enclosing function's.
     pub is_arrow: bool,
+    /// A method, getter or setter: it cannot be constructed.
+    pub is_method: bool,
     /// The text of the source file this function came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
 }

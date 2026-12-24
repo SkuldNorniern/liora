@@ -111,6 +111,22 @@ pub fn string_to_number(text: &str) -> f64 {
     text.parse().unwrap_or(f64::NAN)
 }
 
+/// Whether the value has `[[Construct]]`. A function of the running program is looked up in
+/// `program`; without one it counts as a plain function.
+pub fn is_constructor(value: &Value, program: Option<&crate::vm::Program>, heap: &Heap) -> bool {
+    let constructs = |chunk: &crate::ir::BytecodeChunk| !(chunk.is_generator || chunk.is_async || chunk.no_construct);
+    match value {
+        Value::Function(index) => program.and_then(|p| p.chunks.get(*index)).is_none_or(constructs),
+        Value::DynamicFunction(index) => heap.dynamic_chunks.get(*index).is_none_or(|chunk| constructs(chunk)),
+        // The built-in constructors are objects, apart from these.
+        Value::Builtin(id) => matches!(name(*id), "SharedArrayBuffer" | "DisposableStack" | "AsyncDisposableStack" | "SuppressedError" | "Proxy"),
+        Value::BoundBuiltin(..) => false,
+        Value::BoundFunction(bound) => is_constructor(&bound.target, program, heap),
+        Value::Object(_) => is_callable_value(value, heap),
+        _ => false,
+    }
+}
+
 pub fn is_callable_value(value: &Value, heap: &Heap) -> bool {
     match value {
         Value::Function(_)

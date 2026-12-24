@@ -22,6 +22,8 @@ pub struct BytecodeChunk {
     pub arguments_slot: Option<u32>,
     pub is_generator: bool,
     pub is_async: bool,
+    /// An arrow function or a method: it cannot be constructed.
+    pub no_construct: bool,
     /// Source positions: `(pc, line, column)` where an instruction from a
     /// new source location starts, ascending by `pc`.
     pub positions: Vec<(u32, u32, u32)>,
@@ -48,6 +50,13 @@ pub struct FunctionSource {
     /// Engine-provided code: its text is kept for diagnostics, but `toString`
     /// shows it as native code.
     pub native: bool,
+}
+
+impl BytecodeChunk {
+    /// Whether a function of this code starts with a `prototype` object.
+    pub fn has_prototype(&self) -> bool {
+        self.is_generator || !(self.is_async || self.no_construct)
+    }
 }
 
 impl FunctionSource {
@@ -208,6 +217,7 @@ mod tests {
             arguments_slot: None,
             is_generator: false,
             is_async: false,
+            no_construct: false,
             positions: Vec::new(),
             eval_scopes: Vec::new(),
             callee_names: Vec::new(),

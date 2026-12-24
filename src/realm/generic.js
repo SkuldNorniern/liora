@@ -379,7 +379,7 @@
   }
   function reaction(handler, made, fallback) {
     if (typeof handler !== 'function') return fallback;
-    return function (value) {
+    return (value) => {
       var result;
       try {
         result = handler(value);
@@ -411,12 +411,8 @@
     var constructor = speciesConstructor(this, NativePromise);
     if (typeof onFinally !== 'function') return this.then(onFinally, onFinally);
     return this.then(
-      function (value) {
-        return settled(constructor, onFinally()).then(function () { return value; });
-      },
-      function (reason) {
-        return settled(constructor, onFinally()).then(function () { throw reason; });
-      });
+      (value) => settled(constructor, onFinally()).then(() => value),
+      (reason) => settled(constructor, onFinally()).then(() => { throw reason; }));
   };
   generic.resolve_static = function (value) {
     if (!isObject(this)) throw new TypeError('Promise.resolve called on a non-object');
@@ -432,7 +428,7 @@
   };
   function once(run) {
     var called = false;
-    return function (value) {
+    return (value) => {
       if (called) return;
       called = true;
       run(value);
@@ -477,7 +473,7 @@
   generic.allSettled = combinator(function (index, made, values, finish) {
     var called = false;
     function side(wrap) {
-      return function (value) {
+      return (value) => {
         if (called) return;
         called = true;
         values[index] = wrap(value);

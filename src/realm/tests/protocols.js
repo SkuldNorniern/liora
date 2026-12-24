@@ -12,7 +12,7 @@ t('$0',()=>'a'.replace(/./,'$0')==='$0');
 t('sym replace',()=>/./[Symbol.replace]('a','$0')==='$0');
 t('delegates',()=>{var O={};O[Symbol.replace]=()=>7;return ''.replace(O)===7});
 t('exec called',()=>{var c=false,re=/a/;re.exec=function(){c=true;return null};re[Symbol.replace]('');return c});
-t('exec called split',()=>{var c=false,re={};re.constructor={};re.constructor[Symbol.species]=()=>re;re.flags='';re[Symbol.split]=/./[Symbol.split];re.exec=function(){c=true;return null};re[Symbol.split]('');return c});
+t('exec called split',()=>{var c=false,re={};re.constructor={};re.constructor[Symbol.species]=function(){return re};re.flags='';re[Symbol.split]=/./[Symbol.split];re.exec=function(){c=true;return null};re[Symbol.split]('');return c});
 t('split keeps',()=>{var re=/(?:)/,o=re.exec;re.exec=function(){return o.apply(this,arguments)};var r='ab'.split(re);return r.length===2&&r[0]==='a'});
 t('test exec',()=>{var c=false,re=/[ac]/;re.exec=function(){c=true;return /./.exec.apply(this,arguments)};return re.test('abc')===true&&c});
 t('lastIndex',()=>{var a=/a/,b=/b*/g;a.exec('a');b.exec('a');return a.lastIndex===0&&b.lastIndex===0});
@@ -50,3 +50,8 @@ class R extends RegExp { exec(text) { seen++; return super.exec(text); } }
 t('regexp subclass', () => 'aXbXc'.split(new R('X')).join() === 'a,b,c' && 'aa'.replace(new R('a', 'g'), 'b') === 'bb' && seen > 4);
 t('splice species', () => { const x = X.from([1, 2, 3, 4]); const cut = x.splice(1, 2, 'n'); return cut instanceof X && cut.join() === '2,3' && x.join() === '1,n,4'; });
 t('groups template', () => { const re = /(?<y>\d)-(\d)/; re.own = 1; return '1-2'.replace(re, "$<y>$2$1$&$$$'$`$3") === '1211-2$$3'; });
+t('constructors', () => {
+  const news = f => { try { Reflect.construct(Object, [], f); return 1; } catch (error) { return 0; } };
+  return [() => 1, { m() {} }.m, [].map, Math.cos, async function () {}, X, Proxy, function () {}, Map].map(news).join('') === '000001111'
+    && typeof Proxy === 'function' && (() => 1).prototype === undefined;
+});

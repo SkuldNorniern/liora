@@ -425,6 +425,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 .find_map(|(n, s)| (n == "arguments").then_some(*s)),
             is_generator: func.is_generator,
             is_async: func.is_async,
+            no_construct: func.no_construct,
             positions,
             eval_scopes,
             callee_names,
@@ -512,6 +513,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            no_construct: false,
             sealed: None,
             calls_by_index: false,
         };
@@ -553,6 +555,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            no_construct: false,
             sealed: None,
             calls_by_index: false,
         };
@@ -613,6 +616,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            no_construct: false,
             sealed: None,
             calls_by_index: false,
         };

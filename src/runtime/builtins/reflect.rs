@@ -239,7 +239,13 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         }
         target = bound.target.clone();
     }
-    if !is_callable_value(&new_target, ctx.heap) {
+    if !super::is_constructor(&target, ctx.program, ctx.heap) {
+        return Err(BuiltinError::Throw(error::type_error(
+            &[Value::String(JsStr::from("Reflect.construct: target is not a constructor"))],
+            ctx.heap,
+        )));
+    }
+    if !super::is_constructor(&new_target, ctx.program, ctx.heap) {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(JsStr::from("Reflect.construct: newTarget is not a constructor".to_string()))],
             ctx.heap,

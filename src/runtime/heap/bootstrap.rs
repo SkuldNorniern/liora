@@ -1188,6 +1188,7 @@ impl Heap {
             self.set_prop(global_id, name, Value::Object(ctor_id));
         }
         let proxy_id = self.alloc_object();
+        self.set_prop(proxy_id, "__call__", Value::Builtin(b("Proxy", "create")));
         self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
         self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
 
@@ -1469,6 +1470,7 @@ impl Heap {
                 ("Date", "create"),
                 ("Symbol", "create"),
                 ("Promise", "constructor"),
+                ("Proxy", "create"),
                 ("Map", "create"),
                 ("WeakRef", "constructor"),
                 ("FinalizationRegistry", "constructor"),

@@ -1257,6 +1257,7 @@ impl Parser {
             // A method's name is not a binding inside it.
             inferred_name: true,
             is_arrow: false,
+            is_method: true,
             contains_arrow,
             source: Some(self.source.clone()),
         }))
@@ -1326,6 +1327,7 @@ impl Parser {
             is_async,
             inferred_name: false,
             is_arrow: false,
+            is_method: false,
             contains_arrow,
             source: Some(self.source.clone()),
         })
@@ -1466,6 +1468,7 @@ impl Parser {
                     is_async: false,
                     inferred_name: false,
                     is_arrow: false,
+                    is_method: false,
                     contains_arrow: false,
                     source: Some(self.source.clone()),
                 };
@@ -1583,6 +1586,7 @@ impl Parser {
                     is_async: method_is_async,
                     inferred_name: false,
                     is_arrow: false,
+                    is_method: is_static || !matches!(&key, ClassMemberKey::Ident(name) if name == "constructor"),
                     contains_arrow,
                     source: Some(self.source.clone()),
                 };

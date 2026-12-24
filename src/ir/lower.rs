@@ -157,6 +157,7 @@ impl CollectedFn<'_> {
                 is_async: f.is_async,
                 inferred_name: false,
                 is_arrow: false,
+                is_method: false,
                 contains_arrow: f.contains_arrow,
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
@@ -170,6 +171,7 @@ impl CollectedFn<'_> {
                 is_async: af.is_async,
                 inferred_name: true,
                 is_arrow: true,
+                is_method: false,
                 contains_arrow: false,
             }),
         }
@@ -811,6 +813,7 @@ fn compile_init_block(
         is_generator: false,
         is_async: false,
         length: 0,
+        no_construct: false,
         sealed: None,
         calls_by_index: false,
     };
@@ -1145,6 +1148,7 @@ fn hir_placeholder() -> HirFunction {
         is_generator: false,
         is_async: false,
         length: 0,
+        no_construct: false,
         sealed: None,
         calls_by_index: false,
     }
@@ -2727,6 +2731,7 @@ fn compile_function(
         is_generator: f.is_generator,
         is_async: f.is_async,
         length: expected_argument_count(&f.params),
+        no_construct: false,
         sealed: None,
         calls_by_index: false,
     })
@@ -4830,6 +4835,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_async: false,
             inferred_name: false,
             is_arrow: false,
+            is_method: false,
             contains_arrow: false,
         }
     } else {
@@ -4848,6 +4854,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_async: false,
             inferred_name: false,
             is_arrow: false,
+            is_method: false,
             contains_arrow: false,
         }
     }
@@ -5078,6 +5085,7 @@ fn compile_function_expr_to_hir(
         is_generator: fe.is_generator,
         is_async: fe.is_async,
         length: expected_argument_count(&fe.params),
+        no_construct: fe.is_arrow || fe.is_method,
         sealed: None,
         calls_by_index: false,
     })
@@ -5166,6 +5174,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         is_async: af.is_async,
         inferred_name: true,
         is_arrow: true,
+        is_method: false,
         contains_arrow: false,
     };
     compile_function_expr(&as_fe, ctx)

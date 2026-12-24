@@ -29,6 +29,8 @@ pub struct HirFunction {
     pub is_async: bool,
     /// `length`: the parameters before the first default or rest.
     pub length: u32,
+    /// An arrow function or a method: `new` on it throws and it has no `prototype`.
+    pub no_construct: bool,
     /// The bytecode, once [`HirFunction::seal`] made it; `blocks` is empty from then on.
     pub sealed: Option<Box<super::bytecode::BytecodeChunk>>,
     /// Whether a sealed function calls another by its index.
@@ -425,6 +427,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: 0,
+            no_construct: false,
             sealed: None,
             calls_by_index: false,
         };

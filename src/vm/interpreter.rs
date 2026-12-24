@@ -683,16 +683,20 @@ fn trace_op(pc: usize, op: u8) {
 /// made the first time anything reads it, so `F.prototype.m = ...` before
 /// any `new F()` lands on the object instances will use.
 #[inline(always)]
-fn ensure_prototype_for_read(obj: &Value, key: &str, heap: &mut Heap) {
+fn ensure_prototype_for_read(obj: &Value, key: &str, program: &Program, heap: &mut Heap) {
     if key != "prototype" {
         return;
     }
     match obj {
         Value::Function(index) => {
-            heap.ensure_function_prototype(*index);
+            if program.chunks.get(*index).is_none_or(|chunk| chunk.has_prototype()) {
+                heap.ensure_function_prototype(*index);
+            }
         }
         Value::DynamicFunction(index) => {
-            heap.ensure_dynamic_function_prototype(*index);
+            if heap.dynamic_chunks.get(*index).is_none_or(|chunk| chunk.has_prototype()) {
+                heap.ensure_dynamic_function_prototype(*index);
+            }
         }
         _ => {}
     }
@@ -2838,7 +2842,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let func_idx = read_u8(code, pc) as usize;
                 let argc = read_u8(code, pc + 1) as usize;
                 pc += 2;
-                if lacks_construct(&Value::Function(func_idx), program, heap) {
+                if !builtins::is_constructor(&Value::Function(func_idx), Some(program), heap) {
                     let thrown = create_native_error(heap, "TypeError", "not a constructor".into());
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                         return Ok(completion);
@@ -2920,7 +2924,7 @@ pub fn interpret_program_with_heap_and_entry(
                 pc += 1;
                 let args = pop_args(&mut state.stack, argc)?;
                 let callee = state.stack.pop().ok_or_else(underflow)?;
-                if lacks_construct(&callee, program, heap) {
+                if !builtins::is_constructor(&callee, Some(program), heap) {
                     let thrown = create_native_error(heap, "TypeError", "not a constructor".into());
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                         return Ok(completion);
@@ -3342,7 +3346,7 @@ pub fn interpret_program_with_heap_and_entry(
                         return Ok(completion);
                     }
                 } else {
-                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    ensure_prototype_for_read(&obj, &key_str, program, heap);
                     let result = {
                         let mut cache = heap.getprop_cache.borrow_mut();
                         resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
@@ -3538,7 +3542,7 @@ pub fn interpret_program_with_heap_and_entry(
                         return Ok(completion);
                     }
                 } else {
-                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    ensure_prototype_for_read(&obj, &key_str, program, heap);
                     // Few distinct names are worth caching; long or numeric ones rarely repeat.
                     let result = if matches!(obj, Value::Object(_)) && matches!(key, Value::String(_)) && key_str.len() <= 32 {
                         let mut cache = heap.getprop_cache.borrow_mut();
@@ -3734,7 +3738,7 @@ pub fn interpret_program_with_heap_and_entry(
                         return Ok(completion);
                     }
                 } else {
-                    ensure_prototype_for_read(&obj, &key_str, heap);
+                    ensure_prototype_for_read(&obj, &key_str, program, heap);
                     let result = {
                         let mut cache = heap.getprop_cache.borrow_mut();
                         resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
@@ -4911,16 +4915,6 @@ fn create_generator_state(
     heap.alloc_generator(gs)
 }
 
-/// Whether `new` on this callee must throw: generator and async functions have no [[Construct]].
-fn lacks_construct(callee: &Value, program: &Program, heap: &Heap) -> bool {
-    let chunk = match callee {
-        Value::Function(index) => program.chunks.get(*index),
-        Value::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|c| c.as_ref()),
-        _ => None,
-    };
-    chunk.is_some_and(|c| c.is_generator || c.is_async)
-}
-
 fn resume_generator(
     heap: &mut crate::runtime::Heap,
     state: &mut RunState,
@@ -5155,6 +5149,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5215,6 +5210,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5251,6 +5247,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5327,6 +5324,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5377,6 +5375,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5421,6 +5420,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5476,6 +5476,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5506,6 +5507,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
@@ -5532,6 +5534,7 @@ mod tests {
             param_slots: u32::MAX,
             handlers: vec![],
             arguments_slot: None,
+            no_construct: false,
             is_generator: false,
             is_async: false,
             positions: Vec::new(),
