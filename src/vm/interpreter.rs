@@ -111,6 +111,80 @@ impl<'a> RunState<'a> {
         }
     }
 
+    /// Enters a script function called with `argc` arguments on top of the stack, below them the
+    /// function and its `this`: the arguments become the first locals of the new frame. `false`,
+    /// with nothing changed, when the call needs more than that.
+    #[inline(always)]
+    fn enter_plain_call(&mut self, program: &Program, heap: &Heap, argc: usize) -> bool {
+        let Some(at) = self.stack.len().checked_sub(argc + 2) else { return false };
+        let plain = |chunk: &BytecodeChunk| !chunk.is_generator && chunk.rest_param_index.is_none() && chunk.arguments_slot.is_none();
+        let (chunk_index, num_locals, params, is_async, function) = match self.stack[at + 1] {
+            Value::DynamicFunction(function) => {
+                let Some(chunk) = heap.dynamic_chunks.get(function) else { return false };
+                if !plain(chunk) || !(self.tiering.is_off() || dynamic_chunk_has_captures(heap, function, chunk)) {
+                    return false;
+                }
+                self.chunks_stack.push(Rc::clone(chunk));
+                (self.chunks_stack.len() - 1, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, Some(function))
+            }
+            Value::Function(function) if self.tiering.is_off() => match program.chunks.get(function) {
+                Some(chunk) if plain(chunk) => (function, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, None),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let this_value = std::mem::replace(&mut self.stack[at], Value::Undefined);
+        self.stack.truncate(at + 2 + argc.min(params).min(num_locals));
+        self.stack.drain(at..at + 2);
+        self.stack.resize(at + num_locals, Value::Undefined);
+        if let Some(function) = function {
+            self.place_captures(at, num_locals, function, heap);
+        }
+        let id = self.allocate_frame_id();
+        self.frames.push(Frame {
+            id,
+            chunk_index,
+            is_dynamic: function.is_some(),
+            pc: 0,
+            stack_base: at,
+            num_locals,
+            this_value,
+            rethrow_after_finally: false,
+            new_object: None,
+            new_target: Value::Undefined,
+            dynamic_function_id: function,
+            generator_id: None,
+            is_async,
+        });
+        true
+    }
+
+    /// Returns from a frame entered by a plain call: its value goes to the caller's operands.
+    /// `false`, with nothing changed, for any other frame.
+    #[inline(always)]
+    fn leave_plain_call(&mut self) -> bool {
+        let Some(frame) = self.frames.last() else { return false };
+        if self.frames.len() == 1
+            || frame.is_async
+            || frame.generator_id.is_some()
+            || frame.new_object.is_some()
+            || !matches!(frame.new_target, Value::Undefined)
+            || !self.discard_returns.is_empty()
+            || (!self.native_chains.is_empty() && self.native_chains.contains_key(&frame.id))
+        {
+            return false;
+        }
+        let base = frame.stack_base;
+        let value = if self.stack.len() > base + frame.num_locals { self.stack.pop() } else { None };
+        if frame.is_dynamic {
+            self.chunks_stack.pop();
+        }
+        self.frames.pop();
+        self.stack.truncate(base);
+        self.stack.push(value.unwrap_or(Value::Undefined));
+        true
+    }
+
     fn throw_into_handler_slot(&mut self, slot: usize, v: Value, is_fin: bool, hpc: usize, heap: &mut Heap) {
         let frame_idx = self.frames.len().saturating_sub(1);
         if let Some(f) = self.frames.get(frame_idx) {
@@ -1793,6 +1867,9 @@ fn run_entry(
                     }
                     continue;
                 }
+                if state.leave_plain_call() {
+                    continue;
+                }
                 let popped = state.frames.pop();
                 let callee_stack_base = popped.as_ref().map(|f| f.stack_base).unwrap_or(0);
                 let callee_locals_top = popped
@@ -2140,6 +2217,10 @@ fn run_entry(
                 let argc = read_u8(code, pc) as usize;
                 pc += 1;
                 let call_pc = trace_pc;
+                if state.enter_plain_call(program, heap, argc) {
+                    state.frames[frame_idx].pc = pc;
+                    continue;
+                }
                 if argc == 1 {
                     let arg = state.stack.pop().ok_or_else(underflow)?;
                     let callee = state.stack.pop().ok_or_else(underflow)?;

@@ -52,6 +52,11 @@ impl JitTiering {
         }
     }
 
+    /// Whether this run compiles nothing.
+    pub fn is_off(&self) -> bool {
+        self.session.is_none()
+    }
+
     #[inline(always)]
     pub fn maybe_execute(
         &mut self,
@@ -60,6 +65,7 @@ impl JitTiering {
         args: &[Value],
         program_chunks: &crate::vm::ChunkTable,
     ) -> Option<Value> {
+        self.session.as_ref()?;
         self.ensure_tier_slot(func_idx);
         let jit = self.session.as_mut()?;
         let chunk_state = self.chunk_states.get_mut(func_idx)?;
@@ -119,6 +125,7 @@ impl JitTiering {
         args: &[Value],
     ) -> Option<Value> {
         let cache_key = self.dynamic_key_base.checked_add(dynamic_chunk_idx)?;
+        self.session.as_ref()?;
         self.ensure_tier_slot(cache_key);
         let jit = self.session.as_mut()?;
         let chunk_state = self.chunk_states.get_mut(cache_key)?;
