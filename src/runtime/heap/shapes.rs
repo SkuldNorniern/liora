@@ -1,0 +1,333 @@
+//! Property access remembered by what kind of object it was done on.
+//!
+//! A key table's id and the number of keys an object has of it say exactly which keys the object
+//! has and where (see `property_map`). What an access found on one object therefore holds for every
+//! object with the same id, count and prototype, whatever the values are. What was found further
+//! up the prototype chain also needs the objects there to keep their keys: those are marked, and
+//! any change of a marked object's keys or prototype moves `chain_epoch` on.
+
+use crate::runtime::heap::property_map::attr;
+use crate::runtime::heap::{prop_epoch_bucket, prop_key_hash};
+use crate::runtime::{Heap, JsStr, Value};
+use std::collections::HashSet;
+
+const ENTRIES: usize = 4096;
+/// Prototype chains longer than this are not remembered.
+const CHAIN_MAX: usize = 32;
+
+#[derive(Clone, Copy)]
+enum Found {
+    /// The object's own data property at this position.
+    Own { at: u32, writable: bool },
+    /// A data property at this position of an object up the chain.
+    Inherited { holder: u32, at: u32 },
+    Nowhere,
+    /// Not there, and assigning makes it the object's own next property.
+    Addable,
+}
+
+struct Entry {
+    keys: u64,
+    count: u32,
+    /// The bucket of the key in the heap's property epochs.
+    bucket: u32,
+    name: JsStr,
+    prototype: Option<usize>,
+    epoch: u64,
+    found: Found,
+}
+
+pub(crate) struct ShapeCache {
+    entries: Vec<Option<Entry>>,
+}
+
+impl std::fmt::Debug for ShapeCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShapeCache")
+    }
+}
+
+/// The kind of an object at one moment.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Kind {
+    keys: u64,
+    count: usize,
+    prototype: Option<usize>,
+}
+
+#[inline(always)]
+fn slot(keys: u64, name: &JsStr, adding: bool) -> usize {
+    let mixed = (keys.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ name.address() as u64 ^ u64::from(adding)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    (mixed >> 48) as usize % ENTRIES
+}
+
+impl ShapeCache {
+    pub(crate) fn new() -> Self {
+        Self { entries: (0..ENTRIES).map(|_| None).collect() }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.iter_mut().for_each(|entry| *entry = None);
+    }
+
+    #[inline(always)]
+    fn get(&self, keys: u64, name: &JsStr, adding: bool) -> Option<&Entry> {
+        self.entries[slot(keys, name, adding)].as_ref().filter(|entry| entry.keys == keys && JsStr::ptr_eq(&entry.name, name))
+    }
+
+    fn put(&mut self, kind: Kind, name: &JsStr, epoch: u64, found: Found) {
+        let at = slot(kind.keys, name, matches!(found, Found::Addable));
+        self.entries[at] = Some(Entry {
+            keys: kind.keys,
+            count: kind.count as u32,
+            bucket: prop_epoch_bucket(prop_key_hash(name)) as u32,
+            name: name.clone(),
+            prototype: kind.prototype,
+            epoch,
+            found,
+        });
+    }
+}
+
+/// Keys with a meaning of their own on some objects: elements and the engine's internal names.
+fn has_own_rules(key: &str) -> bool {
+    key.is_empty() || key.as_bytes()[0].is_ascii_digit() || crate::runtime::builtins::internal::is_internal_key(key) || key == "Symbol.toStringTag"
+}
+
+thread_local! {
+    static NAMES: std::cell::RefCell<HashSet<JsStr, std::hash::BuildHasherDefault<crate::fast_hash::FastHasher>>> = Default::default();
+}
+
+/// The one handle of a property name in compiled code, so equal names have equal addresses.
+pub(crate) fn name(text: &str) -> JsStr {
+    NAMES.with_borrow_mut(|names| match names.get(text) {
+        Some(name) => name.clone(),
+        None => {
+            let name = JsStr::from(text);
+            names.insert(name.clone());
+            name
+        }
+    })
+}
+
+/// Lets go of names no code uses any more.
+pub(crate) fn prune_names() {
+    NAMES.with_borrow_mut(|names| names.retain(|name| name.handles() > 1));
+}
+
+impl Heap {
+    #[inline(always)]
+    pub(crate) fn kind(&self, id: usize) -> Option<Kind> {
+        let object = self.objects.get(id)?;
+        Some(Kind { keys: object.props.keys_id(), count: object.props.len(), prototype: object.prototype })
+    }
+
+    /// What reading `name` of an object gives, when that is remembered for its kind.
+    #[inline(always)]
+    fn read_known(&self, id: usize, name: &JsStr) -> Option<Value> {
+        let object = self.objects.get(id)?;
+        let shapes = self.shapes.borrow();
+        let entry = shapes.get(object.props.keys_id(), name, false)?;
+        if let Found::Own { at, .. } = entry.found {
+            return object.props.at(at as usize).cloned();
+        }
+        if entry.count as usize != object.props.len() || entry.prototype != object.prototype || entry.epoch != self.chain_epoch {
+            return None;
+        }
+        match entry.found {
+            Found::Inherited { holder, at } => self.objects.get(holder as usize)?.props.at(at as usize).cloned(),
+            _ => Some(Value::Undefined),
+        }
+    }
+
+    /// A read by a name in compiled code, when it needs no checks and runs no script.
+    #[inline(always)]
+    pub(crate) fn quick_read(&self, value: &Value, name: &JsStr) -> Option<Value> {
+        let found = match value {
+            Value::Object(id) => self.read_known(*id, name),
+            Value::Function(index) => self.function_object(false, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined),
+            Value::DynamicFunction(index) => {
+                self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
+            }
+            _ => return self.cached_read(value, name),
+        };
+        crate::vm::profile::bump(if found.is_some() { crate::vm::profile::Counter::CacheHit } else { crate::vm::profile::Counter::CacheMiss });
+        found
+    }
+
+    /// Reads a property known to be no accessor and remembers where it was. `None` when the key or
+    /// the object has rules of its own.
+    pub(crate) fn learn_read(&self, value: &Value, name: &JsStr) -> Option<Value> {
+        let (id, function) = match value {
+            Value::Object(id) => (*id, false),
+            Value::Function(index) => (self.function_object(false, *index)?, true),
+            Value::DynamicFunction(index) => (self.function_object(true, *index)?, true),
+            _ => return None,
+        };
+        if has_own_rules(name) {
+            return None;
+        }
+        let kind = self.kind(id)?;
+        let object = self.objects.get(id)?;
+        if let Some((at, attrs)) = object.props.find(name) {
+            let found = Found::Own { at: at as u32, writable: attrs & attr::WRITABLE != 0 };
+            self.shapes.borrow_mut().put(kind, name, 0, found);
+            return object.props.at(at).cloned();
+        }
+        // A function answers these itself when its object does not have them.
+        if &**name == "length" || function && matches!(&**name, "name" | "prototype") {
+            return None;
+        }
+        let found = self.search_chain(id, name)?;
+        self.shapes.borrow_mut().put(kind, name, self.chain_epoch, found);
+        match found {
+            Found::Inherited { holder, at } => self.objects.get(holder as usize)?.props.at(at as usize).cloned(),
+            _ if function => None,
+            _ => Some(Value::Undefined),
+        }
+    }
+
+    /// Where the prototypes of `id` have `name` as data, marking the objects looked at.
+    fn search_chain(&self, id: usize, name: &str) -> Option<Found> {
+        if self.standin_array(id).is_some() {
+            return None;
+        }
+        let mut current = self.get_proto(id);
+        for _ in 0..CHAIN_MAX {
+            let Some(id) = current else { return Some(Found::Nowhere) };
+            let object = self.objects.get(id)?;
+            object.on_chain.set(true);
+            if let Some((at, _)) = object.props.find(name) {
+                return Some(Found::Inherited { holder: u32::try_from(id).ok()?, at: at as u32 });
+            }
+            if self.standin_array(id).is_some() || self.is_proxy_object(id) {
+                return None;
+            }
+            current = object.prototype;
+        }
+        None
+    }
+
+    /// Assigns to an object's property by a name in compiled code, when that is remembered for its
+    /// kind. Returns whether it did.
+    #[inline(always)]
+    pub(crate) fn quick_write(&mut self, target: &Value, name: &JsStr, value: &Value) -> bool {
+        let Value::Object(id) = target else { return false };
+        let Some(object) = self.objects.get_mut(*id) else { return false };
+        let shapes = self.shapes.get_mut();
+        let keys = object.props.keys_id();
+        if let Some(&Entry { found: Found::Own { at, writable: true }, bucket, .. }) = shapes.get(keys, name, false)
+            && let Some(place) = object.props.at_mut(at as usize)
+        {
+            *place = value.clone();
+            self.prop_epochs[bucket as usize] += 1;
+            self.charge(Self::value_bytes(value));
+            return true;
+        }
+        let Some(entry) = shapes.get(keys, name, true) else { return false };
+        if entry.count as usize != object.props.len()
+            || entry.prototype != object.prototype
+            || entry.epoch != self.chain_epoch
+            || !object.extensible
+        {
+            return false;
+        }
+        object.props.append(name, value.clone());
+        if object.on_chain.get() {
+            self.chain_epoch += 1;
+        }
+        self.prop_epochs[entry.bucket as usize] += 1;
+        self.charge(Self::PROP_BYTES + name.len() + Self::value_bytes(value));
+        true
+    }
+
+    /// Remembers an assignment just made to `id`, which was of kind `before`.
+    pub(crate) fn learn_write(&self, id: usize, name: &JsStr, before: Option<Kind>) {
+        let (Some(before), Some(now), Some(object)) = (before, self.kind(id), self.objects.get(id)) else { return };
+        if has_own_rules(name) || self.own_host_accessor(id, name).is_some() {
+            return;
+        }
+        let Some((at, attrs)) = object.props.find(name) else { return };
+        if now.count == before.count {
+            let found = Found::Own { at: at as u32, writable: attrs & attr::WRITABLE != 0 };
+            self.shapes.borrow_mut().put(now, name, 0, found);
+        } else if now.count == before.count + 1
+            && object.props.is_shared()
+            && attrs == attr::DEFAULT
+            && &**name != "length"
+            && self.search_chain(id, name).is_some()
+        {
+            self.shapes.borrow_mut().put(before, name, self.chain_epoch, Found::Addable);
+        }
+    }
+
+    /// Records that the keys, their attributes or the prototype of an object change.
+    #[inline]
+    pub(crate) fn reshaped(&mut self, id: usize) {
+        if self.objects.get(id).is_some_and(|object| object.on_chain.get()) {
+            self.chain_epoch += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn run(source: &str) -> String {
+        let mut realm = crate::realm::Realm::new();
+        realm.run_script(&crate::host::CliHost, source).expect("script runs");
+        realm.get_global("result").to_string()
+    }
+
+    #[test]
+    fn what_one_object_taught_holds_only_for_its_kind() {
+        let result = run(r#"
+            var out = [];
+            function read(o) { return o.x; }
+            function P() { this.a = 1; } P.prototype.x = 'proto';
+            var p = new P(), q = new P(), r = new P();
+            read(p); out.push(read(q));
+            Object.defineProperty(r, 'x', { get: function () { return 'getter'; } }); out.push(read(r), read(q));
+            q.x = 'own'; out.push(read(q), read(p));
+            P.prototype.x = 'changed'; out.push(read(p));
+            delete P.prototype.x; out.push(read(p));
+            Object.prototype.x = 'far'; out.push(read(p)); delete Object.prototype.x; out.push(read(p));
+            Object.defineProperty(P.prototype, 'x', { get: function () { return 'later'; }, configurable: true }); out.push(read(p));
+            delete P.prototype.x; Object.setPrototypeOf(P.prototype, { x: 'new parent' }); out.push(read(p));
+            Object.setPrototypeOf(p, { x: 'own parent' }); out.push(read(p), read(new P()));
+            globalThis.result = out.join('|');
+        "#);
+        assert_eq!(result, "proto|getter|proto|own|proto|changed||far||later|new parent|own parent|new parent");
+    }
+
+    #[test]
+    fn remembered_additions_stop_when_something_forbids_them() {
+        let result = run(r#"
+            'use strict';
+            var out = [];
+            function put(o, v) { try { o.y = v; } catch (e) { out.push(e.name); } }
+            function P() { this.a = 1; }
+            for (var i = 0; i < 4; i++) { var p = new P(); put(p, i); out.push(p.y + Object.keys(p).join('')); }
+            var sealed = Object.preventExtensions(new P()); put(sealed, 9); out.push(sealed.y);
+            Object.defineProperty(P.prototype, 'y', { set: function (v) { out.push('set ' + v); }, configurable: true });
+            var s = new P(); put(s, 5); out.push(Object.keys(s).join(''));
+            Object.defineProperty(P.prototype, 'y', { value: 0, writable: false }); put(new P(), 6);
+            delete P.prototype.y; var t = new P(); put(t, 7); out.push(t.y);
+            var frozen = Object.freeze({ y: 1 }), plain = { y: 1 }; put(plain, 2); put(frozen, 2); out.push(plain.y, frozen.y);
+            globalThis.result = out.join('|');
+        "#);
+        assert_eq!(result, "0ay|1ay|2ay|3ay|TypeError||set 5|a|TypeError|7|TypeError|2|1");
+    }
+
+    #[test]
+    fn functions_keep_their_rules() {
+        let result = run(r#"
+            var out = [];
+            function own(f) { return f.tag; } function named(f) { return f.name; }
+            class A { static tag = 'A'; } class B extends A {} function c() {} c.tag = 'c'; var d = () => 1;
+            out.push(own(A), own(B), own(c), own(d), own(B)); A.tag = 'AA'; out.push(own(B)); B.tag = 'B'; out.push(own(B), own(A));
+            out.push(named(A), named(B), named(c), named(d));
+            globalThis.result = out.join('|');
+        "#);
+        assert_eq!(result, "A|A|c||A|AA|B|AA|A|B|c|d");
+    }
+}

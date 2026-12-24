@@ -212,7 +212,7 @@ impl Heap {
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true };
+        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true, on_chain: Default::default() };
         place(&mut self.objects, &mut self.free.objects, object)
     }
 
@@ -240,6 +240,7 @@ impl Heap {
                 traversed += 1;
             }
         }
+        self.reshaped(object_id);
         if let Some(object) = self.objects.get_mut(object_id) {
             object.prototype = prototype;
         }

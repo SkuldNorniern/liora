@@ -122,7 +122,7 @@ pub(super) fn run(
                     Some(ConstEntry::Undefined) => Value::Undefined,
                     Some(ConstEntry::Null) => Value::Null,
                     Some(ConstEntry::Float(n)) => Value::Number(*n),
-                    Some(ConstEntry::Global(name)) => match heap.cached_read(&Value::Object(heap.global_object()), name) {
+                    Some(ConstEntry::Global(name)) => match heap.quick_read(&Value::Object(heap.global_object()), name) {
                         Some(value) => value,
                         None => break,
                     },
@@ -271,7 +271,7 @@ pub(super) fn run(
                     Some(0x57) => 3,
                     _ => 5,
                 };
-                match heap.cached_read(&Value::Object(heap.global_object()), name) {
+                match heap.quick_read(&Value::Object(heap.global_object()), name) {
                     Some(value) if !matches!(value, Value::Undefined) => stack.push(value),
                     _ => break,
                 }
@@ -289,7 +289,7 @@ pub(super) fn run(
                     break;
                 }
                 let Some(top) = stack.last_mut() else { break };
-                let Some(value) = heap.cached_read(top, name) else { break };
+                let Some(value) = heap.quick_read(top, name) else { break };
                 *top = value;
                 pc += 1 + size;
             }
@@ -302,7 +302,7 @@ pub(super) fn run(
                 };
                 let name = name!(size);
                 let (value, object) = pair!();
-                if !assigns || !heap.cached_write(object, name, value) {
+                if !assigns || !heap.quick_write(object, name, value) {
                     break;
                 }
                 stack.pop();

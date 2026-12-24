@@ -16,6 +16,7 @@ mod arrays;
 mod bootstrap;
 pub mod buffers;
 pub mod property_map;
+pub(crate) mod shapes;
 mod callable;
 pub mod gc;
 pub(crate) use callable::refuses_function_write;
@@ -32,6 +33,8 @@ struct HeapObject {
     prototype: Option<usize>,
     /// False after `Object.preventExtensions` (or `seal`, `freeze`).
     extensible: bool,
+    /// A remembered lookup went through this object (see `shapes`).
+    on_chain: std::cell::Cell<bool>,
 }
 
 /// Host bindings behind an accessor property, from `Heap::define_host_accessor`.
@@ -60,6 +63,9 @@ pub struct Heap {
     pub(crate) prop_epoch_all: u64,
     /// Property reads cached by the interpreter. Entries are checked against the epochs
     /// above, so one cache serves every interpreter entry on this heap.
+    pub(crate) shapes: std::cell::RefCell<crate::runtime::heap::shapes::ShapeCache>,
+    /// Moves when an object a remembered lookup went through changes its keys or prototype.
+    pub(crate) chain_epoch: u64,
     pub(crate) getprop_cache: std::cell::RefCell<crate::vm::props::GetPropCache>,
     /// Whether the out-of-memory RangeError was already thrown in this heap.
     pub(crate) oom_signalled: bool,
@@ -201,6 +207,8 @@ impl Default for Heap {
             free: gc::Free::default(),
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
+            shapes: std::cell::RefCell::new(crate::runtime::heap::shapes::ShapeCache::new()),
+            chain_epoch: 0,
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
             oom_signalled: false,
             interrupt: None,

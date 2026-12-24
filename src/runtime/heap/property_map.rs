@@ -64,6 +64,7 @@ impl Entry {
 /// once written, so a position found stays right.
 #[derive(Debug)]
 struct KeyTable {
+    id: u64,
     len: Cell<usize>,
     blocks: [OnceCell<Box<[OnceCell<Entry>]>>; BLOCKS],
     /// Positions plus one, by key hash.
@@ -84,13 +85,14 @@ fn branch_id(at: usize, hash: u32, attrs: u8) -> u64 {
 }
 
 thread_local! {
+    static NEXT_ID: Cell<u64> = const { Cell::new(1) };
     /// The table without keys; every other table is reached through its branches.
     static ROOT: KeyTable = KeyTable::new();
 }
 
 impl KeyTable {
     fn new() -> Self {
-        Self { len: Cell::new(0), blocks: Default::default(), probes: OnceCell::new(), branches: RefCell::default() }
+        Self { id: fresh_id(), len: Cell::new(0), blocks: Default::default(), probes: OnceCell::new(), branches: RefCell::default() }
     }
 
     #[inline(always)]
@@ -164,6 +166,11 @@ impl KeyTable {
     }
 }
 
+/// A number no key table or set of own keys had before; 0 stands for no keys.
+fn fresh_id() -> u64 {
+    NEXT_ID.with(|next| next.replace(next.get() + 1))
+}
+
 /// Lets go of key tables no object uses any more.
 pub(crate) fn prune_key_tables() {
     ROOT.with(KeyTable::prune);
@@ -172,6 +179,8 @@ pub(crate) fn prune_key_tables() {
 /// Keys of one object only.
 #[derive(Clone, Debug, Default)]
 struct OwnKeys {
+    /// Changes with every change of the keys or their attributes.
+    id: u64,
     entries: Vec<Entry>,
     index: Option<HashMap<Rc<str>, usize>>,
 }
@@ -186,6 +195,7 @@ impl OwnKeys {
     }
 
     fn push(&mut self, entry: Entry) {
+        self.id = fresh_id();
         if let Some(index) = &mut self.index {
             index.insert(Rc::clone(&entry.key), self.entries.len());
         }
@@ -196,6 +206,7 @@ impl OwnKeys {
     }
 
     fn remove(&mut self, i: usize) {
+        self.id = fresh_id();
         let removed = self.entries.remove(i);
         if let Some(index) = &mut self.index {
             index.remove(&removed.key);
@@ -266,6 +277,47 @@ impl PropertyMap {
         }
     }
 
+    /// Names the keys: objects with equal ids have the same key at every position both have.
+    #[inline(always)]
+    pub(crate) fn keys_id(&self) -> u64 {
+        match &self.keys {
+            Keys::None => 0,
+            Keys::Shared(table) => table.id,
+            Keys::Own(own) => own.id,
+        }
+    }
+
+    /// Gives the object keys, and an id, of its own.
+    pub(crate) fn keep_apart(&mut self) {
+        self.own().id = fresh_id();
+    }
+
+    /// Whether objects with the same keys share their table.
+    pub(crate) fn is_shared(&self) -> bool {
+        matches!(self.keys, Keys::Shared(_))
+    }
+
+    /// The position and attributes of `key`.
+    pub(crate) fn find(&self, key: &str) -> Option<(usize, u8)> {
+        self.position(key).map(|i| (i, self.entry(i).attrs))
+    }
+
+    #[inline(always)]
+    pub(crate) fn at(&self, i: usize) -> Option<&Value> {
+        self.values.get(i)
+    }
+
+    #[inline(always)]
+    pub(crate) fn at_mut(&mut self, i: usize) -> Option<&mut Value> {
+        self.values.get_mut(i)
+    }
+
+    /// Adds a key the object does not have, as assignment does.
+    #[inline]
+    pub(crate) fn append(&mut self, key: &str, value: Value) {
+        self.push(key, hash_of(key), value, attr::DEFAULT);
+    }
+
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.position(key).map(|i| &self.values[i])
     }
@@ -325,7 +377,9 @@ impl PropertyMap {
 
     fn set_attrs_at(&mut self, i: usize, attrs: u8) {
         if self.entry(i).attrs != attrs {
-            self.own().entries[i].attrs = attrs;
+            let own = self.own();
+            own.entries[i].attrs = attrs;
+            own.id = fresh_id();
         }
     }
 

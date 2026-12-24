@@ -30,6 +30,7 @@ impl Heap {
     /// ignores writes, as for a getter-only accessor in sloppy code.
     pub fn define_host_accessor(&mut self, object_id: usize, key: &str, get: Option<u32>, set: Option<u32>) {
         self.touch_prop_key(key);
+        self.keep_apart(object_id);
         self.host_accessors
             .entry(object_id)
             .or_default()
@@ -95,6 +96,14 @@ impl Heap {
         }
     }
 
+    /// Ends what is remembered of an object's kind: its accessors are not among its keys.
+    fn keep_apart(&mut self, object_id: usize) {
+        self.reshaped(object_id);
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.props.keep_apart();
+        }
+    }
+
     fn take_host_accessor(&mut self, object_id: usize, key: &str) -> Option<HostAccessor> {
         self.host_accessors.get_mut(&object_id).and_then(|keys| keys.remove(key))
     }
@@ -112,6 +121,7 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
         }
+        self.keep_apart(object_id);
         let position = self.objects.get(object_id).map_or(0, |object| object.props.len());
         let entry = self
             .js_accessors
@@ -177,6 +187,9 @@ impl Heap {
     /// Removes an own accessor; true if there was one.
     pub fn delete_js_accessor(&mut self, object_id: usize, key: &str) -> bool {
         self.touch_prop_key(key);
+        if self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key)) {
+            self.keep_apart(object_id);
+        }
         if let Some(attrs) = self.accessor_attrs.get_mut(&object_id) {
             attrs.remove(key);
         }
@@ -210,6 +223,7 @@ impl Heap {
         } else if let Some(object) = self.objects.get_mut(object_id) {
             object.props.set_attrs(key, attrs);
         }
+        self.reshaped(object_id);
     }
 
     /// Defines an own data property with exactly these attributes.
@@ -220,6 +234,7 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert_with_attrs(key, value, attrs);
         }
+        self.reshaped(object_id);
     }
 
     pub fn is_extensible(&self, object_id: usize) -> bool {
@@ -349,6 +364,7 @@ impl Heap {
     /// the standard defines them; called once the global objects exist.
     pub(crate) fn hide_builtin_methods(&mut self) {
         self.touch_all_props();
+        self.chain_epoch += 1;
         use super::property_map::attr;
         for object in &mut self.objects {
             let keys: Vec<String> = object
@@ -367,6 +383,7 @@ impl Heap {
     /// configurable, and when frozen none writable.
     pub fn seal_object(&mut self, object_id: usize, frozen: bool) {
         self.touch_all_props();
+        self.reshaped(object_id);
         use super::property_map::attr;
         let accessor_keys: Vec<String> = self.js_accessors.get(&object_id).map(|k| k.keys().cloned().collect()).unwrap_or_default();
         for key in accessor_keys {
@@ -469,6 +486,9 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.insert(key, value);
         }
+        if is_new {
+            self.reshaped(object_id);
+        }
     }
 
     /// Whether `key` is an own writable data property that no host accessor covers.
@@ -488,6 +508,7 @@ impl Heap {
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {
         self.touch_prop_key(key);
+        self.reshaped(object_id);
         let accessor = self.delete_js_accessor(object_id, key) | self.take_host_accessor(object_id, key).is_some();
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key).is_some() || accessor

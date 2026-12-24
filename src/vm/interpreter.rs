@@ -423,7 +423,8 @@ fn set_object_property_with_arguments_mapping(
     object_id: usize,
     key: &str,
     value: &Value,
-    invalidate_cache: bool,
+    // The key is a name in the code; its accesses are remembered by the caller.
+    named: bool,
     heap: &mut Heap,
 ) -> Option<Value> {
     if key == "Symbol.toStringTag"
@@ -459,11 +460,10 @@ fn set_object_property_with_arguments_mapping(
         });
     }
     let had_own_property = heap.object_has_own_property(object_id, key);
-    if invalidate_cache {
-        heap.getprop_cache.borrow_mut().invalidate(object_id, false, key);
-    }
     heap.set_prop(object_id, key, value.clone());
-    heap.note_written(object_id, key, value);
+    if !named {
+        heap.note_written(object_id, key, value);
+    }
     if had_own_property {
         sync_mapped_local_from_arguments(
             state, chunk, stack_base, num_locals, object_id, key, value, heap,
@@ -2931,7 +2931,7 @@ fn run_entry(
                     return Err(VmError::InvalidConstIndex(key_idx));
                 };
                 let global = Value::Object(heap.global_object());
-                if let Some(value) = heap.cached_read(&global, name)
+                if let Some(value) = heap.quick_read(&global, name)
                     && value != Value::Undefined
                 {
                     // The read that follows is answered already.
@@ -2959,7 +2959,7 @@ fn run_entry(
                 pc += 1;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 if let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && let Some(value) = heap.cached_read(&obj, key)
+                    && let Some(value) = heap.quick_read(&obj, key)
                 {
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
@@ -3033,10 +3033,10 @@ fn run_entry(
                     }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, program, heap);
-                    let result = {
+                    let result = heap.learn_read(&obj, &key_str).unwrap_or_else(|| {
                         let mut cache = heap.getprop_cache.borrow_mut();
                         resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
-                    };
+                    });
                     state.stack.push(result);
                 }
             }
@@ -3047,7 +3047,7 @@ fn run_entry(
                 let value = state.stack.pop().ok_or_else(underflow)?;
                 if !state.define_next
                     && let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && heap.cached_write(&obj, key, &value)
+                    && heap.quick_write(&obj, key, &value)
                 {
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
@@ -3121,6 +3121,7 @@ fn run_entry(
                                 }
                                 continue;
                             }
+                            let before = heap.kind(*id);
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
                                 true, heap,
@@ -3132,6 +3133,7 @@ fn run_entry(
                                 }
                                 continue;
                             }
+                            heap.learn_write(*id, &key_str, before);
                         }
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
@@ -3362,7 +3364,7 @@ fn run_entry(
                 };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 if let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && let Some(value) = heap.cached_read(&obj, key)
+                    && let Some(value) = heap.quick_read(&obj, key)
                 {
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
@@ -3425,10 +3427,10 @@ fn run_entry(
                     }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, program, heap);
-                    let result = {
+                    let result = heap.learn_read(&obj, &key_str).unwrap_or_else(|| {
                         let mut cache = heap.getprop_cache.borrow_mut();
                         resolve_get_prop(&obj, &key_str, Some(&mut cache), heap)
-                    };
+                    });
                     state.stack.push(result);
                 }
             }
@@ -3446,7 +3448,7 @@ fn run_entry(
                 let value = state.stack.pop().ok_or_else(underflow)?;
                 if !state.define_next
                     && let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && heap.cached_write(&obj, key, &value)
+                    && heap.quick_write(&obj, key, &value)
                 {
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
@@ -3520,6 +3522,7 @@ fn run_entry(
                                 }
                                 continue;
                             }
+                            let before = heap.kind(*id);
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
                                 true, heap,
@@ -3531,6 +3534,7 @@ fn run_entry(
                                 }
                                 continue;
                             }
+                            heap.learn_write(*id, &key_str, before);
                         }
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);

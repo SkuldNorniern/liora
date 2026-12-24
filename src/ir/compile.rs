@@ -132,11 +132,11 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::Undefined => ConstEntry::Undefined,
                         HirConst::String(s) => ConstEntry::String(s.as_str().into()),
                         HirConst::Function(i) => ConstEntry::Function(*i as usize),
-                        HirConst::Global(s) => ConstEntry::Global(s.clone()),
+                        HirConst::Global(s) => ConstEntry::Global(crate::runtime::heap::shapes::name(s)),
                     });
                 }
                 HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } => {
-                    constants.push(ConstEntry::String(key.as_str().into()));
+                    constants.push(ConstEntry::String(crate::runtime::heap::shapes::name(key)));
                 }
                 _ => {}
             }

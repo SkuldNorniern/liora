@@ -83,6 +83,17 @@ impl JsStr {
         a.buffer == b.buffer && a.len == b.len
     }
 
+    /// Where the text is, the same for all handles of it.
+    #[inline(always)]
+    pub(crate) fn address(&self) -> usize {
+        self.buffer.as_ptr() as usize
+    }
+
+    /// How many handles share this one's buffer.
+    pub(crate) fn handles(&self) -> u32 {
+        self.header().handles.get()
+    }
+
     /// The UTF-16 length: what `length` is in JavaScript.
     pub fn units(&self) -> usize {
         self.units as usize

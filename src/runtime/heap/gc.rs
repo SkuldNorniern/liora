@@ -178,6 +178,7 @@ impl Heap {
         let marks = self.mark(more);
         let stats = self.sweep(&marks);
         super::property_map::prune_key_tables();
+        crate::runtime::heap::shapes::prune_names();
         stats
     }
 
@@ -447,7 +448,7 @@ impl Heap {
         self.free.objects = sweep_slots(&mut self.objects, &marks.objects, |object| {
             bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
             object.props.values().for_each(|value| bytes.add_text(value));
-        }, || super::HeapObject { props: PropertyMap::new(), prototype: None, extensible: true });
+        }, || super::HeapObject { props: PropertyMap::new(), prototype: None, extensible: true, on_chain: Default::default() });
         self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, |elements| {
             bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
             elements.iter().for_each(|value| bytes.add_text(value));
@@ -498,6 +499,7 @@ impl Heap {
         bytes.add(self.array_buffers.values().map(|buffer| buffer.bytes.len()).sum());
         bytes.add(self.js_accessors.values().map(|accessors| accessors.keys().count() * Self::ACCESSOR_BYTES).sum());
         // Cached reads name slots that may now hold something else.
+        self.shapes.get_mut().clear();
         self.getprop_cache = std::cell::RefCell::new(crate::vm::props::GetPropCache::new());
         self.touch_all_props();
         self.mem_bytes = bytes.total;

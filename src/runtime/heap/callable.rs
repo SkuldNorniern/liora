@@ -165,6 +165,7 @@ impl Heap {
                 object.props.insert(key, value);
             }
         }
+        self.reshaped(id);
     }
 
     pub fn get_function_prop(&self, func_index: usize, key: &str) -> Value {
@@ -182,11 +183,7 @@ impl Heap {
             return prototype_id;
         }
         let prototype_id = self.alloc_object();
-        self.set_prop(prototype_id, "constructor", Value::Function(func_index));
-        self.hide_constructor(prototype_id);
-        self.set_function_prop(func_index, "prototype", Value::Object(prototype_id));
-        let holder = self.function_object_mut(false, func_index);
-        self.set_own_property_attrs(holder, "prototype", super::property_map::attr::WRITABLE);
+        self.link_prototype(false, func_index, prototype_id, Value::Function(func_index));
         prototype_id
     }
 
@@ -205,16 +202,17 @@ impl Heap {
             return prototype_id;
         }
         let prototype_id = self.alloc_object();
-        self.set_prop(prototype_id, "constructor", Value::DynamicFunction(dynamic_function_index));
-        self.hide_constructor(prototype_id);
-        self.set_dynamic_function_prop(dynamic_function_index, "prototype", Value::Object(prototype_id));
-        let holder = self.function_object_mut(true, dynamic_function_index);
-        self.set_own_property_attrs(holder, "prototype", super::property_map::attr::WRITABLE);
+        self.link_prototype(true, dynamic_function_index, prototype_id, Value::DynamicFunction(dynamic_function_index));
         prototype_id
     }
 
-    fn hide_constructor(&mut self, prototype_id: usize) {
-        self.set_own_property_attrs(prototype_id, "constructor", super::property_map::attr::HIDDEN);
+    /// Points a function's new prototype object and the function at each other.
+    fn link_prototype(&mut self, dynamic: bool, index: usize, prototype_id: usize, constructor: Value) {
+        use super::property_map::attr;
+        self.charge(2 * Self::PROP_BYTES);
+        self.define_own_data(prototype_id, "constructor", constructor, attr::HIDDEN);
+        let holder = self.function_object_mut(dynamic, index);
+        self.define_own_data(holder, "prototype", Value::Object(prototype_id), attr::WRITABLE);
     }
 
     /// The object holding a function value's own properties, made now if

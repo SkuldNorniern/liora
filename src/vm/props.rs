@@ -165,15 +165,16 @@ impl Heap {
     }
 
     /// A global's value through the cache; accessors are never kept there.
-    pub(crate) fn read_global(&self, name: &str) -> Value {
+    pub(crate) fn read_global(&self, name: &JsStr) -> Value {
         let id = self.global_object();
-        if let Some(value) = self.cached_read(&Value::Object(id), name) {
+        let global = Value::Object(id);
+        if let Some(value) = self.quick_read(&global, name) {
             return value;
         }
         if self.host_accessor(id, name).is_some() || self.js_accessor(id, name).is_some() {
             return self.get_global(name);
         }
-        self.getprop_cache.borrow_mut().get(id, false, name, self)
+        self.learn_read(&global, name).unwrap_or_else(|| self.get_prop(id, name))
     }
 
     /// Stores into an own writable data property the cache knows. Returns whether it did.

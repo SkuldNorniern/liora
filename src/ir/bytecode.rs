@@ -109,7 +109,7 @@ pub enum ConstEntry {
     Undefined,
     Function(usize),
     DynamicFunction(usize),
-    Global(String),
+    Global(crate::runtime::JsStr),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
