@@ -4202,7 +4202,9 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     let trace = if frames.is_empty() { format!("    at {line}:{column}") } else { frames.join("\n") };
     let stack = format!("{head}\n{trace}");
     heap.last_throw_stack = Some(stack.clone());
-    if !heap.object_has_own_property(*id, "stack") {
+    // One a builtin made knows no more than its own first line.
+    let bare = !heap.object_has_own_property(*id, "stack") || matches!(heap.get_prop(*id, "stack"), Value::String(text) if *text == *head);
+    if bare {
         heap.set_prop(*id, "stack", Value::String(JsStr::from(stack)));
     }
 }
