@@ -61,3 +61,28 @@ t('nothing enumerable on constructors', () => {
     for (const key in f) found.push(f.name + '.' + key);
   return found.join() || true;
 });
+t('spread calls', () => {
+  let made = 0;
+  const f = () => { made++; return { n: 2, g(...a) { return this.n + a.length; } }; };
+  const key = 'g', none = undefined;
+  return f()[key](...[1, 2]) === 4 && f().g(...new Set([1])) === 3 && none?.g(...[1]) === undefined && f()?.g(...[1]) === 3 && made === 3;
+});
+t('patterns before later defaults', () => ((({ a }, b = a[1].length) => b)({ a: [0, 'xyz'] })) === 3);
+class Up { m(a) { return this.n + '/' + a; } get q() { return this.n + 'q'; } set w(v) { this._w = v; } static s() { return this.k; } }
+class Down extends Up {
+  constructor() { super(); this.n = 'd'; }
+  all() { super.w = 5; super.z = 7; [super.arr] = [9]; return [super['m'](1), super.q, super['q'], this._w, this.z, Up.prototype.z, (() => super.m(2))(), super.m(...[3]), this.arr].join(); }
+  static all() { return super.s() + typeof super['s']; }
+}
+Down.k = 'k';
+t('super in classes', () => new Down().all() === 'd/1,dq,dq,5,7,,d/2,d/3,9' && Down.all() === 'kfunction');
+t('super without a parent', () => new class { v() { return super.toString === Object.prototype.toString; } }().v() && class { static f() { return super.call === Function.prototype.call; } }.f());
+const topLevel = { __proto__: { x() { return 'p' + this.k; } }, k: 3, x() { return super.x() + '!'; }, get z() { return super.x(); } };
+t('super in literals', () => {
+  const made = [], classes = [];
+  for (let i = 0; i < 3; i++) {
+    made.push({ __proto__: { x() { return i; } }, x() { return super.x() * 10; } });
+    classes.push(class extends class { x() { return i; } } { x() { return super.x() + 1; } });
+  }
+  return topLevel.x() === 'p3!' && topLevel.z === 'p3' && made.map(o => o.x()).join() === '0,10,20' && classes.map(C => new C().x()).join() === '1,2,3';
+});

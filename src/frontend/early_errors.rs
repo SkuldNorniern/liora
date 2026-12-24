@@ -652,7 +652,7 @@ fn check_expression(
                 unique_params: false,
                 is_generator: function.is_generator,
                 is_async: function.is_async,
-                allow_super: false,
+                allow_super: function.is_method,
                 allow_super_call: false,
             },
             scope,

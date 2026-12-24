@@ -135,8 +135,8 @@ enum CollectedFn<'a> {
     Decl(&'a FunctionDeclStmt),
     Arrow(&'a ArrowFunctionExpr),
     Owned(FunctionExprData),
-    /// A member of the class with this id: its `super` is that class's parent.
-    InClass(NodeId, Box<CollectedFn<'a>>),
+    /// A class or object literal member that may use `super`.
+    Member { super_name: String, is_static: bool, function: Box<CollectedFn<'a>> },
 }
 
 impl CollectedFn<'_> {
@@ -145,7 +145,7 @@ impl CollectedFn<'_> {
         match self {
             CollectedFn::Expr(fe) => Cow::Borrowed(fe),
             CollectedFn::Owned(fe) => Cow::Borrowed(fe),
-            CollectedFn::InClass(_, inner) => inner.to_fe(),
+            CollectedFn::Member { function, .. } => function.to_fe(),
             CollectedFn::Decl(f) => Cow::Owned(FunctionExprData {
                 id: f.id,
                 source: f.source.clone(),
@@ -369,7 +369,13 @@ fn collect_function_exprs_expr<'a>(expr: &'a Expression, out: &mut Vec<(NodeId, 
                         if let ObjectPropertyKey::Computed(key_expr) = &p.key {
                             collect_function_exprs_expr(key_expr, out);
                         }
+                        let method = out.len();
                         collect_function_exprs_expr(&p.value, out);
+                        if uses_super(prop) {
+                            let (id, function) = out.remove(method);
+                            let member = CollectedFn::Member { super_name: home_object_name(o.id), is_static: false, function: Box::new(function) };
+                            out.insert(method, (id, member));
+                        }
                     }
                     ObjectPropertyOrSpread::Spread(expr) => {
                         collect_function_exprs_expr(expr, out);
@@ -400,6 +406,11 @@ fn collect_class_body_fes<'a>(
     span: Span,
     out: &mut Vec<(NodeId, CollectedFn<'a>)>,
 ) {
+    let in_class = |is_static: bool, function: CollectedFn<'a>| CollectedFn::Member {
+        super_name: class_super_name(class_id, has_superclass),
+        is_static,
+        function: Box::new(function),
+    };
     let has_explicit_ctor = body
         .members
         .iter()
@@ -429,7 +440,7 @@ fn collect_class_body_fes<'a>(
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
         let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: body.clone() }, span);
-        out.push((default_ctor.id, CollectedFn::InClass(class_id, Box::new(CollectedFn::Owned(default_ctor)))));
+        out.push((default_ctor.id, in_class(false, CollectedFn::Owned(default_ctor))));
     }
     // The constructor the pre-scan registers must be the one compile_class_expr
     // builds, with the instance field initializers already in its body.
@@ -454,7 +465,7 @@ fn collect_class_body_fes<'a>(
             && matches!(&member.key, ClassMemberKey::Ident(n) if n == "constructor")
         {
             let has_fields = fields_class.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_)));
-            let owned = CollectedFn::InClass(class_id, Box::new(if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) }));
+            let owned = in_class(false, if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) });
             out.push((fe.id, owned));
             collect_function_exprs_params(&fe.params, out);
             collect_function_exprs_stmt(&fe.body, out);
@@ -462,7 +473,7 @@ fn collect_class_body_fes<'a>(
         }
         match &member.kind {
             ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
-                out.push((fe.id, CollectedFn::InClass(class_id, Box::new(CollectedFn::Expr(fe)))));
+                out.push((fe.id, in_class(member.is_static, CollectedFn::Expr(fe))));
                 collect_function_exprs_params(&fe.params, out);
                 collect_function_exprs_stmt(&fe.body, out);
             }
@@ -724,9 +735,9 @@ pub fn script_to_hir_with_globals(
                 None,
                 script_is_strict,
                 Some(1 + index as u32),
-                false,
+                matches!(collected, CollectedFn::Member { is_static: true, .. }),
                 match collected {
-                    CollectedFn::InClass(class, _) => Some(class_super_name(*class)),
+                    CollectedFn::Member { super_name, .. } => Some(super_name.clone()),
                     _ => None,
                 },
             )?;
@@ -1662,6 +1673,7 @@ fn store_value_to_expression(
         value_slot
     };
     match expr {
+        Expression::Member(m) if is_super_member(m) => emit_super_store(m, effective_slot, ctx, span)?,
         Expression::Member(m) => {
             compile_expression(&m.object, ctx)?;
             // SetProp takes [value, obj] with the object on top and leaves the
@@ -2588,8 +2600,8 @@ fn emit_param_preamble(
             }
             _ => {}
         }
-    }
-    for (synthetic_name, binding) in pattern_params {
+        // A pattern binds before the next parameter's default value runs.
+        let Some((synthetic_name, binding)) = pattern_params.iter().find(|(name, _)| *name == param_names[idx]) else { continue };
         let source_slot = ctx.locals[synthetic_name];
         compile_binding_from_slot(
             binding,
@@ -4104,6 +4116,60 @@ fn load_super(ctx: &mut LowerCtx<'_>, span: Span) {
     }
 }
 
+/// Prefix of the name that binds an object literal whose methods use `super`.
+const HOME_OBJECT_PREFIX: &str = "__liora_home_";
+
+/// Pushes the object `super.name` looks names up on: the parent's `prototype`, the parent itself
+/// in a static member, or an object literal's prototype.
+fn emit_super_base(ctx: &mut LowerCtx<'_>, span: Span) {
+    let name = ctx.super_name.clone();
+    if name.starts_with(HOME_OBJECT_PREFIX) {
+        load_super(ctx, span);
+        op(ctx, HirOp::CallBuiltin { builtin: b("Object", "getPrototypeOf"), argc: 1, span });
+        return;
+    }
+    if name != NO_PARENT_NAME {
+        load_super(ctx, span);
+        if ctx.static_home {
+            return;
+        }
+    } else {
+        let parent = if ctx.static_home { "Function" } else { "Object" };
+        op(ctx, HirOp::LoadConst { value: HirConst::Global(parent.to_string()), span });
+    }
+    op(ctx, HirOp::GetProp { key: "prototype".to_string(), span });
+}
+
+/// Pushes a member expression's key.
+fn emit_member_key(property: &MemberProperty, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+    match property {
+        MemberProperty::Identifier(name) => op(ctx, HirOp::LoadConst { value: HirConst::String(name.clone()), span }),
+        MemberProperty::Expression(key) => compile_expression(key, ctx)?,
+    }
+    Ok(())
+}
+
+/// Pushes the current `this`, an arrow's enclosing one included.
+fn emit_this(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+    compile_expression(&Expression::This(ThisExpr { id: NodeId(u32::MAX), span }), ctx)
+}
+
+/// `super.name = value`, the value in a local: a setter of the parent runs on `this`, otherwise
+/// `this` gets the property. Leaves nothing on the stack.
+fn emit_super_store(member: &MemberExpr, value_slot: u32, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+    emit_super_base(ctx, span);
+    emit_member_key(&member.property, ctx, span)?;
+    op(ctx, HirOp::LoadLocal { id: value_slot, span });
+    emit_this(ctx, span)?;
+    op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "set"), argc: 4, span });
+    op(ctx, HirOp::Pop { span });
+    Ok(())
+}
+
+fn is_super_member(member: &MemberExpr) -> bool {
+    matches!(member.object.as_ref(), Expression::Super(_))
+}
+
 /// Pushes `new.target` for `span`, as the expression `new.target` would.
 fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
     if ctx.is_arrow && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
@@ -4126,7 +4192,7 @@ fn compile_super_call(
         op(ctx, HirOp::SetPendingNewTarget { span });
         let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
         let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
-        compile_call_with_spread(&super_expr, Some(&this_expr), args, ctx, span)?;
+        compile_call_with_spread(&super_expr, Some(&this_expr), args, None, ctx, span)?;
         op(ctx, HirOp::BindSuperThis { span });
         refresh_arrow_this(ctx, span);
         return Ok(());
@@ -4217,7 +4283,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         compile_expression(superclass_expr, ctx)?;
         let s = alloc_slot(ctx);
         ctx.locals.push_scope();
-        let name = class_super_name(ce.id);
+        let name = class_super_name(ce.id, true);
         ctx.super_name = name.clone();
         if ctx.allow_function_captures {
             ctx.locals.bind_scoped(&name, s);
@@ -4226,9 +4292,12 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
             // captures its parent by this unique name.
             ctx.locals.bind_plain(&name, s);
         }
+        renew_bindings(&[s], span, ctx);
         op(ctx, HirOp::StoreLocal { id: s, span });
         true
     } else {
+        // `super.name` in it starts at `Object.prototype`, not at an enclosing class's parent.
+        ctx.super_name = class_super_name(ce.id, false);
         false
     };
 
@@ -4723,8 +4792,8 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 
     if super_scope {
         ctx.locals.pop_scope();
-        ctx.super_name = outer_super_name;
     }
+    ctx.super_name = outer_super_name;
     if self_slot.is_some() {
         ctx.locals.pop_scope();
     }
@@ -5096,9 +5165,17 @@ fn compile_function_expr_to_hir(
 /// The name a class's parent is bound under. It is unique to the class, so the
 /// separately compiled constructors of top-level classes (which capture their
 /// parent by name) never pick up another class's parent.
-fn class_super_name(class: NodeId) -> String {
-    format!("{SUPER_NAME}_class{}", class.0)
+fn class_super_name(class: NodeId, has_parent: bool) -> String {
+    if has_parent { format!("{SUPER_NAME}_class{}", class.0) } else { NO_PARENT_NAME.to_string() }
 }
+
+/// The name an object literal is bound under while its methods use `super`.
+fn home_object_name(literal: NodeId) -> String {
+    format!("{HOME_OBJECT_PREFIX}{}", literal.0)
+}
+
+/// `super_name` in a class without `extends`.
+const NO_PARENT_NAME: &str = "__super__none";
 
 const SUPER_NAME: &str = "__super__";
 const ARROW_THIS_NAME: &str = "%this";
@@ -5323,16 +5400,35 @@ fn compile_new_with_spread(
     Ok(())
 }
 
+/// `object.method(...args)`: the object is evaluated once, into a local of its own.
+fn compile_member_call_with_spread(
+    member: &MemberExpr,
+    args: &[CallArg],
+    chain_end: Option<HirBlockId>,
+    ctx: &mut LowerCtx<'_>,
+    span: Span,
+) -> Result<(), LowerError> {
+    compile_chain_object(&member.object, member.optional, chain_end, ctx)?;
+    let slot = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+    let name = format!("__liora_receiver_{slot}");
+    ctx.locals.insert(name.clone(), slot);
+    let object = Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name });
+    let callee = Expression::Member(MemberExpr { object: Box::new(object.clone()), optional: false, ..member.clone() });
+    compile_call_with_spread(&callee, Some(&object), args, None, ctx, span)
+}
+
 fn compile_call_with_spread(
     callee: &Expression,
     this_arg: Option<&Expression>,
     args: &[CallArg],
+    chain_end: Option<HirBlockId>,
     ctx: &mut LowerCtx<'_>,
     span: Span,
 ) -> Result<(), LowerError> {
     let callee_slot = ctx.next_slot;
     ctx.next_slot += 1;
-    compile_expression(callee, ctx)?;
+    compile_chain_object(callee, false, chain_end, ctx)?;
     ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
         id: callee_slot,
         span,
@@ -5493,6 +5589,7 @@ fn compile_assign_to_lhs(
             }
             Ok(())
         }
+        Expression::Member(m) if is_super_member(m) => emit_super_store(m, rhs_slot, ctx, span),
         Expression::Member(m) => {
             compile_expression(&m.object, ctx)?;
             match &m.property {
@@ -7580,6 +7677,13 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     compile_identifier_assignment_with(e, id, ctx)?;
                 }
             }
+            Expression::Member(m) if is_super_member(m) => {
+                compile_expression(&e.right, ctx)?;
+                let value_slot = alloc_slot(ctx);
+                op(ctx, HirOp::StoreLocal { id: value_slot, span: e.span });
+                emit_super_store(m, value_slot, ctx, e.span)?;
+                op(ctx, HirOp::LoadLocal { id: value_slot, span: e.span });
+            }
             Expression::Member(m) => {
                 compile_expression(&m.object, ctx)?;
                 match &m.property {
@@ -7701,32 +7805,21 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 // super.method(args) → SuperClass.prototype.method called with this as receiver
                 // CallMethod stack: [this_receiver, method_fn, ...args] → result
                 let super_span = m.object.span();
-                op(ctx, HirOp::LoadThis { span: e.span });
-                load_super(ctx, super_span);
-                if !ctx.static_home {
-                    op(
-                        ctx,
-                        HirOp::GetProp {
-                            key: "prototype".to_string(),
-                            span: super_span,
-                        },
-                    );
-                }
+                emit_this(ctx, e.span)?;
+                emit_super_base(ctx, super_span);
                 match &m.property {
-                    MemberProperty::Identifier(name) => {
-                        op(
-                            ctx,
-                            HirOp::GetProp {
-                                key: name.clone(),
-                                span: e.span,
-                            },
-                        );
-                    }
+                    MemberProperty::Identifier(name) => op(ctx, HirOp::GetProp { key: name.clone(), span: e.span }),
                     MemberProperty::Expression(key_expr) => {
-                        op(ctx, HirOp::Dup { span: e.span });
                         compile_expression(key_expr, ctx)?;
                         op(ctx, HirOp::GetPropDyn { span: e.span });
                     }
+                }
+                if args_has_spread(&e.args) {
+                    // [this, method] are on the stack: `Reflect.apply(method, this, [...args])`.
+                    op(ctx, HirOp::Swap { span: e.span });
+                    compile_spread_list(call_arg_items(&e.args), ctx, e.span)?;
+                    op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "apply"), argc: 3, span: e.span });
+                    return Ok(());
                 }
                 for arg in &e.args {
                     compile_call_arg(arg, ctx, e.span)?;
@@ -7741,16 +7834,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::Member(m) => {
                 if let MemberProperty::Expression(key_expr) = &m.property {
-                    let only_spread = e.args.len() == 1 && matches!(&e.args[0], CallArg::Spread(_));
-                    let has_spread = args_has_spread(&e.args);
-                    if has_spread && !only_spread {
-                        compile_call_with_spread(
-                            e.callee.as_ref(),
-                            Some(&m.object),
-                            &e.args,
-                            ctx,
-                            e.span,
-                        )?;
+                    if args_has_spread(&e.args) {
+                        compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block]
@@ -7760,36 +7845,13 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::GetPropDyn { span: e.span });
-                        if only_spread {
-                            if let CallArg::Spread(spread_expr) = &e.args[0] {
-                                ctx.blocks[ctx.current_block]
-                                    .ops
-                                    .push(HirOp::Swap { span: e.span });
-                                ctx.blocks[ctx.current_block]
-                                    .ops
-                                    .push(HirOp::Dup { span: e.span });
-                                ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                                    key: "apply".to_string(),
-                                    span: e.span,
-                                });
-                                ctx.blocks[ctx.current_block]
-                                    .ops
-                                    .push(HirOp::Swap { span: e.span });
-                                compile_expression(spread_expr, ctx)?;
-                                ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                                    argc: 2,
-                                    span: e.span,
-                                });
-                            }
-                        } else {
-                            for arg in &e.args {
-                                compile_call_arg(arg, ctx, e.span)?;
-                            }
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                                argc: e.args.len() as u32,
-                                span: e.span,
-                            });
+                        for arg in &e.args {
+                            compile_call_arg(arg, ctx, e.span)?;
                         }
+                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
+                            argc: e.args.len() as u32,
+                            span: e.span,
+                        });
                     }
                 } else {
                     let (obj_name, prop) = match (&m.object.as_ref(), &m.property) {
@@ -7800,13 +7862,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         _ => (None, ""),
                     };
                     if args_has_spread(&e.args) {
-                        compile_call_with_spread(
-                            e.callee.as_ref(),
-                            Some(&m.object),
-                            &e.args,
-                            ctx,
-                            e.span,
-                        )?;
+                        compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else if matches!(obj_name, Some(s) if s == "console") && prop == "log" {
                         for arg in &e.args {
                             compile_call_arg(arg, ctx, e.span)?;
@@ -8239,13 +8295,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             span: e.span,
                         });
                     } else if args_has_spread(&e.args) {
-                        compile_call_with_spread(
-                            e.callee.as_ref(),
-                            Some(&m.object),
-                            &e.args,
-                            ctx,
-                            e.span,
-                        )?;
+                        compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
                         ctx.blocks[ctx.current_block]
@@ -8267,7 +8317,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::FunctionExpr(fe) => {
                 if args_has_spread(&e.args) {
-                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, ctx, e.span)?;
+                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
                 } else {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
                         value: HirConst::Undefined,
@@ -8285,7 +8335,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::ArrowFunction(af) => {
                 if args_has_spread(&e.args) {
-                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, ctx, e.span)?;
+                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
                 } else {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
                         value: HirConst::Undefined,
@@ -8307,7 +8357,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 compile_identifier_call_with(e, id, ctx)?;
             }
             Expression::Identifier(_) if args_has_spread(&e.args) => {
-                compile_call_with_spread(e.callee.as_ref(), None, &e.args, ctx, e.span)?;
+                compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
             }
             Expression::Identifier(id) if id.name == "String" => {
                 for arg in &e.args {
@@ -8687,29 +8737,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 compile_super_call(&e.args, s.span, ctx)?;
             }
             _ => {
-                let only_spread = e.args.len() == 1 && matches!(&e.args[0], CallArg::Spread(_));
-                if only_spread {
-                    if let CallArg::Spread(spread_expr) = &e.args[0] {
-                        compile_chain_object(e.callee.as_ref(), false, chain_end, ctx)?;
-                        ctx.blocks[ctx.current_block]
-                            .ops
-                            .push(HirOp::Dup { span: e.span });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                            key: "apply".to_string(),
-                            span: e.span,
-                        });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                            value: HirConst::Undefined,
-                            span: e.span,
-                        });
-                        compile_expression(spread_expr, ctx)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                            argc: 2,
-                            span: e.span,
-                        });
-                    }
-                } else if args_has_spread(&e.args) {
-                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, ctx, e.span)?;
+                if args_has_spread(&e.args) {
+                    compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
                 } else {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
                         value: HirConst::Undefined,
@@ -8949,6 +8978,22 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     .ops
                     .push(HirOp::NewObject { span: e.span });
             }
+            let outer_super_name = ctx.super_name.clone();
+            let has_home = e.properties.iter().any(uses_super);
+            if has_home {
+                let slot = alloc_slot(ctx);
+                renew_bindings(&[slot], e.span, ctx);
+                op(ctx, HirOp::Dup { span: e.span });
+                op(ctx, HirOp::StoreLocal { id: slot, span: e.span });
+                ctx.super_name = home_object_name(e.id);
+                ctx.locals.push_scope();
+                let name = ctx.super_name.clone();
+                if ctx.allow_function_captures {
+                    ctx.locals.bind_scoped(&name, slot);
+                } else {
+                    ctx.locals.bind_plain(&name, slot);
+                }
+            }
             // Static keys defined as accessors so far: a later data
             // property of that name replaces the accessor.
             let mut accessor_keys: Vec<&str> = Vec::new();
@@ -9019,6 +9064,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     },
                 }
             }
+            if has_home {
+                ctx.locals.pop_scope();
+                ctx.super_name = outer_super_name;
+            }
         }
         Expression::ArrayLiteral(e) => {
             let has_spread = e
@@ -9075,34 +9124,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::Member(e)
             if matches!(e.object.as_ref(), Expression::Super(_)) && !e.optional =>
         {
-            // super.prop → SuperClass.prototype.prop (SuperClass.prop in static members)
-            let super_span = e.object.span();
-            load_super(ctx, super_span);
-            if !ctx.static_home {
-                op(
-                    ctx,
-                    HirOp::GetProp {
-                        key: "prototype".to_string(),
-                        span: super_span,
-                    },
-                );
-            }
-            match &e.property {
-                MemberProperty::Identifier(name) => {
-                    op(
-                        ctx,
-                        HirOp::GetProp {
-                            key: name.clone(),
-                            span: e.span,
-                        },
-                    );
-                }
-                MemberProperty::Expression(key_expr) => {
-                    op(ctx, HirOp::Dup { span: e.span });
-                    compile_expression(key_expr, ctx)?;
-                    op(ctx, HirOp::GetPropDyn { span: e.span });
-                }
-            }
+            emit_super_base(ctx, e.object.span());
+            emit_member_key(&e.property, ctx, e.span)?;
+            emit_this(ctx, e.span)?;
+            op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "get"), argc: 3, span: e.span });
         }
         Expression::Member(e) => {
             compile_chain_object(&e.object, e.optional, chain_end, ctx)?;
@@ -10617,6 +10642,19 @@ if (result !== true) { throw new Test262Error("fail"); }
     }
 }
 
+
+/// Whether an object literal's member is a method that may use `super`.
+fn uses_super(property: &ObjectPropertyOrSpread) -> bool {
+    let ObjectPropertyOrSpread::Property(property) = property else { return false };
+    let Expression::FunctionExpr(function) = &property.value else { return false };
+    let span = function.span;
+    function.is_method
+        && function
+            .source
+            .as_ref()
+            .and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize))
+            .is_none_or(|text| text.contains("super"))
+}
 
 /// Whether a function's own text can reach its `arguments` object: the name appears
 /// in it (nested functions included, so the check is a safe over-approximation), or
