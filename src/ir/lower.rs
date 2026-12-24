@@ -10972,6 +10972,7 @@ fn uses_super(property: &ObjectPropertyOrSpread) -> bool {
 fn may_use_arguments(source: &Option<std::rc::Rc<str>>, span: Span) -> bool {
     match source.as_ref().and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize)) {
         Some(body) => body.contains("arguments") || body.contains("eval"),
-        None => true,
+        // Made by the compiler: a default constructor, a module's body.
+        None => false,
     }
 }

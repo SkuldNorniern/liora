@@ -106,7 +106,7 @@ impl GlobalCode {
         let name = function.name.clone();
         let value = Expression::FunctionExpr(FunctionExprData {
             id: function.id,
-            source: None,
+            source: function.source,
             span,
             name: Some(function.name),
             params: function.params,
@@ -116,7 +116,7 @@ impl GlobalCode {
             inferred_name: true,
             is_arrow: false,
             is_method: false,
-            contains_arrow: false,
+            contains_arrow: function.contains_arrow,
         });
         let assignment = self.assign(&name, value, span);
         self.expression_statement(assignment, span)
