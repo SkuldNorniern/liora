@@ -174,8 +174,12 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
 /// `ToPrimitive(value, hint)`: `Symbol.toPrimitive`, else `valueOf` and
 /// `toString` in the hint's order. Primitives pass straight through.
 pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) -> NativeStep {
-    // An array converts through `Array.prototype.toString`, which joins it.
-    if let Value::Array(_) = value {
+    // A plain array of primitives converts through `Array.prototype.toString`, which joins it.
+    if let Value::Array(id) = value
+        && super::array::joins_natively(heap, id)
+        && matches!(heap.get_array_prop(id, "toString"), Value::Builtin(found) if Some(found) == super::resolve("Array", "toString"))
+        && heap.get_array_prop(id, "Symbol.toPrimitive") == Value::Undefined
+    {
         let joined = super::array::join(&[value], heap);
         return then(joined, heap);
     }

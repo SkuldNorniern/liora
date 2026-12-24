@@ -154,3 +154,9 @@ t('closures keep their names', () => {
   delete F.name;
   return names === 'D,F,H,,,true,D,false,false' && F.name === '' && Object.keys(D).length === 0;
 });
+t('arrays convert through toString', () => {
+  class A extends Array { toString() { return 'mine'; } }
+  const a = new A; a.push(1);
+  const self = [1]; self.push(self);
+  return [String(a), a + '', `${a}`, '' + [1, [2, 3], { toString() { return 'x'; } }, null], String(self), String([Object.create(null, { toString: { value: () => 'n' } })])].join('|') === 'mine|mine|mine|1,2,3,x,|1,|n';
+});

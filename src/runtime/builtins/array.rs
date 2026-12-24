@@ -591,6 +591,24 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
     Value::String(JsStr::from(join_elements(heap, *id, &sep, &mut Vec::new())))
 }
 
+/// Whether joining the array runs no script: it holds primitives and arrays of them.
+pub(crate) fn joins_natively(heap: &Heap, id: usize) -> bool {
+    fn plain(heap: &Heap, id: usize, open: &mut Vec<usize>) -> bool {
+        if open.contains(&id) {
+            return true;
+        }
+        open.push(id);
+        let all = heap.array_elements(id).unwrap_or(&[]).iter().all(|value| match value {
+            Value::Array(inner) => heap.exotic_prototype(value).is_none() && plain(heap, *inner, open),
+            Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::BigInt(_) => true,
+            _ => false,
+        });
+        open.pop();
+        all
+    }
+    plain(heap, id, &mut Vec::new())
+}
+
 /// `join`: `undefined` and `null` are empty, nested arrays join with
 /// commas, and an array met again inside itself is empty (no cycles).
 pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>) -> String {

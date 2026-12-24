@@ -108,6 +108,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             !heap.is_proxy_object(*id)
                 && (super::internal::is_arguments_object(heap, *id) || heap.typed_view(*id).is_some() || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
+        (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => super::array::joins_natively(heap, *id),
         (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null | Value::String(_)) => true,
         // Functions and numbers have properties like any object.
         (Kind::Array | Kind::ArrayRead, _) => false,

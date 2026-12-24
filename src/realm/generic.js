@@ -526,12 +526,23 @@
     generic[name] = function (...args) { return call(native, copied(objectOf(this)), ...args); };
   });
   var join = NativeArray.prototype.join;
+  var joining = [];
   generic.join = function (separator) {
-    var source = objectOf(this), length = toLength(source.length);
-    separator = separator === undefined ? ',' : `${separator}`;
-    var values = [];
-    for (var i = 0; i < length; i++) put(values, i, source[i]);
-    return call(join, values, separator);
+    var source = objectOf(this);
+    // An array met again inside itself is empty.
+    for (var at = 0; at < joining.length; at++) if (joining[at] === source) return '';
+    put(joining, joining.length, source);
+    try {
+      var length = toLength(source.length), values = [];
+      separator = separator === undefined ? ',' : `${separator}`;
+      for (var i = 0; i < length; i++) {
+        var item = source[i];
+        put(values, i, item === undefined || item === null ? '' : `${item}`);
+      }
+      return call(join, values, separator);
+    } finally {
+      joining.length--;
+    }
   };
   generic['Array.toString'] = function () {
     var target = objectOf(this), own = target.join;
