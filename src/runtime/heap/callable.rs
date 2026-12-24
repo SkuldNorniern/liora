@@ -325,6 +325,6 @@ impl Heap {
         if !dynamic {
             return None;
         }
-        self.dynamic_chunks.get(index)?.declared_name().map(|name| Value::String(JsStr::from(name)))
+        Some(Value::String(JsStr::from(self.dynamic_chunks.get(index)?.declared_name().unwrap_or_default())))
     }
 }

@@ -259,6 +259,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
@@ -287,6 +288,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());

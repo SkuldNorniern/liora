@@ -117,7 +117,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
         0x05 | 0x3c | 0x50 | 0x51 | 0x67 | 0x6f => (1, 0, 1),
         0x06 => (1, 1, 2),
         0x07 => (1, 2, 2),
-        0x10..=0x17 | 0x19..=0x1c | 0x1e | 0x1f | 0x23..=0x26 | 0x28..=0x2c | 0x54 | 0x6c => (1, 2, 1),
+        0x10..=0x17 | 0x19..=0x1c | 0x1e | 0x1f | 0x23..=0x26 | 0x28..=0x2c | 0x54 | 0x5a | 0x6c => (1, 2, 1),
         0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x61 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e => (1, 1, 1),
         0x20 => (1, 0, 0),
         0x21 => (1, 1, 0),
@@ -172,14 +172,14 @@ fn operand(code: &[u8], at: usize, size: usize) -> usize {
 fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
     let code = &chunk.code;
     let pushes = |index: usize| match chunk.constants.get(index) {
-        Some(ConstEntry::Function(_) | ConstEntry::DynamicFunction(_) | ConstEntry::BigInt(_)) | None => true,
+        Some(ConstEntry::BigInt(_)) | None => true,
         Some(_) => false,
     };
     let named = |index: usize| !matches!(chunk.constants.get(index), Some(ConstEntry::String(_)));
     match code[pc] {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
-        0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1c | 0x1e | 0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 => false,
+        0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1c | 0x1e | 0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a => false,
         0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
@@ -1416,6 +1416,19 @@ impl Compiler<'_> {
                 self.get_global(Int::Is(name as *const JsStr as i64), false);
                 return Some(());
             }
+            ConstEntry::Function(_) | ConstEntry::DynamicFunction(_) => {
+                // Locals may become cells: nothing may still be waiting to be read from them.
+                self.settle_all();
+                let out = self.bail();
+                let (to, ok) = (self.result(), self.int());
+                self.emit.call(helpers::closure as *const () as usize, &[Int::Reg(CONTEXT), Int::Is(index as i64), Int::Reg(LOCALS), to], ok);
+                self.need(ok, out);
+                self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+                if let Some(top) = self.state.stack.last_mut() {
+                    *top = Operand::Home(ANY & !COUNTED & !NUMERIC & !BOOL);
+                }
+                return Some(());
+            }
             _ => return None,
         };
         self.push(operand);
@@ -1567,6 +1580,16 @@ impl Compiler<'_> {
                 if let Some(top) = self.state.stack.last_mut() {
                     *top = Operand::Home(ANY & !COUNTED & !NUMERIC);
                 }
+            }
+            0x5a => {
+                let depth = self.state.stack.len() - 2;
+                let out = self.bail();
+                let (value, array) = (self.pop()?, *self.state.stack.last()?);
+                let (from, target) = (self.pointer(value, depth + 1), self.pointer(array, depth));
+                let ok = self.int();
+                let owned = i64::from(matches!(value, Operand::Home(_)));
+                self.emit.call(helpers::append as *const () as usize, &[Int::Reg(CONTEXT), target, from, Int::Is(owned)], ok);
+                self.need(ok, out);
             }
             0x4a..=0x4c => {
                 let name = self.name(operand(code, pc + 1, 1 << (op - 0x4a)))?;

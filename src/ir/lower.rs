@@ -826,6 +826,7 @@ fn compile_init_block(
         is_async: false,
         length: 0,
         no_construct: false,
+        given_name: None,
         sealed: None,
         calls_by_index: false,
     };
@@ -1167,6 +1168,7 @@ fn hir_placeholder() -> HirFunction {
         is_async: false,
         length: 0,
         no_construct: false,
+        given_name: None,
         sealed: None,
         calls_by_index: false,
     }
@@ -2195,7 +2197,7 @@ fn emit_array_rest(s: ArrayPatSlots, position: usize, arr: u32, span: Span, ctx:
     ctx.current_block = append as usize;
     op(ctx, HirOp::LoadLocal { id: arr, span });
     op(ctx, HirOp::LoadLocal { id: item, span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Array", "appendOne"), argc: 2, span });
+    op(ctx, HirOp::Append { span });
     op(ctx, HirOp::Pop { span });
     set_term(ctx, HirTerminator::Jump { target: head });
 
@@ -2934,6 +2936,7 @@ fn compile_function(
         is_async: f.is_async,
         length: expected_argument_count(&f.params),
         no_construct: false,
+        given_name: None,
         sealed: None,
         calls_by_index: false,
     })
@@ -4545,7 +4548,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     } else {
         make_default_ctor(ce, span)
     };
-    let ctor_fe = with_instance_fields(ctor_fe, ce, span);
+    let mut ctor_fe = with_instance_fields(ctor_fe, ce, span);
+    ctor_fe.name = ce.name.clone();
+    ctor_fe.inferred_name = true;
 
     compile_function_expr(&ctor_fe, ctx)?;
     // Stack: [..., ctor_fn]
@@ -4554,27 +4559,6 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         op(ctx, HirOp::StoreLocal { id: slot, span });
     }
 
-    // Set the class name property: SetProp needs [value, obj] with obj on top.
-    if let Some(name) = &ce.name {
-        op(ctx, HirOp::Dup { span });
-        op(
-            ctx,
-            HirOp::LoadConst {
-                value: HirConst::String(name.clone()),
-                span,
-            },
-        );
-        op(ctx, HirOp::Swap { span });
-        op(ctx, HirOp::DefineNext { span });
-        op(
-            ctx,
-            HirOp::SetProp {
-                key: "name".to_string(),
-                span,
-            },
-        );
-        op(ctx, HirOp::Pop { span });
-    }
     // Stack: [..., ctor_fn]
 
     // Save ctor in a slot; original stays on stack as the final result of this expression.
@@ -5248,26 +5232,6 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
         value: HirConst::Function(idx),
         span: fe.span,
     });
-    if let Some(name) = fe.name.as_ref() {
-        ctx.blocks[ctx.current_block]
-            .ops
-            .push(HirOp::Dup { span: fe.span });
-        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-            value: HirConst::String(name.clone()),
-            span: fe.span,
-        });
-        ctx.blocks[ctx.current_block]
-            .ops
-            .push(HirOp::Swap { span: fe.span });
-        ctx.blocks[ctx.current_block].ops.push(HirOp::DefineNext { span: fe.span });
-        ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
-            key: "name".to_string(),
-            span: fe.span,
-        });
-        ctx.blocks[ctx.current_block]
-            .ops
-            .push(HirOp::Pop { span: fe.span });
-    }
     Ok(())
 }
 
@@ -5382,9 +5346,9 @@ fn compile_function_expr_to_hir(
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     Ok(HirFunction {
         // Only declarations are known by name to the program (and become
-        // globals at top level); an expression's `name` property is set
-        // where it is created.
+        // globals at top level).
         name: None,
+        given_name: fe.name.as_deref().map(std::rc::Rc::from),
         params: param_names,
         is_strict: function_is_strict,
         source_span: Some((span.start.byte_offset as u32, span.end.byte_offset as u32)),
@@ -5525,23 +5489,25 @@ fn compile_spread_list<'e>(
 ) -> Result<(), LowerError> {
     op(ctx, HirOp::NewArray { span });
     for item in items {
+        if let Some((false, expr)) = item {
+            compile_expression(expr, ctx)?;
+            op(ctx, HirOp::Append { span });
+            continue;
+        }
         op(ctx, HirOp::Dup { span });
-        let (builtin, argc) = match item {
-            None => {
-                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
-                (b("Array", "appendOne"), 2)
-            }
-            Some((true, expr)) => {
-                compile_expression(expr, ctx)?;
-                push_source_text(expr, ctx, span);
-                (b("Array", "appendSpread"), 3)
-            }
-            Some((false, expr)) => {
-                compile_expression(expr, ctx)?;
-                (b("Array", "appendOne"), 2)
-            }
-        };
-        op(ctx, HirOp::CallBuiltin { builtin, argc, span });
+        if let Some((_, expr)) = item {
+            compile_expression(expr, ctx)?;
+            push_source_text(expr, ctx, span);
+            op(ctx, HirOp::CallBuiltin { builtin: b("Array", "appendSpread"), argc: 3, span });
+        } else {
+            // A hole only makes the array longer.
+            op(ctx, HirOp::Dup { span });
+            op(ctx, HirOp::GetProp { key: "length".to_string(), span });
+            op(ctx, HirOp::LoadConst { value: HirConst::Int(1), span });
+            op(ctx, HirOp::Add { span });
+            op(ctx, HirOp::Swap { span });
+            op(ctx, HirOp::SetProp { key: "length".to_string(), span });
+        }
         op(ctx, HirOp::Pop { span });
     }
     Ok(())
@@ -9306,10 +9272,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
         }
         Expression::ArrayLiteral(e) => {
-            let has_spread = e
-                .elements
-                .iter()
-                .any(|x| matches!(x, ArrayElement::Spread(_)));
+            // Most arrays are built by adding to the end; only holes need indices.
+            let has_holes = e.elements.iter().any(|x| matches!(x, ArrayElement::Hole));
+            let has_spread = !has_holes || e.elements.iter().any(|x| matches!(x, ArrayElement::Spread(_)));
             if has_spread {
                 let items = e.elements.iter().map(|elem| match elem {
                     ArrayElement::Expr(expr) => Some((false, expr)),

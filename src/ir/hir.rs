@@ -11,6 +11,8 @@ pub struct ExceptionRegion {
 #[derive(Debug, Clone)]
 pub struct HirFunction {
     pub name: Option<String>,
+    /// The function's `name` when it is not the one its own text shows.
+    pub given_name: Option<std::rc::Rc<str>>,
     pub params: Vec<String>,
     pub is_strict: bool,
     /// Byte range of the function in its source text, for `toString`.
@@ -193,6 +195,10 @@ pub enum HirOp {
     NewArray {
         span: Span,
     },
+    /// Pops a value and adds it to the array below it, which stays.
+    Append {
+        span: Span,
+    },
     /// Pushes the global object, or throws a ReferenceError when it has no `key`; a `GetProp` of `key` follows.
     CheckGlobal {
         key: String,
@@ -339,6 +345,7 @@ impl HirOp {
             Self::NewObject { span, .. } |
             Self::NewObjectWithProto { span, .. } |
             Self::NewArray { span, .. } |
+            Self::Append { span, .. } |
             Self::CheckGlobal { span, .. } |
             Self::GetProp { span, .. } |
             Self::SetProp { span, .. } |
@@ -413,6 +420,7 @@ mod tests {
         let span = Span::point(Position::start());
         let func = HirFunction {
             name: Some("main".to_string()),
+            given_name: None,
             params: vec![],
             is_strict: false,
             source_span: None,

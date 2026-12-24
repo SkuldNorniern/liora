@@ -38,6 +38,8 @@ pub(super) struct Context {
     pub this: *const Value,
     pub cells: *const Value,
     pub program: *const Program,
+    /// The running function's code.
+    pub chunk: *const BytecodeChunk,
 }
 
 /// Why compiled code stopped, before the instruction it stopped at.

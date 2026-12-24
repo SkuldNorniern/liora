@@ -271,6 +271,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![unsupported_chunk.clone()]);
@@ -315,6 +316,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![async_chunk.clone()]);
@@ -351,6 +353,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![trivial_chunk.clone()]);
@@ -421,6 +424,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![loop_chunk.clone()]);
@@ -461,6 +465,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
 

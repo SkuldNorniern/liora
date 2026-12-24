@@ -218,6 +218,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         }
     }
@@ -282,6 +283,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         assert!(bytecode_to_lamina_binary(&chunk).is_none());

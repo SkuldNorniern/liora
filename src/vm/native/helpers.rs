@@ -6,7 +6,9 @@ use super::super::ops::{
     mul_values, strict_eq, sub_values,
 };
 use super::Context;
+use crate::ir::bytecode::ConstEntry;
 use crate::runtime::builtins;
+use crate::vm::interpreter::make_closure;
 use crate::runtime::{JsStr, Value};
 
 /// Bits for the operands a helper takes over; it drops them when it succeeds.
@@ -163,6 +165,37 @@ pub(super) unsafe extern "C" fn new_object(context: *mut Context, out: *mut Valu
 pub(super) unsafe extern "C" fn new_array(context: *mut Context, out: *mut Value) -> i64 {
     unsafe { out.write(Value::Array((*(*context).heap).alloc_array())) };
     unsafe { grew(context) };
+    1
+}
+
+/// Adds a value to the end of an array literal; it takes over the value when `owned`.
+pub(super) unsafe extern "C" fn append(context: *mut Context, array: *const Value, value: *const Value, owned: i64) -> i64 {
+    unsafe {
+        let Value::Array(array) = *array else { return 0 };
+        let value = if owned != 0 { value.read() } else { (*value).clone() };
+        (*(*context).heap).array_push(array, value);
+        grew(context);
+    }
+    1
+}
+
+/// A closure of the function that constant `index` names; variables it shares with the running
+/// function move from its locals to cells.
+pub(super) unsafe extern "C" fn closure(context: *mut Context, index: i64, locals: *mut Value, out: *mut Value) -> i64 {
+    unsafe {
+        let (heap, program, chunk) = (&mut *(*context).heap, &*(*context).program, &*(*context).chunk);
+        let callee = match chunk.constants.get(index as usize) {
+            Some(ConstEntry::Function(function)) => program.chunks.shared(*function).cloned(),
+            Some(ConstEntry::DynamicFunction(function)) => heap.dynamic_chunks.get(*function).cloned(),
+            _ => None,
+        };
+        let Some(callee) = callee else { return 0 };
+        let count = chunk.num_locals as usize;
+        let locals = std::slice::from_raw_parts_mut(locals, count);
+        out.write(make_closure(locals, heap, chunk, callee, 0, count));
+        (*context).cells = heap.capture_cells.as_ptr();
+        grew(context);
+    }
     1
 }
 

@@ -80,7 +80,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             | HirOp::BitwiseNot { .. }
             | HirOp::Typeof { .. }
             | HirOp::Delete { .. } => 1,
-            HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } => {
+            HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } | HirOp::Append { .. } => {
                 1
             }
             HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => {
@@ -257,6 +257,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::NewObject { .. } => code.push(Opcode::NewObject as u8),
                 HirOp::NewObjectWithProto { .. } => code.push(Opcode::NewObjectWithProto as u8),
                 HirOp::NewArray { .. } => code.push(Opcode::NewArray as u8),
+                HirOp::Append { .. } => code.push(Opcode::Append as u8),
                 HirOp::CheckGlobal { .. } => {
                     let idx = const_idx;
                     const_idx += 1;
@@ -441,6 +442,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             is_strict: func.is_strict,
             source_span: func.source_span.map(|(start, end)| crate::ir::bytecode::FunctionSource { start, end, text: func.source_text.clone(), native: false }),
             length: func.length,
+            given_name: func.given_name.clone(),
             capture_slots: Default::default(),
             native: Default::default(),
         },
@@ -525,6 +527,7 @@ mod tests {
             is_async: false,
             length: 0,
             no_construct: false,
+            given_name: None,
             sealed: None,
             calls_by_index: false,
         };
@@ -567,6 +570,7 @@ mod tests {
             is_async: false,
             length: 0,
             no_construct: false,
+            given_name: None,
             sealed: None,
             calls_by_index: false,
         };
@@ -628,6 +632,7 @@ mod tests {
             is_async: false,
             length: 0,
             no_construct: false,
+            given_name: None,
             sealed: None,
             calls_by_index: false,
         };

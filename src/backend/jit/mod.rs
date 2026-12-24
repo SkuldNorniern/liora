@@ -47,6 +47,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -77,6 +78,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -107,6 +109,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -137,6 +140,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -171,6 +175,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -205,6 +210,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -231,6 +237,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit2 = JitSession::new();
@@ -260,6 +267,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -289,6 +297,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -321,6 +330,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();
@@ -363,6 +373,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let mut jit = JitSession::new();

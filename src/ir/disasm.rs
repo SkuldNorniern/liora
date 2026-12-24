@@ -42,6 +42,7 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::NewObject as u8 => "NewObject",
         x if x == Opcode::NewObjectWithProto as u8 => "NewObjectWithProto",
         x if x == Opcode::NewArray as u8 => "NewArray",
+        x if x == Opcode::Append as u8 => "Append",
         x if x == Opcode::GetProp as u8 => "GetProp",
         x if x == Opcode::SetProp as u8 => "SetProp",
         x if x == Opcode::GetPropDyn as u8 => "GetPropDyn",
@@ -197,6 +198,7 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 format!("  {:04}  NewObjectWithProto", line_start)
             }
             x if x == Opcode::NewArray as u8 => format!("  {:04}  NewArray", line_start),
+            x if x == Opcode::Append as u8 => format!("  {:04}  Append", line_start),
             x if x == Opcode::GetProp as u8 => {
                 let idx = code.get(pc).copied().unwrap_or(0) as usize;
                 pc += 1;
@@ -360,6 +362,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let s = disassemble(&chunk);

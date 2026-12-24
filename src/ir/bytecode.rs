@@ -38,6 +38,8 @@ pub struct BytecodeChunk {
     pub is_strict: bool,
     /// Byte range of the function in its source text, for `toString`.
     pub source_span: Option<FunctionSource>,
+    /// The function's `name` when it is not the one its own text shows.
+    pub given_name: Option<std::rc::Rc<str>>,
     /// The function's `length`.
     pub length: u32,
     /// Where each captured variable is in the enclosing function's locals and
@@ -162,6 +164,8 @@ pub enum Opcode {
     NewObject = 0x50,
     NewObjectWithProto = 0x56,
     NewArray = 0x51,
+    /// Pops a value and adds it to the array below it, which stays.
+    Append = 0x5a,
     GetProp = 0x52,
     SetProp = 0x53,
     GetPropDyn = 0x54,
@@ -251,6 +255,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         assert_eq!(chunk.constants.len(), 1);
@@ -261,6 +266,9 @@ impl BytecodeChunk {
     /// The name a function's own source text gives it (`function f(`, `async function f(`
     /// or a method's `f(`); anonymous and arrow functions have none.
     pub fn declared_name(&self) -> Option<String> {
+        if let Some(name) = &self.given_name {
+            return Some(name.to_string());
+        }
         let text = self.source_span.as_ref()?.function_text()?.trim_start();
         let text = text.strip_prefix("async ").unwrap_or(text).trim_start();
         let text = match text.strip_prefix("function") {
@@ -273,6 +281,6 @@ impl BytecodeChunk {
             },
         };
         let name: String = text.chars().enumerate().take_while(|(i, c)| (*i == 0 && *c == '#') || c.is_alphanumeric() || *c == '_' || *c == '$').map(|(_, c)| c).collect();
-        (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
+        (!name.is_empty() && name != "extends" && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
     }
 }

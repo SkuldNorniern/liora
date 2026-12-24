@@ -653,6 +653,28 @@ mod tests {
     }
 
     #[test]
+    fn functions_know_the_names_they_were_given() {
+        let source = "const own = f => [f.name, Object.getOwnPropertyNames(f).includes('name'), JSON.stringify(Object.getOwnPropertyDescriptor(f, 'name'))].join();
+            const a = () => 1, b = function () {}, c = class {}, d = class extends c {}, o = { m() {}, k: () => 2, get g() { return 1 } };
+            class S { static name = 'mine' } class T { static name() { return 'called' } }
+            const n = function inner() { return typeof inner }; function decl() {}
+            const g = () => 1; const deleted = delete g.name; const w = () => 1; w.name = 'no'; Object.defineProperty(w, 'name', { value: 'yes' });
+            console.log([a, b, c, d, o.m, o.k, n, decl, (() => 1), (function () {}), (class extends c {})].map(own).join(' '));
+            console.log(S.name, T.name(), n(), deleted, g.name, w.name, new d() instanceof c, a.length, a.toString());";
+        let given = |name: &str| format!("{name},true,{{\"value\":\"{name}\",\"writable\":false,\"enumerable\":false,\"configurable\":true}}");
+        let names = ["a", "b", "c", "d", "m", "k", "inner", "decl", "", "", ""].map(given).join(" ");
+        assert_eq!(run(&[source]), [names, "mine called function true  yes true 0 () => 1".to_string()]);
+    }
+
+    #[test]
+    fn array_literals_keep_order_holes_and_shared_variables() {
+        let source = "function build(i) { let x = i; const f = () => x++; const row = [x, f(), x, [f, 's' + i], ...'ab', , x]; return row.length + row.slice(0, 3).join() + (6 in row) + row[7] + row[3][1] + row[3][0]() + x; }
+            let out = new Set; for (let i = 0; i < 1000; i++) out.add(build(i) === 8 + [i, i, i + 1].join() + false + (i + 1) + 's' + i + (i + 1) + (i + 2));
+            console.log([...out].join(), build(1), [,].length, [1, ,].length, [, 2][1]);";
+        assert_eq!(run(&[source]), ["true 81,1,2false2s123 1 2 2"]);
+    }
+
+    #[test]
     fn a_global_functions_arrows_share_its_this_and_arguments() {
         let source = "function F(a) { this.x = a; var g = () => this.x + arguments.length; return { g }; }
             function plain(a) { return a + 1; }

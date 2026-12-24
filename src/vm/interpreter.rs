@@ -792,7 +792,7 @@ fn normalize_builtin_throw_value(heap: &mut Heap, thrown: Value) -> Value {
 
 /// A function value of `callee` made in the frame at `stack_base`, which runs
 /// `outer`: the variables it captures move to cells both share.
-fn make_closure(
+pub(super) fn make_closure(
     stack: &mut [Value],
     heap: &mut Heap,
     outer: &BytecodeChunk,
@@ -1144,6 +1144,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             heap,
             fuel: *fuel,
             this: &frame.this_value,
+            chunk,
             cells: heap.capture_cells.as_ptr(),
             program,
         };
@@ -3079,6 +3080,12 @@ fn run_frames(
             0x51 => {
                 state.stack.push(Value::Array(heap.alloc_array()));
             }
+            0x5a => {
+                let value = state.stack.pop().ok_or_else(underflow)?;
+                if let Some(Value::Array(array)) = state.stack.last() {
+                    heap.array_push(*array, value);
+                }
+            }
             0x4A..=0x4C => {
                 let key_idx = match op {
                     0x4A => read_u8(code, pc) as usize,
@@ -4985,6 +4992,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let program = Program {
@@ -5049,6 +5057,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5088,6 +5097,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5167,6 +5177,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5220,6 +5231,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5267,6 +5279,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5325,6 +5338,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let result = interpret(&chunk).expect("interpret");
@@ -5358,6 +5372,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
@@ -5387,6 +5402,7 @@ mod tests {
             callee_names: Vec::new(),
             is_strict: false,
             source_span: None,
+            given_name: None,
             length: 0,
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
