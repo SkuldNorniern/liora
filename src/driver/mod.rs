@@ -270,7 +270,9 @@ impl Driver {
             entry,
             init_entry,
             global_funcs,
-            shared_chunks: Default::default(),        };
+            shared_chunks: Default::default(),
+            nested: None,
+        };
         let (result, heap, jit_stats) =
             crate::vm::interpret_program_with_limit_and_cancel_and_stats(
                 &program,

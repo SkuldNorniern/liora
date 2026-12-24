@@ -194,7 +194,6 @@ pub struct Heap {
     /// WebAssembly instances, memories, tables, and globals of this realm.
     pub(crate) wasm: crate::wasm::exec::Store,
     eval_scope_bindings: Vec<(String, Value)>,
-    eval_outer_chunks: std::rc::Rc<crate::vm::ChunkTable>,
 }
 
 impl Default for Heap {
@@ -282,7 +281,6 @@ impl Default for Heap {
             rejection_events: Vec::new(),
             wasm: Default::default(),
             eval_scope_bindings: Vec::new(),
-            eval_outer_chunks: Default::default(),
         };
         heap.init_globals();
         heap.name_global_constructors();

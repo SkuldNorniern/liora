@@ -16,18 +16,6 @@ impl Heap {
         self.eval_scope_bindings.clone()
     }
 
-    pub fn set_eval_outer_chunks(&mut self, chunks: &std::rc::Rc<crate::vm::ChunkTable>) {
-        self.eval_outer_chunks = std::rc::Rc::clone(chunks);
-    }
-
-    pub fn clear_eval_outer_chunks(&mut self) {
-        self.eval_outer_chunks = Default::default();
-    }
-
-    pub fn eval_outer_chunk(&self, function_index: usize) -> Option<&BytecodeChunk> {
-        self.eval_outer_chunks.get(function_index)
-    }
-
     pub fn alloc_dynamic_function_with_captures(
         &mut self,
         chunk: BytecodeChunk,

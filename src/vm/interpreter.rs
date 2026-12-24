@@ -378,153 +378,6 @@ fn set_object_property_with_arguments_mapping(
 }
 
 #[inline(always)]
-fn promote_program_function_to_dynamic(
-    function_index: usize,
-    program: &Program,
-    heap: &mut Heap,
-    promoted_functions: &mut HashMap<usize, usize>,
-) -> Value {
-    if let Some(dynamic_index) = promoted_functions.get(&function_index) {
-        return Value::DynamicFunction(*dynamic_index);
-    }
-
-    let Some(function_chunk) = program.chunks.get(function_index) else {
-        return Value::Function(function_index);
-    };
-
-    let dynamic_index =
-        heap.alloc_dynamic_function_with_captures(function_chunk.clone(), Vec::new());
-
-    // The prototype is made lazily: make it now, so the promoted function and
-    // the original share one prototype object (`new F` and `F.prototype` agree).
-    let prototype_id = heap.ensure_function_prototype(function_index);
-    heap.set_prop(prototype_id, "constructor", Value::DynamicFunction(dynamic_index));
-
-    for function_key in heap.function_keys(function_index) {
-        let function_value = heap.get_function_prop(function_index, &function_key);
-        heap.set_dynamic_function_prop(dynamic_index, &function_key, function_value);
-    }
-
-    promoted_functions.insert(function_index, dynamic_index);
-    Value::DynamicFunction(dynamic_index)
-}
-
-#[inline(always)]
-fn promote_eval_callable_value(
-    value: Value,
-    program: &Program,
-    heap: &mut Heap,
-    promoted_functions: &mut HashMap<usize, usize>,
-) -> Value {
-    match value {
-        Value::Function(function_index) => {
-            promote_program_function_to_dynamic(function_index, program, heap, promoted_functions)
-        }
-        Value::BoundFunction(bound) => {
-            let target = promote_eval_callable_value(bound.target.clone(), program, heap, promoted_functions);
-            if target == bound.target {
-                Value::BoundFunction(bound)
-            } else {
-                Value::BoundFunction(std::rc::Rc::new(crate::runtime::value::BoundFunction { target, ..(*bound).clone() }))
-            }
-        }
-        _ => value,
-    }
-}
-
-#[inline(always)]
-fn promote_eval_callable_methods_on_object(
-    object_id: usize,
-    program: &Program,
-    heap: &mut Heap,
-    promoted_functions: &mut HashMap<usize, usize>,
-) {
-    for object_key in heap.object_keys(object_id) {
-        let property_value = heap.get_prop(object_id, &object_key);
-        let promoted_value =
-            promote_eval_callable_value(property_value.clone(), program, heap, promoted_functions);
-        if promoted_value != property_value {
-            heap.set_prop(object_id, &object_key, promoted_value);
-        }
-    }
-}
-
-#[inline(always)]
-fn prepare_eval_callable_globals(
-    program: &Program,
-    heap: &mut Heap,
-    promoted_functions: &mut HashMap<usize, usize>,
-) {
-    let global_object_id = heap.global_object();
-    for global_key in heap.object_keys(global_object_id) {
-        let global_value = heap.get_prop(global_object_id, &global_key);
-        let promoted_global_value =
-            promote_eval_callable_value(global_value.clone(), program, heap, promoted_functions);
-        if promoted_global_value != global_value {
-            heap.set_prop(global_object_id, &global_key, promoted_global_value.clone());
-        }
-
-        if (global_key == "assert" || global_key == "$262")
-            && let Value::Object(object_id) = promoted_global_value
-        {
-            promote_eval_callable_methods_on_object(object_id, program, heap, promoted_functions);
-        }
-    }
-}
-
-#[inline(always)]
-fn resolve_static_function_chunk<'a>(
-    program: &'a Program,
-    heap: &'a Heap,
-    function_index: usize,
-) -> Option<&'a BytecodeChunk> {
-    program
-        .chunks
-        .get(function_index)
-        .or_else(|| heap.eval_outer_chunk(function_index))
-}
-
-#[inline(always)]
-fn push_external_function_frame(
-    state: &mut RunState<'_>,
-    callee_chunk: BytecodeChunk,
-    function_index: usize,
-    args: &[Value],
-    this_value: Value,
-    new_object: Option<usize>,
-    heap: &mut Heap,
-) -> usize {
-    let chunk_is_async = callee_chunk.is_async;
-    let callee_locals = setup_callee_locals(
-        &callee_chunk,
-        args,
-        Some(Value::Function(function_index)),
-        heap,
-    );
-    let num_locals = callee_locals.len();
-    let stack_base = state.stack.len();
-    state.stack.extend(callee_locals);
-    state.chunks_stack.push(Rc::new(callee_chunk));
-    let frame_id = state.allocate_frame_id();
-    state.frames.push(Frame {
-        id: frame_id,
-        chunk_index: state.chunks_stack.len() - 1,
-        is_dynamic: true,
-        pc: 0,
-        stack_base,
-        num_locals,
-        this_value,
-        rethrow_after_finally: false,
-        new_object,
-        new_target: Value::Undefined,
-        dynamic_function_id: None,
-        generator_id: None,
-        is_async: chunk_is_async,
-    });
-    frame_id
-}
-
-#[inline(always)]
 fn collect_eval_scope_bindings(
     program: &Program,
     state: &RunState<'_>,
@@ -619,7 +472,9 @@ pub fn interpret(chunk: &BytecodeChunk) -> Result<Completion, VmError> {
         entry: 0,
         init_entry: None,
         global_funcs: Vec::new(),
-        shared_chunks: Default::default(),    };
+        shared_chunks: Default::default(),
+            nested: None,
+        };
     interpret_program(&program)
 }
 
@@ -1031,6 +886,12 @@ pub fn interpret_program_with_heap(
     enable_infinite_loop_detection: bool,
     jit_stats: Option<&mut JitTieringStats>,
 ) -> Result<Completion, VmError> {
+    if let Some(code) = &program.nested {
+        if let Some(init) = &code.init {
+            run_entry(program, heap, program.entry, Some(init), trace, cancel, enable_jit, enable_infinite_loop_detection, None)?;
+        }
+        return run_entry(program, heap, program.entry, Some(&code.entry), trace, cancel, enable_jit, enable_infinite_loop_detection, jit_stats);
+    }
     if let Some(init_idx) = program.init_entry {
         interpret_program_with_heap_and_entry(
             program,
@@ -1212,10 +1073,26 @@ pub fn interpret_program_with_heap_and_entry(
     enable_infinite_loop_detection: bool,
     jit_report: Option<&mut JitTieringStats>,
 ) -> Result<Completion, VmError> {
-    let entry_chunk = program
-        .chunks
-        .get(entry)
-        .ok_or(VmError::InvalidConstIndex(entry))?;
+    run_entry(program, heap, entry, None, trace, cancel, enable_jit, enable_infinite_loop_detection, jit_report)
+}
+
+/// Runs function `entry` of `program`, or `nested` when it is given.
+#[allow(clippy::too_many_arguments)]
+fn run_entry(
+    program: &Program,
+    heap: &mut Heap,
+    entry: usize,
+    nested: Option<&Rc<BytecodeChunk>>,
+    trace: bool,
+    cancel: Option<&AtomicBool>,
+    enable_jit: bool,
+    enable_infinite_loop_detection: bool,
+    jit_report: Option<&mut JitTieringStats>,
+) -> Result<Completion, VmError> {
+    let entry_chunk = match nested {
+        Some(chunk) => chunk,
+        None => program.chunks.get(entry).ok_or(VmError::InvalidConstIndex(entry))?,
+    };
     let num_locals = entry_chunk.num_locals as usize;
     let mut stack = Vec::with_capacity(512);
     stack.extend(std::iter::repeat_n(Value::Undefined, num_locals));
@@ -1235,7 +1112,9 @@ pub fn interpret_program_with_heap_and_entry(
             }
         }
     }
-    heap.static_function_lengths = (0..program.chunks.len()).map(|i| program.chunks.length(i).unwrap_or(0)).collect();
+    if nested.is_none() {
+        heap.static_function_lengths = (0..program.chunks.len()).map(|i| program.chunks.length(i).unwrap_or(0)).collect();
+    }
     // An indirect eval runs its code with `this` as the global object, even when strict.
     let entry_this = if std::mem::take(&mut heap.indirect_eval_this) {
         Value::Object(heap.global_object())
@@ -1246,8 +1125,8 @@ pub fn interpret_program_with_heap_and_entry(
         stack,
         frames: vec![Frame {
             id: 0,
-            chunk_index: entry,
-            is_dynamic: false,
+            chunk_index: if nested.is_some() { 0 } else { entry },
+            is_dynamic: nested.is_some(),
             pc: 0,
             stack_base: 0,
             num_locals,
@@ -1259,7 +1138,7 @@ pub fn interpret_program_with_heap_and_entry(
             generator_id: None,
             is_async: entry_chunk.is_async,
         }],
-        chunks_stack: Vec::new(),
+        chunks_stack: nested.cloned().into_iter().collect(),
         tiering: JitTiering::new(
             program.chunks.len(),
             enable_jit && !trace && cancel.is_none() && heap.remaining_steps.is_none() && heap.interrupt.is_none(),
@@ -1465,7 +1344,7 @@ pub fn interpret_program_with_heap_and_entry(
                         let callee_chunk = if dynamic {
                             heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
                         } else {
-                            resolve_static_function_chunk(program, heap, *func_idx)
+                            program.chunks.get(*func_idx)
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
@@ -1474,12 +1353,12 @@ pub fn interpret_program_with_heap_and_entry(
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
-                                program.shared_chunk_or_copy(*func_idx, callee_chunk)
+                                program.shared_chunk(*func_idx)
                             };
                             let closure = heap.alloc_shared_dynamic_function(shared);
                             Value::DynamicFunction(closure)
                         } else {
-                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };
+                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk(*func_idx) };
                             let callee_chunk: &BytecodeChunk = &shared_callee;
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -1559,7 +1438,7 @@ pub fn interpret_program_with_heap_and_entry(
                         let callee_chunk = if dynamic {
                             heap.dynamic_chunks.get(*func_idx).map(|c| &**c)
                         } else {
-                            resolve_static_function_chunk(program, heap, *func_idx)
+                            program.chunks.get(*func_idx)
                         }
                         .ok_or(VmError::InvalidConstIndex(*func_idx))?;
                         if callee_chunk.captured_names.is_empty() {
@@ -1568,12 +1447,12 @@ pub fn interpret_program_with_heap_and_entry(
                             let shared = if dynamic {
                                 heap.dynamic_chunks[*func_idx].clone()
                             } else {
-                                program.shared_chunk_or_copy(*func_idx, callee_chunk)
+                                program.shared_chunk(*func_idx)
                             };
                             let closure = heap.alloc_shared_dynamic_function(shared);
                             Value::DynamicFunction(closure)
                         } else {
-                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk_or_copy(*func_idx, callee_chunk) };
+                            let shared_callee = if dynamic { heap.dynamic_chunks[*func_idx].clone() } else { program.shared_chunk(*func_idx) };
                             let callee_chunk: &BytecodeChunk = &shared_callee;
                             let outer_frame_id = state.frames.get(frame_idx).map(|frame| frame.id);
                             let mut captured_slots: Vec<DynamicCapture> = Vec::new();
@@ -2377,19 +2256,7 @@ pub fn interpret_program_with_heap_and_entry(
                         is_async: chunk_is_async,
                     });
                 } else {
-                    let external_chunk = heap
-                        .eval_outer_chunk(func_idx)
-                        .cloned()
-                        .ok_or(VmError::InvalidConstIndex(func_idx))?;
-                    let _ = push_external_function_frame(
-                        &mut state,
-                        external_chunk,
-                        func_idx,
-                        &args,
-                        Value::Undefined,
-                        None,
-                        heap,
-                    );
+                    return Err(VmError::InvalidConstIndex(func_idx));
                 }
             }
 
@@ -2432,8 +2299,7 @@ pub fn interpret_program_with_heap_and_entry(
                 let is_direct_eval_call = builtins::category(builtin_id) == "Global"
                     && builtins::name(builtin_id) == "eval";
                 if is_direct_eval_call {
-                    let mut promoted_functions: HashMap<usize, usize> = HashMap::new();
-                    let (mut eval_scope_bindings, writeback_targets) =
+                    let (eval_scope_bindings, writeback_targets) =
                         collect_eval_scope_bindings(
                             program,
                             &state,
@@ -2444,18 +2310,8 @@ pub fn interpret_program_with_heap_and_entry(
                                 .map(|(_, aliases)| aliases.as_slice())
                                 .unwrap_or(&[]),
                         );
-                    for (_, binding_value) in &mut eval_scope_bindings {
-                        *binding_value = promote_eval_callable_value(
-                            binding_value.clone(),
-                            program,
-                            heap,
-                            &mut promoted_functions,
-                        );
-                    }
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
-                    prepare_eval_callable_globals(program, heap, &mut promoted_functions);
-                    heap.set_eval_outer_chunks(&program.chunks);
                     eval_scope_writeback_targets = Some(writeback_targets);
                 }
                 let own_method = (argc >= 1)
@@ -2479,9 +2335,6 @@ pub fn interpret_program_with_heap_and_entry(
                     );
                     heap.clear_eval_scope_bindings();
                     heap.direct_eval = false;
-                }
-                if is_direct_eval_call {
-                    heap.clear_eval_outer_chunks();
                 }
                 match builtin_result {
                     Ok(BuiltinResult::Push(v)) => {
@@ -2705,19 +2558,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 is_async: chunk_is_async,
                             });
                         } else {
-                            let external_chunk = heap
-                                .eval_outer_chunk(func_idx)
-                                .cloned()
-                                .ok_or(VmError::InvalidConstIndex(func_idx))?;
-                            let _ = push_external_function_frame(
-                                &mut state,
-                                external_chunk,
-                                func_idx,
-                                &args,
-                                this_value,
-                                None,
-                                heap,
-                            );
+                            return Err(VmError::InvalidConstIndex(func_idx));
                         }
                     }
                     Value::BoundFunction(bound) => {
@@ -2910,19 +2751,7 @@ pub fn interpret_program_with_heap_and_entry(
                         is_async: false,
                     });
                 } else {
-                    let external_chunk = heap
-                        .eval_outer_chunk(func_idx)
-                        .cloned()
-                        .ok_or(VmError::InvalidConstIndex(func_idx))?;
-                    let _ = push_external_function_frame(
-                        &mut state,
-                        external_chunk,
-                        func_idx,
-                        &args,
-                        Value::Object(obj_id),
-                        Some(obj_id),
-                        heap,
-                    );
+                    return Err(VmError::InvalidConstIndex(func_idx));
                 }
             }
 
@@ -3110,19 +2939,7 @@ pub fn interpret_program_with_heap_and_entry(
                                 is_async: false,
                             });
                         } else {
-                            let external_chunk = heap
-                                .eval_outer_chunk(func_idx)
-                                .cloned()
-                                .ok_or(VmError::InvalidConstIndex(func_idx))?;
-                            let _ = push_external_function_frame(
-                                &mut state,
-                                external_chunk,
-                                func_idx,
-                                &args,
-                                receiver,
-                                Some(obj_id),
-                                heap,
-                            );
+                            return Err(VmError::InvalidConstIndex(func_idx));
                         }
                     }
                     Value::BoundFunction(bound) => {
@@ -4724,19 +4541,7 @@ fn apply_invoke_once(
                     return Ok(None);
                 }
 
-                let external_chunk = heap
-                    .eval_outer_chunk(*func_idx)
-                    .cloned()
-                    .ok_or(VmError::InvalidConstIndex(*func_idx))?;
-                push_external_function_frame(
-                    state,
-                    external_chunk,
-                    *func_idx,
-                    &args,
-                    this_arg,
-                    new_object,
-                    heap,
-                );
+                return Err(VmError::InvalidConstIndex(*func_idx));
                 return Ok(None);
             }
             Value::BoundBuiltin(builtin_id, bound_val, _append_target) => {
@@ -5201,7 +5006,9 @@ mod tests {
             entry: 0,
             init_entry: Some(0),
             global_funcs: vec![],
-            shared_chunks: Default::default(),        };
+            shared_chunks: Default::default(),
+            nested: None,
+        };
         assert!(matches!(
             interpret_program_with_limit(&program, false, Some(3)),
             Err(VmError::StepLimitExceeded)

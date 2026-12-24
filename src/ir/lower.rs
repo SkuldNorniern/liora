@@ -9409,7 +9409,9 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs,
-            shared_chunks: Default::default(),        };
+            shared_chunks: Default::default(),
+            nested: None,
+        };
         let completion = crate::vm::interpret_program(&program).expect("interpret");
         if let crate::vm::Completion::Return(v) = completion {
             assert_eq!(v.to_i64(), 3);
@@ -9461,7 +9463,9 @@ mod tests {
                 .expect("main"),
             init_entry: None,
             global_funcs: Vec::new(),
-            shared_chunks: Default::default(),        };
+            shared_chunks: Default::default(),
+            nested: None,
+        };
         let completion = crate::vm::interpret_program(&program).expect("interpret");
         if let crate::vm::Completion::Return(v) = completion {
             assert_eq!(v.to_i64(), 10, "parseInt(\"10\") should be 10");

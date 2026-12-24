@@ -15,4 +15,4 @@ pub use engine::{
     interpret_program_with_trace,
 };
 pub use chunk_table::{ChunkTable, PendingChunk};
-pub use types::{Completion, Program, VmError};
+pub use types::{Completion, NestedCode, Program, VmError};

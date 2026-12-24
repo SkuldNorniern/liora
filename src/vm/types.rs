@@ -87,27 +87,38 @@ pub struct Program {
     pub global_funcs: Vec<(String, usize)>,
     /// One shared chunk per function of this program, so closures made from a
     /// function share its code while each evaluation gets its own function value.
-    pub shared_chunks: std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<BytecodeChunk>>>,
+    pub shared_chunks: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<BytecodeChunk>>>>,
+    /// The code of an eval or of a function constructor's body. `chunks` are then those of the
+    /// program that called it, so its functions are found while this code runs.
+    pub nested: Option<NestedCode>,
+}
+
+/// What a nested program runs: `init` first, when there is one.
+#[derive(Debug, Clone)]
+pub struct NestedCode {
+    pub init: Option<std::rc::Rc<BytecodeChunk>>,
+    pub entry: std::rc::Rc<BytecodeChunk>,
 }
 
 impl Program {
+    /// `code` as a program of its own, called from `outer`. The functions in it are on the heap
+    /// already: none of its constants names a chunk.
+    pub fn nested(outer: Option<&Program>, code: NestedCode) -> Self {
+        Self {
+            chunks: outer.map(|program| std::rc::Rc::clone(&program.chunks)).unwrap_or_default(),
+            entry: 0,
+            init_entry: None,
+            global_funcs: Vec::new(),
+            shared_chunks: outer.map(|program| std::rc::Rc::clone(&program.shared_chunks)).unwrap_or_default(),
+            nested: Some(code),
+        }
+    }
+
     pub fn shared_chunk(&self, index: usize) -> std::rc::Rc<BytecodeChunk> {
         self.shared_chunks
             .borrow_mut()
             .entry(index)
             .or_insert_with(|| std::rc::Rc::new(self.chunks.get(index).expect("function index").clone()))
             .clone()
-    }
-}
-
-impl Program {
-    /// The shared chunk for `index` when it is one of this program's functions;
-    /// otherwise (a function from an eval or constructor table) a copy of `chunk`.
-    pub fn shared_chunk_or_copy(&self, index: usize, chunk: &BytecodeChunk) -> std::rc::Rc<BytecodeChunk> {
-        if index < self.chunks.len() {
-            self.shared_chunk(index)
-        } else {
-            std::rc::Rc::new(chunk.clone())
-        }
     }
 }

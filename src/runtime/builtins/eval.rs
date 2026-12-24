@@ -6,7 +6,7 @@ use crate::frontend::early_errors::{CheckOptions, check_with};
 use crate::frontend::ast::{Statement, ReturnStmt};
 use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
-use crate::vm::{Completion, Program, interpret_program_with_heap};
+use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
 use std::collections::HashMap;
 
 pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
@@ -136,39 +136,22 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         };
         chunks.iter_mut().for_each(rewrite);
         ctx.heap.dynamic_chunks[dynamic_start..].iter_mut().for_each(|chunk| rewrite(std::rc::Rc::make_mut(chunk)));
-        let program = Program {
-            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
-            entry,
-            init_entry,
-            global_funcs: Vec::new(),
-            shared_chunks: Default::default(),        };
+        let init = init_entry.map(|index| std::rc::Rc::new(std::mem::take(&mut chunks[index])));
+        let entry = std::rc::Rc::new(std::mem::take(&mut chunks[entry]));
+        let program = Program::nested(ctx.program, NestedCode { init, entry });
         ctx.heap.indirect_eval_this = !direct;
         match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
-            Ok(Completion::Return(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
+            Ok(Completion::Return(v)) => Ok(v),
             Ok(Completion::Throw(v)) => Err(super::BuiltinError::Throw(v)),
-            Ok(Completion::Normal(v)) => Ok(convert_eval_function_value(v, &eval_function_map)),
+            Ok(Completion::Normal(v)) => Ok(v),
             Err(e) => Err(super::BuiltinError::Throw(Value::String(JsStr::from(e.to_string())))),
         }
     })();
 
-    // Escaped functions execute after this eval program has gone away.
-    // Their constants must refer to the heap's persistent function table.
-    for chunk in &mut ctx.heap.dynamic_chunks[dynamic_start..] {
-        let chunk = std::rc::Rc::make_mut(chunk);
-        for constant in &mut chunk.constants {
-            if let ConstEntry::Function(index) = constant
-                && let Some(dynamic_index) = eval_function_map.get(index)
-            {
-                *constant = ConstEntry::DynamicFunction(*dynamic_index);
-            }
-        }
-    }
-
-
     let mut updated_scope_bindings: Vec<(String, Value)> =
         Vec::with_capacity(eval_scope_bindings.len());
     for (name, _) in &eval_scope_bindings {
-        let value = convert_eval_function_value(ctx.heap.get_global(name), &eval_function_map);
+        let value = ctx.heap.get_global(name);
         updated_scope_bindings.push((name.clone(), value));
     }
     ctx.heap.set_eval_scope_bindings(updated_scope_bindings);
@@ -180,16 +163,6 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     run_result
 }
 
-fn convert_eval_function_value(value: Value, eval_function_map: &HashMap<usize, usize>) -> Value {
-    if let Value::Function(function_index) = value
-        && let Some(dynamic_index) = eval_function_map.get(&function_index)
-    {
-        return Value::DynamicFunction(*dynamic_index);
-    }
-
-    value
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -198,6 +171,28 @@ mod tests {
             "function main() { var object = {}; if (eval(object) !== object || eval(null) !== null || eval(7) !== 7) return 99; return eval('var x = 2; x + 3;'); }",
         ).expect("run");
         assert_eq!(result, 5);
+    }
+
+    /// Functions of the caller, run by eval code, stay the caller's: one of them that evals again,
+    /// makes more functions or is made anew by a constructor finds its own.
+    #[test]
+    fn eval_code_calls_back_into_its_caller() {
+        let result = crate::driver::Driver::run_to_string(
+            r#"function main() {
+                function pad0() { return 'pad0'; } function pad1() { return 'pad1'; } function pad2() { return 'pad2'; }
+                function maker(n) { return function () { return 'made' + n; }; }
+                globalThis.again = function (n) {
+                    var inner = eval('maker(' + n + ')');
+                    return (n ? again(n - 1) + ',' : '') + inner() + maker(n)() + (0, eval)('(function () { return 1; })')();
+                };
+                globalThis.kept = maker;
+                var made = new Function('n', 'return kept(n)() + again(1);');
+                var before = again;
+                return [eval('var f = function () { return 5; }; again(2) + f()'), made(7), (0, eval)('kept(8)()'), before === again, pad0() + pad1() + pad2()].join(' ');
+            }"#,
+        )
+        .expect("run");
+        assert_eq!(result, "made0made01,made1made11,made2made215 made7made0made01,made1made11 made8 true pad0pad1pad2");
     }
 
     #[test]

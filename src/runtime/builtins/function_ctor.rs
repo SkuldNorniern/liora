@@ -8,7 +8,7 @@ use super::native_call::{Hint, NativeStep, needs_to_primitive, to_primitive};
 use crate::frontend::{Parser, check_early_errors};
 use crate::ir::{hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
-use crate::vm::{Completion, Program, interpret_program_with_heap};
+use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
 use std::collections::{HashMap, HashSet};
 
 fn syntax_error(reason: impl std::fmt::Display, heap: &mut crate::runtime::Heap) -> BuiltinError {
@@ -143,22 +143,8 @@ pub fn function_constructor(
         };
         let mut chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
         crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
-        let global_funcs: Vec<(String, usize)> = funcs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, f)| {
-                f.name
-                    .as_ref()
-                    .filter(|n| *n != "__init__")
-                    .map(|n| (n.clone(), i))
-            })
-            .collect();
-        let program = Program {
-            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks.clone())),
-            entry,
-            init_entry: None,
-            global_funcs,
-            shared_chunks: Default::default(),        };
+        keep_functions(&funcs, &mut chunks, entry, ctx.heap);
+        let program = Program::nested(ctx.program, NestedCode { init: None, entry: std::rc::Rc::new(std::mem::take(&mut chunks[entry])) });
         let parameter_count = 0usize;
         return match interpret_program_with_heap(
             &program, ctx.heap, false, None, false, false, None,
@@ -167,15 +153,6 @@ pub fn function_constructor(
                 if let Value::DynamicFunction(fresh) = v {
                     init_dynamic_function_metadata(fresh, parameter_count, ctx);
                     return Ok(v);
-                }
-            if let Value::Function(inner_idx) = v
-                    && let Some(inner_chunk) = program.chunks.get(inner_idx)
-                {
-                    ctx.heap.dynamic_chunks.push(std::rc::Rc::new(inner_chunk.clone()));
-                    ctx.heap.dynamic_captures.push(Vec::new());
-                    let dynamic_index = ctx.heap.dynamic_chunks.len() - 1;
-                    init_dynamic_function_metadata(dynamic_index, parameter_count, ctx);
-                    return Ok(Value::DynamicFunction(dynamic_index));
                 }
                 Ok(v)
             }
@@ -239,37 +216,13 @@ pub fn function_constructor(
     }
     ctx.heap.keep_script_text(text);
     keep_functions(&funcs, &mut chunks, entry, ctx.heap);
-    let global_funcs: Vec<(String, usize)> = funcs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, f)| {
-            f.name
-                .as_ref()
-                .filter(|n| *n != "__init__")
-                .map(|n| (n.clone(), i))
-        })
-        .collect();
-    let program = Program {
-        chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
-        entry,
-        init_entry: None,
-        global_funcs,
-        shared_chunks: Default::default(),    };
+    let program = Program::nested(ctx.program, NestedCode { init: None, entry: std::rc::Rc::new(std::mem::take(&mut chunks[entry])) });
     let parameter_count = params.len();
     match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
         Ok(Completion::Return(v)) => {
             if let Value::DynamicFunction(fresh) = v {
                 init_dynamic_function_metadata(fresh, parameter_count, ctx);
                 return Ok(v);
-            }
-            if let Value::Function(inner_idx) = v
-                && let Some(inner_chunk) = program.chunks.get(inner_idx)
-            {
-                ctx.heap.dynamic_chunks.push(std::rc::Rc::new(inner_chunk.clone()));
-                ctx.heap.dynamic_captures.push(Vec::new());
-                let dynamic_index = ctx.heap.dynamic_chunks.len() - 1;
-                init_dynamic_function_metadata(dynamic_index, parameter_count, ctx);
-                return Ok(Value::DynamicFunction(dynamic_index));
             }
             Ok(v)
         }
