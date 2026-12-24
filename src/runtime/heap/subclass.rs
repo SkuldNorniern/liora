@@ -251,7 +251,7 @@ impl Heap {
             let made_by = |heap: &Self, proto: usize| heap.get_prop(proto, "constructor");
             let Value::Object(plain) = self.array_prototype_value() else { return };
             match (from, self.exotic_prototype(from)) {
-                (Value::Array(_), Some(proto)) if made_by(self, proto) != made_by(self, plain) => {}
+                (Value::Array(id), Some(proto)) if !self.is_list(*id) && made_by(self, proto) != made_by(self, plain) => {}
                 _ => return,
             }
         }
