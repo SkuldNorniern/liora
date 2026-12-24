@@ -8,8 +8,9 @@ pub enum GeneratorStatus {
     Completed,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub enum PromiseState {
+    #[default]
     Pending,
     Fulfilled(Value),
     Rejected(Value),
@@ -18,7 +19,7 @@ pub enum PromiseState {
 /// A promise: its state, the reactions waiting on it, whether its
 /// resolution has begun (resolving functions work once), and whether
 /// anything ever handled it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PromiseRecord {
     pub state: PromiseState,
     pub fulfill_reactions: Vec<Reaction>,
@@ -77,6 +78,27 @@ pub struct GeneratorState {
     pub async_requests: Option<std::collections::VecDeque<AsyncGenRequest>>,
     /// An async generator is running one of its requests.
     pub busy: bool,
+}
+
+impl GeneratorState {
+    /// The state of no generator: what a freed slot holds.
+    pub(crate) fn finished() -> Self {
+        Self {
+            chunk: BytecodeChunk::default(),
+            is_dynamic: false,
+            dyn_index: 0,
+            pc: 0,
+            locals: Vec::new(),
+            operand_stack: Vec::new(),
+            status: GeneratorStatus::Completed,
+            this_value: Value::Undefined,
+            cells: Vec::new(),
+            async_promise: None,
+            dynamic_function_id: None,
+            async_requests: None,
+            busy: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

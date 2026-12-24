@@ -7,7 +7,7 @@ pub struct ExceptionHandler {
     pub is_finally: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BytecodeChunk {
     pub code: Vec<u8>,
     pub constants: Vec<ConstEntry>,

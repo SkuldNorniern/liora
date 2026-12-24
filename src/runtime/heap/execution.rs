@@ -4,9 +4,8 @@ use crate::runtime::{GeneratorState, Job, PromiseRecord, PromiseState, Reaction,
 
 impl Heap {
     pub fn alloc_generator(&mut self, state: GeneratorState) -> usize {
-        let id = self.generator_states.len();
-        self.generator_states.push(state);
-        id
+        self.charge(Self::GENERATOR_BYTES + (state.locals.len() + state.operand_stack.len()) * Self::ELEMENT_BYTES);
+        super::place(&mut self.generator_states, &mut self.free.generators, state)
     }
 
     pub fn get_generator(&self, id: usize) -> Option<&GeneratorState> {
@@ -19,22 +18,18 @@ impl Heap {
 
     /// A new promise; a settled `state` counts as already resolved.
     pub fn alloc_promise(&mut self, state: PromiseState) -> usize {
-        let id = self.promises.len();
+        self.charge(Self::PROMISE_BYTES);
         let resolved = !matches!(state, PromiseState::Pending);
-        if let PromiseState::Rejected(reason) = &state {
+        let rejected = if let PromiseState::Rejected(reason) = &state { Some(reason.clone()) } else { None };
+        let record = PromiseRecord { state, fulfill_reactions: Vec::new(), reject_reactions: Vec::new(), resolved, handled: false };
+        let id = super::place(&mut self.promises, &mut self.free.promises, record);
+        if let Some(reason) = rejected {
             // Rejected at creation with no handler yet.
             self.rejection_events.push(crate::runtime::RejectionEvent::Unhandled {
                 promise: crate::runtime::Value::Promise(id),
-                reason: reason.clone(),
+                reason,
             });
         }
-        self.promises.push(PromiseRecord {
-            state,
-            fulfill_reactions: Vec::new(),
-            reject_reactions: Vec::new(),
-            resolved,
-            handled: false,
-        });
         id
     }
 

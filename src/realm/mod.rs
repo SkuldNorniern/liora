@@ -116,9 +116,16 @@ impl Realm {
         self.heap.remove_root(id);
     }
 
-    /// Marks what is reachable from the realm's roots, without freeing anything.
-    pub fn mark_reachable(&self) -> crate::runtime::heap::gc::MarkStats {
-        self.heap.mark_live(&[])
+    /// Whether enough was allocated since the last collection to make one worth its time.
+    pub fn wants_collection(&self) -> bool {
+        self.heap.wants_collection()
+    }
+
+    /// Frees every value scripts can no longer reach. A value only the host holds
+    /// is freed too, unless it is rooted or named by `more`: that is asked for further
+    /// live values, given those found so far, until it returns none.
+    pub fn collect(&mut self, more: crate::runtime::heap::gc::MoreRoots<'_>) -> crate::runtime::heap::gc::GcStats {
+        self.heap.collect(more)
     }
 
     pub fn set_instruction_limit(&mut self, limit: Option<u64>) {
@@ -164,7 +171,7 @@ impl Realm {
     }
 
     /// Host setup and callbacks must use values from this realm's heap only.
-    /// Heap values stay alive until the realm is dropped; there is no GC yet.
+    /// Heap values stay alive until the next [`Realm::collect`]; root the ones to keep longer.
     pub fn heap_mut(&mut self) -> &mut Heap {
         &mut self.heap
     }
@@ -504,10 +511,15 @@ impl Realm {
         let result = with_host(host, || {
             interpret_program_with_heap(program, heap, false, None, false, false, None)
         });
-        match result? {
+        let outcome = match result? {
             Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped, line_offset)),
             Completion::Return(_) | Completion::Normal(_) => Ok(()),
+        };
+        #[cfg(test)]
+        if std::env::var_os("LIORA_GC_STRESS").is_some() {
+            self.collect(&mut |_| Vec::new());
         }
+        outcome
     }
 }
 
@@ -2130,28 +2142,32 @@ mod gc_mark_tests {
         fn print(&self, _args: &[&str]) {}
     }
 
+    fn collect(realm: &mut Realm) -> crate::runtime::heap::gc::GcStats {
+        realm.collect(&mut |_| Vec::new())
+    }
+
     #[test]
     fn a_rooted_value_is_marked_until_it_is_unrooted() {
         let mut realm = Realm::new();
-        let base = realm.mark_reachable().objects;
+        let base = collect(&mut realm).objects;
         let value = Value::Object(realm.heap.alloc_object());
-        assert_eq!(realm.mark_reachable().objects, base, "an unreferenced object is not reachable");
+        assert_eq!(collect(&mut realm).objects, base, "an unreferenced object is not reachable");
         let root = realm.root(&value);
-        assert_eq!(realm.mark_reachable().objects, base + 1, "a rooted object is reachable");
+        assert_eq!(collect(&mut realm).objects, base + 1, "a rooted object is reachable");
         realm.unroot(root);
-        assert_eq!(realm.mark_reachable().objects, base);
+        assert_eq!(collect(&mut realm).objects, base);
     }
 
     #[test]
     fn a_rooted_object_keeps_its_properties_and_prototype_reachable() {
         let mut realm = Realm::new();
-        let base = realm.mark_reachable().objects;
+        let base = collect(&mut realm).objects;
         let proto = realm.heap.alloc_object();
         let object = realm.heap.alloc_object_with_prototype(Some(proto));
         let child = realm.heap.alloc_object();
         realm.heap.set_prop(object, "child", Value::Object(child));
         let _root = realm.root(&Value::Object(object));
-        assert_eq!(realm.mark_reachable().objects, base + 3);
+        assert_eq!(collect(&mut realm).objects, base + 3);
     }
 
     #[test]
@@ -2161,9 +2177,62 @@ mod gc_mark_tests {
         realm
             .run_script(&host, "var keep = {}; for (var i = 0; i < 2000; i++) { var junk = { i: i, a: [i] }; }")
             .expect("runs");
-        let stats = realm.mark_reachable();
-        assert!(stats.total_objects > 2000, "{stats:?}");
-        assert!(stats.objects < stats.total_objects / 10, "{stats:?}");
+        let stats = collect(&mut realm);
+        assert!(stats.total_objects > stats.objects + 2000 || std::env::var_os("LIORA_GC_STRESS").is_some(), "{stats:?}");
+        assert!(stats.bytes_after < stats.bytes_before || std::env::var_os("LIORA_GC_STRESS").is_some(), "{stats:?}");
+    }
+
+    #[test]
+    fn classes_and_patterns_at_the_top_level_reach_later_scripts() {
+        assert_eq!(survives("class B { static s = 2; } class C extends B { v() { return C.s; } }", "var out = new C().v() + B.name"), "2B");
+        assert_eq!(survives("const { a, b: [c, ...d], e = 5, ...r } = { a: 1, b: [2, 3, 4], f: 6 }, z = 7; var [q] = [8];", "var out = [a, c, d, e, r.f, z, q].join()"), "1,2,3,4,5,6,7,8");
+    }
+
+    /// Runs `source`, collects, and returns the global `out` that `check` then sets.
+    fn survives(source: &str, check: &str) -> String {
+        let host = Silent;
+        let mut realm = Realm::new();
+        realm.run_script(&host, source).expect("runs");
+        for _ in 0..2 {
+            collect(&mut realm);
+            // Freed slots are handed out again: anything freed too early shows.
+            realm.run_script(&host, "for (var i = 0; i < 300; i++) { var junk = function () { return i; }; junk.x = [i, new Map([[i, {}]]), new Set([i]), new Date(i), Promise.resolve({ i })]; }").expect("fills");
+        }
+        realm.run_script(&host, check).expect("checks");
+        realm.get_global("out").to_string()
+    }
+
+    #[test]
+    fn what_scripts_can_reach_survives() {
+        assert_eq!(survives("var c = (function () { var n = { v: 41 }; return function () { return ++n.v; }; })();", "var out = c()"), "42");
+        assert_eq!(survives("function* g() { var o = { v: 1 }; yield o; yield o.v + 1; } var it = g(); it.next();", "var out = it.next().value"), "2");
+        assert_eq!(survives("var m = new Map([[{ k: 1 }, [7]]]); var walk = m.entries();", "var out = walk.next().value[1][0]"), "7");
+        assert_eq!(survives("var a = [1]; a.name = { t: 'x' }; var p = Object.create(a);", "var out = p.name.t + p[0]"), "x1");
+        assert_eq!(survives("var b = (function (x) { return this.v + x.v; }).bind({ v: 2 }, { v: 3 });", "var out = b()"), "5");
+        assert_eq!(survives("var t = new Uint8Array([4, 5]); var o = { get v() { return t[1]; } };", "var out = o.v"), "5");
+        assert_eq!(survives("var F = new Function('return function () { return [9]; }'); var f = F(); F = null;", "var out = f()[0]"), "9");
+        assert_eq!(survives("var e = eval('(function () { return function () { return { v: 6 }; }; })()');", "var out = e().v"), "6");
+        assert_eq!(survives("class A { #p = { v: 8 }; static s = [1]; get p() { return this.#p.v; } } var x = new A();", "var out = x.p + A.s[0]"), "9");
+    }
+
+    #[test]
+    fn a_pending_promise_keeps_what_waits_for_it() {
+        let source = "var got; var go; (async function () { var o = { v: 3 }; var add = await new Promise(function (r) { go = r; }); got = o.v + add; })();";
+        assert_eq!(survives(source, "go(4); Promise.resolve().then(function () {}).then(function () { out = got; }); var out;"), "7");
+        let all = "var go; var sum; Promise.all([new Promise(function (r) { go = r; }), 2]).then(function (v) { sum = v[0] + v[1]; });";
+        assert_eq!(survives(all, "go(5); var out; Promise.resolve().then(function () {}).then(function () {}).then(function () { out = sum; });"), "7");
+    }
+
+    #[test]
+    fn weak_maps_hold_values_only_while_the_key_lives() {
+        let source = "var w = new WeakMap(); var k = {}; var link = {}; w.set(k, link); w.set(link, { v: 5 }); link = null;";
+        assert_eq!(survives(source, "var out = w.get(w.get(k)).v"), "5");
+        let host = Silent;
+        let mut realm = Realm::new();
+        realm.run_script(&host, "var w = new WeakMap();").expect("runs");
+        let base = collect(&mut realm);
+        realm.run_script(&host, "(function () { for (var i = 0; i < 100; i++) { var k = {}; w.set(k, { k }); } })();").expect("runs");
+        assert!(collect(&mut realm).objects < base.objects + 20, "the entries went with their keys");
     }
 }
 

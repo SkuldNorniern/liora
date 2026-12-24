@@ -1,45 +1,160 @@
-//! The mark phase of the collector (see docs/liora/gc.md). It finds the values
-//! reachable from the roots and counts them; it frees nothing yet.
+//! The collector: a mark and sweep over the heap's tables (see docs/liora/gc.md).
 //!
-//! Roots are the heap's own tables (global object, intrinsic prototypes,
-//! captures, generator and promise state, the job queue), the values the
-//! embedder rooted with `Realm::root`, and the caller's extra roots (the
-//! interpreter's stack and frames). Each marked value is visited once.
+//! It runs only while no script does (`Realm::collect` needs the realm for
+//! itself), so every live value is reachable from the heap's own tables, the
+//! values the embedder rooted, and what the embedder names while marking.
+//! Freed slots keep their index and are handed out again: nothing moves.
 
 use super::Heap;
-use crate::runtime::Value;
+use super::property_map::PropertyMap;
+use super::subclass::ExoticKey;
+use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::{GeneratorState, Job, PromiseState, Reaction, RejectionEvent, Value};
 use std::collections::HashSet;
 
 /// A value the embedder keeps alive across script runs (`Realm::root`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RootId(pub(crate) u64);
 
-/// What one mark pass found.
+/// What one collection found.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct MarkStats {
+pub struct GcStats {
+    /// Live objects, and object slots in use before the sweep.
     pub objects: usize,
-    pub arrays: usize,
-    pub collections: usize,
     pub total_objects: usize,
+    pub arrays: usize,
     pub total_arrays: usize,
-    /// Approximate bytes of the live objects, arrays and collections.
-    pub live_bytes: usize,
-    /// Approximate bytes ever allocated (`Heap::allocated_bytes`).
-    pub allocated_bytes: usize,
+    /// Approximate bytes before and after.
+    pub bytes_before: usize,
+    pub bytes_after: usize,
 }
 
+/// A set of slot indices.
 #[derive(Default)]
-struct Marker {
-    objects: HashSet<usize>,
-    arrays: HashSet<usize>,
-    collections: HashSet<usize>,
-    promises: HashSet<usize>,
-    generators: HashSet<usize>,
+struct Bits(Vec<u64>);
+
+impl Bits {
+    /// Adds `index`; false when it was there.
+    #[inline]
+    fn insert(&mut self, index: usize) -> bool {
+        let (word, bit) = (index / 64, 1u64 << (index % 64));
+        if word >= self.0.len() {
+            self.0.resize(word + 1, 0);
+        }
+        let new = self.0[word] & bit == 0;
+        self.0[word] |= bit;
+        new
+    }
+
+    #[inline]
+    fn has(&self, index: usize) -> bool {
+        self.0.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0)
+    }
+
+    fn len(&self) -> usize {
+        self.0.iter().map(|word| word.count_ones() as usize).sum()
+    }
+}
+
+/// The values found alive so far.
+#[derive(Default)]
+pub struct Marks {
+    objects: Bits,
+    arrays: Bits,
+    maps: Bits,
+    sets: Bits,
+    dates: Bits,
+    promises: Bits,
+    generators: Bits,
+    functions: Bits,
+    cells: Bits,
+    /// Weak maps reached, whose values live only as long as their keys.
+    weak_maps: Vec<usize>,
+    /// Code whose constants were looked through, by address.
+    chunks: HashSet<*const BytecodeChunk>,
     work: Vec<Value>,
 }
 
+impl Marks {
+    /// Whether the value was reached. One that is not in the heap always is.
+    pub fn is_live(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(id) => self.objects.has(*id),
+            Value::Array(id) => self.arrays.has(*id),
+            Value::Map(id) => self.maps.has(*id),
+            Value::Set(id) => self.sets.has(*id),
+            Value::Date(id) => self.dates.has(*id),
+            Value::Promise(id) => self.promises.has(*id),
+            Value::Generator(id) => self.generators.has(*id),
+            Value::DynamicFunction(index) => self.functions.has(*index),
+            Value::BoundFunction(bound) => {
+                self.objects.has(bound.object) && self.is_live(&bound.target) && self.is_live(&bound.this) && bound.args.iter().all(|arg| self.is_live(arg))
+            }
+            Value::BoundBuiltin(_, bound, _) => self.is_live(bound),
+            _ => true,
+        }
+    }
+
+    /// Whether an object of this id was reached.
+    pub fn is_object_live(&self, id: usize) -> bool {
+        self.objects.has(id)
+    }
+
+    fn is_key_live(&self, (kind, id): ExoticKey) -> bool {
+        match kind {
+            0 => self.arrays.has(id),
+            1 => self.maps.has(id),
+            2 => self.sets.has(id),
+            3 => self.dates.has(id),
+            4 => self.promises.has(id),
+            _ => self.generators.has(id),
+        }
+    }
+
+    /// Queues a value to be followed, unless there is nothing behind it.
+    #[inline]
+    fn push(&mut self, value: &Value) {
+        match value {
+            Value::Undefined
+            | Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Number(_)
+            | Value::BigInt(_)
+            | Value::String(_)
+            | Value::Symbol(_)
+            | Value::Builtin(_) => {}
+            Value::Object(id) if self.objects.has(*id) => {}
+            Value::Array(id) if self.arrays.has(*id) => {}
+            Value::DynamicFunction(index) if self.functions.has(*index) => {}
+            other => self.work.push(other.clone()),
+        }
+    }
+}
+
+/// What the embedder adds while marking: called when nothing is left to
+/// follow, it returns further live values, and none once it has no more.
+pub type MoreRoots<'a> = &'a mut dyn FnMut(&Marks) -> Vec<Value>;
+
+/// Slots freed by the last collection, handed out before new ones.
+#[derive(Debug, Default)]
+pub(super) struct Free {
+    pub(super) objects: Vec<usize>,
+    pub(super) arrays: Vec<usize>,
+    pub(super) maps: Vec<usize>,
+    pub(super) sets: Vec<usize>,
+    pub(super) dates: Vec<usize>,
+    pub(super) promises: Vec<usize>,
+    pub(super) generators: Vec<usize>,
+    pub(super) functions: Vec<usize>,
+    pub(super) cells: Vec<usize>,
+}
+
+/// Bytes a heap may allocate between two collections, at least.
+const MIN_GROWTH: usize = 64 << 20;
+
 impl Heap {
-    /// Keeps `value` alive until `unroot`; returns the handle to unroot it with.
+    /// Keeps `value` alive until `remove_root`; returns the handle to release it with.
     pub fn add_root(&mut self, value: &Value) -> RootId {
         let id = self.next_root;
         self.next_root += 1;
@@ -52,205 +167,402 @@ impl Heap {
         self.roots.remove(&id.0);
     }
 
-    /// Marks everything reachable from the heap's roots, the rooted values and
-    /// `extra` (the caller's live values, such as an interpreter's stack).
-    pub fn mark_live(&self, extra: &[Value]) -> MarkStats {
-        let mut marker = Marker::default();
-        self.push_heap_roots(&mut marker);
-        marker.work.extend(self.roots.values().cloned());
-        marker.work.extend(extra.iter().cloned());
-        while let Some(value) = marker.work.pop() {
-            self.visit(&value, &mut marker);
-        }
-        let live_bytes = marker.objects.iter().map(|&id| self.object_bytes(id)).sum::<usize>()
-            + marker.arrays.iter().map(|&id| self.array_bytes(id)).sum::<usize>()
-            + marker.collections.len() * Self::OBJECT_BYTES;
-        MarkStats {
-            objects: marker.objects.len(),
-            arrays: marker.arrays.len(),
-            collections: marker.collections.len(),
-            total_objects: self.objects.len(),
-            total_arrays: self.arrays.len(),
-            live_bytes,
-            allocated_bytes: self.allocated_bytes(),
+    /// Whether enough was allocated since the last collection to make one worth its time.
+    pub fn wants_collection(&self) -> bool {
+        self.mem_bytes > self.live_bytes + self.live_bytes.max(MIN_GROWTH)
+    }
+
+    /// Frees every value that nothing can reach. No script may be running.
+    pub(crate) fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
+        // Frames of finished runs own nothing any more.
+        self.cells_by_frame.clear();
+        self.native_then = None;
+        let marks = self.mark(more);
+        self.sweep(&marks)
+    }
+
+    /// Everything reachable from the heap's roots, the rooted values and `more`.
+    pub(crate) fn mark(&self, more: MoreRoots<'_>) -> Marks {
+        let mut marks = Marks::default();
+        self.mark_roots(&mut marks);
+        loop {
+            while let Some(value) = marks.work.pop() {
+                self.visit(&value, &mut marks);
+            }
+            self.mark_weak_values(&mut marks);
+            if !marks.work.is_empty() {
+                continue;
+            }
+            for value in more(&marks).iter().filter(|value| !marks.is_live(value)).cloned().collect::<Vec<_>>() {
+                marks.push(&value);
+            }
+            if marks.work.is_empty() {
+                return marks;
+            }
         }
     }
 
-    /// The tables the heap itself keeps alive: the global object, intrinsic
-    /// prototypes, captured variables, generator and promise state and the job queue.
-    fn push_heap_roots(&self, marker: &mut Marker) {
+    /// The values of weak maps whose keys are alive.
+    fn mark_weak_values(&self, marks: &mut Marks) {
+        for index in 0..marks.weak_maps.len() {
+            let Some(table) = self.maps.get(marks.weak_maps[index]) else { continue };
+            for (key, value) in table.iter() {
+                if marks.is_live(key) && !marks.is_live(value) {
+                    marks.push(value);
+                }
+            }
+        }
+    }
+
+    fn mark_roots(&self, marks: &mut Marks) {
         let ids = [
             Some(self.global_object_id),
             self.object_prototype_id,
             self.array_prototype_id,
             self.generator_prototype_id,
+            self.generic_builtins_id,
             self.array_buffer_prototype_id,
             self.typed_array_constructor_id,
             self.typed_array_prototype_id,
+            self.string_prototype_id.get(),
             self.regexp_prototype_id,
             self.data_view_prototype_id,
             self.is_html_dda_object_id,
         ];
-        for id in ids.into_iter().flatten().chain(self.typed_prototypes.iter().chain(&self.iterator_prototypes).flatten().copied()) {
-            marker.work.push(Value::Object(id));
+        let intrinsic = ids.into_iter().chain(self.typed_prototypes).chain(self.iterator_prototypes).flatten();
+        let holders = self.function_objects.iter().filter(|((dynamic, _), _)| !dynamic).map(|(_, id)| *id);
+        let lists = self.list_prototypes.iter().copied();
+        let buffers = self.wasm.memories.iter().map(|memory| memory.buffer);
+        for id in intrinsic.chain(self.intrinsics.values().copied()).chain(holders).chain(lists).chain(buffers) {
+            marks.push(&Value::Object(id));
         }
-        marker.work.extend(self.exotic_prototypes.values().map(|&id| Value::Object(id)));
-        marker.work.extend(self.intrinsics.values().map(|&id| Value::Object(id)));
-        marker.work.extend(self.wrapped_primitives.values().cloned());
-        marker.work.extend(self.eval_scope_bindings.iter().map(|(_, value)| value.clone()));
-        marker.work.extend(self.capture_cells.iter().cloned());
-        for captures in &self.dynamic_captures {
-            marker.work.extend(captures.iter().map(|capture| capture.value.clone()));
-        }
-        for generator in &self.generator_states {
-            marker.work.extend(generator.locals.iter().cloned());
-            marker.work.extend(generator.operand_stack.iter().cloned());
-            marker.work.push(generator.this_value.clone());
-        }
+        self.template_strings.values().chain(self.roots.values()).for_each(|value| marks.push(value));
+        self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
         for job in &self.jobs {
             match job {
-                crate::runtime::Job::Reaction { reaction, argument } => {
-                    marker.work.push(reaction.handler.clone());
-                    marker.work.push(argument.clone());
+                Job::Reaction { reaction, argument } => {
+                    push_reaction(reaction, marks);
+                    marks.push(argument);
                 }
-                crate::runtime::Job::ResolveThenable { thenable, then, .. } => {
-                    marker.work.push(thenable.clone());
-                    marker.work.push(then.clone());
+                Job::ResolveThenable { promise, thenable, then } => {
+                    marks.push(&Value::Promise(*promise));
+                    marks.push(thenable);
+                    marks.push(then);
                 }
-                crate::runtime::Job::Callback { callback } => marker.work.push(callback.clone()),
+                Job::Callback { callback } => marks.push(callback),
             }
         }
         for event in &self.rejection_events {
             match event {
-                crate::runtime::RejectionEvent::Unhandled { promise, reason } => {
-                    marker.work.push(promise.clone());
-                    marker.work.push(reason.clone());
+                RejectionEvent::Unhandled { promise, reason } => {
+                    marks.push(promise);
+                    marks.push(reason);
                 }
-                crate::runtime::RejectionEvent::Handled { promise } => marker.work.push(promise.clone()),
+                RejectionEvent::Handled { promise } => marks.push(promise),
             }
         }
         if let Some(target) = &self.pending_construct_target {
-            marker.work.push(target.clone());
+            marks.push(target);
         }
     }
 
-    fn visit(&self, value: &Value, marker: &mut Marker) {
-        if let Some(own) = self.exotic_object(value) {
-            marker.work.push(Value::Object(own));
+    fn visit(&self, value: &Value, marks: &mut Marks) {
+        let new = match value {
+            Value::Object(id) => return self.visit_object(*id, marks),
+            Value::Array(id) => marks.arrays.insert(*id),
+            Value::Map(id) => marks.maps.insert(*id),
+            Value::Set(id) => marks.sets.insert(*id),
+            Value::Date(id) => marks.dates.insert(*id),
+            Value::Promise(id) => marks.promises.insert(*id),
+            Value::Generator(id) => marks.generators.insert(*id),
+            Value::DynamicFunction(index) => return self.visit_function(*index, marks),
+            // The holders of the program's own functions are roots.
+            Value::Function(_) => return,
+            Value::BoundBuiltin(_, bound, _) => return marks.push(bound),
+            Value::BoundFunction(bound) => {
+                marks.push(&Value::Object(bound.object));
+                marks.push(&bound.target);
+                marks.push(&bound.this);
+                return bound.args.iter().for_each(|arg| marks.push(arg));
+            }
+            _ => return,
+        };
+        if !new {
+            return;
+        }
+        if let Some(key) = super::subclass::exotic_key(value) {
+            for table in [&self.exotic_prototypes, &self.exotic_objects] {
+                if let Some(id) = table.get(&key) {
+                    marks.push(&Value::Object(*id));
+                }
+            }
         }
         match value {
-            Value::Object(id) => self.visit_object(*id, marker),
             Value::Array(id) => {
-                if marker.arrays.insert(*id) {
-                    if let Some(elements) = self.arrays.get(*id) {
-                        marker.work.extend(elements.iter().cloned());
-                    }
-                    if let Some(props) = self.array_props.get(*id) {
-                        marker.work.extend(props.values().cloned());
-                    }
+                if let Some(elements) = self.arrays.get(*id) {
+                    elements.iter().for_each(|element| marks.push(element));
+                }
+                if let Some(props) = self.array_props.get(*id) {
+                    props.values().for_each(|value| marks.push(value));
                 }
             }
-            Value::Map(id) | Value::Set(id) => {
-                if marker.collections.insert(*id) {
-                    let table = if matches!(value, Value::Map(_)) { self.maps.get(*id) } else { self.sets.get(*id) };
-                    if let Some(table) = table {
-                        for (key, entry) in table.iter() {
-                            marker.work.push(key.clone());
-                            marker.work.push(entry.clone());
-                        }
+            Value::Map(id) => match self.maps.get(*id) {
+                Some(table) if table.weak => marks.weak_maps.push(*id),
+                Some(table) => {
+                    for (key, value) in table.iter() {
+                        marks.push(key);
+                        marks.push(value);
                     }
                 }
-            }
-            Value::Function(index) => {
-                if let Some(holder) = self.function_object(false, *index) {
-                    self.visit_object(holder, marker);
+                None => {}
+            },
+            Value::Set(id) => {
+                if let Some(table) = self.sets.get(*id).filter(|table| !table.weak) {
+                    table.iter().for_each(|(key, _)| marks.push(key));
                 }
-            }
-            Value::DynamicFunction(index) => {
-                if let Some(holder) = self.function_object(true, *index) {
-                    self.visit_object(holder, marker);
-                }
-                if let Some(captures) = self.dynamic_captures.get(*index) {
-                    marker.work.extend(captures.iter().map(|capture| capture.value.clone()));
-                }
-            }
-            Value::BoundBuiltin(_, bound, _) => marker.work.push((**bound).clone()),
-            Value::BoundFunction(bound) => {
-                marker.work.push(bound.target.clone());
-                marker.work.push(bound.this.clone());
-                marker.work.extend(bound.args.iter().cloned());
             }
             Value::Promise(id) => {
-                if marker.promises.insert(*id)
-                    && let Some(record) = self.promises.get(*id)
-                {
-                    use crate::runtime::PromiseState;
-                    match &record.state {
-                        PromiseState::Fulfilled(v) | PromiseState::Rejected(v) => marker.work.push(v.clone()),
-                        PromiseState::Pending => {}
+                if let Some(record) = self.promises.get(*id) {
+                    if let PromiseState::Fulfilled(value) | PromiseState::Rejected(value) = &record.state {
+                        marks.push(value);
                     }
-                    for reaction in record.fulfill_reactions.iter().chain(record.reject_reactions.iter()) {
-                        marker.work.push(reaction.handler.clone());
-                    }
+                    record.fulfill_reactions.iter().chain(&record.reject_reactions).for_each(|reaction| push_reaction(reaction, marks));
                 }
             }
             Value::Generator(id) => {
-                if marker.generators.insert(*id)
-                    && let Some(generator) = self.generator_states.get(*id)
-                {
-                    marker.work.extend(generator.locals.iter().cloned());
-                    marker.work.extend(generator.operand_stack.iter().cloned());
-                    marker.work.push(generator.this_value.clone());
+                if let Some(state) = self.generator_states.get(*id) {
+                    self.visit_generator(state, marks);
                 }
             }
-            Value::Undefined
-            | Value::Null
-            | Value::Bool(_)
-            | Value::Int(_)
-            | Value::Number(_)
-            | Value::BigInt(_)
-            | Value::String(_)
-            | Value::Symbol(_)
-            | Value::Date(_)
-            | Value::Builtin(_) => {}
+            _ => {}
         }
     }
 
-    fn visit_object(&self, id: usize, marker: &mut Marker) {
-        if !marker.objects.insert(id) {
+    fn visit_generator(&self, state: &GeneratorState, marks: &mut Marks) {
+        state.locals.iter().chain(&state.operand_stack).for_each(|value| marks.push(value));
+        marks.push(&state.this_value);
+        state.cells.iter().for_each(|(_, cell)| self.visit_cell(*cell, marks));
+        if let Some(promise) = state.async_promise {
+            marks.push(&Value::Promise(promise));
+        }
+        if state.is_dynamic {
+            marks.push(&Value::DynamicFunction(state.dyn_index));
+        }
+        if let Some(function) = state.dynamic_function_id {
+            marks.push(&Value::DynamicFunction(function));
+        }
+        for request in state.async_requests.iter().flatten() {
+            marks.push(&request.value);
+            marks.push(&Value::Promise(request.promise));
+        }
+        push_constants(&state.chunk, marks);
+    }
+
+    fn visit_function(&self, index: usize, marks: &mut Marks) {
+        if !marks.functions.insert(index) {
+            return;
+        }
+        if let Some(holder) = self.function_object(true, index) {
+            marks.push(&Value::Object(holder));
+        }
+        for capture in self.dynamic_captures_slice(index) {
+            marks.push(&capture.value);
+            if let Some(cell) = capture.cell {
+                self.visit_cell(cell, marks);
+            }
+        }
+        if let Some(chunk) = self.dynamic_chunks.get(index)
+            && marks.chunks.insert(std::rc::Rc::as_ptr(chunk))
+        {
+            push_constants(chunk, marks);
+        }
+    }
+
+    fn visit_cell(&self, cell: usize, marks: &mut Marks) {
+        if marks.cells.insert(cell)
+            && let Some(value) = self.capture_cells.get(cell)
+        {
+            marks.push(value);
+        }
+    }
+
+    fn visit_object(&self, id: usize, marks: &mut Marks) {
+        if !marks.objects.insert(id) {
             return;
         }
         if let Some(object) = self.objects.get(id) {
-            marker.work.extend(object.props.values().cloned());
+            object.props.values().for_each(|value| marks.push(value));
             if let Some(prototype) = object.prototype {
-                marker.work.push(Value::Object(prototype));
+                marks.push(&Value::Object(prototype));
             }
         }
-        if let Some(walk) = self.iterators.get(&id).and_then(|iterator| iterator.walk.clone()) {
+        if let Some(walk) = self.iterators.get(&id).and_then(|iterator| iterator.walk.as_ref()) {
             use crate::runtime::builtins::iterator::Walk;
-            marker.work.push(match walk {
-                Walk::Indexed(value) => value,
-                Walk::Text(_) => Value::Undefined,
-                Walk::Map(map) => Value::Map(map),
-                Walk::Set(set) => Value::Set(set),
-                Walk::Ready(array) => Value::Array(array),
-            });
+            match walk {
+                Walk::Indexed(value) => marks.push(value),
+                Walk::Text(_) => {}
+                Walk::Map(map) => marks.push(&Value::Map(*map)),
+                Walk::Set(set) => marks.push(&Value::Set(*set)),
+                Walk::Ready(array) => marks.push(&Value::Array(*array)),
+            }
         }
         if let Some(accessors) = self.js_accessors.get(&id) {
-            for key in accessors.keys() {
-                if let Some((get, set)) = accessors.get(key) {
-                    marker.work.push(get.clone());
-                    marker.work.push(set.clone());
-                }
+            for (get, set) in accessors.keys().filter_map(|key| accessors.get(key)) {
+                marks.push(get);
+                marks.push(set);
             }
+        }
+        if let Some(value) = self.wrapped_primitives.get(&id) {
+            marks.push(value);
+        }
+        if let Some(array) = self.array_standins.get(&id) {
+            marks.push(&Value::Array(*array));
+        }
+        let views = self.typed_views.get(&id).map(|view| view.buffer);
+        for buffer in views.into_iter().chain(self.data_views.get(&id).map(|view| view.buffer)) {
+            marks.push(&Value::Object(buffer));
         }
     }
 
-    fn object_bytes(&self, id: usize) -> usize {
-        self.objects.get(id).map_or(0, |object| Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES)
+    /// Empties the slots that were not marked and drops what the side tables keep for them.
+    fn sweep(&mut self, marks: &Marks) -> GcStats {
+        let mut stats = GcStats {
+            objects: marks.objects.len(),
+            total_objects: self.objects.len() - self.free.objects.len(),
+            arrays: marks.arrays.len(),
+            total_arrays: self.arrays.len() - self.free.arrays.len(),
+            bytes_before: self.mem_bytes,
+            bytes_after: 0,
+        };
+        // Tables with a walk in progress keep their holes: the walk counts them.
+        let (mut walked_maps, mut walked_sets) = (Bits::default(), Bits::default());
+        self.iterators.retain(|id, _| marks.objects.has(*id));
+        for walk in self.iterators.values().filter_map(|iterator| iterator.walk.as_ref()) {
+            use crate::runtime::builtins::iterator::Walk;
+            match walk {
+                Walk::Map(map) => walked_maps.insert(*map),
+                Walk::Set(set) => walked_sets.insert(*set),
+                _ => false,
+            };
+        }
+
+        let mut bytes = Bytes::default();
+        self.free.objects = sweep_slots(&mut self.objects, &marks.objects, |object| {
+            bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
+            object.props.values().for_each(|value| bytes.add_text(value));
+        }, || super::HeapObject { props: PropertyMap::new(), prototype: None, extensible: true });
+        self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, |elements| {
+            bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
+            elements.iter().for_each(|value| bytes.add_text(value));
+        }, Vec::new);
+        sweep_slots(&mut self.array_props, &marks.arrays, |props| bytes.add(props.len() * Self::PROP_BYTES), PropertyMap::new);
+        for (tables, live, walked, free) in [
+            (&mut self.maps, &marks.maps, &walked_maps, &mut self.free.maps),
+            (&mut self.sets, &marks.sets, &walked_sets, &mut self.free.sets),
+        ] {
+            for id in (0..tables.len()).filter(|id| live.has(*id)) {
+                let table = &mut tables[id];
+                if table.weak {
+                    table.retain(|key| marks.is_live(key));
+                }
+                if !walked.has(id) {
+                    table.compact();
+                }
+            }
+            *free = sweep_slots(tables, live, |table| bytes.add(Self::OBJECT_BYTES + table.size() * 2 * Self::ELEMENT_BYTES), Default::default);
+        }
+        self.free.dates = sweep_slots(&mut self.dates, &marks.dates, |_| {}, || 0.0);
+        self.free.promises = sweep_slots(&mut self.promises, &marks.promises, |_| bytes.add(Self::PROMISE_BYTES), Default::default);
+        self.free.generators = sweep_slots(&mut self.generator_states, &marks.generators, |state| {
+            bytes.add(Self::GENERATOR_BYTES + (state.locals.len() + state.operand_stack.len()) * Self::ELEMENT_BYTES);
+        }, GeneratorState::finished);
+        let no_code = std::rc::Rc::new(BytecodeChunk::default());
+        self.free.functions = sweep_slots(&mut self.dynamic_chunks, &marks.functions, |_| bytes.add(Self::OBJECT_BYTES), || std::rc::Rc::clone(&no_code));
+        sweep_slots(&mut self.dynamic_captures, &marks.functions, |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Vec::new);
+        self.free.cells = sweep_slots(&mut self.capture_cells, &marks.cells, |_| bytes.add(Self::CAPTURE_CELL_BYTES), || Value::Undefined);
+        self.cell_owner.iter_mut().for_each(|owner| *owner = None);
+
+        let live = |id: &usize| marks.objects.has(*id);
+        self.host_functions.retain(|id, _| live(id));
+        self.array_buffers.retain(|id, _| live(id));
+        self.typed_views.retain(|id, _| live(id));
+        self.data_views.retain(|id, _| live(id));
+        self.host_accessors.retain(|id, _| live(id));
+        self.js_accessors.retain(|id, _| live(id));
+        self.accessor_attrs.retain(|id, _| live(id));
+        self.error_object_ids.retain(live);
+        self.array_standins.retain(|id, _| live(id));
+        self.wrapped_primitives.retain(|id, _| live(id));
+        self.array_holes.retain(|id, _| marks.arrays.has(*id));
+        self.array_attrs.retain(|id, _| marks.arrays.has(*id));
+        self.function_objects.retain(|(dynamic, index), _| !dynamic || marks.functions.has(*index));
+        self.exotic_prototypes.retain(|key, _| marks.is_key_live(*key));
+        self.exotic_objects.retain(|key, _| marks.is_key_live(*key));
+
+        bytes.add(self.array_buffers.values().map(|buffer| buffer.bytes.len()).sum());
+        bytes.add(self.js_accessors.values().map(|accessors| accessors.keys().count() * Self::ACCESSOR_BYTES).sum());
+        // Cached reads name slots that may now hold something else.
+        self.getprop_cache = std::cell::RefCell::new(crate::vm::props::GetPropCache::new());
+        self.touch_all_props();
+        self.mem_bytes = bytes.total;
+        self.live_bytes = bytes.total;
+        self.oom_signalled = false;
+        stats.bytes_after = bytes.total;
+        stats
+    }
+}
+
+/// Replaces the slots not in `live` by `empty` ones and returns their indices,
+/// the lowest last (they are taken from the end). `keep` sees each live slot.
+fn sweep_slots<T>(slots: &mut [T], live: &Bits, mut keep: impl FnMut(&T), empty: impl Fn() -> T) -> Vec<usize> {
+    let mut free = Vec::new();
+    for (index, slot) in slots.iter_mut().enumerate().rev() {
+        if live.has(index) {
+            keep(slot);
+        } else {
+            *slot = empty();
+            free.push(index);
+        }
+    }
+    free
+}
+
+fn push_reaction(reaction: &Reaction, marks: &mut Marks) {
+    marks.push(&reaction.handler);
+    if let Some(promise) = reaction.capability {
+        marks.push(&Value::Promise(promise));
+    }
+    if let Some(generator) = reaction.resume {
+        marks.push(&Value::Generator(generator));
+    }
+}
+
+/// The functions a chunk's code makes closures of.
+fn push_constants(chunk: &BytecodeChunk, marks: &mut Marks) {
+    for constant in &chunk.constants {
+        if let ConstEntry::DynamicFunction(index) = constant {
+            marks.push(&Value::DynamicFunction(*index));
+        }
+    }
+}
+
+/// Adds up the live bytes; a long text shared by many values counts once.
+#[derive(Default)]
+struct Bytes {
+    total: usize,
+    texts: HashSet<*const u8>,
+}
+
+impl Bytes {
+    fn add(&mut self, bytes: usize) {
+        self.total += bytes;
     }
 
-    fn array_bytes(&self, id: usize) -> usize {
-        self.arrays.get(id).map_or(0, |elements| Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES)
+    fn add_text(&mut self, value: &Value) {
+        if let Value::String(text) = value
+            && (text.len() < 256 || self.texts.insert(text.as_str().as_ptr()))
+        {
+            self.total += text.len();
+        }
     }
 }

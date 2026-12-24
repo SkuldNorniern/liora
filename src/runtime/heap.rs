@@ -49,6 +49,10 @@ pub struct Heap {
     pub(crate) max_bytes: Option<usize>,
     /// Approximate bytes allocated so far (objects, properties, elements, string data).
     pub(crate) mem_bytes: usize,
+    /// Approximate bytes that were alive after the last collection.
+    pub(crate) live_bytes: usize,
+    /// Slots the last collection freed.
+    free: gc::Free,
     /// Property-cache validity: one epoch per key bucket, bumped by every write to a key
     /// in that bucket (see `touch_prop_key`), and a global epoch for writes that can change
     /// any lookup (prototype changes, function holders, builtin deletes).
@@ -199,6 +203,8 @@ impl Default for Heap {
             remaining_steps: None,
             max_bytes: None,
             mem_bytes: 0,
+            live_bytes: 0,
+            free: gc::Free::default(),
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
@@ -314,6 +320,21 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn prop_epochs_for_hash(&self, hash: u64) -> (u64, u64) {
         (self.prop_epochs[prop_epoch_bucket(hash)], self.prop_epoch_all)
+    }
+}
+
+/// Puts `value` in a freed slot, or a new one, and returns its index.
+#[inline]
+fn place<T>(slots: &mut Vec<T>, free: &mut Vec<usize>, value: T) -> usize {
+    match free.pop() {
+        Some(index) => {
+            slots[index] = value;
+            index
+        }
+        None => {
+            slots.push(value);
+            slots.len() - 1
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-use super::{Heap, b};
+use super::{Heap, b, place};
 use crate::runtime::Value;
 use crate::runtime::builtins::internal;
 
@@ -69,6 +69,9 @@ impl Heap {
     /// A closure's captured variable cell, and each capture record it keeps.
     pub(crate) const CAPTURE_CELL_BYTES: usize = 64;
     pub(crate) const CAPTURE_BYTES: usize = 96;
+    pub(crate) const PROMISE_BYTES: usize = 160;
+    /// A generator's or async function's saved frame, without its values.
+    pub(crate) const GENERATOR_BYTES: usize = 1024;
 
     /// Adds `bytes` to the approximate allocation count.
     #[inline]
@@ -209,13 +212,8 @@ impl Heap {
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let id = self.objects.len();
-        self.objects.push(super::HeapObject {
-            props: super::property_map::PropertyMap::new(),
-            prototype,
-            extensible: true,
-        });
-        id
+        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true };
+        place(&mut self.objects, &mut self.free.objects, object)
     }
 
     pub fn get_proto(&self, object_id: usize) -> Option<usize> {

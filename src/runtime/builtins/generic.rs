@@ -123,10 +123,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::RegExp | Kind::RegExpSpecies, Value::Object(id)) => is_plain_regexp(*id, kind == Kind::RegExpSpecies, heap),
         // Functions and arrays are objects too; a primitive throws natively.
         (Kind::RegExp | Kind::RegExpSpecies, _) => false,
-        (Kind::Promise, Value::Promise(_) | Value::Int(_)) => {
-            if let Value::Int(id) = this {
-                receiver = Value::Promise(*id as usize);
-            }
+        (Kind::Promise, Value::Promise(_)) => {
             is_plain_promise(&receiver, index, heap)
         }
         (Kind::Promise, _) => false,

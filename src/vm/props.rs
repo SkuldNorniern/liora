@@ -388,7 +388,7 @@ fn generator_prop(gen_id: usize, key: &str) -> Value {
 }
 
 fn promise_prop(promise_id: usize, key: &str) -> Value {
-    let id_val = Box::new(Value::Int(promise_id as i32));
+    let id_val = Box::new(Value::Promise(promise_id));
     match key {
         "then" => Value::BoundBuiltin(b("Promise", "then"), id_val, false),
         "catch" => Value::BoundBuiltin(b("Promise", "catch"), id_val, false),

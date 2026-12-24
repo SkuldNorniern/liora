@@ -130,6 +130,31 @@ impl Table {
         self.index.len()
     }
 
+    /// Drops the entries whose keys `keep` turns down.
+    pub(super) fn retain(&mut self, keep: impl Fn(&Value) -> bool) {
+        for entry in &mut self.entries {
+            if let Some((key, _)) = entry
+                && !keep(key)
+            {
+                self.index.remove(&CollectionKey::of(key));
+                *entry = None;
+            }
+        }
+    }
+
+    /// Closes the holes deleted entries left, when they are most of the table.
+    /// No iterator may be walking it.
+    pub(super) fn compact(&mut self) {
+        if self.entries.len() < 2 * self.index.len() + 8 {
+            return;
+        }
+        self.entries.retain(Option::is_some);
+        self.entries.shrink_to_fit();
+        for (at, (key, _)) in self.entries.iter().flatten().enumerate() {
+            self.index.insert(CollectionKey::of(key), at);
+        }
+    }
+
     /// The first live entry at or after `position`, with its position.
     pub fn next_from(&self, position: usize) -> Option<(usize, &Value, &Value)> {
         self.entries.iter().enumerate().skip(position).find_map(|(i, entry)| entry.as_ref().map(|(k, v)| (i, k, v)))
@@ -143,13 +168,13 @@ impl Table {
 
 impl Heap {
     pub fn alloc_map(&mut self) -> usize {
-        self.maps.push(Table::default());
-        self.maps.len() - 1
+        self.charge(Self::OBJECT_BYTES);
+        super::place(&mut self.maps, &mut self.free.maps, Table::default())
     }
 
     pub fn alloc_set(&mut self) -> usize {
-        self.sets.push(Table::default());
-        self.sets.len() - 1
+        self.charge(Self::OBJECT_BYTES);
+        super::place(&mut self.sets, &mut self.free.sets, Table::default())
     }
 
     pub fn map_table(&self, id: usize) -> Option<&Table> {
@@ -171,6 +196,7 @@ impl Heap {
     pub fn map_set(&mut self, map_id: usize, key: Value, value: Value) {
         if let Some(table) = self.maps.get_mut(map_id) {
             table.set(key, value);
+            self.charge(2 * Self::ELEMENT_BYTES);
         }
     }
 
@@ -189,6 +215,7 @@ impl Heap {
     pub fn set_add(&mut self, set_id: usize, value: Value) {
         if let Some(table) = self.sets.get_mut(set_id) {
             table.set(value, Value::Undefined);
+            self.charge(2 * Self::ELEMENT_BYTES);
         }
     }
 
@@ -206,9 +233,7 @@ impl Heap {
     }
 
     pub fn alloc_date(&mut self, timestamp_ms: f64) -> usize {
-        let date_id = self.dates.len();
-        self.dates.push(timestamp_ms);
-        date_id
+        super::place(&mut self.dates, &mut self.free.dates, timestamp_ms)
     }
 
     pub fn date_timestamp(&self, date_id: usize) -> f64 {

@@ -21,12 +21,10 @@ fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
     BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
-/// The promise id a method was called on: a promise value, or the id a
-/// bound promise method carries.
+/// The promise a method was called on.
 fn this_promise(value: Option<&Value>) -> Option<usize> {
     match value {
         Some(Value::Promise(id)) => Some(*id),
-        Some(Value::Int(id)) if *id >= 0 => Some(*id as usize),
         _ => None,
     }
 }
@@ -47,7 +45,7 @@ fn unpack(heap: &Heap, value: Option<&Value>) -> Vec<Value> {
 /// A resolve/reject pair for `promise` that works once between them.
 fn resolving_functions(heap: &mut Heap, promise: usize) -> (Value, Value) {
     let token = heap.alloc_bare_object();
-    let bound = pack(heap, vec![Value::Int(promise as i32), Value::Object(token)]);
+    let bound = pack(heap, vec![Value::Promise(promise), Value::Object(token)]);
     (
         Value::BoundBuiltin(b("resolve_fn"), Box::new(bound.clone()), false),
         Value::BoundBuiltin(b("reject_fn"), Box::new(bound), false),
@@ -56,12 +54,12 @@ fn resolving_functions(heap: &mut Heap, promise: usize) -> (Value, Value) {
 
 /// Spends a resolving pair's token; false when it was already used.
 fn spend(heap: &mut Heap, packed: &[Value]) -> Option<usize> {
-    let (Some(Value::Int(promise)), Some(Value::Object(token))) = (packed.first(), packed.get(1)) else { return None };
+    let (Some(Value::Promise(promise)), Some(Value::Object(token))) = (packed.first(), packed.get(1)) else { return None };
     if heap.object_has_own_property(*token, "done") {
         return None;
     }
     heap.set_prop(*token, "done", Value::Bool(true));
-    Some(*promise as usize)
+    Some(*promise)
 }
 
 /// A resolve function: adopts thenables, fulfills with anything else.
@@ -237,7 +235,7 @@ enum Combinator {
 fn aggregate(heap: &mut Heap, result: usize) -> usize {
     let state = heap.alloc_bare_object();
     let values = heap.alloc_array();
-    heap.set_prop(state, "result", Value::Int(result as i32));
+    heap.set_prop(state, "result", Value::Promise(result));
     heap.set_prop(state, "values", Value::Array(values));
     // One extra count for the iteration itself, released when it ends.
     heap.set_prop(state, "remaining", Value::Int(1));
@@ -258,14 +256,14 @@ fn finish_aggregate(heap: &mut Heap, state: usize, kind: Combinator) {
     if adjust_remaining(heap, state, -1) != 0 {
         return;
     }
-    let Value::Int(result) = heap.get_prop(state, "result") else { return };
+    let Value::Promise(result) = heap.get_prop(state, "result") else { return };
     let values = heap.get_prop(state, "values");
     match kind {
         Combinator::Any => {
             let error = error::aggregate_error_value(heap, values, "All promises were rejected");
-            heap.reject_promise(result as usize, error);
+            heap.reject_promise(result, error);
         }
-        _ => heap.resolve_promise(result as usize, values),
+        _ => heap.resolve_promise(result, values),
     }
 }
 

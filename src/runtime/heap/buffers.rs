@@ -190,6 +190,7 @@ impl Heap {
     /// A new `ArrayBuffer` of `bytes`; `max` makes it resizable.
     pub fn alloc_array_buffer_with_max(&mut self, bytes: Vec<u8>, max: Option<usize>) -> usize {
         let id = self.alloc_object_with_prototype(self.array_buffer_prototype_id);
+        self.charge(bytes.len());
         self.array_buffers.insert(id, BufferData { bytes, max_length: max, detached: false });
         id
     }

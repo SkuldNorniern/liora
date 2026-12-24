@@ -128,10 +128,12 @@ impl HoleSet {
 impl Heap {
     pub fn alloc_array(&mut self) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let array_id = self.arrays.len();
-        self.arrays.push(Vec::new());
+        if let Some(array_id) = self.free.arrays.pop() {
+            return array_id;
+        }
         self.array_props.push(crate::runtime::heap::property_map::PropertyMap::new());
-        array_id
+        self.arrays.push(Vec::new());
+        self.arrays.len() - 1
     }
 
     /// Whether `index` of an array is a hole (missing, not an `undefined`).
