@@ -43,8 +43,8 @@ impl JitTiering {
             },
             hot_call_threshold,
             dynamic_key_base: program_chunk_count,
-            call_hot_counts: vec![0; program_chunk_count],
-            chunk_states: vec![ChunkTierState::Interpreting; program_chunk_count],
+            call_hot_counts: vec![0; if enabled { program_chunk_count } else { 0 }],
+            chunk_states: vec![ChunkTierState::Interpreting; if enabled { program_chunk_count } else { 0 }],
             stats: JitTieringStats {
                 hot_call_threshold,
                 ..JitTieringStats::default()

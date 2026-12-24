@@ -38,6 +38,26 @@ pub struct Realm {
     intl_installed: bool,
     /// Running engine-provided code: its functions print as native code.
     native: bool,
+    /// Where the code of short scripts is, by name and text: a host runs the same
+    /// few lines at every turn.
+    compiled: std::collections::HashMap<(Option<String>, String), CompiledScript>,
+}
+
+/// The functions of a script that already ran.
+#[derive(Clone, Copy)]
+struct CompiledScript {
+    entry: usize,
+    init_entry: Option<usize>,
+}
+
+/// Longest script kept for another run, and how many are.
+const KEPT_SCRIPT_LEN: usize = 200;
+const KEPT_SCRIPTS: usize = 128;
+
+/// Whether a script can run again as compiled: it declares nothing and makes no functions.
+fn runs_again(source: &str) -> bool {
+    source.len() <= KEPT_SCRIPT_LEN
+        && !["function", "=>", "class", "var ", "let ", "const ", "`", "\\u"].iter().any(|word| source.contains(word))
 }
 
 /// ECMA-402 `Intl`, self-hosted.
@@ -85,6 +105,7 @@ impl Realm {
             helpers_installed: false,
             intl_installed: false,
             native: false,
+            compiled: std::collections::HashMap::new(),
         }
     }
 
@@ -440,6 +461,13 @@ impl Realm {
         line_offset: u32,
         splice: impl FnOnce(&mut Vec<Statement>) -> Result<(), DriverError>,
     ) -> Result<(), DriverError> {
+        let kept = runs_again(source).then(|| (self.pending_script_name.clone(), source.to_string()));
+        if let Some(script) = kept.as_ref().and_then(|key| self.compiled.get(key)).copied() {
+            self.pending_script_name = None;
+            self.program.entry = script.entry;
+            self.program.init_entry = script.init_entry;
+            return self.run_entry(host, source, line_offset);
+        }
         let wrapped = wrap_classic_script(source);
         let mut script = Driver::ast(&wrapped)?;
         if let Some(body) = script_body(&mut script.body) {
@@ -498,6 +526,9 @@ impl Realm {
         }
         self.program.entry = base + main;
         self.program.init_entry = init.map(|i| base + i);
+        if let Some(key) = kept.filter(|_| self.compiled.len() < KEPT_SCRIPTS) {
+            self.compiled.insert(key, CompiledScript { entry: self.program.entry, init_entry: self.program.init_entry });
+        }
 
         let global = self.heap.global_object();
         for name in &names {
@@ -506,13 +537,18 @@ impl Realm {
             }
         }
 
+        self.run_entry(host, source, line_offset)
+    }
+
+    /// Runs the program from its entry; `source` is the script's text.
+    fn run_entry<H: HostHooks + 'static>(&mut self, host: &H, source: &str, line_offset: u32) -> Result<(), DriverError> {
         self.heap.remaining_steps = self.instruction_limit;
         let (program, heap) = (&self.program, &mut self.heap);
         let result = with_host(host, || {
             interpret_program_with_heap(program, heap, false, None, false, false, None)
         });
         let outcome = match result? {
-            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrapped, line_offset)),
+            Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrap_classic_script(source), line_offset)),
             Completion::Return(_) | Completion::Normal(_) => Ok(()),
         };
         #[cfg(test)]
@@ -2180,6 +2216,20 @@ mod gc_mark_tests {
         let stats = collect(&mut realm);
         assert!(stats.total_objects > stats.objects + 2000 || std::env::var_os("LIORA_GC_STRESS").is_some(), "{stats:?}");
         assert!(stats.bytes_after < stats.bytes_before || std::env::var_os("LIORA_GC_STRESS").is_some(), "{stats:?}");
+    }
+
+    #[test]
+    fn a_short_script_is_compiled_once() {
+        let host = Silent;
+        let mut realm = Realm::new();
+        realm.run_script(&host, "var n = 0; function tick() { n++; if (n === 3) throw new Error('three'); }").expect("runs");
+        realm.run_script_named(&host, "timer", "tick();").expect("runs");
+        let functions = realm.program.chunks.len();
+        realm.run_script_named(&host, "timer", "tick();").expect("runs");
+        assert_eq!(realm.program.chunks.len(), functions);
+        assert!(realm.run_script_named(&host, "timer", "tick();").expect_err("throws").to_string().contains("three"));
+        realm.run_script_named(&host, "timer", "tick();").expect("runs on after an error");
+        assert_eq!(realm.get_global("n").to_string(), "4");
     }
 
     #[test]
