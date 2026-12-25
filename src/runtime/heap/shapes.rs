@@ -32,7 +32,7 @@ struct Entry {
     /// The bucket of the key in the heap's property epochs.
     bucket: u32,
     name: JsStr,
-    prototype: Option<usize>,
+    prototype: super::Parent,
     epoch: u64,
     found: Found,
 }
@@ -52,7 +52,7 @@ impl std::fmt::Debug for ShapeCache {
 pub(crate) struct Kind {
     keys: u64,
     count: usize,
-    prototype: Option<usize>,
+    prototype: super::Parent,
 }
 
 #[inline(always)]
@@ -203,7 +203,7 @@ impl Heap {
             if self.standin_array(id).is_some() || self.is_proxy_object(id) {
                 return None;
             }
-            current = object.prototype;
+            current = object.prototype.id();
         }
         None
     }

@@ -27,10 +27,29 @@ mod objects;
 mod subclass;
 mod symbols;
 
+/// The object another inherits, or none, in four bytes: there are very many objects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Parent(Option<std::num::NonZeroU32>);
+
+impl Parent {
+    #[inline]
+    fn new(id: Option<usize>) -> Self {
+        // One more than the id, so that 0 is none.
+        Self(id.map(|id| u32::try_from(id + 1).ok().and_then(std::num::NonZeroU32::new).expect("object id")))
+    }
+
+    #[inline(always)]
+    fn id(self) -> Option<usize> {
+        self.0.map(|id| id.get() as usize - 1)
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<HeapObject>() == 48);
+
 #[derive(Debug)]
 struct HeapObject {
     props: property_map::PropertyMap,
-    prototype: Option<usize>,
+    prototype: Parent,
     /// False after `Object.preventExtensions` (or `seal`, `freeze`).
     extensible: bool,
     /// A remembered lookup went through this object (see `shapes`).

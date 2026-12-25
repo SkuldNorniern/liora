@@ -213,7 +213,7 @@ impl Heap {
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype, extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype: super::Parent::new(prototype), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
         self.note_proxy_prototype(prototype);
         place(&mut self.objects, &mut self.free.objects, object)
     }
@@ -259,7 +259,7 @@ impl Heap {
     pub fn get_proto(&self, object_id: usize) -> Option<usize> {
         self.objects
             .get(object_id)
-            .and_then(|object| object.prototype)
+            .and_then(|object| object.prototype.id())
     }
 
     pub fn set_prototype(&mut self, object_id: usize, prototype: Option<usize>) {
@@ -283,7 +283,7 @@ impl Heap {
         self.reshaped(object_id);
         self.note_proxy_prototype(prototype);
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.prototype = prototype;
+            object.prototype = super::Parent::new(prototype);
         }
     }
 }

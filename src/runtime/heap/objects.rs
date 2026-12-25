@@ -52,7 +52,7 @@ impl Heap {
             if object.props.contains_key(key) {
                 return None;
             }
-            current = object.prototype;
+            current = object.prototype.id();
         }
         None
     }
@@ -65,7 +65,7 @@ impl Heap {
             if table.get(&id).is_some_and(&holds) {
                 return true;
             }
-            current = self.objects.get(id).and_then(|object| object.prototype);
+            current = self.objects.get(id).and_then(|object| object.prototype.id());
         }
         false
     }
@@ -152,7 +152,7 @@ impl Heap {
             if object.props.contains_key(key) {
                 return None;
             }
-            current = object.prototype;
+            current = object.prototype.id();
         }
         None
     }
@@ -349,7 +349,7 @@ impl Heap {
             if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
                 return true;
             }
-            current = object.prototype;
+            current = object.prototype.id();
         }
         self.is_extensible(object_id)
     }
@@ -463,7 +463,7 @@ impl Heap {
                 {
                     return self.get_array_prop(array, key);
                 }
-                current_object_id = object.prototype;
+                current_object_id = object.prototype.id();
             } else {
                 break;
             }
@@ -548,7 +548,7 @@ impl Heap {
                 {
                     return true;
                 }
-                current_object_id = object.prototype;
+                current_object_id = object.prototype.id();
             } else {
                 break;
             }
@@ -578,7 +578,7 @@ impl Heap {
             if let Some(array) = self.standin_array(id) {
                 indices.extend((0..self.array_len(array).min(limit)).filter(|&index| !self.array_is_hole(array, index)));
             }
-            current = object.prototype;
+            current = object.prototype.id();
         }
         indices.sort_unstable();
         indices.dedup();
