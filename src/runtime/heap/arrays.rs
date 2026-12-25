@@ -163,6 +163,14 @@ impl Heap {
     }
 
     #[inline(always)]
+    /// The elements of an array that has every one of them, as data.
+    pub(crate) fn plain_elements(&self, array_id: usize) -> Option<&[Value]> {
+        if self.array_has_holes(array_id) || !self.array_attrs.is_empty() && self.array_attrs.contains_key(&array_id) {
+            return None;
+        }
+        self.array_elements(array_id)
+    }
+
     pub(crate) fn array_has_holes(&self, array_id: usize) -> bool {
         !self.array_holes.is_empty() && self.array_holes.contains_key(&array_id)
     }

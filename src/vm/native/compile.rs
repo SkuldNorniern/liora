@@ -119,6 +119,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
         0x06 => (1, 1, 2),
         0x07 => (1, 2, 2),
         0x10..=0x17 | 0x19..=0x1c | 0x1e | 0x1f | 0x23..=0x26 | 0x28..=0x2c | 0x54 | 0x5a | 0x6c => (1, 2, 1),
+        0x5b => (1, 1, 2),
         0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x61 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e => (1, 1, 1),
         0x20 => (1, 0, 0),
         0x21 => (1, 1, 0),
@@ -180,7 +181,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
     match code[pc] {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
-        0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1c | 0x1e | 0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a => false,
+        0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a | 0x5b => false,
         0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
@@ -1465,12 +1466,24 @@ impl Compiler<'_> {
                     self.emit.start(native);
                     let base = self.address(LOCALS, at);
                     self.emit.call(helpers::call_builtin as *const () as usize, &[Int::Reg(CONTEXT), base, Int::Is(count as i64)], is);
+                    self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
                     let after = self.label_at(next);
                     self.emit.branch(is, after, call);
                     self.emit.start(call);
                     self.stop(Stop::Call, pc, depth);
                 }
-                0x42 => self.stop(Stop::Call, pc, depth),
+                0x42 | 0x44 => self.stop(Stop::Call, pc, depth),
+                0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u16) => {
+                    let (id, count) = (operand(code, pc + 1, next - pc - 2), operand(code, next - 1, 1));
+                    let (base, done, left) = (self.address(LOCALS, self.home(depth - count)), self.int(), self.emit.label());
+                    let arguments = [Int::Reg(CONTEXT), base, Int::Is(id as i64), Int::Is(count as i64)];
+                    self.emit.call(helpers::call_known as *const () as usize, &arguments, done);
+                    self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+                    let after = self.label_at(next);
+                    self.emit.branch(done, after, left);
+                    self.emit.start(left);
+                    self.stop(Stop::Interpret, pc, depth);
+                }
                 _ => self.stop(Stop::Interpret, pc, depth),
             }
             return Some(false);
@@ -1525,6 +1538,18 @@ impl Compiler<'_> {
                     }
                 };
                 self.push(truth);
+            }
+            0x1d => {
+                let depth = self.state.stack.len() - 1;
+                let value = self.pop()?;
+                let kinds = self.kinds(value);
+                let from = self.pointer(value, depth);
+                let (to, done) = (self.result(), self.int());
+                let owned = Int::Is(owned(value, kinds, helpers::OWNS_FIRST));
+                self.emit.call(helpers::type_of as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to], done);
+                if let Some(top) = self.state.stack.last_mut() {
+                    *top = Operand::Home(STRING);
+                }
             }
             0x69..=0x6b | 0x6d | 0x6e => self.unary(op)?,
             0x2d => {
@@ -1591,6 +1616,16 @@ impl Compiler<'_> {
                 let owned = i64::from(matches!(value, Operand::Home(_)));
                 self.emit.call(helpers::append as *const () as usize, &[Int::Reg(CONTEXT), target, from, Int::Is(owned)], ok);
                 self.need(ok, out);
+            }
+            0x5b => {
+                let depth = self.state.stack.len() - 1;
+                let iterator = self.pop()?;
+                let kinds = self.kinds(iterator);
+                let from = self.pointer(iterator, depth);
+                let (to, stepped) = (self.result(), self.int());
+                let owned = Int::Is(owned(iterator, kinds, helpers::OWNS_FIRST));
+                self.emit.call(helpers::step_iterator as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to], stepped);
+                self.push(Operand::Flag(stepped));
             }
             0x4a..=0x4c => {
                 let name = self.name(operand(code, pc + 1, 1 << (op - 0x4a)))?;

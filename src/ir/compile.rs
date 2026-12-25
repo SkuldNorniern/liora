@@ -82,7 +82,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             | HirOp::BitwiseNot { .. }
             | HirOp::Typeof { .. }
             | HirOp::Delete { .. } => 1,
-            HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } | HirOp::Append { .. } => {
+            HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } | HirOp::Append { .. } | HirOp::StepIterator { .. } => {
                 1
             }
             HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => {
@@ -260,6 +260,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::NewObjectWithProto { .. } => code.push(Opcode::NewObjectWithProto as u8),
                 HirOp::NewArray { .. } => code.push(Opcode::NewArray as u8),
                 HirOp::Append { .. } => code.push(Opcode::Append as u8),
+                HirOp::StepIterator { .. } => code.push(Opcode::StepIterator as u8),
                 HirOp::CheckGlobal { .. } => {
                     let idx = const_idx;
                     const_idx += 1;

@@ -355,6 +355,40 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
     Ok(result(found.unwrap_or(Value::Undefined), done, heap))
 }
 
+/// The next value of a built-in iterator over an array, map or set that still has its `next`.
+/// `None`, with nothing changed, for any other and at the end.
+pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
+    thread_local! {
+        static NEXT: (JsStr, [Option<u16>; 5]) =
+            (crate::runtime::heap::shapes::name("next"), IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name)));
+    }
+    let Value::Object(id) = iterator else { return None };
+    let state = heap.iterators.get(id)?;
+    let (at, yields, kind) = (state.at, state.yields, state.kind);
+    let (next_at, first, second) = match state.walk.as_ref()? {
+        Walk::Indexed(Value::Array(array)) => {
+            let element = heap.plain_elements(*array)?.get(at)?;
+            (at + 1, index_value(at), element.clone())
+        }
+        Walk::Ready(array) => (at + 1, Value::Undefined, heap.plain_elements(*array)?.get(at)?.clone()),
+        Walk::Map(map) => heap.map_table(*map)?.next_from(at).map(|(found, key, value)| (found + 1, key.clone(), value.clone()))?,
+        Walk::Set(set) => heap.set_table(*set)?.next_from(at).map(|(found, key, _)| (found + 1, key.clone(), key.clone()))?,
+        _ => return None,
+    };
+    let intact = NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]));
+    if !intact {
+        return None;
+    }
+    if let Some(state) = heap.iterators.get_mut(id) {
+        state.at = next_at;
+    }
+    Some(match yields {
+        Yields::Keys => first,
+        Yields::Values => second,
+        Yields::Entries => pair(first, second, heap),
+    })
+}
+
 fn shaped(yields: Yields, at: usize, element: impl FnOnce(&mut Heap) -> Value, heap: &mut Heap) -> Value {
     match yields {
         Yields::Keys => index_value(at),

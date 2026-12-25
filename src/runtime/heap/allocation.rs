@@ -127,40 +127,45 @@ impl Heap {
     }
 
     pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>, strict: bool) -> usize {
-        use super::property_map::attr;
-        let prototype = match self.intrinsic("Object") {
-            Value::Object(object_constructor_id) => {
-                match self.get_prop(object_constructor_id, "prototype") {
-                    Value::Object(object_prototype_id) => Some(object_prototype_id),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        let arguments_object_id = self.alloc_object_with_prototype(prototype);
+        let id = self.alloc_object_with_prototype(self.object_prototype_id);
         self.charge((args.len() + 4) * Self::PROP_BYTES + args.iter().map(Self::value_bytes).sum::<usize>());
+        let callee = callee.filter(|_| !strict);
+        let kind = args.len() * 2 + usize::from(callee.is_some());
+        let mut values = Vec::with_capacity(args.len() + 4);
+        values.extend_from_slice(args);
+        values.extend([Value::Int(args.len() as i32), Value::Bool(true), Value::Builtin(array_values_id())]);
+        values.extend(callee);
+        let props = match self.arguments_keys.get(kind) {
+            Some(Some(known)) => known.with_values(values),
+            slot => {
+                let props = arguments_props(args.len(), values);
+                if slot.is_some() && props.is_shared() {
+                    self.arguments_keys[kind] = Some(props.with_values(Vec::new()));
+                }
+                props
+            }
+        };
         // The object is new: nothing remembers a lookup on it, so its properties are set directly.
-        if let Some(object) = self.objects.get_mut(arguments_object_id) {
-            for (index, value) in args.iter().enumerate() {
-                match INDEX_NAMES.get(index) {
-                    Some(name) => object.props.insert(name, value.clone()),
-                    None => object.props.insert(&index.to_string(), value.clone()),
-                };
-            }
-            object.props.insert(internal::ARGUMENTS_LENGTH_PROPERTY, Value::Int(args.len() as i32));
-            object.props.insert(internal::ARGUMENTS_OBJECT_MARKER, Value::Bool(true));
-            // `arguments[Symbol.iterator]` is `Array.prototype.values`, own and not enumerable.
-            object.props.insert_with_attrs("Symbol.iterator", Value::Builtin(b("Array", "values")), attr::HIDDEN);
-            if !strict && let Some(callee) = callee {
-                object.props.insert_with_attrs(internal::ARGUMENTS_CALLEE_PROPERTY, callee, attr::HIDDEN);
-            }
+        if let Some(object) = self.objects.get_mut(id) {
+            object.props = props;
         }
         if strict {
             // A strict function's `arguments.callee` throws on access.
             let thrower = Value::Builtin(b("Arguments", "throwTypeError"));
-            self.define_js_accessor(arguments_object_id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
+            self.define_js_accessor(id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
         }
-        arguments_object_id
+        id
+    }
+
+    /// What an unchanged `arguments` object holds.
+    pub(crate) fn arguments_values(&self, object_id: usize) -> Option<Vec<Value>> {
+        let props = &self.objects.get(object_id)?.props;
+        let (marker, _) = props.find(internal::ARGUMENTS_OBJECT_MARKER)?;
+        let (length, _) = props.find(internal::ARGUMENTS_LENGTH_PROPERTY)?;
+        let Some(&Value::Int(count)) = props.at(length) else { return None };
+        // The indices come first, in order, and the length and the marker after them.
+        let intact = usize::try_from(count) == Ok(length) && marker == length + 1;
+        intact.then(|| (0..length).filter_map(|at| props.at(at).cloned()).collect())
     }
 
     pub fn alloc_proxy_object(&mut self, target: Value, handler: Value) -> usize {
@@ -304,4 +309,33 @@ mod tests {
         heap.set_prototype(object_b, Some(object_a));
         assert_eq!(heap.get_proto(object_b), None);
     }
+}
+
+fn array_values_id() -> u16 {
+    static ID: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| b("Array", "values"));
+    *ID
+}
+
+/// The properties of an `arguments` object: `count` values, their number, the marker,
+/// `arguments[Symbol.iterator]` (`Array.prototype.values`) and, unless strict, the callee.
+fn arguments_props(count: usize, values: Vec<Value>) -> super::property_map::PropertyMap {
+    use super::property_map::{PropertyMap, attr};
+    let mut props = PropertyMap::new();
+    for (index, value) in values.into_iter().enumerate() {
+        let (name, attrs) = match index.checked_sub(count) {
+            None => {
+                match INDEX_NAMES.get(index) {
+                    Some(name) => props.insert(name, value),
+                    None => props.insert(&index.to_string(), value),
+                };
+                continue;
+            }
+            Some(0) => (internal::ARGUMENTS_LENGTH_PROPERTY, attr::DEFAULT),
+            Some(1) => (internal::ARGUMENTS_OBJECT_MARKER, attr::DEFAULT),
+            Some(2) => ("Symbol.iterator", attr::HIDDEN),
+            Some(_) => (internal::ARGUMENTS_CALLEE_PROPERTY, attr::HIDDEN),
+        };
+        props.insert_with_attrs(name, value, attrs);
+    }
+    props
 }

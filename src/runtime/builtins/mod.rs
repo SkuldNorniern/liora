@@ -945,7 +945,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "repeat",
-        entry: BuiltinEntry::Normal(string::repeat),
+        entry: BuiltinEntry::Throwing(string::repeat),
     },
     BuiltinDef {
         category: "String",
@@ -3122,21 +3122,36 @@ mod tests {
 /// Whether builtin `id` creates an error object (or captures one's stack), so
 /// the interpreter records the call site's frames before running it.
 pub fn is_error_builtin(id: u16) -> bool {
-    static IDS: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-    IDS.get_or_init(|| {
-        [
-            ("Type", "Error"),
-            ("Error", "ReferenceError"),
-            ("Error", "TypeError"),
-            ("Error", "RangeError"),
-            ("Error", "SyntaxError"),
-            ("Error", "URIError"),
-            ("Error", "EvalError"),
-            ("Error", "captureStackTrace"),
-        ]
-        .iter()
-        .filter_map(|(category, name)| resolve(category, name))
-        .collect()
-    })
-    .contains(&id)
+    traits(id) & ERROR != 0
+}
+
+/// Makes an error, whose stack trace the caller notes first.
+pub(crate) const ERROR: u8 = 1;
+/// Reads the scope of its caller.
+pub(crate) const READS_SCOPE: u8 = 2;
+/// Works on the primitive of a wrapper: strings, or numbers and booleans.
+pub(crate) const UNWRAPS_TEXT: u8 = 4;
+pub(crate) const UNWRAPS_NUMBER: u8 = 8;
+pub(crate) const FUNCTION_CALL: u8 = 16;
+pub(crate) const FUNCTION_APPLY: u8 = 32;
+
+/// What the callers of builtin `id` have to know of it, as bits.
+#[inline]
+pub(crate) fn traits(id: u16) -> u8 {
+    static TRAITS: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        BUILTINS
+            .iter()
+            .map(|def| match (def.category, def.name) {
+                ("Type", "Error")
+                | ("Error", "ReferenceError" | "TypeError" | "RangeError" | "SyntaxError" | "URIError" | "EvalError" | "captureStackTrace") => ERROR,
+                ("Global", "eval") => READS_SCOPE,
+                ("Function", "call") => FUNCTION_CALL,
+                ("Function", "apply") => FUNCTION_APPLY,
+                ("String", _) => UNWRAPS_TEXT,
+                ("Number", _) => UNWRAPS_NUMBER,
+                _ => 0,
+            })
+            .collect()
+    });
+    TRAITS.get(usize::from(id)).copied().unwrap_or(0)
 }

@@ -78,6 +78,15 @@ impl Value {
         }
     }
 
+    /// Whether scripts see no object here.
+    #[inline]
+    pub(crate) fn is_primitive(&self) -> bool {
+        matches!(
+            self,
+            Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::Symbol(_) | Value::String(_) | Value::BigInt(_)
+        )
+    }
+
     pub fn is_object(&self) -> bool {
         matches!(self, Value::Object(_))
     }

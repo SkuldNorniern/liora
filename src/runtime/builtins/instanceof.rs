@@ -16,6 +16,13 @@ fn type_error(ctx: &mut BuiltinContext, message: &str) -> BuiltinError {
 pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = args.first().cloned().unwrap_or(Value::Undefined);
     let target = args.get(1).cloned().unwrap_or(Value::Undefined);
+    // A script function, and no `Symbol.hasInstance` anywhere: only the prototypes count.
+    if matches!(target, Value::Function(_) | Value::DynamicFunction(_))
+        && !crate::runtime::heap::property_map::has_instance_used()
+        && !is_proxy_object(&value, ctx.heap)
+    {
+        return Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, ctx.heap)));
+    }
     let is_object = matches!(
         target,
         Value::Object(_)
@@ -34,24 +41,25 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     if !is_object {
         return Err(type_error(ctx, "Right-hand side of 'instanceof' is not an object"));
     }
-    let method = crate::vm::props::resolve_get_prop(&target, "Symbol.hasInstance", None, ctx.heap);
-    if !matches!(method, Value::Undefined | Value::Null) {
-        if !is_callable_value(&method, ctx.heap) {
-            return Err(type_error(ctx, "Symbol.hasInstance is not callable"));
+    // Reading the method may run a getter.
+    let asked = target.clone();
+    let ask = move |method: Value, heap: &mut crate::runtime::Heap| {
+        if !matches!(method, Value::Undefined | Value::Null) {
+            if !is_callable_value(&method, heap) {
+                return NativeStep::Throw(super::error::type_error(&[Value::String("Symbol.hasInstance is not callable".into())], heap));
+            }
+            return NativeStep::Call { callee: method, this_arg: target, args: vec![value], then: Box::new(|answer, _| NativeStep::Done(answer)) };
         }
-        return Err(BuiltinError::Invoke {
-            callee: method,
-            this_arg: target,
-            args: vec![value],
-            new_object: None,
-        });
-    }
-    if is_proxy_object(&value, ctx.heap) {
-        let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
-        let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap);
-        return native_call::run(on_chain(value, prototype), ctx.heap);
-    }
-    Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, ctx.heap)))
+        if is_proxy_object(&value, heap) {
+            let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
+            let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, heap);
+            return on_chain(value, prototype);
+        }
+        NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap)))
+    };
+    let abrupt = std::rc::Rc::new(|_: &mut crate::runtime::Heap, thrown: Value| NativeStep::Throw(thrown));
+    let step = native_call::get_step(asked, "Symbol.hasInstance", ctx.heap, Box::new(ask), abrupt);
+    native_call::run(step, ctx.heap)
 }
 
 /// Whether `prototype` is on the chain of the proxy `value`, whose traps may run script.

@@ -5,10 +5,11 @@ use super::super::ops::{
     add_values, div_values, gt_values, gte_values, is_nullish, is_truthy, loose_eq, lt_values, lte_values, mod_values,
     mul_values, strict_eq, sub_values,
 };
-use super::Context;
+use super::{Asked, Context};
 use crate::ir::bytecode::ConstEntry;
 use crate::runtime::builtins;
-use crate::vm::interpreter::make_closure;
+use crate::vm::calls::call_builtin as call_in_place;
+use crate::vm::interpreter::{make_closure, own_method_for_shortcut};
 use crate::runtime::{JsStr, Value};
 
 /// Bits for the operands a helper takes over; it drops them when it succeeds.
@@ -202,13 +203,61 @@ pub(super) unsafe extern "C" fn closure(context: *mut Context, index: i64, local
     1
 }
 
-/// A call of a builtin that only computes: `at` holds the receiver, the function and the
-/// arguments, and gets the result.
+/// The type's name, as `typeof` gives it.
+pub(super) unsafe extern "C" fn type_of(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value) -> i64 {
+    unsafe {
+        let name = super::super::ops::type_name(&*value, &*(*context).heap);
+        release(value, value, owned);
+        out.write(Value::String(crate::runtime::heap::shapes::name(name)));
+    }
+    1
+}
+
+/// Whether the iterator gave its next value, which goes to `out`.
+pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value) -> i64 {
+    unsafe {
+        let value = builtins::iterator::quick_step(&*iterator, &mut *(*context).heap);
+        release(iterator, iterator, owned);
+        let stepped = value.is_some();
+        out.write(value.unwrap_or(Value::Undefined));
+        grew(context);
+        i64::from(stepped)
+    }
+}
+
+/// Runs builtin `id` and puts its value at `out`. When it has none, that is left for the
+/// interpreter and the result is 0.
+unsafe fn run_builtin(context: *mut Context, id: u16, arguments: &mut [Value], out: &mut Option<Value>) -> i64 {
+    unsafe {
+        let mut wanted = builtins::BuiltinContext { heap: &mut *(*context).heap, program: (*context).program.as_ref() };
+        let run = std::panic::AssertUnwindSafe(|| call_in_place(id, arguments, &mut wanted));
+        let asked = match std::panic::catch_unwind(run) {
+            Ok(Ok(value)) => {
+                *out = Some(value);
+                None
+            }
+            Ok(Err(error)) => Some(Asked::Error(error)),
+            Err(panic) => Some(Asked::Panic(panic)),
+        };
+        (*context).cells = (*(*context).heap).capture_cells.as_ptr();
+        grew(context);
+        (*context).asked = asked;
+        i64::from(out.is_some())
+    }
+}
+
+/// Builtins that look at the frames above them are the interpreter's.
+fn stands_alone(id: u16) -> bool {
+    builtins::traits(id) & (builtins::ERROR | builtins::READS_SCOPE) == 0
+}
+
+/// A call of a builtin as a value: `at` holds the receiver, the function and the arguments, and
+/// gets the result.
 pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Value, count: i64) -> i64 {
     unsafe {
         let count = count as usize;
         let heap = &mut *(*context).heap;
-        let Value::Builtin(id) = *at.add(1) else { return 0 };
+        let Value::Builtin(mut id) = *at.add(1) else { return 0 };
         if id == builtins::ARRAY_PUSH_BUILTIN_ID && count == 1 {
             let Value::Array(array) = *at else { return 0 };
             heap.array_push(array, at.add(2).read());
@@ -216,22 +265,57 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
             at.write(Value::Int(heap.array_len(array) as i32));
             return 1;
         }
-        let arguments = std::slice::from_raw_parts(at.add(2), count);
-        let result = match builtins::category(id) {
-            "Math" if arguments.iter().all(|value| matches!(value, Value::Int(_) | Value::Number(_))) => {
-                let program = (*context).program.as_ref();
-                if heap.builtin_takes_receiver(id) {
-                    return 0;
-                }
-                builtins::dispatch(id, arguments, &mut builtins::BuiltinContext { heap, program })
+        // `slice.call(list, 1)`: the function is where a receiver goes, and the receiver the first argument.
+        let mut first = 1;
+        if builtins::traits(id) & builtins::FUNCTION_CALL != 0 {
+            match *at {
+                Value::Builtin(called) if count > 0 => id = called,
+                _ => return 0,
             }
-            _ => return 0,
-        };
-        let Ok(result) = result else { return 0 };
-        for index in 0..count + 2 {
-            at.add(index).drop_in_place();
+            first = 2;
         }
-        at.write(result);
+        if !stands_alone(id) {
+            return 0;
+        }
+        let operands = std::slice::from_raw_parts_mut(at, count + 2);
+        let mut out = None;
+        let takes_receiver = heap.builtin_takes_receiver(id);
+        if first == 1 {
+            operands.swap(0, 1);
+        }
+        let done = run_builtin(context, id, &mut operands[if takes_receiver { first } else { first + 1 }..], &mut out);
+        if first == 1 {
+            operands.swap(0, 1);
+        }
+        if let Some(value) = out {
+            std::ptr::drop_in_place(operands);
+            at.write(value);
+        }
+        done
     }
-    1
+}
+
+/// A call the compiler made of a builtin: `at` holds its arguments and gets the result.
+pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value, id: i64, count: i64) -> i64 {
+    unsafe {
+        let (id, heap) = (id as u16, &*(*context).heap);
+        let operands = std::slice::from_raw_parts_mut(at, count as usize);
+        if let Some(receiver) = operands.first()
+            && (is_nullish(receiver) && heap.builtin_is_method(id) || own_method_for_shortcut(id, receiver, heap).is_some())
+        {
+            return 0;
+        }
+        let mut out = None;
+        let done = run_builtin(context, id, operands, &mut out);
+        if let Some(value) = out {
+            std::ptr::drop_in_place(operands);
+            at.write(value);
+        }
+        done
+    }
+}
+
+/// Whether [`call_known`] runs builtin `id`.
+pub(super) fn known_runs(id: u16) -> bool {
+    stands_alone(id)
 }

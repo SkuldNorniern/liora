@@ -112,18 +112,17 @@ pub fn pad_end(args: &[Value], _heap: &mut Heap) -> Value {
     Value::String(s.append(&padding))
 }
 
-pub fn repeat(args: &[Value], _heap: &mut Heap) -> Value {
+pub fn repeat(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let s = this_text(args);
     let count = match args.get(1) {
         Some(v) => super::to_number(v),
         None => 0.0,
     };
-    let n = if count.is_nan() || count < 0.0 || count.is_infinite() {
-        0
-    } else {
-        count as usize
-    };
-    Value::String(s.repeat(n))
+    if count <= -1.0 || count.is_infinite() {
+        let message = Value::String("Invalid count value".into());
+        return Err(BuiltinError::Throw(super::error::range_error(&[message], ctx.heap)));
+    }
+    Ok(Value::String(s.repeat(count as usize)))
 }
 
 pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {

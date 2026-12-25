@@ -27,6 +27,11 @@ impl Heap {
         self.exotic_prototypes.get(&exotic_key(value)?).copied().or_else(|| self.weak_prototype(value))
     }
 
+    /// Whether the value has properties or a prototype of its own.
+    pub(crate) fn is_exotic(&self, value: &Value) -> bool {
+        exotic_key(value).is_some_and(|key| self.exotic_prototypes.contains_key(&key)) || self.exotic_object(value).is_some()
+    }
+
     /// Whether the value is a `WeakMap` or `WeakSet`.
     pub fn is_weak_collection(&self, value: &Value) -> bool {
         match value {

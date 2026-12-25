@@ -85,6 +85,8 @@ fn branch_id(at: usize, hash: u32, attrs: u8) -> u64 {
 }
 
 thread_local! {
+    /// Whether some object was ever given `Symbol.hasInstance`.
+    static HAS_INSTANCE: Cell<bool> = const { Cell::new(false) };
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
     /// The table without keys; every other table is reached through its branches.
     static ROOT: KeyTable = KeyTable::new();
@@ -119,6 +121,7 @@ impl KeyTable {
     }
 
     fn append(&self, entry: Entry) {
+        note_key(&entry.key);
         let i = self.len.get();
         let (block, at) = place(i);
         let hash = entry.hash;
@@ -166,6 +169,18 @@ impl KeyTable {
     }
 }
 
+/// Notes a key that changes what an operator does.
+fn note_key(key: &str) {
+    if key == "Symbol.hasInstance" {
+        HAS_INSTANCE.set(true);
+    }
+}
+
+/// Whether `instanceof` has to look for `Symbol.hasInstance`.
+pub(crate) fn has_instance_used() -> bool {
+    HAS_INSTANCE.get()
+}
+
 /// A number no key table or set of own keys had before; 0 stands for no keys.
 fn fresh_id() -> u64 {
     NEXT_ID.with(|next| next.replace(next.get() + 1))
@@ -195,6 +210,7 @@ impl OwnKeys {
     }
 
     fn push(&mut self, entry: Entry) {
+        note_key(&entry.key);
         self.id = fresh_id();
         if let Some(index) = &mut self.index {
             index.insert(Rc::clone(&entry.key), self.entries.len());
@@ -285,6 +301,15 @@ impl PropertyMap {
             Keys::Shared(table) => table.id,
             Keys::Own(own) => own.id,
         }
+    }
+
+    /// An object with this one's keys and `values`, one for each key.
+    pub(crate) fn with_values(&self, values: Vec<Value>) -> Self {
+        Self { keys: self.keys.clone(), values }
+    }
+
+    pub(crate) fn values_slice(&self) -> &[Value] {
+        &self.values
     }
 
     /// Gives the object keys, and an id, of its own.
@@ -607,6 +632,7 @@ impl AccessorMap {
     /// The accessor for `key`, made with no getter or setter if new.
     pub fn get_or_insert(&mut self, key: &str, position: usize) -> &mut (super::super::Value, super::super::Value) {
         if !self.entries.contains_key(key) {
+            note_key(key);
             self.order.push((key.to_string(), position));
         }
         self.entries

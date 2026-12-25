@@ -369,6 +369,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
     let start = match value {
         Value::Function(index) => heap.function_object(false, *index).and_then(|id| heap.get_proto(id)),
         Value::DynamicFunction(index) => heap.function_object(true, *index).and_then(|id| heap.get_proto(id)),
+        Value::Object(id) => heap.get_proto(*id),
         _ => heap.exotic_prototype(value),
     };
     if let Some(start) = start
@@ -376,6 +377,9 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
         && proto_chain_reaches(start, target, heap)
     {
         return true;
+    }
+    if matches!(constructor, Value::Function(_) | Value::DynamicFunction(_)) {
+        return false;
     }
     let constructor_name = get_constructor_name(constructor, heap);
     match (value, constructor_name.as_deref()) {
@@ -580,6 +584,35 @@ fn get_constructor_name(constructor: &Value, heap: &Heap) -> Option<String> {
             None
         }
         _ => None,
+    }
+}
+
+/// The type of a value, as `typeof` names it.
+pub(crate) fn type_name(value: &Value, heap: &Heap) -> &'static str {
+    match value {
+        Value::Undefined => "undefined",
+        Value::Null => "object",
+        Value::Bool(_) => "boolean",
+        Value::Int(_) | Value::Number(_) => "number",
+        Value::BigInt(_) => "bigint",
+        Value::String(_) => "string",
+        Value::Symbol(_) => "symbol",
+        Value::Object(id)
+            if heap.host_function_binding(*id).is_some() || heap.object_has_own_property(*id, "__call__") =>
+        {
+            "function"
+        }
+        Value::Object(_)
+        | Value::Array(_)
+        | Value::Map(_)
+        | Value::Set(_)
+        | Value::Date(_) => "object",
+        Value::Function(_)
+        | Value::DynamicFunction(_)
+        | Value::Builtin(_)
+        | Value::BoundBuiltin(_, _, _)
+        | Value::BoundFunction(_) => "function",
+        Value::Generator(_) | Value::Promise(_) | Value::Cell(_) => "object",
     }
 }
 

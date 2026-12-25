@@ -28,88 +28,41 @@ pub(crate) fn read_u16(code: &[u8], pc: usize) -> u16 {
     unsafe { u16::from_le_bytes(*(code.as_ptr().add(pc) as *const [u8; 2])) }
 }
 
-#[inline(always)]
+/// Calls a builtin on arguments that stay where they are.
+#[inline]
+pub(crate) fn call_builtin(id: u16, args: &mut [Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
+    // String and Number (and Boolean) methods work on a wrapper's primitive.
+    let unwraps = builtins::traits(id) & (builtins::UNWRAPS_TEXT | builtins::UNWRAPS_NUMBER);
+    if unwraps != 0
+        && let Some(&Value::Object(receiver)) = args.first()
+        && let Some(primitive) = ctx.heap.wrapped_primitive(receiver)
+        && (unwraps == builtins::UNWRAPS_TEXT || matches!(primitive, Value::Int(_) | Value::Number(_) | Value::Bool(_)))
+        && ctx.heap.builtin_takes_receiver(id)
+    {
+        args[0] = primitive;
+    }
+    builtins::dispatch(id, args, ctx)
+}
+
 pub(crate) fn execute_builtin(
     builtin_id: u16,
     argc: usize,
     stack: &mut Vec<Value>,
     ctx: &mut builtins::BuiltinContext,
 ) -> Result<BuiltinResult, VmError> {
-    if usize::from(builtin_id) > builtins::MAX_BUILTIN_ID {
-        return Err(VmError::InvalidConstIndex(usize::from(builtin_id)));
-    }
-    // String and Number (and Boolean) methods work on a wrapper's primitive.
-    if argc > 0
-        && let Some(at) = stack.len().checked_sub(argc)
-        && let Value::Object(receiver) = stack[at]
-        && let Some(primitive) = ctx.heap.wrapped_primitive(receiver)
-        && match builtins::category(builtin_id) {
-            // ToString of a wrapper is its primitive's string.
-            "String" => true,
-            "Number" => matches!(primitive, Value::Int(_) | Value::Number(_) | Value::Bool(_)),
-            _ => false,
-        }
-        && ctx.heap.builtin_takes_receiver(builtin_id)
-    {
-        stack[at] = primitive;
-    }
-    let result = if argc <= 16 {
-        let mut buf: [Value; 16] = [
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-            Value::Undefined,
-        ];
-        for i in (0..argc).rev() {
-            buf[i] = stack.pop().ok_or(VmError::StackUnderflow {
-                chunk_index: 0,
-                pc: 0,
-                opcode: 0,
-                stack_len: stack.len(),
-            })?;
-        }
-        builtins::dispatch(builtin_id, &buf[..argc], ctx)
-    } else {
-        let start = stack
-            .len()
-            .checked_sub(argc)
-            .ok_or(VmError::StackUnderflow {
-                chunk_index: 0,
-                pc: 0,
-                opcode: 0,
-                stack_len: stack.len(),
-            })?;
-        let args = stack.split_off(start);
-        builtins::dispatch(builtin_id, &args, ctx)
-    };
-    match result {
-        Ok(v) => Ok(BuiltinResult::Push(v)),
-        Err(builtins::BuiltinError::Throw(v)) => Ok(BuiltinResult::Throw(v)),
-        Err(builtins::BuiltinError::Invoke {
-            callee,
-            this_arg,
-            args,
-            new_object,
-        }) => Ok(BuiltinResult::Invoke {
-            callee,
-            this_arg,
-            args,
-            new_object,
-        }),
-        Err(builtins::BuiltinError::ResumeGenerator { gen_id, sent_value, throwing }) => {
-            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing })
+    let stack_len = stack.len();
+    let start = stack_len.checked_sub(argc).ok_or(VmError::StackUnderflow { chunk_index: 0, pc: 0, opcode: 0, stack_len })?;
+    let result = call_builtin(builtin_id, &mut stack[start..], ctx);
+    stack.truncate(start);
+    Ok(result.map_or_else(BuiltinResult::from, BuiltinResult::Push))
+}
+
+impl From<builtins::BuiltinError> for BuiltinResult {
+    fn from(error: builtins::BuiltinError) -> Self {
+        match error {
+            builtins::BuiltinError::Throw(thrown) => Self::Throw(thrown),
+            builtins::BuiltinError::Invoke { callee, this_arg, args, new_object } => Self::Invoke { callee, this_arg, args, new_object },
+            builtins::BuiltinError::ResumeGenerator { gen_id, sent_value, throwing } => Self::ResumeGenerator { gen_id, sent_value, throwing },
         }
     }
 }

@@ -223,6 +223,8 @@ pub enum Opcode {
     NewArray = 0x51,
     /// Pops a value and adds it to the array below it, which stays.
     Append = 0x5a,
+    /// Pop an iterator; push its next value and whether it gave one without its `next`.
+    StepIterator = 0x5b,
     GetProp = 0x52,
     SetProp = 0x53,
     GetPropDyn = 0x54,

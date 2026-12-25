@@ -112,34 +112,134 @@ impl<'a> RunState<'a> {
         }
     }
 
+    /// The code of a script function that a new frame can run at once.
+    #[inline(always)]
+    fn enterable<'p>(&self, program: &'p Program, heap: &'p Heap, callee: &Value) -> Option<&'p BytecodeChunk> {
+        let chunk: &BytecodeChunk = match *callee {
+            Value::DynamicFunction(function) => {
+                let chunk = heap.dynamic_chunks.get(function)?;
+                if !self.tiering.is_off() && !dynamic_chunk_has_captures(heap, function, chunk) {
+                    return None;
+                }
+                chunk
+            }
+            Value::Function(function) if self.tiering.is_off() => program.chunks.get(function)?,
+            _ => return None,
+        };
+        (!chunk.is_generator).then_some(chunk)
+    }
+
+    /// Makes `f.call(this, ...)` and `f.apply(this, list)` the call of `f` itself: `f` is at `at`
+    /// with `argc` arguments two places on. The arguments it has then, or `None` with nothing
+    /// changed when `f` or the list needs more than that.
+    fn call_directly(&mut self, program: &Program, heap: &Heap, at: usize, argc: usize) -> Option<usize> {
+        let Value::Builtin(id) = self.stack[at + 1] else { return None };
+        let applies = builtins::traits(id) & builtins::FUNCTION_APPLY != 0;
+        if !applies && builtins::traits(id) & builtins::FUNCTION_CALL == 0 {
+            return None;
+        }
+        self.enterable(program, heap, &self.stack[at])?;
+        if !applies || argc < 2 {
+            self.stack.swap(at, at + 1);
+            if argc == 0 {
+                self.stack[at] = Value::Undefined;
+                return Some(0);
+            }
+            self.stack.swap(at, at + 2);
+            self.stack.remove(at + 2);
+            if applies {
+                self.stack.truncate(at + 2);
+            }
+            return Some(if applies { 0 } else { argc - 1 });
+        }
+        let list = match self.stack[at + 3] {
+            Value::Undefined | Value::Null => Vec::new(),
+            Value::Array(array) => heap.plain_elements(array).filter(|elements| elements.len() <= LONGEST_LIST)?.to_vec(),
+            Value::Object(object) => heap.arguments_values(object)?,
+            _ => return None,
+        };
+        self.stack.swap(at, at + 1);
+        self.stack.swap(at, at + 2);
+        self.stack.truncate(at + 2);
+        let count = list.len();
+        self.stack.extend(list);
+        Some(count)
+    }
+
     /// Enters a script function called with `argc` arguments on top of the stack, below them the
     /// function and its `this`: the arguments become the first locals of the new frame. `false`,
     /// with nothing changed, when the call needs more than that.
     #[inline(always)]
-    fn enter_plain_call(&mut self, program: &Program, heap: &Heap, argc: usize) -> bool {
+    fn enter_plain_call(&mut self, program: &Program, heap: &mut Heap, argc: usize) -> bool {
         let Some(at) = self.stack.len().checked_sub(argc + 2) else { return false };
-        let plain = |chunk: &BytecodeChunk| !chunk.is_generator && chunk.rest_param_index.is_none() && chunk.arguments_slot.is_none();
-        let (chunk_index, num_locals, params, is_async, function) = match self.stack[at + 1] {
-            Value::DynamicFunction(function) => {
-                let Some(chunk) = heap.dynamic_chunks.get(function) else { return false };
-                if !plain(chunk) || !(self.tiering.is_off() || dynamic_chunk_has_captures(heap, function, chunk)) {
-                    return false;
-                }
-                self.chunks_stack.push(Rc::clone(chunk));
-                (self.chunks_stack.len() - 1, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, Some(function))
-            }
-            Value::Function(function) if self.tiering.is_off() => match program.chunks.get(function) {
-                Some(chunk) if plain(chunk) => {
-                    (function, chunk.num_locals as usize, chunk.param_slots as usize, chunk.is_async, None)
-                }
-                _ => return false,
-            },
+        if matches!(self.stack[at + 1], Value::Builtin(_)) && self.call_directly(program, heap, at, argc).is_none() {
+            return false;
+        }
+        if self.enterable(program, heap, &self.stack[at + 1]).is_none() {
+            return false;
+        }
+        let this_value = std::mem::replace(&mut self.stack[at], Value::Undefined);
+        self.enter(program, heap, at, this_value, None);
+        true
+    }
+
+    /// Enters the constructor that `new` calls with `argc` arguments, below them the function.
+    /// `false`, with nothing changed, when it is not a script function that constructs.
+    #[inline(always)]
+    fn enter_plain_construct(&mut self, program: &Program, heap: &mut Heap, argc: usize) -> bool {
+        let Some(at) = self.stack.len().checked_sub(argc + 1) else { return false };
+        let Some(chunk) = self.enterable(program, heap, &self.stack[at]) else { return false };
+        if chunk.is_async || chunk.no_construct {
+            return false;
+        }
+        let prototype = match self.stack[at] {
+            Value::DynamicFunction(function) => heap.ensure_dynamic_function_prototype(function),
+            Value::Function(function) => heap.ensure_function_prototype(function),
             _ => return false,
         };
-        let this_value = std::mem::replace(&mut self.stack[at], Value::Undefined);
-        self.stack.truncate(at + 2 + argc.min(params).min(num_locals));
-        self.stack.drain(at..at + 2);
+        let object = heap.alloc_object_with_prototype(Some(prototype));
+        // The place below the function that a call has for `this`.
+        self.stack.insert(at, Value::Undefined);
+        self.enter(program, heap, at, Value::Object(object), Some(object));
+        true
+    }
+
+    /// The frame of an enterable function at `at + 1`, whose arguments are above it.
+    #[inline(always)]
+    fn enter(&mut self, program: &Program, heap: &mut Heap, at: usize, this_value: Value, new_object: Option<usize>) {
+        let callee = std::mem::replace(&mut self.stack[at + 1], Value::Undefined);
+        let (chunk_index, function) = match callee {
+            Value::DynamicFunction(function) => {
+                self.chunks_stack.push(Rc::clone(&heap.dynamic_chunks[function]));
+                (self.chunks_stack.len() - 1, Some(function))
+            }
+            Value::Function(function) => (function, None),
+            _ => unreachable!("only script functions are enterable"),
+        };
+        let chunk: &BytecodeChunk = match function {
+            Some(_) => &self.chunks_stack[chunk_index],
+            None => program.chunks.get(chunk_index).expect("the function was enterable"),
+        };
+        let (num_locals, is_async) = (chunk.num_locals as usize, chunk.is_async);
+        let first = at + 2;
+        // What collects the arguments, in the slots they have.
+        let rest = chunk.rest_param_index.map(|slot| slot as usize).filter(|slot| *slot < num_locals).map(|slot| {
+            let array = heap.alloc_array();
+            if let Some(values) = self.stack.get(first + slot..) {
+                heap.array_push_values(array, values);
+            }
+            (slot, Value::Array(array))
+        });
+        let arguments = chunk.arguments_slot.map(|slot| slot as usize).filter(|slot| *slot < num_locals).map(|slot| {
+            (slot, Value::Object(heap.alloc_arguments_object(&self.stack[first..], Some(callee.clone()), chunk.is_strict)))
+        });
+        let taken = chunk.rest_param_index.map_or(chunk.param_slots as usize, |slot| slot as usize).min(num_locals);
+        self.stack.truncate(first + taken);
+        self.stack.drain(at..first);
         self.stack.resize(at + num_locals, Value::Undefined);
+        for (slot, value) in [rest, arguments].into_iter().flatten() {
+            self.stack[at + slot] = value;
+        }
         if let Some(function) = function {
             self.place_captures(at, num_locals, function, heap);
         }
@@ -153,13 +253,12 @@ impl<'a> RunState<'a> {
             num_locals,
             this_value,
             rethrow_after_finally: false,
-            new_object: None,
-            new_target: Value::Undefined,
+            new_object,
+            new_target: if new_object.is_some() { callee } else { self.pending_new_target.take().unwrap_or(Value::Undefined) },
             dynamic_function_id: function,
             generator_id: None,
             is_async,
         });
-        true
     }
 
     /// Returns from a frame entered by a plain call: its value goes to the caller's operands.
@@ -170,8 +269,11 @@ impl<'a> RunState<'a> {
         if self.frames.len() == 1
             || frame.is_async
             || frame.generator_id.is_some()
-            || frame.new_object.is_some()
-            || !matches!(frame.new_target, Value::Undefined)
+            // A derived constructor's `this` may be another object, or missing.
+            || match frame.new_object {
+                Some(made) => !matches!(frame.this_value, Value::Object(this) if this == made),
+                None => !matches!(frame.new_target, Value::Undefined),
+            }
             || !self.discard_returns.is_empty()
             || (!self.native_chains.is_empty() && self.native_chains.contains_key(&frame.id))
         {
@@ -182,9 +284,13 @@ impl<'a> RunState<'a> {
         if frame.is_dynamic {
             self.chunks_stack.pop();
         }
-        self.frames.pop();
+        let made = self.frames.pop().and_then(|frame| frame.new_object);
         self.stack.truncate(base);
-        self.stack.push(value.unwrap_or(Value::Undefined));
+        let value = value.unwrap_or(Value::Undefined);
+        self.stack.push(match made {
+            Some(object) if value.is_primitive() => Value::Object(object),
+            _ => value,
+        });
         true
     }
 
@@ -385,7 +491,7 @@ const METHOD_SHORTCUTS: &[(&str, &str)] = &[
 /// (`x.get(k)` into `Map.get`). That is only a fast path: when the receiver's
 /// own method of that name is something else (a user `get`, a DOM
 /// `classList.add`, `Symbol.prototype.toString`), the call goes there.
-fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Option<Value> {
+pub(super) fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Option<Value> {
     static SHORTCUTS: std::sync::OnceLock<HashMap<u16, &'static str>> = std::sync::OnceLock::new();
     let shortcuts = SHORTCUTS.get_or_init(|| {
         METHOD_SHORTCUTS
@@ -394,6 +500,13 @@ fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Op
             .collect()
     });
     let name = shortcuts.get(&builtin_id)?;
+    thread_local! {
+        static NAMES: std::cell::RefCell<HashMap<u16, JsStr>> = Default::default();
+    }
+    let shared = NAMES.with_borrow_mut(|names| names.entry(builtin_id).or_insert_with(|| crate::runtime::heap::shapes::name(name)).clone());
+    if heap.quick_method(receiver, &shared) == Some(Value::Builtin(builtin_id)) {
+        return None;
+    }
     // The method itself has to be read by script: through a trap or a getter.
     if let Value::Object(object) = receiver
         && (heap.is_proxy_object(*object) || heap.js_accessor(*object, name).is_some())
@@ -582,6 +695,8 @@ fn setup_dynamic_function_locals(
     )
 }
 
+/// `apply` lists longer than this take the general path.
+const LONGEST_LIST: usize = 1_000;
 const CHECK_INTERVAL_MASK: u32 = CHECK_INTERVAL - 1;
 /// Nested calls a script may make before `RangeError`.
 const MAX_CALL_DEPTH: usize = 10_000;
@@ -1107,6 +1222,36 @@ enum NativeRun {
     Stopped,
     /// The main loop goes on from where the top frame is.
     Moved,
+    /// A builtin the top frame calls gave no value, and its operands are gone.
+    Asked(builtins::BuiltinError),
+}
+
+/// Does what a builtin called at `call_pc` ended with: its value goes to the operands, now or when
+/// what it wants called returns.
+fn settle_builtin(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    call_pc: usize,
+    result: BuiltinResult,
+) -> Result<Option<Completion>, VmError> {
+    match result {
+        BuiltinResult::Push(value) => state.stack.push(value),
+        BuiltinResult::Throw(thrown) => {
+            let thrown = normalize_builtin_throw_value(heap, thrown);
+            return propagate_call_throw(program, heap, state, chunk, call_pc, thrown);
+        }
+        BuiltinResult::Invoke { callee, this_arg, args, new_object } => {
+            return handle_apply_invoke(program, heap, state, chunk, call_pc, callee, this_arg, args, new_object);
+        }
+        BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing } => {
+            if resume_generator(heap, state, gen_id, sent_value, throwing).is_err() {
+                state.stack.push(Value::Undefined);
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Runs compiled code from the top frame's place, through its calls and returns, for as long as
@@ -1147,6 +1292,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             chunk,
             cells: heap.capture_cells.as_ptr(),
             program,
+            asked: None,
         };
         // SAFETY: the frame's locals are at `base` and `depth` operands above them, with room for
         // more; the vector lets go of the operands until the code says how many there are.
@@ -1158,15 +1304,32 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             (stop, pc)
         };
         *fuel = context.fuel;
+        let (op, asked) = (chunk.code.get(pc).copied(), context.asked);
         let count = if stop == super::native::Stop::Call { chunk.code[pc + 1] as usize } else { 0 };
         let at = state.frames.len() - 1;
         state.frames[at].pc = pc;
         end = NativeRun::Moved;
+        if let Some(asked) = asked {
+            let operands = match op {
+                Some(0x41) => chunk.code[pc + 2] as usize,
+                Some(0x45) => chunk.code[pc + 3] as usize,
+                _ => count + 2,
+            };
+            state.stack.truncate(state.stack.len().saturating_sub(operands));
+            match asked {
+                super::native::Asked::Error(error) => return NativeRun::Asked(error),
+                super::native::Asked::Panic(panic) => std::panic::resume_unwind(panic),
+            }
+        }
         match stop {
             super::native::Stop::Interpret => return NativeRun::Stopped,
             super::native::Stop::Fuel => return end,
             super::native::Stop::Call => {
-                if !state.enter_plain_call(program, heap, count) {
+                let entered = match op {
+                    Some(0x44) => state.enter_plain_construct(program, heap, count),
+                    _ => state.enter_plain_call(program, heap, count),
+                };
+                if !entered {
                     return NativeRun::Stopped;
                 }
                 state.frames[at].pc = pc + 2;
@@ -1404,6 +1567,22 @@ fn run_frames(
                     NativeRun::Idle => {}
                     NativeRun::Stopped => {
                         stopped_here = true;
+                        continue;
+                    }
+                    NativeRun::Asked(error) => {
+                        // The frame that called may be one that compiled code entered.
+                        let at = state.frames.len() - 1;
+                        let call_pc = state.frames[at].pc;
+                        let (index, dynamic) = (state.frames[at].chunk_index, state.frames[at].is_dynamic);
+                        let caller = resolve_active_chunk(program, &state, index, dynamic)?;
+                        let next = call_pc + if caller.as_chunk().code[call_pc] == 0x42 { 2 } else { usize::from(caller.as_chunk().code[call_pc] == 0x45) + 3 };
+                        if let Some(completion) = settle_builtin(program, heap, &mut state, caller.as_chunk(), call_pc, error.into())? {
+                            return Ok(completion);
+                        }
+                        // Unless a handler took over.
+                        if at < state.frames.len() && state.frames[at].pc == call_pc {
+                            state.frames[at].pc = next;
+                        }
                         continue;
                     }
                     NativeRun::Moved => {
@@ -1867,32 +2046,7 @@ fn run_frames(
             }
             0x1d => {
                 let val = state.stack.pop().ok_or_else(underflow)?;
-                let s = match &val {
-                    Value::Undefined => "undefined",
-                    Value::Null => "object",
-                    Value::Bool(_) => "boolean",
-                    Value::Int(_) | Value::Number(_) => "number",
-                    Value::BigInt(_) => "bigint",
-                    Value::String(_) => "string",
-                    Value::Symbol(_) => "symbol",
-                    Value::Object(id)
-                        if heap.host_function_binding(*id).is_some() || heap.object_has_own_property(*id, "__call__") =>
-                    {
-                        "function"
-                    }
-                    Value::Object(_)
-                    | Value::Array(_)
-                    | Value::Map(_)
-                    | Value::Set(_)
-                    | Value::Date(_) => "object",
-                    Value::Function(_)
-                    | Value::DynamicFunction(_)
-                    | Value::Builtin(_)
-                    | Value::BoundBuiltin(_, _, _)
-                    | Value::BoundFunction(_) => "function",
-                    Value::Generator(_) | Value::Promise(_) | Value::Cell(_) => "object",
-                };
-                state.stack.push(Value::String(JsStr::from(s.to_string())));
+                state.stack.push(Value::String(crate::runtime::heap::shapes::name(super::ops::type_name(&val, heap))));
             }
 
             // ---- Bitwise ----
@@ -2397,73 +2551,44 @@ fn run_frames(
                     state.frames[frame_idx].pc = pc;
                     continue;
                 }
-                if argc == 1 {
-                    let arg = state.stack.pop().ok_or_else(underflow)?;
-                    let callee = state.stack.pop().ok_or_else(underflow)?;
-                    let receiver = state.stack.pop().ok_or_else(underflow)?;
-                    if let (Value::Builtin(bid), Value::Array(arr_id)) = (&callee, &receiver)
-                        && *bid == builtins::ARRAY_PUSH_BUILTIN_ID
+                let at = state.stack.len().checked_sub(argc + 2).ok_or_else(underflow)?;
+                if let Value::Builtin(builtin_id) = state.stack[at + 1] {
+                    if argc == 1
+                        && builtin_id == builtins::ARRAY_PUSH_BUILTIN_ID
+                        && let Value::Array(array) = state.stack[at]
                     {
-                        heap.array_push(*arr_id, arg);
-                        state.stack.push(Value::Int(heap.array_len(*arr_id) as i32));
+                        let value = state.stack.pop().ok_or_else(underflow)?;
+                        state.stack.truncate(at);
+                        heap.array_push(array, value);
+                        state.stack.push(Value::Int(heap.array_len(array) as i32));
                         state.frames[frame_idx].pc = pc;
                         continue;
                     }
-                    state.stack.push(receiver);
-                    state.stack.push(callee);
-                    state.stack.push(arg);
+                    let with_receiver = heap.builtin_takes_receiver(builtin_id);
+                    if with_receiver {
+                        state.stack.remove(at + 1);
+                    } else {
+                        state.stack.drain(at..at + 2);
+                    }
+                    note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
+                    let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
+                    let result = execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)?;
+                    let threw = matches!(result, BuiltinResult::Throw(_));
+                    if let Some(completion) = settle_builtin(program, heap, &mut state, chunk, call_pc, result)? {
+                        return Ok(completion);
+                    }
+                    if threw {
+                        continue;
+                    }
+                    if frame_idx < state.frames.len() && state.frames[frame_idx].pc == frame_pc {
+                        state.frames[frame_idx].pc = pc;
+                    }
+                    continue;
                 }
                 let args = pop_args(&mut state.stack, argc)?;
                 let callee = state.stack.pop().ok_or_else(underflow)?;
                 let receiver = state.stack.pop().ok_or_else(underflow)?;
                 match callee {
-                    Value::Builtin(builtin_id) => {
-                        let with_receiver = heap.builtin_takes_receiver(builtin_id);
-                        if with_receiver {
-                            state.stack.push(receiver);
-                        }
-                        for a in &args {
-                            state.stack.push(a.clone());
-                        }
-                        note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
-                        let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                        let call_argc = argc + usize::from(with_receiver);
-                        match execute_builtin(builtin_id, call_argc, &mut state.stack, &mut ctx) {
-                            Ok(BuiltinResult::Push(v)) => {
-                                state.stack.push(v);
-                            }
-                            Ok(BuiltinResult::Throw(v)) => {
-                                let thrown = normalize_builtin_throw_value(heap, v);
-                                if let Some(completion) = propagate_call_throw(
-                                    program, heap, &mut state, &chunk, call_pc, thrown,
-                                )? {
-                                    return Ok(completion);
-                                }
-                                continue;
-                            }
-                            Ok(BuiltinResult::Invoke {
-                                callee,
-                                this_arg,
-                                args,
-                                new_object,
-                            }) => {
-                                if let Some(c) = handle_apply_invoke(
-                                    program, heap, &mut state, chunk, call_pc, callee, this_arg,
-                                    args, new_object,
-                                )? {
-                                    return Ok(c);
-                                }
-                            }
-                            Ok(BuiltinResult::ResumeGenerator { gen_id, sent_value, throwing }) => {
-                                if let Err(()) =
-                                    resume_generator(heap, &mut state, gen_id, sent_value, throwing)
-                                {
-                                    state.stack.push(Value::Undefined);
-                                }
-                            }
-                            Err(e) => return Err(e),
-                        }
-                    }
                     Value::DynamicFunction(heap_idx) => {
                         // Sloppy callees see the global object (LoadThis); strict ones
                         // keep undefined or null.
@@ -2802,6 +2927,10 @@ fn run_frames(
             0x44 => {
                 let argc = read_u8(code, pc) as usize;
                 pc += 1;
+                if state.enter_plain_construct(program, heap, argc) {
+                    state.frames[frame_idx].pc = pc;
+                    continue;
+                }
                 let args = pop_args(&mut state.stack, argc)?;
                 let callee = state.stack.pop().ok_or_else(underflow)?;
                 if !builtins::is_constructor(&callee, Some(program), heap) {
@@ -3100,6 +3229,13 @@ fn run_frames(
                 if let Some(Value::Array(array)) = state.stack.last() {
                     heap.array_push(*array, value);
                 }
+            }
+            0x5b => {
+                let iterator = state.stack.pop().ok_or_else(underflow)?;
+                let value = builtins::iterator::quick_step(&iterator, heap);
+                let stepped = Value::Bool(value.is_some());
+                state.stack.push(value.unwrap_or(Value::Undefined));
+                state.stack.push(stepped);
             }
             0x4A..=0x4C => {
                 let key_idx = match op {

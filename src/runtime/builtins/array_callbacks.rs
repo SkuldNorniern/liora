@@ -38,14 +38,42 @@ fn element(heap: &Heap, receiver: &Value, index: usize) -> Value {
     }
 }
 
-/// The indices a callback method visits, ascending: every index of an array
-/// or string, and the present ones of an array-like.
-fn visited(heap: &Heap, receiver: &Value, length: usize) -> Rc<[usize]> {
+/// The indices a callback method visits, ascending.
+#[derive(Clone)]
+enum Visited {
+    /// Every index below this.
+    All(usize),
+    Some(Rc<[usize]>),
+}
+
+impl Visited {
+    fn len(&self) -> usize {
+        match self {
+            Self::All(count) => *count,
+            Self::Some(indices) => indices.len(),
+        }
+    }
+
+    /// The `n`th index visited.
+    fn at(&self, n: usize) -> usize {
+        match self {
+            Self::All(_) => n,
+            Self::Some(indices) => indices[n],
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = usize> {
+        (0..self.len()).map(|n| self.at(n))
+    }
+}
+
+/// Every index of an array or string, and the present ones of an array-like.
+fn visited(heap: &Heap, receiver: &Value, length: usize) -> Visited {
     match receiver {
-        Value::Object(id) => heap.index_keys_below(*id, length).into(),
+        Value::Object(id) => Visited::Some(heap.index_keys_below(*id, length).into()),
         // A hole is not an element: the callback methods skip it.
-        Value::Array(id) => (0..length).filter(|&index| !heap.array_is_hole(*id, index)).collect(),
-        _ => (0..length).collect(),
+        Value::Array(id) if heap.array_has_holes(*id) => Visited::Some((0..length).filter(|&index| !heap.array_is_hole(*id, index)).collect()),
+        _ => Visited::All(length),
     }
 }
 
@@ -77,9 +105,9 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
 }
 
 /// `(element, index, receiver)` for the `n`th visited index, read when called.
-fn element_args<S>(receiver: Value, indices: Rc<[usize]>) -> Rc<dyn Fn(&mut Heap, &S, usize) -> Vec<Value>> {
+fn element_args<S>(receiver: Value, indices: Visited) -> Rc<dyn Fn(&mut Heap, &S, usize) -> Vec<Value>> {
     Rc::new(move |heap, _, n| {
-        let index = indices[n];
+        let index = indices.at(n);
         if gone(heap, &receiver, index) {
             return Vec::new();
         }
@@ -171,7 +199,7 @@ pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
             count: indices.len(),
             args: element_args(receiver, indices),
             step: Rc::new(move |_, out: &mut Vec<(usize, Value)>, n, value| {
-                out.push((positions[n], value));
+                out.push((positions.at(n), value));
                 true
             }),
             finish: Rc::new(move |heap, out| {
@@ -276,7 +304,7 @@ fn find_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, las
         }
         let order = visited(heap, &receiver, length);
         let count = order.len();
-        let at = move |n: usize| if last { order[count - 1 - n] } else { order[n] };
+        let at = move |n: usize| if last { order.at(count - 1 - n) } else { order.at(n) };
         let pick = at.clone();
         let source = receiver.clone();
         let each = Each {
@@ -337,7 +365,7 @@ fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, r
         }
         let order = visited(heap, &receiver, length);
         let count = order.len();
-        let at = move |n: usize| if right { order[count - 1 - n] } else { order[n] };
+        let at = move |n: usize| if right { order.at(count - 1 - n) } else { order.at(n) };
         let (initial, skip) = match explicit {
             Some(initial) => (initial, 0),
             None if count == 0 => {
@@ -518,7 +546,7 @@ fn comparator(args: &[Value], heap: &mut Heap, method: &str) -> Result<Option<Va
 
 /// The values a sort orders: the present elements, as the spec collects them.
 fn snapshot(heap: &Heap, receiver: &Value) -> Vec<Value> {
-    visited(heap, receiver, receiver_length(heap, receiver)).iter().map(|index| element(heap, receiver, *index)).collect()
+    visited(heap, receiver, receiver_length(heap, receiver)).iter().map(|index| element(heap, receiver, index)).collect()
 }
 
 pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -538,7 +566,7 @@ pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
                 for (index, value) in sorted.into_iter().enumerate() {
                     heap.set_prop(*id, &index.to_string(), value);
                 }
-                for index in present.iter().filter(|index| **index >= filled) {
+                for index in present.iter().filter(|index| *index >= filled) {
                     heap.delete_prop(*id, &index.to_string());
                 }
             }

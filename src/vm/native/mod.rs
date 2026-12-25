@@ -40,6 +40,16 @@ pub(super) struct Context {
     pub program: *const Program,
     /// The running function's code.
     pub chunk: *const BytecodeChunk,
+    /// What a builtin asked for instead of giving a value: the code stopped at its call, whose
+    /// operands are still there.
+    pub asked: Option<Asked>,
+}
+
+/// How a builtin called by compiled code ended when it gave no value.
+pub(super) enum Asked {
+    Error(crate::runtime::builtins::BuiltinError),
+    /// A panic must not unwind through compiled code: it goes on after it.
+    Panic(Box<dyn std::any::Any + Send>),
 }
 
 /// Why compiled code stopped, before the instruction it stopped at.

@@ -651,6 +651,20 @@ mod tests {
     }
 
     #[test]
+    fn hot_calls_give_what_cold_ones_do() {
+        let expected = include_str!("../vm/native/calls.txt").replace('\r', "");
+        assert_eq!(run(&[include_str!("../vm/native/calls.js")]).join("\n"), expected.trim_end());
+    }
+
+    #[test]
+    fn a_class_is_known_by_its_name_and_text() {
+        let source = "class A { constructor() {} } class B extends A {} class C { x = 1; constructor(a) {} } const D = class { constructor(a, b) {} }, E = class F { constructor() {} };
+            console.log([A, B, C, D, E, class { constructor() {} }].map(c => c.name + c.length).join());
+            console.log([A, B, C, D, E].map(c => /^class/.test(String(c)) && String(c).endsWith('}')).join(), String(A), new A().constructor.name);";
+        assert_eq!(run(&[source]), ["A0,B0,C1,D2,F0,0", "true,true,true,true,true class A { constructor() {} } A"]);
+    }
+
+    #[test]
     fn an_arrow_function_is_shown_to_its_last_paren() {
         assert_eq!(run(&["console.log((() => (1)).toString(), (a => ({ a })).toString() + (async (b) => (b)(1)))"]), ["() => (1) a => ({ a })async (b) => (b)(1)"]);
     }

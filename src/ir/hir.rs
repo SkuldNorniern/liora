@@ -194,6 +194,11 @@ pub enum HirOp {
     NewArray {
         span: Span,
     },
+    /// Pops an iterator; pushes its next value and whether it gave one. A built-in iterator that
+    /// has one gives it; any other is left where it is, for its `next` to be called.
+    StepIterator {
+        span: Span,
+    },
     /// Pops a value and adds it to the array below it, which stays.
     Append {
         span: Span,
@@ -345,6 +350,7 @@ impl HirOp {
             Self::NewObjectWithProto { span, .. } |
             Self::NewArray { span, .. } |
             Self::Append { span, .. } |
+            Self::StepIterator { span, .. } |
             Self::CheckGlobal { span, .. } |
             Self::GetProp { span, .. } |
             Self::SetProp { span, .. } |

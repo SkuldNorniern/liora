@@ -149,10 +149,54 @@ impl Heap {
             Value::DynamicFunction(index) => {
                 self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
+            Value::Map(_) | Value::Set(_) | Value::Date(_) => {
+                self.plain_home(value).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
+            }
             _ => return self.cached_read(value, name),
         };
         crate::vm::profile::bump(if found.is_some() { crate::vm::profile::Counter::CacheHit } else { crate::vm::profile::Counter::CacheMiss });
         found
+    }
+
+    /// The built-in prototype of a collection or date that has nothing of its own.
+    fn plain_home(&self, value: &Value) -> Option<usize> {
+        let (at, name) = match value {
+            Value::Map(id) => match self.map_table(*id)?.weak {
+                false => (0, "Map"),
+                true => (1, "WeakMap"),
+            },
+            Value::Set(id) => match self.set_table(*id)?.weak {
+                false => (2, "Set"),
+                true => (3, "WeakSet"),
+            },
+            Value::Date(_) => (4, "Date"),
+            _ => return None,
+        };
+        if self.is_exotic(value) {
+            return None;
+        }
+        if let Some(home) = self.homes[at].get() {
+            return Some(home);
+        }
+        // Their `prototype` cannot be changed.
+        let home = self.get_prop(self.intrinsic(name).as_object_id()?, "prototype").as_object_id()?;
+        self.homes[at].set(Some(home));
+        Some(home)
+    }
+
+    /// The method that a call of `name` on `receiver` finds, when nothing on the way runs script.
+    pub(crate) fn quick_method(&self, receiver: &Value, name: &JsStr) -> Option<Value> {
+        if let Some(found) = self.quick_read(receiver, name) {
+            return Some(found);
+        }
+        let home = match receiver {
+            Value::Object(id) => *id,
+            other => self.plain_home(other)?,
+        };
+        if self.is_proxy_object(home) || self.host_accessor(home, name).is_some() || self.js_accessor(home, name).is_some() {
+            return None;
+        }
+        self.learn_read(&Value::Object(home), name).filter(|found| *found != Value::Undefined)
     }
 
     /// Reads a property known to be no accessor and remembers where it was. `None` when the key or

@@ -4043,8 +4043,26 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
 
-            // Loop head: call iter.next(), check done
+            // Guarded blocks are the ones made from here on: this one must not be.
+            let call_next = ctx.blocks.len() as HirBlockId;
+            ctx.blocks.push(HirBlock { id: call_next, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
+            // Where the value is in its slot: the binding and the body.
+            let guarded_start = ctx.blocks.len() as HirBlockId;
+            ctx.blocks.push(HirBlock { id: guarded_start, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
+
+            // Loop head: a built-in iterator steps by itself, for others call iter.next() and check done
             ctx.current_block = loop_id as usize;
+            if !f.is_await {
+                op(ctx, HirOp::LoadLocal { id: iter_slot, span: f.span });
+                op(ctx, HirOp::StepIterator { span: f.span });
+                op(ctx, HirOp::StoreLocal { id: done_slot, span: f.span });
+                op(ctx, HirOp::StoreLocal { id: iter_value_slot, span: f.span });
+                ctx.blocks[ctx.current_block].terminator =
+                    HirTerminator::Branch { cond: done_slot, then_block: guarded_start, else_block: call_next };
+            } else {
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: call_next };
+            }
+            ctx.current_block = call_next as usize;
             // Stack: [iter(receiver), iter(for getprop), "next"-method] → CallMethod(0) → result
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                 id: iter_slot,
@@ -4114,12 +4132,6 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             });
             // Reading the value is outside the guarded part: its errors do not
             // close the iterator. The binding and the body are inside it.
-            let guarded_start = ctx.blocks.len() as HirBlockId;
-            ctx.blocks.push(HirBlock {
-                id: guarded_start,
-                ops: Vec::new(),
-                terminator: HirTerminator::Jump { target: 0 },
-            });
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: guarded_start };
             ctx.current_block = guarded_start as usize;
             renew_bindings(&iteration_bindings, f.span, ctx);

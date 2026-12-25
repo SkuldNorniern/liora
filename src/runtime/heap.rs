@@ -104,6 +104,10 @@ pub struct Heap {
     data_view_prototype_id: Option<usize>,
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
+    /// The prototypes of `Map`, `WeakMap`, `Set`, `WeakSet` and `Date`, once used.
+    homes: [std::cell::Cell<Option<usize>>; 5],
+    /// The keys of `arguments` objects, by twice the number of values and whether they have a callee.
+    arguments_keys: [Option<property_map::PropertyMap>; 18],
     /// Continuation of a builtin that just asked the VM for a call.
     /// The values of the running script while it is stopped for a collection.
     pub(crate) running: Vec<Value>,
@@ -259,6 +263,8 @@ impl Default for Heap {
             typed_prototypes: [None; 11],
             data_view_prototype_id: None,
             object_prototype_id: None,
+            arguments_keys: Default::default(),
+            homes: Default::default(),
             js_accessors: HashMap::default(),
             accessor_attrs: HashMap::default(),
             static_function_lengths: Vec::new(),
