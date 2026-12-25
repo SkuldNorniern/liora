@@ -26,11 +26,6 @@ impl Heap {
         self.iterator_prototypes[kind as usize]
     }
 
-    /// The prototype shared by all generator objects, if bootstrap has made it.
-    pub fn generator_prototype(&self) -> Option<usize> {
-        self.generator_prototype_id
-    }
-
     pub fn array_prototype_value(&self) -> Value {
         self.array_prototype_id
             .map(Value::Object)

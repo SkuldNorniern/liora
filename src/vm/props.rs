@@ -327,20 +327,7 @@ pub(crate) fn resolve_get_prop(
             own => own,
         },
         Value::Builtin(id) => or_prototype(|| builtin_prop(*id, key, heap), "Function", key, heap),
-        Value::Generator(gen_id) => {
-            if key == "Symbol.asyncIterator" && heap.generator_states.get(*gen_id).is_some_and(|state| state.async_requests.is_some()) {
-                return Value::BoundBuiltin(b("Generator", "self"), false, Box::new(Value::Generator(*gen_id)));
-            }
-            let found = generator_prop(*gen_id, key);
-            if !matches!(found, Value::Undefined) {
-                return found;
-            }
-            // Other keys come from the generator prototype chain (`Symbol.iterator`).
-            match heap.generator_prototype() {
-                Some(proto_id) => heap.get_prop(proto_id, key),
-                None => or_prototype(|| Value::Undefined, "Object", key, heap),
-            }
-        }
+        Value::Generator(_) => Value::Undefined,
         Value::Promise(promise_id) => or_prototype(|| promise_prop(*promise_id, key), "Promise", key, heap),
         Value::BigInt(_) => {
             let found = match key {
@@ -376,16 +363,6 @@ fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, h
         }
     }
     builtin()
-}
-
-fn generator_prop(gen_id: usize, key: &str) -> Value {
-    let gen_val = Box::new(Value::Generator(gen_id));
-    match key {
-        "next" => Value::BoundBuiltin(b("Generator", "next"), false, gen_val),
-        "return" => Value::BoundBuiltin(b("Generator", "return"), false, gen_val),
-        "throw" => Value::BoundBuiltin(b("Generator", "throw"), false, gen_val),
-        _ => Value::Undefined,
-    }
 }
 
 fn promise_prop(promise_id: usize, key: &str) -> Value {

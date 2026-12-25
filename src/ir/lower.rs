@@ -3037,6 +3037,9 @@ fn compile_function(
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
+    if f.is_generator && !has_simple_parameter_list {
+        ctx.blocks[ctx.current_block].ops.push(HirOp::MakeGenerator { span });
+    }
 
     ctx.async_generator = f.is_async && f.is_generator;
     ctx.function_body = true;
@@ -5503,6 +5506,9 @@ fn compile_function_expr_to_hir(
         ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
     }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
+    if fe.is_generator && !has_simple_parameter_list {
+        ctx.blocks[ctx.current_block].ops.push(HirOp::MakeGenerator { span });
+    }
     ctx.async_generator = fe.is_async && fe.is_generator;
     ctx.static_home = static_home;
     ctx.function_body = true;

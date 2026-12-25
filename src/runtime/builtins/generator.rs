@@ -1,70 +1,73 @@
-use crate::runtime::JsStr;
 use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError};
 use crate::runtime::{AsyncGenKind, AsyncGenRequest, GeneratorStatus, Heap, PromiseState, Value};
 
-pub fn next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let gen_val = args.first().cloned().unwrap_or(Value::Undefined);
-    let sent_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let gen_id = match gen_val {
-        Value::Generator(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                JsStr::from("TypeError: not a generator".to_string(),
-            ))));
-        }
-    };
-    if let Some(step) = async_request(gen_id, AsyncGenKind::Next, sent_value.clone(), ctx.heap) {
-        return native_call::run(step, ctx.heap);
+/// The generator that `next`, `return` or `throw` was called on.
+fn generator_of(args: &[Value], heap: &mut Heap) -> Result<usize, BuiltinError> {
+    match args.first() {
+        Some(&Value::Generator(id)) if heap.get_generator(id).is_some_and(|state| state.async_requests.is_none()) => Ok(id),
+        _ => Err(BuiltinError::Throw(not_a_generator("a generator", heap))),
     }
-    Err(BuiltinError::ResumeGenerator { gen_id, sent_value, throwing: false })
+}
+
+fn not_a_generator(wanted: &str, heap: &mut Heap) -> Value {
+    super::error::type_error(&[Value::String(format!("The receiver is not {wanted}").into())], heap)
+}
+
+fn argument(args: &[Value]) -> Value {
+    args.get(1).cloned().unwrap_or(Value::Undefined)
+}
+
+pub fn next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let gen_id = generator_of(args, ctx.heap)?;
+    Err(BuiltinError::ResumeGenerator { gen_id, sent_value: argument(args), throwing: false })
 }
 
 pub fn generator_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let gen_val = args.first().cloned().unwrap_or(Value::Undefined);
-    let return_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let gen_id = match gen_val {
-        Value::Generator(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                JsStr::from("TypeError: not a generator".to_string(),
-            ))));
-        }
-    };
-    if let Some(step) = async_request(gen_id, AsyncGenKind::Return, return_value.clone(), ctx.heap) {
-        return native_call::run(step, ctx.heap);
-    }
-    if let Some(gs) = ctx.heap.get_generator_mut(gen_id)
-        && matches!(gs.status, GeneratorStatus::Suspended | GeneratorStatus::Running)
-    {
-        // The `yield` it is paused at returns, running any `finally` first.
-        gs.return_pending = true;
-        return Err(BuiltinError::ResumeGenerator { gen_id, sent_value: return_value, throwing: false });
-    }
+    let gen_id = generator_of(args, ctx.heap)?;
+    let return_value = argument(args);
     if let Some(gs) = ctx.heap.get_generator_mut(gen_id) {
-        gs.status = crate::runtime::GeneratorStatus::Completed;
+        if matches!(gs.status, GeneratorStatus::Suspended | GeneratorStatus::Running) {
+            // The `yield` it is paused at returns, running any `finally` first.
+            gs.return_pending = true;
+            return Err(BuiltinError::ResumeGenerator { gen_id, sent_value: return_value, throwing: false });
+        }
+        gs.status = GeneratorStatus::Completed;
     }
-    let result_obj = ctx.heap.alloc_object();
-    ctx.heap.set_prop(result_obj, "value", return_value);
-    ctx.heap.set_prop(result_obj, "done", Value::Bool(true));
-    Ok(Value::Object(result_obj))
+    Ok(iter_result(ctx.heap, return_value, true))
 }
 
 pub fn generator_throw(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let gen_val = args.first().cloned().unwrap_or(Value::Undefined);
-    let thrown = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let gen_id = match gen_val {
-        Value::Generator(id) => id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                JsStr::from("TypeError: not a generator".to_string(),
-            ))));
-        }
+    let gen_id = generator_of(args, ctx.heap)?;
+    Err(BuiltinError::ResumeGenerator { gen_id, sent_value: argument(args), throwing: true })
+}
+
+pub fn async_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    async_call(args, AsyncGenKind::Next, ctx)
+}
+
+pub fn async_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    async_call(args, AsyncGenKind::Return, ctx)
+}
+
+pub fn async_throw(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    async_call(args, AsyncGenKind::Throw, ctx)
+}
+
+fn async_call(args: &[Value], kind: AsyncGenKind, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let step = match args.first() {
+        Some(&Value::Generator(id)) => async_request(id, kind, argument(args), ctx.heap),
+        _ => None,
     };
-    if let Some(step) = async_request(gen_id, AsyncGenKind::Throw, thrown.clone(), ctx.heap) {
-        return native_call::run(step, ctx.heap);
+    match step {
+        Some(step) => native_call::run(step, ctx.heap),
+        None => {
+            let promise = ctx.heap.alloc_promise(PromiseState::Pending);
+            let thrown = not_a_generator("an async generator", ctx.heap);
+            ctx.heap.reject_promise(promise, thrown);
+            Ok(Value::Promise(promise))
+        }
     }
-    Err(BuiltinError::ResumeGenerator { gen_id, sent_value: thrown, throwing: true })
 }
 
 /// `{ value, done }`.

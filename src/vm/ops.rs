@@ -368,7 +368,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
     let constructor = if let Value::BoundFunction(bound) = constructor { &bound.target } else { constructor };
     let start = match value {
         Value::Function(index) => heap.function_object(false, *index).and_then(|id| heap.get_proto(id)),
-        Value::DynamicFunction(index) => heap.function_object(true, *index).and_then(|id| heap.get_proto(id)),
+        Value::DynamicFunction(index) => heap.function_parent(*index),
         Value::Object(id) => heap.get_proto(*id),
         _ => heap.exotic_prototype(value),
     };

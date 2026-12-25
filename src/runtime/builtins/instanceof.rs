@@ -16,6 +16,7 @@ fn type_error(ctx: &mut BuiltinContext, message: &str) -> BuiltinError {
 pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = args.first().cloned().unwrap_or(Value::Undefined);
     let target = args.get(1).cloned().unwrap_or(Value::Undefined);
+    ctx.heap.settle_generator_prototype(&value);
     // A script function, and no `Symbol.hasInstance` anywhere: only the prototypes count.
     if matches!(target, Value::Function(_) | Value::DynamicFunction(_))
         && !crate::runtime::heap::property_map::has_instance_used()

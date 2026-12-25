@@ -277,7 +277,6 @@ impl Heap {
             Some(self.global_object_id),
             self.object_prototype_id,
             self.array_prototype_id,
-            self.generator_prototype_id,
             self.generic_builtins_id,
             self.array_buffer_prototype_id,
             self.typed_array_constructor_id,
@@ -287,7 +286,7 @@ impl Heap {
             self.data_view_prototype_id,
             self.is_html_dda_object_id,
         ];
-        let intrinsic = ids.into_iter().chain(self.typed_prototypes).chain(self.iterator_prototypes).flatten();
+        let intrinsic = ids.into_iter().chain(self.typed_prototypes).chain(self.iterator_prototypes).chain(self.generator_prototypes).chain(self.special_functions).flatten();
         let holders = self.function_objects.iter().filter(|((dynamic, _), _)| !dynamic).map(|(_, id)| *id);
         let lists = self.list_prototypes.iter().copied();
         let buffers = self.wasm.memories.iter().map(|memory| memory.buffer);
@@ -400,6 +399,9 @@ impl Heap {
     fn visit_generator(&self, state: &GeneratorState, marks: &mut Marks) {
         state.locals.iter().chain(&state.operand_stack).for_each(|value| marks.push(value));
         marks.push(&state.this_value);
+        if let Some(prototype) = state.prototype {
+            marks.push(&Value::Object(prototype));
+        }
         if let Some(promise) = state.async_promise {
             marks.push(&Value::Promise(promise));
         }

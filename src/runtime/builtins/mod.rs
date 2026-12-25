@@ -1880,6 +1880,21 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Global",
+        name: "GeneratorFunction",
+        entry: BuiltinEntry::Throwing(function_ctor::generator_constructor),
+    },
+    BuiltinDef {
+        category: "Global",
+        name: "AsyncGeneratorFunction",
+        entry: BuiltinEntry::Throwing(function_ctor::async_generator_constructor),
+    },
+    BuiltinDef {
+        category: "Global",
+        name: "AsyncFunction",
+        entry: BuiltinEntry::Throwing(function_ctor::async_constructor),
+    },
+    BuiltinDef {
+        category: "Global",
         name: "Function",
         entry: BuiltinEntry::Throwing(function_ctor::function_constructor),
     },
@@ -2072,6 +2087,21 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Function",
         name: "bind",
         entry: BuiltinEntry::Throwing(function_proto::function_bind),
+    },
+    BuiltinDef {
+        category: "AsyncGenerator",
+        name: "next",
+        entry: BuiltinEntry::Throwing(generator::async_next),
+    },
+    BuiltinDef {
+        category: "AsyncGenerator",
+        name: "return",
+        entry: BuiltinEntry::Throwing(generator::async_return),
+    },
+    BuiltinDef {
+        category: "AsyncGenerator",
+        name: "throw",
+        entry: BuiltinEntry::Throwing(generator::async_throw),
     },
     BuiltinDef {
         category: "Generator",
@@ -2835,6 +2865,7 @@ pub fn name(id: u16) -> &'static str {
         .and_then(|i| BUILTINS.get(i))
         .map(|b| match (b.category, b.name) {
             ("Iterator", "prototypeIterator") => "[Symbol.iterator]",
+            ("Generator", "self") => "[Symbol.asyncIterator]",
             ("Iterator", "prototypeDispose") => "[Symbol.dispose]",
             ("Iterator", "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => "next",
             ("Iterator", "prototypeToStringTagGet") => "get [Symbol.toStringTag]",
@@ -2931,7 +2962,8 @@ pub fn length(id: u16) -> i32 {
         ("Function", "apply") => 2,
         ("Function", "toString") => 0,
         ("Function", _) => 1,
-        ("Generator", _) => 1,
+        ("Generator", "self") => 0,
+        ("Generator" | "AsyncGenerator", _) => 1,
         ("Promise", "then") => 2,
         ("Promise", "withResolvers") => 0,
         ("Promise", _) => 1,

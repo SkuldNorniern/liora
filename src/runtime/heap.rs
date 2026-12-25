@@ -201,7 +201,10 @@ pub struct Heap {
     iterator_prototypes: [Option<usize>; 5],
     /// The state of each built-in iterator object.
     pub(crate) iterators: HashMap<usize, builtins::iterator::BuiltinIterator>,
-    generator_prototype_id: Option<usize>,
+    /// What generators and async generators inherit from.
+    generator_prototypes: [Option<usize>; 2],
+    /// What generator, async generator and async functions inherit from (`BytecodeChunk::special_kind`).
+    special_functions: [Option<usize>; 3],
     /// The object `realm/generic.js` puts its functions on.
     generic_builtins_id: Option<usize>,
     /// The built-in globals (constructors and namespaces) as they were after bootstrap,
@@ -307,7 +310,8 @@ impl Default for Heap {
             iterator_prototypes: [None; 5],
             iterators: HashMap::default(),
             generic_builtins_id: None,
-            generator_prototype_id: None,
+            generator_prototypes: [None; 2],
+            special_functions: [None; 3],
             intrinsics: HashMap::default(),
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,

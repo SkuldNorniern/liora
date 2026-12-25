@@ -436,6 +436,9 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
+    if let Some(value) = args.first() {
+        heap.settle_generator_prototype(value);
+    }
     if let Some(proto_id) = args.first().and_then(|value| heap.exotic_prototype(value)) {
         return holder_value(heap, proto_id);
     }
@@ -468,7 +471,6 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             }
         }
         Some(Value::Builtin(_)) => function_prototype_value(heap),
-        Some(Value::Generator(_)) => heap.generator_prototype().map_or(Value::Null, Value::Object),
         _ => Value::Null,
     }
 }

@@ -80,6 +80,10 @@ pub struct GeneratorState {
     /// Set when the generator is resumed by `return`: the `yield` it resumes
     /// then returns (running `finally` blocks) instead of continuing.
     pub return_pending: bool,
+    /// It only binds its parameters so far, for its caller; then it waits for the first `next`.
+    pub starting: bool,
+    /// The generator's prototype: its function's `prototype` when it was made, once that exists.
+    pub prototype: Option<usize>,
 }
 
 impl GeneratorState {
@@ -99,6 +103,8 @@ impl GeneratorState {
             async_requests: None,
             busy: false,
             return_pending: false,
+            starting: false,
+            prototype: None,
         }
     }
 }

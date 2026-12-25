@@ -2446,7 +2446,7 @@ fn run_frames(
                             &args,
                             Value::Undefined,
                         );
-                        state.stack.push(Value::Generator(gen_id));
+                        start_generator(heap, &mut state, gen_id);
                         state.frames[frame_idx].pc = pc;
                         continue;
                     }
@@ -2661,7 +2661,7 @@ fn run_frames(
                                 &args,
                                 this_value.clone(),
                             );
-                            state.stack.push(Value::Generator(gen_id));
+                            start_generator(heap, &mut state, gen_id);
                             state.frames[frame_idx].pc = pc;
                             continue;
                         }
@@ -2713,7 +2713,7 @@ fn run_frames(
                                     &args,
                                     this_value.clone(),
                                 );
-                                state.stack.push(Value::Generator(gen_id));
+                                start_generator(heap, &mut state, gen_id);
                                 state.frames[frame_idx].pc = pc;
                                 continue;
                             }
@@ -3951,42 +3951,28 @@ fn run_frames(
             }
 
             // ---- MakeGenerator ----
-            // Wraps the function value on top of the stack into a generator state.
-            // Pops: [func_value, this_value, arg0, arg1, ...] — but at MakeGenerator time
-            // there are no args yet; the function value is already on the stack.
-            // Actually this is used inside the function body prologue: when a generator
-            // function starts executing, MakeGenerator creates the GeneratorState from the
-            // current frame and immediately returns a Value::Generator to the caller.
+            // The parameters are bound: the generator goes to the caller, and waits.
             0x62 => {
-                if let Some(gen_id) = state.frames[frame_idx].generator_id {
-                    let frame = &state.frames[frame_idx];
-                    let locals: Vec<Value> = state
-                        .stack
-                        .get(frame.stack_base..frame.stack_base + frame.num_locals)
-                        .unwrap_or(&[])
-                        .to_vec();
-                    let operand: Vec<Value> = state
-                        .stack
-                        .get(frame.stack_base + frame.num_locals..)
-                        .unwrap_or(&[])
-                        .to_vec();
-                    if let Some(gs) = heap.get_generator_mut(gen_id) {
-                        gs.pc = pc;
-                        gs.locals = locals;
-                        gs.operand_stack = operand;
-                        gs.status = crate::runtime::GeneratorStatus::Suspended;
-                    }
-                    state.frames.truncate(frame_idx);
-                    state.stack.truncate(
-                        state
-                            .frames
-                            .last()
-                            .map(|f| f.stack_base + f.num_locals)
-                            .unwrap_or(0),
-                    );
-                    state.stack.push(Value::Generator(gen_id));
-                    continue;
+                let frame = state.frames[frame_idx].clone();
+                let gen_id = frame.generator_id.ok_or(VmError::InvalidOpcode(op))?;
+                let operands = state.stack.split_off(frame.stack_base + frame.num_locals);
+                let locals = state.stack.split_off(frame.stack_base);
+                let function = heap.get_generator(gen_id).map(|gs| (gs.is_dynamic, gs.dyn_index));
+                let prototype = function.and_then(|(dynamic, index)| heap.own_function_prototype(dynamic, index));
+                if let Some(gs) = heap.get_generator_mut(gen_id) {
+                    (gs.pc, gs.locals, gs.operand_stack) = (pc, locals, operands);
+                    gs.status = crate::runtime::GeneratorStatus::NotStarted;
+                    (gs.starting, gs.prototype) = (false, prototype);
                 }
+                state.frames.truncate(frame_idx);
+                if frame.is_dynamic {
+                    state.chunks_stack.pop();
+                }
+                let waiting = state.native_chains.remove(frame.id);
+                if let Some(completion) = deliver_to_caller(program, heap, &mut state, frame.id, waiting, Value::Generator(gen_id))? {
+                    return Ok(completion);
+                }
+                continue;
             }
 
             // ---- Yield ----
@@ -4017,10 +4003,10 @@ fn run_frames(
                     state.frames.truncate(frame_idx);
                     // Only the generator's own slots go; the caller's operands stay.
                     state.stack.truncate(stack_base);
+                    if frame_dynamic {
+                        state.chunks_stack.pop();
+                    }
                     if heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some()) {
-                        if frame_dynamic {
-                            state.chunks_stack.pop();
-                        }
                         builtins::generator::settle_request(gen_id, heap, Ok(yielded), false);
                         let waiting = state.native_chains.remove(frame_id);
                         if let Some(completion) = deliver_to_caller(program, heap, &mut state, frame_id, waiting, Value::Undefined)? {
@@ -4166,12 +4152,12 @@ fn propagate_call_throw(
         if let Some(frame) = popped_frame.as_ref() {
             let waiting = state.native_chains.remove(frame.id);
             if let Some(gs) = frame.generator_id.and_then(|id| heap.get_generator_mut(id))
-                && gs.async_requests.is_none()
+                && (gs.async_requests.is_none() || gs.starting)
             {
                 gs.status = crate::runtime::GeneratorStatus::Completed;
             }
             if let Some(gen_id) = frame.generator_id
-                && heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some())
+                && heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some() && !gs.starting)
             {
                 // An async generator's throw rejects the request it was running.
                 if frame.is_dynamic {
@@ -4636,7 +4622,7 @@ fn apply_invoke_once(
                         &args,
                         this_arg.clone(),
                     );
-                    state.stack.push(Value::Generator(gen_id));
+                    start_generator(heap, state, gen_id);
                     return Ok(None);
                 }
                 if !dynamic_chunk_has_captures(heap, *heap_idx, &callee_chunk)
@@ -4684,7 +4670,7 @@ fn apply_invoke_once(
                             &args,
                             this_arg.clone(),
                         );
-                        state.stack.push(Value::Generator(gen_id));
+                        start_generator(heap, state, gen_id);
                         return Ok(None);
                     }
 
@@ -4904,6 +4890,7 @@ fn create_generator_state_static(
     this_value: Value,
 ) -> usize {
     let locals = setup_static_function_locals(chunk, args, func_idx, heap);
+    let prototype = heap.own_function_prototype(false, func_idx);
     let gs = crate::runtime::GeneratorState {
         chunk: Rc::clone(chunk),
         is_dynamic: false,
@@ -4918,6 +4905,8 @@ fn create_generator_state_static(
         async_requests: chunk.is_async.then(std::collections::VecDeque::new),
         busy: false,
         return_pending: false,
+        starting: chunk.binds_first,
+        prototype,
     };
     heap.alloc_generator(gs)
 }
@@ -4936,6 +4925,7 @@ fn create_generator_state(
             locals[slot] = Value::Cell(cell);
         }
     }
+    let prototype = heap.own_function_prototype(is_dynamic, dyn_index);
     let gs = crate::runtime::GeneratorState {
         chunk: Rc::clone(chunk),
         is_dynamic,
@@ -4951,8 +4941,19 @@ fn create_generator_state(
         async_requests: chunk.is_async.then(std::collections::VecDeque::new),
         busy: false,
         return_pending: false,
+        starting: chunk.binds_first,
+        prototype,
     };
     heap.alloc_generator(gs)
+}
+
+/// Gives the caller a generator just made, after its parameters are bound.
+fn start_generator(heap: &mut Heap, state: &mut RunState, gen_id: usize) {
+    if heap.get_generator(gen_id).is_some_and(|gs| gs.starting) {
+        let _ = resume_generator(heap, state, gen_id, Value::Undefined, false);
+    } else {
+        state.stack.push(Value::Generator(gen_id));
+    }
 }
 
 fn resume_generator(
@@ -4997,7 +4998,7 @@ fn resume_generator(
             } else if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
                 state.stack.push(sent_value);
             }
-            let is_async = gs.async_promise.is_some() || gs.async_requests.is_some();
+            let is_async = !gs.starting && (gs.async_promise.is_some() || gs.async_requests.is_some());
             gs.status = crate::runtime::GeneratorStatus::Running;
             if gs.is_dynamic {
                 state.chunks_stack.push(Rc::clone(&gs.chunk));
@@ -5088,6 +5089,8 @@ fn suspend_async(
                 async_requests: None,
                 busy: false,
                 return_pending: false,
+                starting: false,
+                prototype: None,
             })
         }
     };

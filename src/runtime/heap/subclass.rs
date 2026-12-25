@@ -24,7 +24,10 @@ pub(crate) fn exotic_key(value: &Value) -> Option<ExoticKey> {
 impl Heap {
     /// The prototype recorded for a value without a prototype slot.
     pub fn exotic_prototype(&self, value: &Value) -> Option<usize> {
-        self.exotic_prototypes.get(&exotic_key(value)?).copied().or_else(|| self.weak_prototype(value))
+        self.exotic_prototypes.get(&exotic_key(value)?).copied().or_else(|| match value {
+            Value::Generator(id) => self.generator_prototype(*id),
+            _ => self.weak_prototype(value),
+        })
     }
 
     /// Whether the value has properties or a prototype of its own.

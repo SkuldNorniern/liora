@@ -108,10 +108,24 @@ fn keep_functions(funcs: &[crate::ir::HirFunction], chunks: &mut [crate::ir::Byt
     heap.dynamic_chunks[start..].iter_mut().for_each(|chunk| rewrite(std::rc::Rc::make_mut(chunk)));
 }
 
-pub fn function_constructor(
-    args: &[Value],
-    ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
+pub fn function_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct("Function", "function", args, ctx)
+}
+
+pub fn generator_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct("GeneratorFunction", "function*", args, ctx)
+}
+
+pub fn async_generator_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct("AsyncGeneratorFunction", "async function*", args, ctx)
+}
+
+pub fn async_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct("AsyncFunction", "async function", args, ctx)
+}
+
+/// The builtin `name` makes a function that starts with `keyword` from text.
+fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let actual: &[Value] = if !args.is_empty() && args.last().is_some_and(|v| v.is_object()) {
         &args[..args.len() - 1]
     } else {
@@ -122,7 +136,7 @@ pub fn function_constructor(
         let step = to_primitive(actual[index].clone(), Hint::String, ctx.heap, Box::new(move |text, _| {
             converted[index] = text;
             NativeStep::Call {
-                callee: Value::Builtin(super::resolve("Global", "Function").unwrap_or_default()),
+                callee: Value::Builtin(super::resolve("Global", name).unwrap_or_default()),
                 this_arg: Value::Undefined,
                 args: converted,
                 then: Box::new(|function, _| NativeStep::Done(function)),
@@ -130,39 +144,8 @@ pub fn function_constructor(
         }));
         return super::native_call::run(step, ctx.heap);
     }
-    if actual.is_empty() {
-        let wrapped = "function main() { return (function() {}); }\n";
-        let script = Parser::new(wrapped)
-            .parse()
-            .map_err(|_| invalid_function_syntax_error(ctx.heap))?;
-        let funcs = script_to_hir(&script).map_err(|_| invalid_function_syntax_error(ctx.heap))?;
-        let entry = funcs.iter().position(|f| f.name.as_deref() == Some("main"));
-        let entry = match entry {
-            Some(i) => i,
-            None => return Ok(Value::Undefined),
-        };
-        let mut chunks: Vec<_> = funcs.iter().map(|f| hir_to_bytecode(f).chunk).collect();
-        crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(&wrapped[..]));
-        keep_functions(&funcs, &mut chunks, entry, ctx.heap);
-        let program = Program::nested(ctx.program, NestedCode { init: None, entry: std::rc::Rc::new(std::mem::take(&mut chunks[entry])) });
-        let parameter_count = 0usize;
-        return match interpret_program_with_heap(
-            &program, ctx.heap, false, None, false, false, None,
-        ) {
-            Ok(Completion::Return(v)) => {
-                if let Value::DynamicFunction(fresh) = v {
-                    init_dynamic_function_metadata(fresh, parameter_count, ctx);
-                    return Ok(v);
-                }
-                Ok(v)
-            }
-            Ok(Completion::Throw(v)) => Err(BuiltinError::Throw(v)),
-            Ok(Completion::Normal(v)) => Ok(v),
-            Err(e) => Err(BuiltinError::Throw(Value::String(JsStr::from(e.to_string())))),
-        };
-    }
     let body = html_comments::normalize_function_constructor_source(
-        &to_prop_key(actual.last().unwrap()),
+        &actual.last().map(to_prop_key).unwrap_or_default(),
         true,
         "//",
     );
@@ -184,7 +167,7 @@ pub fn function_constructor(
         param_list.clone()
     };
     let wrapped = format!(
-        "function main() {{ return (function({}) {{\n{}\n}}); }}\n",
+        "function main() {{ return ({keyword}({}) {{\n{}\n}}); }}\n",
         effective_param_list, body
     );
     let script = match Parser::new(&wrapped).parse() {

@@ -1253,8 +1253,7 @@ impl Heap {
             self.define_own_data(id, "Symbol.toStringTag", Value::String(JsStr::from(tag)), super::property_map::attr::CONFIGURABLE);
             self.iterator_prototypes[index] = Some(id);
         }
-        let generator_proto_id = self.alloc_object_with_prototype(Some(iterator_proto_id));
-        self.generator_prototype_id = Some(generator_proto_id);
+        self.bootstrap_special_functions(iterator_proto_id);
         self.set_prop(global_id, "Iterator", Value::Object(iterator_id));
 
         let atomics_id = self.alloc_object();
@@ -1471,6 +1470,9 @@ impl Heap {
                 ("Type", "Number"),
                 ("Type", "Boolean"),
                 ("Global", "Function"),
+                ("Global", "GeneratorFunction"),
+                ("Global", "AsyncGeneratorFunction"),
+                ("Global", "AsyncFunction"),
                 ("Object", "toObject"),
                 ("RegExp", "create"),
                 ("Date", "create"),
@@ -1678,13 +1680,49 @@ impl Heap {
         self.hide_builtin_keys();
     }
 
+    /// The prototypes and constructors of generator, async generator and async functions, which
+    /// no global names.
+    fn bootstrap_special_functions(&mut self, iterator_prototype: usize) {
+        use super::property_map::attr::{CONFIGURABLE, WRITABLE};
+        let function = self.get_prop(self.global_object_id, "Function").as_object_id();
+        let function_prototype = function.and_then(|id| self.get_prop(id, "prototype").as_object_id());
+        let async_iterator_prototype = self.alloc_object();
+        self.define_own_data(async_iterator_prototype, "Symbol.asyncIterator", Value::Builtin(b("Generator", "self")), CONFIGURABLE | WRITABLE);
+        let kinds = [
+            ("GeneratorFunction", Some(("Generator", iterator_prototype))),
+            ("AsyncGeneratorFunction", Some(("AsyncGenerator", async_iterator_prototype))),
+            ("AsyncFunction", None),
+        ];
+        for (kind, (name, makes)) in kinds.into_iter().enumerate() {
+            let prototype = self.alloc_object_with_prototype(function_prototype);
+            let constructor = self.alloc_object_with_prototype(function);
+            self.set_prop(constructor, "__call__", Value::Builtin(b("Global", name)));
+            self.define_own_data(constructor, "name", Value::String(JsStr::from(name)), CONFIGURABLE);
+            self.define_own_data(constructor, "length", Value::Int(1), CONFIGURABLE);
+            self.define_own_data(constructor, "prototype", Value::Object(prototype), 0);
+            self.define_own_data(prototype, "constructor", Value::Object(constructor), CONFIGURABLE);
+            self.define_own_data(prototype, "Symbol.toStringTag", Value::String(JsStr::from(name)), CONFIGURABLE);
+            self.special_functions[kind] = Some(prototype);
+            let Some((tag, parent)) = makes else { continue };
+            let made = self.alloc_object_with_prototype(Some(parent));
+            for method in ["next", "return", "throw"] {
+                self.define_own_data(made, method, Value::Builtin(b(tag, method)), CONFIGURABLE | WRITABLE);
+            }
+            self.define_own_data(made, "constructor", Value::Object(prototype), CONFIGURABLE);
+            self.define_own_data(made, "Symbol.toStringTag", Value::String(JsStr::from(tag)), CONFIGURABLE);
+            self.define_own_data(prototype, "prototype", Value::Object(made), CONFIGURABLE);
+            self.generator_prototypes[kind] = Some(made);
+        }
+    }
+
     /// No property of a built-in object is enumerable.
     fn hide_builtin_keys(&mut self) {
         use super::property_map::attr;
         let mut objects: Vec<usize> = self.intrinsics.values().copied().filter(|&id| id != self.global_object_id).collect();
         let prototypes: Vec<usize> = objects.iter().filter_map(|&id| self.get_prop(id, "prototype").as_object_id()).collect();
         objects.extend(prototypes);
-        objects.extend([self.typed_array_prototype_id, self.typed_array_constructor_id, self.generator_prototype_id].into_iter().flatten());
+        objects.extend([self.typed_array_prototype_id, self.typed_array_constructor_id].into_iter().flatten());
+        objects.extend(self.generator_prototypes.into_iter().chain(self.special_functions).flatten());
         for id in objects {
             let data = self.objects.get(id).into_iter().flat_map(|object| object.props.keys());
             let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());

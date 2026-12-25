@@ -111,13 +111,13 @@ impl Heap {
             return *id;
         }
         let id = self.alloc_object();
-        let proto = match self.intrinsic("Function") {
+        let proto = self.special_function_prototype(dynamic, index).or_else(|| match self.intrinsic("Function") {
             Value::Object(function) => match self.get_prop(function, "prototype") {
                 Value::Object(proto) => Some(proto),
                 _ => None,
             },
             _ => None,
-        };
+        });
         if proto.is_some() {
             self.set_prototype(id, proto);
         }
@@ -129,6 +129,49 @@ impl Heap {
         self.function_objects.insert((dynamic, index), id);
         self.function_holders.insert(id, (dynamic, index));
         id
+    }
+
+    /// The prototype of a generator or async function.
+    fn special_function_prototype(&self, dynamic: bool, index: usize) -> Option<usize> {
+        let chunk = self.dynamic_chunks.get(index).filter(|_| dynamic)?;
+        self.special_functions[chunk.special_kind()?]
+    }
+
+    /// What a closure inherits from, when that is known to differ from other functions.
+    pub(crate) fn function_parent(&self, index: usize) -> Option<usize> {
+        match self.function_object(true, index) {
+            Some(id) => self.get_proto(id),
+            None => self.special_function_prototype(true, index),
+        }
+    }
+
+    /// The object a function has as its `prototype` by now.
+    pub(crate) fn own_function_prototype(&self, dynamic: bool, index: usize) -> Option<usize> {
+        self.function_object(dynamic, index)?;
+        self.own_data(dynamic, index, "prototype").as_object_id()
+    }
+
+    /// What a generator inherits from.
+    pub(crate) fn generator_prototype(&self, generator: usize) -> Option<usize> {
+        let state = self.generator_states.get(generator)?;
+        let own = state.prototype.or_else(|| self.own_function_prototype(state.is_dynamic, state.dyn_index));
+        own.or(self.generator_prototypes[usize::from(state.async_requests.is_some())])
+    }
+
+    /// Makes the `prototype` of a generator's function if nothing asked for it so far, before
+    /// `generator` is compared by it.
+    pub(crate) fn settle_generator_prototype(&mut self, generator: &Value) {
+        let Value::Generator(id) = *generator else { return };
+        let Some(state) = self.generator_states.get(id).filter(|state| state.prototype.is_none() && state.is_dynamic) else { return };
+        let function = state.dyn_index;
+        if matches!(self.get_dynamic_function_prop(function, "prototype"), Value::Undefined) {
+            self.ensure_dynamic_function_prototype(function);
+        }
+        let own = self.get_dynamic_function_prop(function, "prototype");
+        let prototype = self.chain_object(&own);
+        if let Some(state) = self.generator_states.get_mut(id) {
+            state.prototype = prototype;
+        }
     }
 
     /// The function whose property holder is `holder_id`, if any: a function's
@@ -221,6 +264,14 @@ impl Heap {
         if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
+        let kind = self.dynamic_chunks.get(dynamic_function_index).filter(|chunk| chunk.is_generator).and_then(|chunk| chunk.special_kind());
+        if let Some(kind) = kind {
+            // No constructor: only its generators inherit from it.
+            let prototype_id = self.alloc_object_with_prototype(self.generator_prototypes[kind]);
+            let holder = self.function_object_mut(true, dynamic_function_index);
+            self.define_own_data(holder, "prototype", Value::Object(prototype_id), super::property_map::attr::WRITABLE);
+            return prototype_id;
+        }
         let prototype_id = self.alloc_object();
         self.link_prototype(true, dynamic_function_index, prototype_id, Value::DynamicFunction(dynamic_function_index));
         prototype_id
@@ -248,7 +299,7 @@ impl Heap {
     /// A property a function inherits from its `[[Prototype]]` chain (a
     /// derived class's parent, then `Function.prototype`).
     pub fn inherited_function_prop(&self, dynamic: bool, index: usize, key: &str) -> Value {
-        let mut current = self.function_object(dynamic, index).and_then(|id| self.get_proto(id));
+        let mut current = if dynamic { self.function_parent(index) } else { self.function_object(false, index).and_then(|id| self.get_proto(id)) };
         let mut steps = 0usize;
         while let Some(id) = current {
             if let Some(value) = self.objects.get(id).and_then(|object| object.props.get(key)) {

@@ -47,6 +47,8 @@ pub struct BytecodeChunk {
     /// How to make its code, when that waits for the first call: then this only stands for the
     /// function, and `code` is empty.
     pub later: Option<Box<LaterCode>>,
+    /// A generator whose parameters take code to bind: that runs when it is called.
+    pub binds_first: bool,
     /// Its machine code, once it runs often.
     pub native: crate::vm::native::Native,
 }
@@ -145,6 +147,16 @@ impl BytecodeChunk {
     pub fn slot_named(&self, name: &str) -> Option<u32> {
         let at = self.named_locals.binary_search_by(|(local, _)| local.as_str().cmp(name)).ok()?;
         Some(self.named_locals[at].1)
+    }
+
+    /// Which of `Heap::special_functions` it is: a generator, an async generator or async.
+    pub fn special_kind(&self) -> Option<usize> {
+        match (self.is_generator, self.is_async) {
+            (true, false) => Some(0),
+            (true, true) => Some(1),
+            (false, true) => Some(2),
+            (false, false) => None,
+        }
     }
 
     /// Whether a function of this code starts with a `prototype` object.

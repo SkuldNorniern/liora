@@ -448,6 +448,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             given_name: func.given_name.clone(),
             capture_slots: Default::default(),
             later: None,
+            binds_first: func.blocks.iter().flat_map(|block| &block.ops).any(|op| matches!(op, HirOp::MakeGenerator { .. })),
             native: Default::default(),
         },
     }

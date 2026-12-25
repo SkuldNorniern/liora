@@ -677,6 +677,20 @@ mod tests {
     }
 
     #[test]
+    fn generators_bind_parameters_when_called_and_inherit_from_their_function() {
+        let expected = "a,made,body,3,true|TypeError|sync TypeError|2,3,4|m 5|function 8|TypeError|8,1 anonymous GeneratorFunction function*(|\
+            [object AsyncFunction] [object GeneratorFunction] true|5 fin|The receiver is not a generator|TypeError|44999850000|2|af 9 AsyncFunction";
+        let mut lines = run(&[include_str!("tests/generators.js")]);
+        let mut expected: Vec<&str> = expected.split('|').collect();
+        // Promises settle in another order here.
+        lines.sort();
+        expected.sort();
+        assert_eq!(lines, expected);
+        let source = "function* c() {} const g = c(), h = c(); c.prototype.foo = 7; console.log(g instanceof c, Object.getPrototypeOf(h) === c.prototype, g.foo, 'constructor' in c.prototype);";
+        assert_eq!(run(&[source]), ["true true 7 true"]);
+    }
+
+    #[test]
     fn a_class_is_known_by_its_name_and_text() {
         let source = "class A { constructor() {} } class B extends A {} class C { x = 1; constructor(a) {} } const D = class { constructor(a, b) {} }, E = class F { constructor() {} };
             console.log([A, B, C, D, E, class { constructor() {} }].map(c => c.name + c.length).join());
