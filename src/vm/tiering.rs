@@ -251,28 +251,11 @@ mod tests {
     fn rejects_unsupported_chunks_after_attempt() {
         let mut tiering = JitTiering::new(1, true);
         let unsupported_chunk = BytecodeChunk {
-            code: vec![Opcode::LoadThis as u8, Opcode::Return as u8],
-            constants: vec![],
+            code: Box::new([Opcode::LoadThis as u8, Opcode::Return as u8]),
+            constants: Box::new([]),
             num_locals: 1,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![unsupported_chunk.clone()]);
 
@@ -296,28 +279,12 @@ mod tests {
     fn rejects_async_chunks_before_compile_attempt() {
         let mut tiering = JitTiering::new(1, true);
         let async_chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(1)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(1)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
             is_async: true,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![async_chunk.clone()]);
 
@@ -333,28 +300,11 @@ mod tests {
     fn compiles_trivial_chunk_once_and_uses_cache_afterwards() {
         let mut tiering = JitTiering::new(1, true);
         let trivial_chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(7)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(7)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![trivial_chunk.clone()]);
 
@@ -404,28 +354,11 @@ mod tests {
             Opcode::Return as u8,
         ]);
         let loop_chunk = BytecodeChunk {
-            code,
-            constants: vec![ConstEntry::Int(1), ConstEntry::Int(0)],
+            code: code.into(),
+            constants: Box::new([ConstEntry::Int(1), ConstEntry::Int(0)]),
             num_locals: 1,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let program_chunks = crate::vm::ChunkTable::from(vec![loop_chunk.clone()]);
 
@@ -438,35 +371,18 @@ mod tests {
     fn compiles_dynamic_chunk_without_captures() {
         let mut tiering = JitTiering::new(0, true);
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::LoadLocal as u8,
                 0,
                 Opcode::PushConst as u8,
                 0,
                 Opcode::Add as u8,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(3)],
+            ]),
+            constants: Box::new([ConstEntry::Int(3)]),
             num_locals: 1,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
 
         let first = tiering.maybe_execute_dynamic(0, &chunk, &[Value::Int(4)]);

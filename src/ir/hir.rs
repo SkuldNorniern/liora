@@ -45,11 +45,10 @@ impl HirFunction {
     pub fn seal(mut self) -> Self {
         if self.sealed.is_none() {
             self.calls_by_index = self.has_indexed_calls();
-            let mut chunk = super::hir_to_bytecode(&self).chunk;
-            chunk.code.shrink_to_fit();
-            chunk.positions.shrink_to_fit();
-            self.sealed = Some(Box::new(chunk));
+            self.sealed = Some(Box::new(super::hir_to_bytecode(&self).chunk));
             self.blocks = Vec::new();
+            self.named_locals = Vec::new();
+            self.params = Vec::new();
         }
         self
     }

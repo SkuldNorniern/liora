@@ -198,28 +198,11 @@ mod tests {
 
     fn make_binary_chunk(code: Vec<u8>, constants: Vec<ConstEntry>) -> BytecodeChunk {
         BytecodeChunk {
-            code,
-            constants,
+            code: code.into(),
+            constants: constants.into(),
             num_locals: 2,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         }
     }
 
@@ -263,28 +246,11 @@ mod tests {
     #[test]
     fn binary_rejects_single_local() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::LoadLocal as u8, 0, Opcode::Return as u8],
-            constants: vec![],
+            code: Box::new([Opcode::LoadLocal as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([]),
             num_locals: 1,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(bytecode_to_lamina_binary(&chunk).is_none());
     }

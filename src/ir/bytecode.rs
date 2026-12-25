@@ -1,3 +1,4 @@
+use crate::runtime::JsStr;
 use std::cell::OnceCell;
 #[derive(Debug, Clone)]
 pub struct ExceptionHandler {
@@ -10,30 +11,28 @@ pub struct ExceptionHandler {
 
 #[derive(Debug, Clone, Default)]
 pub struct BytecodeChunk {
-    pub code: Vec<u8>,
-    pub constants: Vec<ConstEntry>,
+    pub code: Box<[u8]>,
+    pub constants: Box<[ConstEntry]>,
     pub num_locals: u32,
     /// The local variables and their slots, sorted by name.
-    pub named_locals: Vec<(String, u32)>,
-    pub mapped_arguments_slots: Vec<Option<u32>>,
-    pub captured_names: Vec<String>,
+    pub named_locals: Box<[(JsStr, u32)]>,
+    pub mapped_arguments_slots: Box<[Option<u32>]>,
+    pub captured_names: Box<[JsStr]>,
     pub rest_param_index: Option<u32>,
     /// The first locals, which take the arguments; further arguments have no local.
     pub param_slots: u32,
-    pub handlers: Vec<ExceptionHandler>,
+    pub handlers: Box<[ExceptionHandler]>,
     pub arguments_slot: Option<u32>,
     pub is_generator: bool,
     pub is_async: bool,
     /// An arrow function or a method: it cannot be constructed.
     pub no_construct: bool,
-    /// Source positions: `(pc, line, column)` where an instruction from a
-    /// new source location starts, ascending by `pc`.
-    pub positions: Vec<(u32, u32, u32)>,
+    pub positions: Positions,
     /// For each direct `eval` call (by pc): the block-scoped bindings
     /// visible there, as (source name, slot name).
-    pub eval_scopes: Vec<(u32, Vec<(String, String)>)>,
+    pub eval_scopes: Box<[(u32, Vec<(String, String)>)]>,
     /// For each call instruction (by pc): its callee's source text, for errors.
-    pub callee_names: Vec<(u32, String)>,
+    pub callee_names: Box<[(u32, JsStr)]>,
     /// Strict mode code: failed assignments and deletions throw.
     pub is_strict: bool,
     /// Byte range of the function in its source text, for `toString`.
@@ -44,9 +43,65 @@ pub struct BytecodeChunk {
     pub length: u32,
     /// Where each captured variable is in the enclosing function's locals and
     /// in this one's, worked out when the first closure is made.
-    pub capture_slots: OnceCell<Vec<(Option<u32>, u32)>>,
+    pub capture_slots: OnceCell<Box<[(Option<u32>, u32)]>>,
     /// Its machine code, once it runs often.
     pub native: crate::vm::native::Native,
+}
+
+/// Source positions: `(pc, line, column)` where an instruction from a new source location starts,
+/// ascending by `pc`. They are only read for errors, so each is kept as its distance from the one
+/// before, seven bits to a byte.
+#[derive(Clone, Debug, Default)]
+pub struct Positions(Box<[u8]>);
+
+impl Positions {
+    pub fn iter(&self) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
+        let mut bytes = self.0.iter();
+        let mut at = (0u32, 0u32, 0u32);
+        std::iter::from_fn(move || {
+            let mut number = || {
+                let (mut value, mut shift) = (0u32, 0);
+                loop {
+                    let byte = *bytes.next()?;
+                    value |= u32::from(byte & 0x7f).checked_shl(shift).unwrap_or(0);
+                    shift += 7;
+                    if byte < 0x80 {
+                        return Some(value);
+                    }
+                }
+            };
+            let signed = |value: u32| (value >> 1) ^ (value & 1).wrapping_neg();
+            at.0 = at.0.wrapping_add(number()?);
+            at.1 = at.1.wrapping_add(signed(number()?));
+            at.2 = at.2.wrapping_add(signed(number()?));
+            Some(at)
+        })
+    }
+}
+
+impl From<Vec<(u32, u32, u32)>> for Positions {
+    fn from(positions: Vec<(u32, u32, u32)>) -> Self {
+        let mut bytes = Vec::with_capacity(positions.len() * 4);
+        let mut number = |mut value: u32| {
+            while value >= 0x80 {
+                bytes.push(value as u8 | 0x80);
+                value >>= 7;
+            }
+            bytes.push(value as u8);
+        };
+        let signed = |from: u32, to: u32| {
+            let step = to.wrapping_sub(from) as i32;
+            ((step << 1) ^ (step >> 31)) as u32
+        };
+        let mut last = (0, 0, 0);
+        for at in positions {
+            number(at.0.wrapping_sub(last.0));
+            number(signed(last.1, at.1));
+            number(signed(last.2, at.2));
+            last = at;
+        }
+        Self(bytes.into())
+    }
 }
 
 /// Where a function's text is: a byte range of the script it came from.
@@ -103,8 +158,7 @@ pub fn attach_source<'a>(chunks: impl IntoIterator<Item = &'a mut BytecodeChunk>
 impl BytecodeChunk {
     /// The source `(line, column)` of the instruction at `pc`.
     pub fn position_at(&self, pc: usize) -> Option<(u32, u32)> {
-        let index = self.positions.partition_point(|(start, _, _)| (*start as usize) <= pc);
-        index.checked_sub(1).map(|i| (self.positions[i].1, self.positions[i].2))
+        self.positions.iter().take_while(|(start, _, _)| *start as usize <= pc).last().map(|(_, line, column)| (line, column))
     }
 }
 
@@ -113,14 +167,17 @@ pub enum ConstEntry {
     Bool(bool),
     Int(i64),
     Float(f64),
-    BigInt(String),
-    String(crate::runtime::JsStr),
+    BigInt(JsStr),
+    String(JsStr),
     Null,
     Undefined,
     Function(usize),
     DynamicFunction(usize),
-    Global(crate::runtime::JsStr),
+    Global(JsStr),
 }
+
+// A large script has a million of them.
+const _: () = assert!(std::mem::size_of::<ConstEntry>() == 16);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -233,30 +290,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn positions_are_kept_exactly() {
+        let given = vec![(0, 1, 1), (2, 1, 80), (3, 1, 9), (300, 4_000_000, 3), (301, 2, u32::MAX), (u32::MAX, u32::MAX, 0)];
+        assert_eq!(Positions::from(given.clone()).iter().collect::<Vec<_>>(), given);
+        assert_eq!(Positions::default().iter().next(), None);
+    }
+
+    #[test]
     fn bytecode_chunk_creation() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(42)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(42)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: 0,
-            handlers: vec![],
-            arguments_slot: None,
-            is_generator: false,
-            is_async: false,
-            no_construct: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert_eq!(chunk.constants.len(), 1);
     }

@@ -239,28 +239,11 @@ mod tests {
     #[test]
     fn extract_branch_loop_rejects_small_chunk() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::Return as u8],
-            constants: vec![],
+            code: Box::new([Opcode::Return as u8]),
+            constants: Box::new([]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }
@@ -268,28 +251,11 @@ mod tests {
     #[test]
     fn extract_branch_loop_rejects_call() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::Call as u8, 0, 0],
-            constants: vec![],
+            code: Box::new([Opcode::Call as u8, 0, 0]),
+            constants: Box::new([]),
             num_locals: 2,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(extract_branch_loop_limit(&chunk).is_none());
     }

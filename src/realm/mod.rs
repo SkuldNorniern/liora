@@ -503,7 +503,10 @@ impl Realm {
         let init = position("__init__");
 
         let base = self.program.chunks.len();
-        let text: std::rc::Rc<str> = std::rc::Rc::from(&wrapped[..]);
+        // The parser made a shared copy already, which its functions hold.
+        let text = functions.iter().find_map(|function| function.source_text.as_ref().filter(|text| ***text == *wrapped)).cloned();
+        let text: std::rc::Rc<str> = text.unwrap_or_else(|| std::rc::Rc::from(&wrapped[..]));
+        drop(wrapped);
         if let Some(name) = self.pending_script_name.take() {
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (name.clone(), line_offset));

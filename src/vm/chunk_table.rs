@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry, attach_source};
 use crate::ir::{HirFunction, hir_to_bytecode};
+use crate::runtime::JsStr;
+use crate::runtime::heap::shapes::name;
 
 /// Where a function's bytecode comes from, and how to finish it once built.
 #[derive(Debug, Clone)]
@@ -25,7 +27,7 @@ pub struct PendingChunk {
 #[derive(Debug, Clone)]
 struct Slot {
     chunk: OnceCell<Rc<BytecodeChunk>>,
-    pending: RefCell<Option<PendingChunk>>,
+    pending: RefCell<Option<Box<PendingChunk>>>,
     length: u32,
 }
 
@@ -53,16 +55,16 @@ impl ChunkTable {
         let slot = self.slots.get(index)?;
         Some(slot.chunk.get_or_init(|| {
             let pending = slot.pending.borrow_mut().take().expect("a lazy chunk keeps its source until built");
-            Rc::new(build(pending))
+            Rc::new(build(*pending))
         }))
     }
 
     /// The variables function `index` captures, known without compiling it.
-    pub fn captured_names(&self, index: usize) -> Option<Vec<String>> {
+    pub fn captured_names(&self, index: usize) -> Option<Box<[JsStr]>> {
         let slot = self.slots.get(index)?;
         match slot.chunk.get() {
             Some(chunk) => Some(chunk.captured_names.clone()),
-            None => slot.pending.borrow().as_ref().map(|pending| pending.hir.captured_names.clone()),
+            None => slot.pending.borrow().as_ref().map(|pending| pending.hir.captured_names.iter().map(|captured| name(captured)).collect()),
         }
     }
 
@@ -82,7 +84,7 @@ impl ChunkTable {
             return;
         }
         let length = pending.hir.length;
-        self.slots.push(Slot { chunk: OnceCell::new(), pending: RefCell::new(Some(pending)), length });
+        self.slots.push(Slot { chunk: OnceCell::new(), pending: RefCell::new(Some(Box::new(pending))), length });
     }
 }
 

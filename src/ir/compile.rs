@@ -1,3 +1,5 @@
+use crate::runtime::JsStr;
+use crate::runtime::heap::shapes::name;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry, ExceptionHandler, Opcode};
 use crate::ir::hir::*;
 use crate::fast_hash::HashMap;
@@ -127,16 +129,16 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::Bool(b) => ConstEntry::Bool(*b),
                         HirConst::Int(n) => ConstEntry::Int(*n),
                         HirConst::Float(n) => ConstEntry::Float(*n),
-                        HirConst::BigInt(s) => ConstEntry::BigInt(s.clone()),
+                        HirConst::BigInt(s) => ConstEntry::BigInt(s.as_str().into()),
                         HirConst::Null => ConstEntry::Null,
                         HirConst::Undefined => ConstEntry::Undefined,
                         HirConst::String(s) => ConstEntry::String(s.as_str().into()),
                         HirConst::Function(i) => ConstEntry::Function(*i as usize),
-                        HirConst::Global(s) => ConstEntry::Global(crate::runtime::heap::shapes::name(s)),
+                        HirConst::Global(s) => ConstEntry::Global(name(s)),
                     });
                 }
                 HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } => {
-                    constants.push(ConstEntry::String(crate::runtime::heap::shapes::name(key)));
+                    constants.push(ConstEntry::String(name(key)));
                 }
                 _ => {}
             }
@@ -184,7 +186,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
     let mut const_idx = 0;
     let mut positions: Vec<(u32, u32, u32)> = Vec::new();
     let mut eval_scopes: Vec<(u32, Vec<(String, String)>)> = Vec::new();
-    let mut callee_names: Vec<(u32, String)> = Vec::new();
+    let mut callee_names: Vec<(u32, JsStr)> = Vec::new();
 
     for block in func.blocks.iter() {
         for op in &block.ops {
@@ -322,7 +324,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     eval_scopes.push((code.len() as u32, aliases.clone()));
                 }
                 HirOp::CalleeName { text, .. } => {
-                    callee_names.push((code.len() as u32, text.clone()));
+                    callee_names.push((code.len() as u32, name(text)));
                 }
                 HirOp::RenewBinding { slot, .. } => {
                     code.push(Opcode::RenewBinding as u8);
@@ -393,7 +395,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
         }
     }
 
-    let handlers: Vec<ExceptionHandler> = func
+    let handlers: Box<[ExceptionHandler]> = func
         .exception_regions
         .iter()
         .map(|r| {
@@ -419,12 +421,12 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
     CompiledFunction {
         name: func.name.clone(),
         chunk: BytecodeChunk {
-            code,
-            constants,
+            code: code.into(),
+            constants: constants.into(),
             num_locals: func.num_locals,
-            named_locals: func.named_locals.clone(),
-            mapped_arguments_slots: mapped_arguments_slots(func),
-            captured_names: func.captured_names.clone(),
+            named_locals: func.named_locals.iter().map(|(local, slot)| (name(local), *slot)).collect(),
+            mapped_arguments_slots: mapped_arguments_slots(func).into(),
+            captured_names: func.captured_names.iter().map(|captured| name(captured)).collect(),
             rest_param_index: func.rest_param_index,
             param_slots: func.params.len() as u32,
             handlers,
@@ -436,9 +438,9 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             is_generator: func.is_generator,
             is_async: func.is_async,
             no_construct: func.no_construct,
-            positions,
-            eval_scopes,
-            callee_names,
+            positions: positions.into(),
+            eval_scopes: eval_scopes.into(),
+            callee_names: callee_names.into(),
             is_strict: func.is_strict,
             source_span: func.source_span.map(|(start, end)| crate::ir::bytecode::FunctionSource { start, end, text: func.source_text.clone(), native: false }),
             length: func.length,

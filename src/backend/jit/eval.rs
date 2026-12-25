@@ -740,7 +740,7 @@ mod tests {
 
     fn simple_loop_chunk(limit: i64) -> BytecodeChunk {
         BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::PushConst as u8,
                 0,
                 Opcode::StoreLocal as u8,
@@ -779,32 +779,15 @@ mod tests {
                 Opcode::LoadLocal as u8,
                 0,
                 Opcode::Return as u8,
-            ],
-            constants: vec![
+            ]),
+            constants: Box::new([
                 ConstEntry::Int(0),
                 ConstEntry::Int(limit),
                 ConstEntry::Int(1),
-            ],
+            ]),
             num_locals: 2,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         }
     }
 
@@ -817,37 +800,21 @@ mod tests {
     #[test]
     fn int_loop_rejects_with_call() {
         let mut chunk = simple_loop_chunk(100);
-        chunk.code.insert(chunk.code.len() - 2, Opcode::Call as u8);
-        chunk.code.insert(chunk.code.len() - 2, 0);
-        chunk.code.insert(chunk.code.len() - 2, 0);
+        let mut code = chunk.code.to_vec();
+        let at = code.len() - 2;
+        code.splice(at..at, [Opcode::Call as u8, 0, 0]);
+        chunk.code = code.into();
         assert!(!is_self_contained_int_loop(&chunk));
     }
 
     #[test]
     fn int_loop_rejects_no_loop() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(42)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(42)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(!is_self_contained_int_loop(&chunk));
     }
@@ -855,7 +822,7 @@ mod tests {
     #[test]
     fn execute_int_loop_simple_sum() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::PushConst as u8,
                 0,
                 Opcode::StoreLocal as u8,
@@ -897,28 +864,11 @@ mod tests {
                 Opcode::LoadLocal as u8,
                 0,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(0), ConstEntry::Int(10), ConstEntry::Int(1)],
+            ]),
+            constants: Box::new([ConstEntry::Int(0), ConstEntry::Int(10), ConstEntry::Int(1)]),
             num_locals: 2,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = execute_int_loop(&chunk, &[]);
         assert_eq!(result, Some(45));
@@ -927,35 +877,18 @@ mod tests {
     #[test]
     fn eval_pow_supported() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::PushConst as u8,
                 0,
                 Opcode::PushConst as u8,
                 1,
                 Opcode::Pow as u8,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(2), ConstEntry::Int(10)],
+            ]),
+            constants: Box::new([ConstEntry::Int(2), ConstEntry::Int(10)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(supports_eval_subset(&chunk));
         let result = execute_int_loop(&chunk, &[]);
@@ -965,28 +898,11 @@ mod tests {
     #[test]
     fn supports_eval_with_pushconst16() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst16 as u8, 0, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(99)],
+            code: Box::new([Opcode::PushConst16 as u8, 0, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(99)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         assert!(supports_eval_subset(&chunk));
     }

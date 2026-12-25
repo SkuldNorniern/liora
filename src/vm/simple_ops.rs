@@ -28,7 +28,7 @@ pub(super) fn run(
     mut pc: usize,
     budget: u32,
 ) -> (usize, u32) {
-    let code = chunk.code.as_slice();
+    let code = &*chunk.code;
     // A store to a parameter the arguments object mirrors goes through the main loop.
     let plain_store = chunk.arguments_slot.is_none() || chunk.mapped_arguments_slots.is_empty();
     let floor = stack_base + num_locals;

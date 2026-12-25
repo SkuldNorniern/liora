@@ -276,7 +276,7 @@ struct Compiler<'a> {
     doubles_taken: Vec<bool>,
 }
 
-pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> Option<Vec<String>>) -> Option<Code> {
+pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> Option<Box<[crate::runtime::JsStr]>>) -> Option<Code> {
     let locals = chunk.num_locals as usize;
     if chunk.code.is_empty()
         || chunk.code.len() > LONGEST

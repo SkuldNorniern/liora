@@ -519,7 +519,7 @@ fn collect_eval_scope_bindings(
             }
             let absolute_slot = frame.stack_base + slot_index;
             if let Some(value) = state.stack.get(absolute_slot) {
-                bindings_by_name.insert(name.clone(), (absolute_slot, heap.local(value).clone()));
+                bindings_by_name.insert(name.to_string(), (absolute_slot, heap.local(value).clone()));
             }
         }
     }
@@ -4990,28 +4990,11 @@ mod tests {
     #[test]
     fn step_limits_cover_initialization_and_all_public_wrappers() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(42)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(42)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let program = Program {
             chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(vec![chunk])),
@@ -5055,28 +5038,11 @@ mod tests {
     #[test]
     fn interpret_push_return() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::PushConst as u8, 0, Opcode::Return as u8],
-            constants: vec![ConstEntry::Int(42)],
+            code: Box::new([Opcode::PushConst as u8, 0, Opcode::Return as u8]),
+            constants: Box::new([ConstEntry::Int(42)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(Value::Int(42)) = result {
@@ -5088,35 +5054,18 @@ mod tests {
     #[test]
     fn interpret_add() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::PushConst as u8,
                 0,
                 Opcode::PushConst as u8,
                 1,
                 Opcode::Add as u8,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(1), ConstEntry::Int(2)],
+            ]),
+            constants: Box::new([ConstEntry::Int(1), ConstEntry::Int(2)]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -5163,7 +5112,7 @@ mod tests {
     #[test]
     fn interpret_object_prop() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::NewObject as u8,
                 Opcode::Dup as u8,
                 Opcode::PushConst as u8,
@@ -5175,28 +5124,11 @@ mod tests {
                 Opcode::GetProp as u8,
                 1,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(42), ConstEntry::String("x".into())],
+            ]),
+            constants: Box::new([ConstEntry::Int(42), ConstEntry::String("x".into())]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -5209,7 +5141,7 @@ mod tests {
     #[test]
     fn interpret_prop_assignment_via_store_load() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::NewObject as u8,
                 Opcode::StoreLocal as u8,
                 0,
@@ -5225,32 +5157,15 @@ mod tests {
                 Opcode::GetProp as u8,
                 2,
                 Opcode::Return as u8,
-            ],
-            constants: vec![
+            ]),
+            constants: Box::new([
                 ConstEntry::Int(42),
                 ConstEntry::String("x".into()),
                 ConstEntry::String("x".into()),
-            ],
+            ]),
             num_locals: 1,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -5267,7 +5182,7 @@ mod tests {
     #[test]
     fn interpret_load_store_local16() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::PushConst as u8,
                 0,
                 Opcode::StoreLocal16 as u8,
@@ -5277,28 +5192,11 @@ mod tests {
                 4,
                 1,
                 Opcode::Return as u8,
-            ],
-            constants: vec![ConstEntry::Int(42)],
+            ]),
+            constants: Box::new([ConstEntry::Int(42)]),
             num_locals: 300,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -5311,7 +5209,7 @@ mod tests {
     #[test]
     fn interpret_array_length() {
         let chunk = BytecodeChunk {
-            code: vec![
+            code: Box::new([
                 Opcode::NewArray as u8,
                 Opcode::Dup as u8,
                 Opcode::PushConst as u8,
@@ -5330,34 +5228,17 @@ mod tests {
                 Opcode::GetProp as u8,
                 4,
                 Opcode::Return as u8,
-            ],
-            constants: vec![
+            ]),
+            constants: Box::new([
                 ConstEntry::Int(10),
                 ConstEntry::String("0".into()),
                 ConstEntry::Int(20),
                 ConstEntry::String("1".into()),
                 ConstEntry::String("length".into()),
-            ],
+            ]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let result = interpret(&chunk).expect("interpret");
         if let Completion::Return(v) = result {
@@ -5370,28 +5251,11 @@ mod tests {
     #[test]
     fn interpret_invalid_jump_target_errors() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::Jump as u8, 0xfc, 0xff],
-            constants: vec![],
+            code: Box::new([Opcode::Jump as u8, 0xfc, 0xff]),
+            constants: Box::new([]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let err = interpret(&chunk).expect_err("invalid jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
@@ -5400,28 +5264,11 @@ mod tests {
     #[test]
     fn interpret_jump_past_chunk_errors() {
         let chunk = BytecodeChunk {
-            code: vec![Opcode::Jump as u8, 0x05, 0x00],
-            constants: vec![],
+            code: Box::new([Opcode::Jump as u8, 0x05, 0x00]),
+            constants: Box::new([]),
             num_locals: 0,
-            named_locals: vec![],
-            mapped_arguments_slots: vec![],
-            captured_names: vec![],
-            rest_param_index: None,
             param_slots: u32::MAX,
-            handlers: vec![],
-            arguments_slot: None,
-            no_construct: false,
-            is_generator: false,
-            is_async: false,
-            positions: Vec::new(),
-            eval_scopes: Vec::new(),
-            capture_slots: Default::default(),
-            native: Default::default(),
-            callee_names: Vec::new(),
-            is_strict: false,
-            source_span: None,
-            given_name: None,
-            length: 0,
+            ..Default::default()
         };
         let err = interpret(&chunk).expect_err("forward out-of-range jump should error");
         assert!(matches!(err, VmError::InvalidJumpTarget { .. }));
