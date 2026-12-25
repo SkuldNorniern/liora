@@ -619,7 +619,7 @@ impl Rewriter {
                     *expression = replacement;
                 }
             }
-            Expression::Literal(_) | Expression::This(_) | Expression::Super(_) | Expression::NewTarget(_) => {}
+            Expression::Literal(_) | Expression::This(_) | Expression::Target(_) | Expression::Super(_) | Expression::NewTarget(_) => {}
             Expression::Binary(b) => {
                 self.expression(&mut b.left);
                 self.expression(&mut b.right);

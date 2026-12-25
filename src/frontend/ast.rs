@@ -464,6 +464,9 @@ pub enum Expression {
     New(NewExpr),
     ClassExpr(ClassExprData),
     LogicalAssign(LogicalAssignExpr),
+    /// In `a.b += c`, which is kept as `a.b = <target> + c`: what `a.b` holds. The object and the
+    /// key are those of the assignment, evaluated once.
+    Target(TargetExpr),
     Super(SuperExpr),
     NewTarget(NewTargetExpr),
     Yield(YieldExpr),
@@ -742,6 +745,14 @@ pub struct CallExpr {
     pub span: Span,
     pub callee: Box<Expression>,
     pub args: Vec<CallArg>,
+    /// `callee?.(args)`
+    pub optional: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TargetExpr {
+    pub id: NodeId,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -835,6 +846,7 @@ impl Expression {
             Expression::New(e) => e.span,
             Expression::ClassExpr(e) => e.span,
             Expression::LogicalAssign(e) => e.span,
+            Expression::Target(e) => e.span,
             Expression::Super(e) => e.span,
             Expression::NewTarget(e) => e.span,
             Expression::Yield(e) => e.span,

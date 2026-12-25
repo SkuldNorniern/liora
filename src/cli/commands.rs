@@ -263,6 +263,7 @@ fn format_expr(expr: &Expression) -> String {
     match expr {
         Expression::Literal(e) => format!("{:?}", e.value),
         Expression::This(_) => "this".to_string(),
+        Expression::Target(_) => "<target>".to_string(),
         Expression::Identifier(e) => e.name.clone(),
         Expression::Binary(e) => format!(
             "({} {:?} {})",

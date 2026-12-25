@@ -527,7 +527,7 @@ fn check_expression(
     errors: &mut Vec<EarlyError>,
 ) {
     match expression {
-        Expression::Literal(_) | Expression::This(_) => {}
+        Expression::Literal(_) | Expression::This(_) | Expression::Target(_) => {}
         Expression::Identifier(identifier) => {
             if ctx.strict && STRICT_FUTURE_RESERVED.contains(&identifier.name.as_str()) {
                 error(

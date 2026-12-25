@@ -306,6 +306,14 @@ fn binary_op_precedence(op: BinaryOp) -> u8 {
     }
 }
 
+/// What the target of a compound assignment holds, as an operand of its operator.
+pub(crate) fn held_by(target: &Expression, id: NodeId) -> Expression {
+    match target {
+        Expression::Member(member) if !matches!(member.object.as_ref(), Expression::Super(_)) => Expression::Target(TargetExpr { id, span: member.span }),
+        other => other.clone(),
+    }
+}
+
 pub struct Parser {
     source: std::rc::Rc<str>,
     tokens: super::token_list::TokenList,
@@ -1499,6 +1507,7 @@ impl Parser {
                     span: block_span,
                     callee: Box::new(Expression::ArrowFunction(block_fn)),
                     args: Vec::new(),
+                    optional: false,
                 });
                 members.push(ClassMember {
                     span: member_span_start.merge(block_span),
@@ -1903,7 +1912,7 @@ impl Parser {
             let place = Expression::Literal(LiteralExpr { id: parser.next_id(), span, value: LiteralValue::Int(place) });
             let callee = Expression::Identifier(IdentifierExpr { id: parser.next_id(), span, name: "__liora_template".to_string() });
             let args = std::iter::once(place).chain(extra).map(CallArg::Expr).collect();
-            Expression::Call(CallExpr { id: parser.next_id(), span, callee: Box::new(callee), args })
+            Expression::Call(CallExpr { id: parser.next_id(), span, callee: Box::new(callee), args, optional: false })
         };
         let known = strings(self, Vec::new());
         let lists = [cooked, plain].map(|elements| Expression::ArrayLiteral(ArrayLiteralExpr { id: self.next_id(), span, elements })).to_vec();
@@ -3356,257 +3365,43 @@ impl Parser {
                         right: Box::new(right),
                     }));
                 }
-                Some(TokenType::PlusAssign) => {
+                Some(TokenType::PlusAssign
+                    | TokenType::ExponentAssign
+                    | TokenType::MinusAssign
+                    | TokenType::MultiplyAssign
+                    | TokenType::DivideAssign
+                    | TokenType::ModuloAssign
+                    | TokenType::LeftShiftAssign
+                    | TokenType::RightShiftAssign
+                    | TokenType::BitwiseAndAssign
+                    | TokenType::BitwiseXorAssign
+                    | TokenType::BitwiseOrAssign
+                    | TokenType::UnsignedRightShiftAssign,
+                ) => {
+                    let op = match self.current().map(|t| &t.token_type) {
+                        Some(TokenType::PlusAssign) => BinaryOp::Add,
+                        Some(TokenType::ExponentAssign) => BinaryOp::Pow,
+                        Some(TokenType::MinusAssign) => BinaryOp::Sub,
+                        Some(TokenType::MultiplyAssign) => BinaryOp::Mul,
+                        Some(TokenType::DivideAssign) => BinaryOp::Div,
+                        Some(TokenType::ModuloAssign) => BinaryOp::Mod,
+                        Some(TokenType::LeftShiftAssign) => BinaryOp::LeftShift,
+                        Some(TokenType::RightShiftAssign) => BinaryOp::RightShift,
+                        Some(TokenType::BitwiseAndAssign) => BinaryOp::BitwiseAnd,
+                        Some(TokenType::BitwiseXorAssign) => BinaryOp::BitwiseXor,
+                        Some(TokenType::BitwiseOrAssign) => BinaryOp::BitwiseOr,
+                        _ => BinaryOp::UnsignedRightShift,
+                    };
                     self.end_recursion();
                     let left_span = left.span();
                     self.check_assign_target(&left, false)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
-                    let add_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Add,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(add_right),
-                    }));
-                }
-                Some(TokenType::ExponentAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let pow_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Pow,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(pow_right),
-                    }));
-                }
-                Some(TokenType::MinusAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Sub,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::MultiplyAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Mul,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::DivideAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Div,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::ModuloAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::Mod,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::LeftShiftAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::LeftShift,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::RightShiftAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::RightShift,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::BitwiseAndAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::BitwiseAnd,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::BitwiseXorAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::BitwiseXor,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::BitwiseOrAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::BitwiseOr,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
-                }
-                Some(TokenType::UnsignedRightShiftAssign) => {
-                    self.end_recursion();
-                    let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
-                    self.advance();
-                    let right = self.parse_expression_prec(2)?;
-                    let span = left_span.merge(right.span());
-                    let op_right = Expression::Binary(BinaryExpr {
-                        id: self.next_id(),
-                        span,
-                        op: BinaryOp::UnsignedRightShift,
-                        left: Box::new(left.clone()),
-                        right: Box::new(right),
-                    });
-                    return Ok(Expression::Assign(AssignExpr {
-                        id: self.next_id(),
-                        span,
-                        left: Box::new(left),
-                        right: Box::new(op_right),
-                    }));
+                    let id = self.next_id();
+                    let held = held_by(&left, id);
+                    let right = Expression::Binary(BinaryExpr { id: self.next_id(), span, op, left: Box::new(held), right: Box::new(right) });
+                    return Ok(Expression::Assign(AssignExpr { id, span, left: Box::new(left), right: Box::new(right) }));
                 }
                 Some(TokenType::LogicalOrAssign) => {
                     self.end_recursion();
@@ -3901,47 +3696,12 @@ impl Parser {
                 Some(TokenType::OptionalChaining)
             ) && matches!(self.peek(), Some(TokenType::LeftParen))
             {
-                // f?.(args) is `f == null ? undefined : f(args)`.
-                let start_span = expr.span();
                 self.advance();
                 self.advance();
                 let args = self.parse_call_args()?;
                 let end_token = self.expect(TokenType::RightParen)?;
-                let span = start_span.merge(end_token.span);
-                let nullish = Expression::Binary(BinaryExpr {
-                    id: self.next_id(),
-                    span,
-                    op: BinaryOp::Eq,
-                    left: Box::new(expr.clone()),
-                    right: Box::new(Expression::Literal(LiteralExpr {
-                        id: self.next_id(),
-                        span,
-                        value: LiteralValue::Null,
-                    })),
-                });
-                let undefined = Expression::Unary(UnaryExpr {
-                    id: self.next_id(),
-                    span,
-                    op: UnaryOp::Void,
-                    argument: Box::new(Expression::Literal(LiteralExpr {
-                        id: self.next_id(),
-                        span,
-                        value: LiteralValue::Int(0),
-                    })),
-                });
-                let call = Expression::Call(CallExpr {
-                    id: self.next_id(),
-                    span,
-                    callee: Box::new(expr),
-                    args,
-                });
-                expr = Expression::Conditional(ConditionalExpr {
-                    id: self.next_id(),
-                    span,
-                    condition: Box::new(nullish),
-                    then_expr: Box::new(undefined),
-                    else_expr: Box::new(call),
-                });
+                let span = expr.span().merge(end_token.span);
+                expr = Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(expr), args, optional: true });
             } else if matches!(
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::LeftParen)
@@ -3956,6 +3716,7 @@ impl Parser {
                     span,
                     callee: Box::new(expr),
                     args,
+                    optional: false,
                 });
             } else if matches!(
                 self.current().map(|t| &t.token_type),
@@ -3979,6 +3740,7 @@ impl Parser {
                     span,
                     callee: Box::new(expr),
                     args,
+                    optional: false,
                 });
             } else if matches!(
                 self.current().map(|t| &t.token_type),
@@ -4702,7 +4464,7 @@ impl Parser {
                     let end = self.expect(TokenType::RightParen)?.span;
                     let span = Span::new(start.start, end.end);
                     let callee = Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start, name: "__liora_dynamic_import".to_string() });
-                    (Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(callee), args }), span)
+                    (Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(callee), args, optional: false }), span)
                 } else {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,

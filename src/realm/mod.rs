@@ -670,6 +670,44 @@ mod tests {
     }
 
     #[test]
+    fn assignments_evaluate_their_target_once() {
+        let source = "var n = 0, i = 0; const a = [1, 2, 3], of = value => { n++; return value; };
+            a[i++] += 5; a[i++] ||= 9; a[i++] ??= 9; console.log(i, a.join());
+            of(a)[of(0)] -= 1; of(a)[1]++; --of(a)[2]; console.log(n, a.join()); n = 0;
+            const o = { v: 2, get deep() { n++; return this; } }; o.deep.v *= 4; o.deep.v &&= o.deep.v + 1; o.deep.none ??= 'x'; console.log(n, o.v, o.none);
+            o.v += o.v += 1; a[0] += a[0] += a[0] = 1; console.log(o.v, a[0]);
+            class P { #p = 1; more() { this.#p += 2; this.#p ||= 5; return this.#p++ + this.#p; } } console.log(new P().more());
+            class S extends P { more() { return super.more?.() + 1; } } console.log(new S().more());
+            made = 0; made ||= 7; made += 1; console.log(made);";
+        assert_eq!(run(&[source]), ["3 6,2,3", "4 5,3,2", "4 9 x", "19 11", "7", "8", "8"]);
+    }
+
+    #[test]
+    fn optional_calls_evaluate_their_callee_once() {
+        let source = "var n = 0; const f = () => { n++; return function (...all) { return [this === undefined || this === globalThis, ...all].join(); }; };
+            console.log(f()?.(1, 2), n); console.log(f()?.(...[3], 4), n);
+            const o = { get m() { n++; return function (x) { return this === o && x; }; }, none: null }; console.log(o.m?.(5), o['m']?.(...[6]), o?.m?.(7), n);
+            const no = undefined; console.log(no?.(n++).x.y, o.none?.(n++).z(), o.none?.(n++)[n++], n);
+            let deep = () => deep; console.log((deep PART) === deep);"
+            .replace("PART", &"?.()".repeat(9));
+        assert_eq!(run(&[&source]), ["true,1,2 1", "true,3,4 2", "5 6 7 5", "undefined undefined undefined 5", "true"]);
+    }
+
+    #[test]
+    fn values_nested_too_deeply_are_errors() {
+        let source = "var tried = make => { try { return make() === undefined ? 'nothing' : 'fine'; } catch (e) { return e.name; } };
+            var nest = n => { let a = []; for (let i = 0; i < n; i++) a = [a]; return a; }, deep = nest(5000), round = []; round.push(round, round);
+            var object = {}; for (let i = 0; i < 5000; i++) object = { object };
+            console.log([() => JSON.stringify(deep), () => JSON.stringify(object), () => JSON.parse('['.repeat(5000) + ']'.repeat(5000)), () => deep.join(), () => '' + deep, () => +deep,
+                () => deep.flat(Infinity), () => round.flat(Infinity), () => new RegExp('('.repeat(5000) + ')'.repeat(5000)), () => eval('['.repeat(5000) + ']'.repeat(5000))].map(tried).join());
+            var some = nest(300); console.log(JSON.stringify(JSON.parse(JSON.stringify(some))) === JSON.stringify(some), some.flat(Infinity).length, some.join() === '');
+            console.log(['t\u{d55c}', 'nu\u{d55c}', 'fals\u{d55c}'].map(text => tried(() => JSON.parse(text))).join());";
+        let lines = run(&[source]);
+        assert!(lines[0].split(',').all(|name| name.ends_with("Error")), "{lines:?}");
+        assert_eq!(lines[1..], ["true 0 true", "SyntaxError,SyntaxError,SyntaxError"]);
+    }
+
+    #[test]
     fn functions_know_the_names_they_were_given() {
         let source = "const own = f => [f.name, Object.getOwnPropertyNames(f).includes('name'), JSON.stringify(Object.getOwnPropertyDescriptor(f, 'name'))].join();
             const a = () => 1, b = function () {}, c = class {}, d = class extends c {}, o = { m() {}, k: () => 2, get g() { return 1 } };

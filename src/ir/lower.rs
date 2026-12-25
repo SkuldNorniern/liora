@@ -777,6 +777,7 @@ fn compile_init_block(
         field_inits: None,
         is_arrow: false,
         chain_spine: None,
+        target: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: true,
@@ -1101,6 +1102,8 @@ struct LowerCtx<'a> {
     is_arrow: bool,
     /// The member or call whose object is compiled next, and its chain end.
     chain_spine: Option<(NodeId, HirBlockId)>,
+    /// The target of the compound assignment whose right side starts now.
+    target: Option<AssignTarget>,
     /// The chain end for the member or call compiled next.
     chain_end_now: Option<HirBlockId>,
     with_object_slots: Vec<u32>,
@@ -2845,6 +2848,7 @@ fn compile_function(
         field_inits: None,
         is_arrow: false,
         chain_spine: None,
+        target: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: false,
@@ -5123,6 +5127,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
                     expression: Box::new(Expression::Call(CallExpr {
                         id: inner_id,
                         span,
+                        optional: false,
                         callee: Box::new(Expression::Super(SuperExpr { id: inner_id, span })),
                         args: vec![CallArg::Spread(Expression::Identifier(IdentifierExpr {
                             id: inner_id,
@@ -5278,6 +5283,7 @@ fn compile_function_expr_to_hir(
         field_inits: None,
         is_arrow: fe.is_arrow,
         chain_spine: None,
+        target: None,
         chain_end_now: None,
         with_object_slots: Vec::new(),
         publishes_classes: false,
@@ -5688,11 +5694,104 @@ fn compile_call_with_spread(
     Ok(())
 }
 
+/// Where a compound assignment to a member writes.
+enum AssignTarget {
+    /// A property of the object on top of the stack, which stays there.
+    Named(String),
+    /// The local slots of the object and the key.
+    At { object: u32, key: u32 },
+}
+
+fn load_target(target: &AssignTarget, span: Span, ctx: &mut LowerCtx<'_>) {
+    match target {
+        AssignTarget::Named(key) => {
+            op(ctx, HirOp::Dup { span });
+            op(ctx, HirOp::GetProp { key: key.clone(), span });
+        }
+        AssignTarget::At { object, key } => {
+            op(ctx, HirOp::LoadLocal { id: *object, span });
+            op(ctx, HirOp::LoadLocal { id: *key, span });
+            op(ctx, HirOp::GetPropDyn { span });
+        }
+    }
+}
+
+/// `callee?.(args)`: a nullish callee ends the chain, with its arguments not evaluated.
+fn compile_optional_call(e: &CallExpr, chain_end: Option<HirBlockId>, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    let span = e.span;
+    let end = chain_end.unwrap_or_default();
+    let this_slot = alloc_slot(ctx);
+    match e.callee.as_ref() {
+        Expression::Member(m) => {
+            let of_super = is_super_member(m);
+            if of_super {
+                emit_this(ctx, span)?;
+            } else {
+                compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
+            }
+            op(ctx, HirOp::StoreLocal { id: this_slot, span });
+            if of_super {
+                emit_super_base(ctx, m.object.span());
+            } else {
+                op(ctx, HirOp::LoadLocal { id: this_slot, span });
+            }
+            match &m.property {
+                MemberProperty::Identifier(name) => op(ctx, HirOp::GetProp { key: name.clone(), span }),
+                MemberProperty::Expression(key) => {
+                    compile_expression(key, ctx)?;
+                    op(ctx, HirOp::GetPropDyn { span });
+                }
+            }
+        }
+        callee => {
+            op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+            op(ctx, HirOp::StoreLocal { id: this_slot, span });
+            compile_chain_object(callee, false, chain_end, ctx)?;
+        }
+    }
+    emit_optional_guard(ctx, e.callee.span(), end);
+    op(ctx, HirOp::LoadLocal { id: this_slot, span });
+    if args_has_spread(&e.args) {
+        // [function, this]: `Reflect.apply(function, this, [...args])`.
+        compile_spread_list(call_arg_items(&e.args), ctx, span)?;
+        op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "apply"), argc: 3, span });
+        return Ok(());
+    }
+    op(ctx, HirOp::Swap { span });
+    for arg in &e.args {
+        compile_call_arg(arg, ctx, span)?;
+    }
+    op(ctx, HirOp::CallMethod { argc: e.args.len() as u32, span });
+    Ok(())
+}
+
 fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let result_slot = ctx.next_slot;
     ctx.next_slot += 1;
 
-    compile_expression(&e.left, ctx)?;
+    // The object and the key of a member are evaluated once.
+    let mut target = None;
+    match e.left.as_ref() {
+        Expression::Member(m) if !is_super_member(m) => {
+            let object = alloc_slot(ctx);
+            let key = alloc_slot(ctx);
+            compile_expression(&m.object, ctx)?;
+            op(ctx, HirOp::StoreLocal { id: object, span: e.span });
+            match &m.property {
+                MemberProperty::Identifier(name) => {
+                    op(ctx, HirOp::LoadLocal { id: object, span: e.span });
+                    op(ctx, HirOp::GetProp { key: name.clone(), span: e.span });
+                }
+                MemberProperty::Expression(name) => {
+                    compile_expression(name, ctx)?;
+                    op(ctx, HirOp::StoreLocal { id: key, span: e.span });
+                    load_target(&AssignTarget::At { object, key }, e.span, ctx);
+                }
+            }
+            target = Some((object, key, &m.property));
+        }
+        left => compile_expression(left, ctx)?,
+    }
     ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
         id: result_slot,
         span: e.span,
@@ -5747,7 +5846,28 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
         id: result_slot,
         span: e.span,
     });
-    compile_assign_to_lhs(&e.left, result_slot, e.span, ctx)?;
+    match (&target, e.left.as_ref()) {
+        (Some((object, _, MemberProperty::Identifier(name))), _) => {
+            op(ctx, HirOp::LoadLocal { id: result_slot, span: e.span });
+            op(ctx, HirOp::LoadLocal { id: *object, span: e.span });
+            op(ctx, HirOp::SetProp { key: name.clone(), span: e.span });
+            op(ctx, HirOp::Pop { span: e.span });
+        }
+        (Some((object, key, _)), _) => {
+            for id in [*object, *key, result_slot] {
+                op(ctx, HirOp::LoadLocal { id, span: e.span });
+            }
+            op(ctx, HirOp::SetPropDyn { span: e.span });
+            op(ctx, HirOp::Pop { span: e.span });
+        }
+        (None, Expression::Identifier(id)) => {
+            if !self_name_store(&id.name, BindingStoreMode::AssignExisting, e.span, ctx) {
+                store_identifier_from_slot_default(id, result_slot, e.span, ctx)?;
+            }
+        }
+        (None, Expression::Member(m)) => emit_super_store(m, result_slot, ctx, e.span)?,
+        _ => return Err(LowerError::Unsupported("logical assignment to unsupported target".to_string(), Some(e.span))),
+    }
     ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
         target: merge_block,
     };
@@ -5764,81 +5884,6 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
     });
 
     Ok(())
-}
-
-fn compile_assign_to_lhs(
-    lhs: &Expression,
-    rhs_slot: u32,
-    span: Span,
-    ctx: &mut LowerCtx<'_>,
-) -> Result<(), LowerError> {
-    match lhs {
-        Expression::Identifier(id) => {
-            if let Some(&slot) = ctx.locals.get(&id.name) {
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::LoadLocal { id: rhs_slot, span });
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::StoreLocal { id: slot, span });
-            } else if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::LoadLocal { id: rhs_slot, span });
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::StoreLocal { id: slot, span });
-            } else if GLOBAL_NAMES.contains(&id.name.as_str()) {
-                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                    value: HirConst::Global("globalThis".to_string()),
-                    span,
-                });
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::LoadLocal { id: rhs_slot, span });
-                ctx.blocks[ctx.current_block].ops.push(HirOp::Swap { span });
-                ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
-                    key: id.name.clone(),
-                    span,
-                });
-                // SetProp leaves the assigned value; this statement form does not use it.
-                ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
-            }
-            Ok(())
-        }
-        Expression::Member(m) if is_super_member(m) => emit_super_store(m, rhs_slot, ctx, span),
-        Expression::Member(m) => {
-            compile_expression(&m.object, ctx)?;
-            match &m.property {
-                MemberProperty::Identifier(key) => {
-                    ctx.blocks[ctx.current_block]
-                        .ops
-                        .push(HirOp::LoadLocal { id: rhs_slot, span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Swap { span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
-                        key: key.clone(),
-                        span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
-                }
-                MemberProperty::Expression(key_expr) => {
-                    compile_expression(key_expr, ctx)?;
-                    ctx.blocks[ctx.current_block]
-                        .ops
-                        .push(HirOp::LoadLocal { id: rhs_slot, span });
-                    ctx.blocks[ctx.current_block]
-                        .ops
-                        .push(HirOp::SetPropDyn { span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
-                }
-            }
-            Ok(())
-        }
-        _ => Err(LowerError::Unsupported(
-            "logical assignment to unsupported target".to_string(),
-            Some(span),
-        )),
-    }
 }
 
 fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
@@ -6015,7 +6060,7 @@ fn compile_update_as_assignment(
         })
     };
     let step = if inc { -1 } else { 1 };
-    let updated = binary(BinaryOp::Sub, (*p.argument).clone(), int(step));
+    let updated = binary(BinaryOp::Sub, crate::frontend::parser::held_by(&p.argument, p.id), int(step));
     let assign = Expression::Assign(AssignExpr {
         id: p.id,
         span: p.span,
@@ -7306,7 +7351,7 @@ fn chain_node_id(expr: &Expression) -> Option<NodeId> {
 fn has_optional_link(expr: &Expression) -> bool {
     match expr {
         Expression::Member(e) => e.optional || has_optional_link(&e.object),
-        Expression::Call(e) => has_optional_link(&e.callee),
+        Expression::Call(e) => e.optional || has_optional_link(&e.callee),
         _ => false,
     }
 }
@@ -7894,8 +7939,12 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::Member(m) => {
                 compile_expression(&m.object, ctx)?;
+                let compound = matches!(e.right.as_ref(), Expression::Binary(binary) if matches!(binary.left.as_ref(), Expression::Target(_)));
                 match &m.property {
                     MemberProperty::Identifier(key) => {
+                        if compound {
+                            ctx.target = Some(AssignTarget::Named(key.clone()));
+                        }
                         compile_expression(&e.right, ctx)?;
                         ctx.blocks[ctx.current_block]
                             .ops
@@ -7923,6 +7972,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                                 span: e.span,
                             },
                         );
+                        if compound {
+                            ctx.target = Some(AssignTarget::At { object: obj_slot, key: key_slot });
+                        }
                         compile_expression(&e.right, ctx)?;
                         let value_slot = alloc_slot(ctx);
                         op(
@@ -8008,6 +8060,11 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::LogicalAssign(e) => {
             compile_logical_assign(e, ctx)?;
         }
+        Expression::Target(e) => match ctx.target.take() {
+            Some(target) => load_target(&target, e.span, ctx),
+            None => return Err(LowerError::Unsupported("a target outside its assignment".to_string(), Some(e.span))),
+        },
+        Expression::Call(e) if e.optional => compile_optional_call(e, chain_end, ctx)?,
         Expression::Call(e) => match e.callee.as_ref() {
             Expression::Member(m) if matches!(m.object.as_ref(), Expression::Super(_)) => {
                 // super.method(args) → SuperClass.prototype.method called with this as receiver
