@@ -137,18 +137,57 @@ impl Marks {
 /// follow, it returns further live values, and none once it has no more.
 pub type MoreRoots<'a> = &'a mut dyn FnMut(&Marks) -> Vec<Value>;
 
+/// Free slots as runs of neighbours, the lowest last. After a large collection most of a table can
+/// be free, and one number for each slot would take a good part of what was won.
+#[derive(Debug, Default)]
+pub(super) struct FreeSlots {
+    /// First slot and count.
+    runs: Vec<(u32, u32)>,
+    count: usize,
+}
+
+impl FreeSlots {
+    pub(super) fn len(&self) -> usize {
+        self.count
+    }
+
+    /// Adds a slot below all the others.
+    fn add_below(&mut self, slot: usize) {
+        let slot = u32::try_from(slot).expect("slot");
+        self.count += 1;
+        match self.runs.last_mut() {
+            Some((first, count)) if *first == slot + 1 => (*first, *count) = (slot, *count + 1),
+            _ => self.runs.push((slot, 1)),
+        }
+    }
+
+    /// Takes the lowest slot.
+    #[inline]
+    pub(super) fn pop(&mut self) -> Option<usize> {
+        let (first, count) = self.runs.last_mut()?;
+        let slot = *first as usize;
+        self.count -= 1;
+        if *count == 1 {
+            self.runs.pop();
+        } else {
+            (*first, *count) = (*first + 1, *count - 1);
+        }
+        Some(slot)
+    }
+}
+
 /// Slots freed by the last collection, handed out before new ones.
 #[derive(Debug, Default)]
 pub(super) struct Free {
-    pub(super) objects: Vec<usize>,
-    pub(super) arrays: Vec<usize>,
-    pub(super) maps: Vec<usize>,
-    pub(super) sets: Vec<usize>,
-    pub(super) dates: Vec<usize>,
-    pub(super) promises: Vec<usize>,
-    pub(super) generators: Vec<usize>,
-    pub(super) functions: Vec<usize>,
-    pub(super) cells: Vec<usize>,
+    pub(super) objects: FreeSlots,
+    pub(super) arrays: FreeSlots,
+    pub(super) maps: FreeSlots,
+    pub(super) sets: FreeSlots,
+    pub(super) dates: FreeSlots,
+    pub(super) promises: FreeSlots,
+    pub(super) generators: FreeSlots,
+    pub(super) functions: FreeSlots,
+    pub(super) cells: FreeSlots,
 }
 
 /// Bytes a heap may allocate between two collections, at least.
@@ -535,16 +574,21 @@ impl Heap {
     }
 }
 
-/// Replaces the slots not in `live` by `empty` ones and returns their indices,
-/// the lowest last (they are taken from the end). `keep` sees each live slot.
-fn sweep_slots<T>(slots: &mut [T], live: &Bits, mut keep: impl FnMut(&T), empty: impl Fn() -> T) -> Vec<usize> {
-    let mut free = Vec::new();
+/// Replaces the slots not in `live` by `empty` ones and returns them; the table ends after its
+/// last live slot. `keep` sees each live slot.
+fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, mut keep: impl FnMut(&T), empty: impl Fn() -> T) -> FreeSlots {
+    let used = slots.iter().enumerate().rposition(|(index, _)| live.has(index)).map_or(0, |last| last + 1);
+    slots.truncate(used);
+    if slots.capacity() > 2 * used + 4096 {
+        slots.shrink_to(used + used / 4);
+    }
+    let mut free = FreeSlots::default();
     for (index, slot) in slots.iter_mut().enumerate().rev() {
         if live.has(index) {
             keep(slot);
         } else {
             *slot = empty();
-            free.push(index);
+            free.add_below(index);
         }
     }
     free

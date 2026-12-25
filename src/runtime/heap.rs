@@ -362,7 +362,7 @@ impl Heap {
 
 /// Puts `value` in a freed slot, or a new one, and returns its index.
 #[inline]
-fn place<T>(slots: &mut Vec<T>, free: &mut Vec<usize>, value: T) -> usize {
+fn place<T>(slots: &mut Vec<T>, free: &mut gc::FreeSlots, value: T) -> usize {
     match free.pop() {
         Some(index) => {
             slots[index] = value;
