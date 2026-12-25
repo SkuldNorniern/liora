@@ -5,6 +5,7 @@ pub mod json;
 mod state;
 pub mod value;
 pub mod js_str;
+pub mod stack;
 pub mod zone;
 
 pub use heap::Heap;

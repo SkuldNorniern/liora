@@ -2957,6 +2957,9 @@ fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statem
 }
 
 fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    if crate::runtime::stack::is_low() {
+        return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
+    }
     let head_names = loop_head_lexical_names(stmt);
     let switch_names = match stmt {
         Statement::Switch(s) => s.cases.iter().flat_map(|case| lexical_names_of(&case.body)).collect(),
@@ -7258,6 +7261,9 @@ fn name_last_call(ctx: &mut LowerCtx<'_>, block: usize, start: usize, span: Span
 }
 
 fn compile_expression(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    if crate::runtime::stack::is_low() {
+        return Err(LowerError::Unsupported("expression nests too deeply".to_string(), Some(expr.span())));
+    }
     let spine = ctx.chain_spine.take();
     let inherited = match (spine, chain_node_id(expr)) {
         (Some((id, end)), Some(node)) if id == node => Some(end),

@@ -17,6 +17,8 @@ use std::rc::Rc;
 const STEP_LIMIT: u64 = 50_000_000;
 /// Instructions a compiled pattern may have (bounds `{n,m}` expansion).
 const PROGRAM_LIMIT: usize = 200_000;
+/// Groups inside each other.
+const DEEPEST_GROUP: usize = 250;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Flags {
@@ -94,6 +96,8 @@ struct Parser<'a> {
     names: Vec<(String, usize)>,
     /// Capturing groups in the whole pattern, for telling `\10` from octal.
     total_groups: usize,
+    /// Groups not closed yet.
+    open: usize,
 }
 
 fn syntax(message: &str) -> String {
@@ -137,10 +141,15 @@ impl<'a> Parser<'a> {
     }
 
     fn disjunction(&mut self) -> Result<Node, String> {
+        if self.open >= DEEPEST_GROUP {
+            return Err(syntax("groups nest too deeply"));
+        }
+        self.open += 1;
         let mut alternatives = vec![self.alternative()?];
         while self.eat('|') {
             alternatives.push(self.alternative()?);
         }
+        self.open -= 1;
         Ok(if alternatives.len() == 1 { alternatives.pop().unwrap_or(Node::Empty) } else { Node::Alt(alternatives) })
     }
 
@@ -1059,7 +1068,7 @@ impl Regex {
         let flags = Flags::parse(flags)?;
         let chars: Vec<char> = pattern.chars().collect();
         let (total_groups, _) = count_groups(&chars);
-        let mut parser = Parser { chars: &chars, pos: 0, flags, groups: 0, names: Vec::new(), total_groups };
+        let mut parser = Parser { chars: &chars, pos: 0, flags, groups: 0, names: Vec::new(), total_groups, open: 0 };
         let tree = parser.disjunction()?;
         if parser.pos < chars.len() {
             return Err(syntax(if chars[parser.pos] == ')' { "Unmatched ')'" } else { "unexpected character" }));

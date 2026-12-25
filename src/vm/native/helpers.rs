@@ -67,7 +67,7 @@ pub(super) unsafe extern "C" fn arithmetic(op: i64, a: *mut Value, b: *mut Value
         0x13 => div_values(left, right),
         _ => mod_values(left, right),
     };
-    if op == 0x10 && crate::runtime::js_str::take_refusal() {
+    if op == 0x10 && crate::runtime::js_str::take_refusal().is_some() {
         return 0;
     }
     unsafe {

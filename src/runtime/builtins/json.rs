@@ -14,7 +14,10 @@ pub fn parse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinE
     };
     let value = match crate::runtime::json_parse(&s, ctx.heap) {
         Ok(v) => v,
-        Err(e) => return Err(BuiltinError::Throw(Value::String(JsStr::from(e.message)))),
+        Err(e) => {
+            let message = Value::String(JsStr::from(format!("{} in JSON at position {}", e.message, e.offset)));
+            return Err(BuiltinError::Throw(error::syntax_error(&[message], ctx.heap)));
+        }
     };
     let reviver = args.get(1).cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&reviver, ctx.heap) {
@@ -448,7 +451,7 @@ enum Norm {
 }
 
 /// How deep values may nest before the walk counts as a cycle.
-const MAX_DEPTH: usize = 10_000;
+const MAX_DEPTH: usize = crate::runtime::js_str::DEEPEST;
 
 fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
     let value = match &value {

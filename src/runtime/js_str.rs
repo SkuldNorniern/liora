@@ -51,13 +51,24 @@ pub struct JsStr {
 /// The longest text, in bytes. Longer ones are refused (see [`take_refusal`]).
 pub const LONGEST: usize = (1 << 29) - 24;
 
-thread_local!(static REFUSED: Cell<bool> = const { Cell::new(false) });
+/// How deep arrays and objects may nest where the runtime walks them by calling itself.
+pub const DEEPEST: usize = 1_000;
 
-/// Whether a text over [`LONGEST`] was asked for since the last call; an empty one was made
-/// instead, and the script is to get a RangeError.
+const TOO_LONG: &str = "Invalid string length";
+
+thread_local!(static REFUSED: Cell<Option<&'static str>> = const { Cell::new(None) });
+
+/// The message of the RangeError the script is to get, when it asked since the last call for a
+/// text over [`LONGEST`] (an empty one was made instead) or for a walk past [`DEEPEST`].
 #[inline]
-pub fn take_refusal() -> bool {
-    REFUSED.get() && REFUSED.replace(false)
+pub fn take_refusal() -> Option<&'static str> {
+    REFUSED.get().inspect(|_| REFUSED.set(None))
+}
+
+/// Notes that a walk stopped because values nest too deeply.
+#[cold]
+pub fn refuse_depth() {
+    REFUSED.set(Some("Maximum call stack size exceeded"));
 }
 
 /// A text put together piece by piece. Once it would pass [`LONGEST`] it is refused and holds
@@ -74,7 +85,7 @@ impl TextBuilder {
             return;
         }
         if self.text.len() + piece.len() > LONGEST {
-            REFUSED.set(true);
+            REFUSED.set(Some(TOO_LONG));
             *self = TextBuilder { text: String::new(), full: true };
             return;
         }
@@ -121,7 +132,7 @@ impl JsStr {
     fn build(parts: [&str; 2], ascii: bool, capacity: usize, appended: bool) -> JsStr {
         let len = parts[0].len() + parts[1].len();
         if len > LONGEST {
-            REFUSED.set(true);
+            REFUSED.set(Some(TOO_LONG));
             return JsStr::default();
         }
         let capacity = u32::try_from(capacity.max(len)).expect("string size");
@@ -230,7 +241,7 @@ impl JsStr {
     /// This text `count` times.
     pub fn repeat(&self, count: usize) -> JsStr {
         if self.bytes().checked_mul(count).is_none_or(|len| len > LONGEST) {
-            REFUSED.set(true);
+            REFUSED.set(Some(TOO_LONG));
             return JsStr::default();
         }
         JsStr::from(self.as_str().repeat(count))

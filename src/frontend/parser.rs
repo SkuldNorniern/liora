@@ -2,8 +2,11 @@ use crate::diagnostics::{ErrorCode, Span};
 use crate::frontend::Lexer;
 use crate::frontend::ast::*;
 use crate::frontend::token_type::{Token, TokenType};
+use crate::runtime::stack;
 
-const MAX_RECURSION: u32 = 256;
+const MAX_RECURSION: u32 = 2_000;
+/// The links of one chain, like `1+1+…` or `a.b.c…`, with those of the chains inside it.
+const LONGEST_CHAIN: usize = 10_000;
 
 fn is_keyword_token(tt: &TokenType) -> bool {
     matches!(
@@ -309,6 +312,9 @@ pub struct Parser {
     pos: usize,
     next_id: u32,
     recursion_depth: u32,
+    /// The most links on a way down the expression being read: its chains are read in a loop,
+    /// but what walks the tree calls itself for each link.
+    links: usize,
     /// Nesting depth of generator function bodies. Yield is only a keyword when > 0.
     generator_depth: u32,
     async_depth: u32,
@@ -339,6 +345,7 @@ impl Parser {
             pos: 0,
             next_id: 0,
             recursion_depth: 0,
+            links: 0,
             generator_depth: 0,
             async_depth: 0,
             no_in: false,
@@ -430,7 +437,7 @@ impl Parser {
     }
 
     fn check_recursion(&mut self) -> Result<(), ParseError> {
-        if self.recursion_depth >= MAX_RECURSION {
+        if self.recursion_depth >= MAX_RECURSION || stack::is_low() {
             return Err(ParseError {
                 code: ErrorCode::ParseRecursionLimit,
                 message: "parser recursion limit exceeded".to_string(),
@@ -438,6 +445,18 @@ impl Parser {
             });
         }
         self.recursion_depth += 1;
+        Ok(())
+    }
+
+    fn link(&mut self) -> Result<(), ParseError> {
+        self.links += 1;
+        if self.links > LONGEST_CHAIN.min(stack::size() / if cfg!(debug_assertions) { 4096 } else { 1024 }) {
+            return Err(ParseError {
+                code: ErrorCode::ParseRecursionLimit,
+                message: "expression is too long".to_string(),
+                span: self.current().map(|t| t.span),
+            });
+        }
         Ok(())
     }
 
@@ -1764,13 +1783,13 @@ impl Parser {
     }
 
     fn try_arrow_params(&mut self) -> Option<Vec<Param>> {
-        let saved = (self.pos, self.next_id, self.recursion_depth);
+        let saved = (self.pos, self.next_id, self.recursion_depth, self.links);
         if let Ok((params, _)) = self.parse_pinned_params()
             && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Arrow))
         {
             return Some(params);
         }
-        (self.pos, self.next_id, self.recursion_depth) = saved;
+        (self.pos, self.next_id, self.recursion_depth, self.links) = saved;
         None
     }
 
@@ -1841,7 +1860,9 @@ impl Parser {
 
     /// A substitution of a template, as an expression of the function around it.
     fn parse_substitution(&mut self, source: &str) -> Result<Expression, ParseError> {
+        self.check_recursion()?;
         let mut inner = Parser::new(source);
+        inner.recursion_depth = self.recursion_depth;
         inner.next_id = self.next_id;
         inner.generator_depth = self.generator_depth;
         inner.async_depth = self.async_depth;
@@ -1852,6 +1873,8 @@ impl Parser {
         }
         self.next_id = inner.next_id;
         self.arrow_count = inner.arrow_count;
+        self.links = self.links.max(inner.links);
+        self.end_recursion();
         Ok(expr)
     }
 
@@ -2882,6 +2905,13 @@ impl Parser {
     }
 
     fn parse_binding(&mut self) -> Result<(Binding, Span), ParseError> {
+        self.check_recursion()?;
+        let binding = self.parse_binding_inner();
+        self.end_recursion();
+        binding
+    }
+
+    fn parse_binding_inner(&mut self) -> Result<(Binding, Span), ParseError> {
         let start_span = self
             .current()
             .map(|t| t.span)
@@ -3231,6 +3261,13 @@ impl Parser {
     }
 
     fn parse_expression_prec(&mut self, min_prec: u8) -> Result<Expression, ParseError> {
+        let around = std::mem::take(&mut self.links);
+        let read = self.parse_operators(min_prec);
+        self.links = self.links.max(around);
+        read
+    }
+
+    fn parse_operators(&mut self, min_prec: u8) -> Result<Expression, ParseError> {
         self.check_recursion()?;
 
         // `yield` is an AssignmentExpression of its own, never an operand.
@@ -3269,6 +3306,7 @@ impl Parser {
         }
 
         loop {
+            self.link()?;
             // An assignment binds looser than every operator, so inside an
             // operand it ends the operand: `a + b = 1` is `(a + b) = 1`.
             if min_prec > 2 && self.current().is_some_and(|t| Self::is_assignment_token(&t.token_type)) {
@@ -3857,6 +3895,7 @@ impl Parser {
 
     fn parse_postfix_continued(&mut self, mut expr: Expression) -> Result<Expression, ParseError> {
         loop {
+            self.link()?;
             if matches!(
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::OptionalChaining)

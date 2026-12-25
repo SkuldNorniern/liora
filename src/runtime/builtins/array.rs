@@ -1,4 +1,4 @@
-use crate::runtime::js_str::{JsStr, TextBuilder};
+use crate::runtime::js_str::{DEEPEST, JsStr, TextBuilder, refuse_depth};
 use super::{strict_eq, to_number};
 use crate::runtime::{Heap, Value};
 
@@ -615,7 +615,8 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
 /// Whether joining the array runs no script: it holds primitives and arrays of them.
 pub(crate) fn joins_natively(heap: &Heap, id: usize) -> bool {
     fn plain(heap: &Heap, id: usize, open: &mut Vec<usize>) -> bool {
-        if open.contains(&id) {
+        // Joining says that it is too deep.
+        if open.len() > DEEPEST || open.contains(&id) {
             return true;
         }
         open.push(id);
@@ -633,6 +634,10 @@ pub(crate) fn joins_natively(heap: &Heap, id: usize) -> bool {
 /// `join`: `undefined` and `null` are empty, nested arrays join with
 /// commas, and an array met again inside itself is empty (no cycles).
 pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>, text: &mut TextBuilder) {
+    if open.len() > DEEPEST {
+        refuse_depth();
+        return;
+    }
     if open.contains(&id) {
         return;
     }
@@ -743,7 +748,8 @@ pub fn flat(args: &[Value], heap: &mut Heap) -> Value {
         _ => return Value::Undefined,
     };
     let depth = args.get(1).map(super::to_number).unwrap_or(1.0) as i32;
-    let depth = if depth < 1 { 1 } else { depth };
+    let bounded = depth <= DEEPEST as i32;
+    let depth = depth.clamp(1, DEEPEST as i32);
     let mut out: Vec<Value> = Vec::new();
     let mut stack: Vec<(Value, i32)> = Vec::new();
     let elements: Vec<Value> = heap
@@ -763,6 +769,9 @@ pub fn flat(args: &[Value], heap: &mut Heap) -> Value {
                 for v in nested.into_iter().rev() {
                     stack.push((v, d - 1));
                 }
+            } else if !bounded {
+                refuse_depth();
+                return Value::Undefined;
             } else if let Some(nested) = heap.array_elements(nested_id) {
                 out.extend(nested.iter().cloned());
             }

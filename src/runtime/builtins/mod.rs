@@ -3010,8 +3010,8 @@ pub fn resolve(category: &str, name: &str) -> Option<u16> {
 
 pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let result = dispatch_unchecked(id, args, ctx);
-    if crate::runtime::js_str::take_refusal() {
-        return Err(BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from("Invalid string length"))], ctx.heap)));
+    if let Some(message) = crate::runtime::js_str::take_refusal() {
+        return Err(BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from(message))], ctx.heap)));
     }
     result
 }

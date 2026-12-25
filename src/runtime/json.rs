@@ -1,4 +1,4 @@
-use crate::runtime::js_str::{JsStr, TextBuilder};
+use crate::runtime::js_str::{DEEPEST, JsStr, TextBuilder, refuse_depth};
 use super::{Heap, Value};
 use crate::fast_hash::HashSet;
 
@@ -234,140 +234,108 @@ fn parse_number(s: &str, i: &mut usize) -> Result<Value, JsonParseError> {
     }
 }
 
-fn parse_value(s: &str, i: &mut usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+#[cold]
+#[inline(never)]
+fn fail<T>(message: &str, offset: usize) -> Result<T, JsonParseError> {
+    Err(JsonParseError { message: message.to_string(), offset })
+}
+
+/// Parses the value at `i`, which is inside `depth` others.
+fn parse_value(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
     skip_ws(s, i);
-    if *i >= s.len() {
-        return Err(JsonParseError {
-            message: "unexpected end".to_string(),
-            offset: *i,
-        });
+    let rest = &s.as_bytes()[*i..];
+    let word = |text: &str, value: Value, i: &mut usize| {
+        if !rest.starts_with(text.as_bytes()) {
+            return fail("unexpected token", *i);
+        }
+        *i += text.len();
+        Ok(value)
+    };
+    match rest.first() {
+        None => fail("unexpected end", *i),
+        Some(b'{' | b'[') if depth > DEEPEST => fail("values nest too deeply", *i),
+        Some(b'{') => parse_object(s, i, depth, heap),
+        Some(b'[') => parse_array(s, i, depth, heap),
+        Some(b'"') => parse_text(s, i),
+        Some(b't') => word("true", Value::Bool(true), i),
+        Some(b'f') => word("false", Value::Bool(false), i),
+        Some(b'n') => word("null", Value::Null, i),
+        Some(b'-' | b'0'..=b'9') => parse_number(s, i),
+        Some(_) => fail("unexpected token", *i),
     }
-    let bytes = s.as_bytes();
-    match bytes[*i] {
-        b'"' => {
-            let str_val = parse_string(s, i)?;
-            Ok(Value::String(JsStr::from(str_val)))
-        }
-        b'{' => {
-            *i += 1;
-            skip_ws(s, i);
-            let obj_id = heap.alloc_object();
-            if *i < bytes.len() && bytes[*i] == b'}' {
-                *i += 1;
-                return Ok(Value::Object(obj_id));
-            }
-            loop {
-                skip_ws(s, i);
-                let key = parse_string(s, i)?;
-                skip_ws(s, i);
-                if *i >= bytes.len() || bytes[*i] != b':' {
-                    return Err(JsonParseError {
-                        message: "expected colon".to_string(),
-                        offset: *i,
-                    });
-                }
-                *i += 1;
-                skip_ws(s, i);
-                let val = parse_value(s, i, heap)?;
-                heap.set_prop(obj_id, &key, val);
-                skip_ws(s, i);
-                if *i >= bytes.len() {
-                    return Err(JsonParseError {
-                        message: "unexpected end in object".to_string(),
-                        offset: *i,
-                    });
-                }
-                if bytes[*i] == b'}' {
-                    *i += 1;
-                    break;
-                }
-                if bytes[*i] != b',' {
-                    return Err(JsonParseError {
-                        message: "expected comma or closing brace".to_string(),
-                        offset: *i,
-                    });
-                }
-                *i += 1;
-            }
-            Ok(Value::Object(obj_id))
-        }
-        b'[' => {
-            *i += 1;
-            skip_ws(s, i);
-            let arr_id = heap.alloc_array();
-            if *i < bytes.len() && bytes[*i] == b']' {
-                *i += 1;
-                return Ok(Value::Array(arr_id));
-            }
-            loop {
-                skip_ws(s, i);
-                let val = parse_value(s, i, heap)?;
-                heap.array_push(arr_id, val);
-                skip_ws(s, i);
-                if *i >= bytes.len() {
-                    return Err(JsonParseError {
-                        message: "unexpected end in array".to_string(),
-                        offset: *i,
-                    });
-                }
-                if bytes[*i] == b']' {
-                    *i += 1;
-                    break;
-                }
-                if bytes[*i] != b',' {
-                    return Err(JsonParseError {
-                        message: "expected comma or closing bracket".to_string(),
-                        offset: *i,
-                    });
-                }
-                *i += 1;
-            }
-            Ok(Value::Array(arr_id))
-        }
-        b't' => {
-            if *i + 4 <= s.len() && &s[*i..*i + 4] == "true" {
-                *i += 4;
-                Ok(Value::Bool(true))
-            } else {
-                Err(JsonParseError {
-                    message: "expected true".to_string(),
-                    offset: *i,
-                })
-            }
-        }
-        b'f' => {
-            if *i + 5 <= s.len() && &s[*i..*i + 5] == "false" {
-                *i += 5;
-                Ok(Value::Bool(false))
-            } else {
-                Err(JsonParseError {
-                    message: "expected false".to_string(),
-                    offset: *i,
-                })
-            }
-        }
-        b'n' => {
-            if *i + 4 <= s.len() && &s[*i..*i + 4] == "null" {
-                *i += 4;
-                Ok(Value::Null)
-            } else {
-                Err(JsonParseError {
-                    message: "expected null".to_string(),
-                    offset: *i,
-                })
-            }
-        }
-        b'-' | b'0'..=b'9' => parse_number(s, i),
-        _ => Err(JsonParseError {
-            message: "unexpected token".to_string(),
-            offset: *i,
-        }),
+}
+
+#[inline(never)]
+fn parse_text(s: &str, i: &mut usize) -> Result<Value, JsonParseError> {
+    parse_string(s, i).map(|text| Value::String(JsStr::from(text)))
+}
+
+/// Whether the container goes on after one of its members, or `close` ends it.
+fn goes_on(s: &str, i: &mut usize, close: u8) -> Result<bool, JsonParseError> {
+    skip_ws(s, i);
+    let more = match s.as_bytes().get(*i) {
+        Some(b',') => true,
+        Some(byte) if *byte == close => false,
+        Some(_) => return fail("expected comma or closing bracket", *i),
+        None => return fail("unexpected end", *i),
+    };
+    *i += 1;
+    Ok(more)
+}
+
+/// Whether the container just opened is closed right away.
+fn is_empty(s: &str, i: &mut usize, close: u8) -> bool {
+    *i += 1;
+    skip_ws(s, i);
+    let empty = s.as_bytes().get(*i) == Some(&close);
+    *i += usize::from(empty);
+    empty
+}
+
+#[inline(never)]
+fn parse_member(s: &str, i: &mut usize, depth: usize, object: usize, heap: &mut Heap) -> Result<(), JsonParseError> {
+    skip_ws(s, i);
+    let key = parse_string(s, i)?;
+    skip_ws(s, i);
+    if s.as_bytes().get(*i) != Some(&b':') {
+        return fail("expected colon", *i);
     }
+    *i += 1;
+    let value = parse_value(s, i, depth + 1, heap)?;
+    heap.set_prop(object, &key, value);
+    Ok(())
+}
+
+fn parse_object(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+    let object = heap.alloc_object();
+    if !is_empty(s, i, b'}') {
+        loop {
+            parse_member(s, i, depth, object, heap)?;
+            if !goes_on(s, i, b'}')? {
+                break;
+            }
+        }
+    }
+    Ok(Value::Object(object))
+}
+
+fn parse_array(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+    let array = heap.alloc_array();
+    if !is_empty(s, i, b']') {
+        loop {
+            let value = parse_value(s, i, depth + 1, heap)?;
+            heap.array_push(array, value);
+            if !goes_on(s, i, b']')? {
+                break;
+            }
+        }
+    }
+    Ok(Value::Array(array))
 }
 
 pub fn json_parse(s: &str, heap: &mut Heap) -> Result<Value, JsonParseError> {
     let mut i = 0;
-    let val = parse_value(s, &mut i, heap)?;
+    let val = parse_value(s, &mut i, 0, heap)?;
     skip_ws(s, &mut i);
     if i < s.len() {
         return Err(JsonParseError {
@@ -406,6 +374,10 @@ pub struct JsonStringifyError {
 
 /// Writes `v`; `false`, with nothing written, for what JSON leaves out.
 fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextBuilder) -> Result<bool, JsonStringifyError> {
+    if seen.len() > DEEPEST {
+        refuse_depth();
+        return Ok(false);
+    }
     match v {
         Value::Null => out.push("null"),
         Value::Bool(b) => out.push(if *b { "true" } else { "false" }),
