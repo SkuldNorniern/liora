@@ -293,7 +293,7 @@ fn collect_function_exprs_stmt<'a>(stmt: &'a Statement, out: &mut Vec<(NodeId, C
             }
         }
         Statement::ClassDecl(c) => {
-            collect_class_body_fes(c.id, &c.body, c.superclass.is_some(), c.span, out);
+            collect_class_body_fes(c.id, Some(&c.name), &c.body, c.superclass.is_some(), c.span, out);
         }
         _ => {}
     }
@@ -393,7 +393,7 @@ fn collect_function_exprs_expr<'a>(expr: &'a Expression, out: &mut Vec<(NodeId, 
             }
         }
         Expression::ClassExpr(ce) => {
-            collect_class_body_fes(ce.id, &ce.body, ce.superclass.is_some(), ce.span, out);
+            collect_class_body_fes(ce.id, ce.name.as_deref(), &ce.body, ce.superclass.is_some(), ce.span, out);
         }
         _ => {}
     }
@@ -401,6 +401,7 @@ fn collect_function_exprs_expr<'a>(expr: &'a Expression, out: &mut Vec<(NodeId, 
 
 fn collect_class_body_fes<'a>(
     class_id: NodeId,
+    class_name: Option<&str>,
     body: &'a ClassBody,
     has_superclass: bool,
     span: Span,
@@ -464,9 +465,11 @@ fn collect_class_body_fes<'a>(
             && !member.is_static
             && matches!(&member.key, ClassMemberKey::Ident(n) if n == "constructor")
         {
-            let has_fields = fields_class.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_)));
-            let owned = in_class(false, if has_fields { CollectedFn::Owned(with_instance_fields(fe.clone(), &fields_class, span)) } else { CollectedFn::Expr(fe) });
-            out.push((fe.id, owned));
+            // It is the class: known by its name, not as `constructor`.
+            let mut constructor = with_instance_fields(fe.clone(), &fields_class, span);
+            constructor.name = Some(class_name.unwrap_or_default().to_string());
+            constructor.inferred_name = true;
+            out.push((fe.id, in_class(false, CollectedFn::Owned(constructor))));
             collect_function_exprs_params(&fe.params, out);
             collect_function_exprs_stmt(&fe.body, out);
             continue;
@@ -5032,12 +5035,11 @@ const FIELD_INITS: NodeId = NodeId(u32::MAX - 1);
 /// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
 /// start of the constructor, or right after `super(...)` in a subclass.
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
-    // Without instance fields the constructor is left exactly as written.
+    // The constructor's source text is the whole class.
+    ctor.span = span;
     if !ce.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_))) {
         return ctor;
     }
-    // The constructor's source text is the whole class.
-    ctor.span = span;
     // Instance field initializers may hold arrows, which need this constructor's `this`.
     ctor.contains_arrow = true;
     let synthetic = NodeId(u32::MAX);
