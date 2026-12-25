@@ -324,18 +324,21 @@ pub(crate) fn uncaught(
     let own = match value {
         Value::Object(id) => match (heap.get_prop(*id, "lineNumber"), heap.get_prop(*id, "columnNumber")) {
             (Value::Int(line), Value::Int(column)) => {
-                let near = match heap.get_prop(*id, "sourceSnippet") {
-                    Value::String(text) => text.to_string(),
-                    _ => String::new(),
-                };
-                Some((line.max(0) as u32, column.max(0) as u32, near))
+                let place = (line.max(0) as u32, column.max(0) as u32);
+                let text = heap.last_throw_site.as_ref().filter(|site| (site.0, site.1) == place).and_then(|site| site.2.clone());
+                Some((place.0, place.1, text))
             }
             _ => None,
         },
         _ => None,
     };
     let site = own.or_else(|| heap.last_throw_site.clone());
-    if let Some((line, column, near)) = site {
+    if let Some((line, column, text)) = site {
+        let near = text
+            .as_deref()
+            .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
+            .map(|text| crate::diagnostics::span::text_from_column(text, column, 80))
+            .unwrap_or_default();
         let line = line.saturating_sub(line_offset);
         msg = if near.is_empty() {
             format!("{msg} (at {line}:{column})")

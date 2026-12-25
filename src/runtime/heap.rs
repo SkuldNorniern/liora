@@ -165,7 +165,7 @@ pub struct Heap {
     user_symbols: crate::fast_hash::HashSet<usize>,
     /// Where the last throw happened: (line, column, the source there), from the
     /// chunk that threw (see `interpreter::annotate_error`).
-    pub(crate) last_throw_site: Option<(u32, u32, String)>,
+    pub(crate) last_throw_site: Option<(u32, u32, Option<std::rc::Rc<str>>)>,
     /// Where a run was stopped by its interrupt flag: the innermost position
     /// and the call depth, for a host that aborts a runaway script.
     pub(crate) last_interrupt: Option<crate::vm::interpreter::ExecutionPoint>,

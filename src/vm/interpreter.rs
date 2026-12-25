@@ -204,6 +204,27 @@ impl<'a> RunState<'a> {
         true
     }
 
+    /// Moves what is above `first` down to `at`, over places that hold `undefined`, and fills up
+    /// with `undefined` to `num_locals` places.
+    #[inline(always)]
+    fn make_room(&mut self, at: usize, first: usize, num_locals: usize) {
+        let kept = self.stack.len() - first;
+        assert!(at <= first && kept <= num_locals);
+        debug_assert!(self.stack[at..first].iter().all(|value| matches!(value, Value::Undefined)));
+        self.stack.reserve((at + num_locals).saturating_sub(self.stack.len()));
+        // SAFETY: the places from `at` to `at + num_locals` are within the reserved room, those moved
+        // over need no drop, and every place below the new length is written before it is set.
+        unsafe {
+            let base = self.stack.as_mut_ptr().add(at);
+            self.stack.set_len(at);
+            std::ptr::copy(base.add(first - at), base, kept);
+            for slot in kept..num_locals {
+                base.add(slot).write(Value::Undefined);
+            }
+            self.stack.set_len(at + num_locals);
+        }
+    }
+
     /// The frame of an enterable function at `at + 1`, whose arguments are above it.
     #[inline(always)]
     fn enter(&mut self, program: &Program, heap: &mut Heap, at: usize, this_value: Value, new_object: Option<usize>) {
@@ -235,8 +256,7 @@ impl<'a> RunState<'a> {
         });
         let taken = chunk.rest_param_index.map_or(chunk.param_slots as usize, |slot| slot as usize).min(num_locals);
         self.stack.truncate(first + taken);
-        self.stack.drain(at..first);
-        self.stack.resize(at + num_locals, Value::Undefined);
+        self.make_room(at, first, num_locals);
         for (slot, value) in [rest, arguments].into_iter().flatten() {
             self.stack[at + slot] = value;
         }
@@ -4434,15 +4454,9 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     // the source of another script would give a position that names nothing.
     let Some((line, column)) = chunk.position_at(pc) else { return };
     heap.last_throw_script = chunk.source_span.as_ref().and_then(|s| s.text.as_ref()).map(|t| std::rc::Rc::as_ptr(t) as *const u8 as usize);
-    let snippet = chunk
-        .source_span
-        .as_ref()
-        .and_then(|source| source.text.as_deref())
-        .and_then(|text| text.lines().nth((line as usize).saturating_sub(1)))
-        .map(|text| crate::diagnostics::span::text_from_column(text, column, 80))
-        .unwrap_or_default();
+    let text = chunk.source_span.as_ref().and_then(|source| source.text.clone());
     let Value::Object(id) = thrown else {
-        heap.last_throw_site = Some((line, column, snippet));
+        heap.last_throw_site = Some((line, column, text));
         let trace = stack_trace_lines(heap, program, state, chunk, pc);
         let shown = match thrown {
             Value::String(text) => text.to_string(),
@@ -4455,8 +4469,7 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         // A rethrow keeps the first throw's position.
         return;
     }
-    heap.last_throw_site = Some((line, column, snippet.clone()));
-    heap.set_prop(*id, "sourceSnippet", Value::String(JsStr::from(snippet.clone())));
+    heap.last_throw_site = Some((line, column, text));
     heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
     heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
     let name = heap.get_prop(*id, "name");
