@@ -117,13 +117,6 @@ pub struct AsyncGenRequest {
     pub promise: usize,
 }
 
-/// A variable a closure captured: the cell it shares, and its local slot in the closure.
-#[derive(Debug, Clone, Copy)]
-pub struct DynamicCapture {
-    pub inner_slot: u32,
-    pub cell: usize,
-}
-
 /// A promise rejection the host should hear about, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RejectionEvent {

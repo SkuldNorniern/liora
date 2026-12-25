@@ -2,9 +2,8 @@ use crate::runtime::JsStr;
 #[cfg(test)]
 use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::DynamicCapture;
 use crate::runtime::builtins;
-use crate::runtime::builtins::native_call::{Hint, Link, NativeStep, needs_to_primitive, to_primitive};
+use crate::runtime::builtins::native_call::{Hint, Link, NativeStep, Then, needs_to_primitive, to_primitive};
 use crate::runtime::{Heap, Value};
 use std::collections::VecDeque;
 use crate::fast_hash::{HashMap, HashSet};
@@ -42,6 +41,39 @@ struct Frame {
     is_async: bool,
 }
 
+/// The chains of continuations waiting on frames, by frame id. Newer frames have higher ids and
+/// mostly end first, so what is looked for is near the end.
+#[derive(Default)]
+struct Chains(Vec<(usize, Vec<Link>)>);
+
+impl Chains {
+    #[inline(always)]
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[inline(always)]
+    fn place(&self, frame: usize) -> Option<usize> {
+        self.0.iter().rposition(|(id, _)| *id <= frame).filter(|&at| self.0[at].0 == frame)
+    }
+
+    #[inline(always)]
+    fn holds(&self, frame: usize) -> bool {
+        self.place(frame).is_some()
+    }
+
+    fn insert(&mut self, frame: usize, chain: Vec<Link>) {
+        let at = self.0.iter().rposition(|(id, _)| *id < frame).map_or(0, |at| at + 1);
+        self.0.insert(at, (frame, chain));
+    }
+
+    #[inline(always)]
+    fn remove(&mut self, frame: usize) -> Option<Vec<Link>> {
+        let at = self.place(frame)?;
+        Some(self.0.remove(at).1)
+    }
+}
+
 /// Mutable execution state for one run. Shared boundary for interpreter and (future) JIT:
 /// same heap + program + state so JIT can run a chunk and return into this state.
 struct RunState<'a> {
@@ -57,7 +89,7 @@ struct RunState<'a> {
     /// Frames whose return value is dropped (setters called by assignment).
     discard_returns: HashSet<usize>,
     /// Native continuations waiting on a frame's return, innermost last.
-    native_chains: HashMap<usize, Vec<Link>>,
+    native_chains: Chains,
     /// Set when a call threw instead of producing a value.
     call_threw: bool,
     /// While a waiting chain can catch, a builtin's synchronous throw is
@@ -102,12 +134,11 @@ impl<'a> RunState<'a> {
     /// Puts what a function closes over into the slots of its new frame.
     #[inline(always)]
     fn place_captures(&mut self, stack_base: usize, num_locals: usize, function: usize, heap: &Heap) {
-        for capture in heap.dynamic_captures_slice(function) {
-            let slot = capture.inner_slot as usize;
+        for (slot, cell) in heap.captures(function) {
             if slot < num_locals
                 && let Some(local) = self.stack.get_mut(stack_base + slot)
             {
-                *local = Value::Cell(capture.cell);
+                *local = Value::Cell(cell);
             }
         }
     }
@@ -295,7 +326,7 @@ impl<'a> RunState<'a> {
                 None => !matches!(frame.new_target, Value::Undefined),
             }
             || !self.discard_returns.is_empty()
-            || (!self.native_chains.is_empty() && self.native_chains.contains_key(&frame.id))
+            || (!self.native_chains.is_empty() && self.native_chains.holds(frame.id))
         {
             return false;
         }
@@ -941,7 +972,7 @@ pub(super) fn make_closure(
     let captures = callee
         .capture_slots(outer)
         .iter()
-        .map(|&(outer_slot, inner_slot)| {
+        .map(|&(outer_slot, _)| {
             let local = outer_slot
                 .map(|slot| slot as usize)
                 .filter(|slot| *slot < num_locals)
@@ -950,10 +981,10 @@ pub(super) fn make_closure(
                 Some(local) => heap.share_local(local),
                 None => heap.alloc_cell(Value::Undefined),
             };
-            DynamicCapture { inner_slot, cell }
+            cell as u32
         })
         .collect();
-    Value::DynamicFunction(heap.alloc_shared_dynamic_function_with_captures(callee, captures))
+    Value::DynamicFunction(heap.alloc_closure(callee, captures))
 }
 
 /// Whether an environment variable asked for per-instruction diagnostics.
@@ -1435,7 +1466,7 @@ fn run_frames(
         ),
         next_frame_id: 1,
         discard_returns: HashSet::default(),
-        native_chains: HashMap::default(),
+        native_chains: Chains::default(),
         call_threw: false,
         pending_new_target: None,
         define_next: false,
@@ -2294,7 +2325,7 @@ fn run_frames(
                 if state.frames.is_empty() {
                     return Ok(Completion::Return(result));
                 }
-                if let Some(chain) = popped.as_ref().and_then(|f| state.native_chains.remove(&f.id)) {
+                if let Some(chain) = popped.as_ref().and_then(|f| state.native_chains.remove(f.id)) {
                     let (caller_chunk_index, caller_is_dynamic, caller_pc) = {
                         let caller = state.frames.last().ok_or_else(underflow)?;
                         (caller.chunk_index, caller.is_dynamic, caller.pc)
@@ -3992,7 +4023,7 @@ fn run_frames(
                             state.chunks_stack.pop();
                         }
                         builtins::generator::settle_request(gen_id, heap, Ok(yielded), false);
-                        let waiting = state.native_chains.remove(&frame_id);
+                        let waiting = state.native_chains.remove(frame_id);
                         if let Some(completion) = deliver_to_caller(program, heap, &mut state, frame_id, waiting, Value::Undefined)? {
                             return Ok(completion);
                         }
@@ -4001,7 +4032,7 @@ fn run_frames(
                     let result_obj = heap.alloc_object();
                     heap.set_prop(result_obj, "value", yielded);
                     heap.set_prop(result_obj, "done", Value::Bool(false));
-                    if let Some(chain) = state.native_chains.remove(&frame_id)
+                    if let Some(chain) = state.native_chains.remove(frame_id)
                         && let Some(caller) = state.frames.last()
                     {
                         let (caller_index, caller_dynamic, caller_pc) = (caller.chunk_index, caller.is_dynamic, caller.pc);
@@ -4134,7 +4165,7 @@ fn propagate_call_throw(
     loop {
         let popped_frame = state.frames.pop();
         if let Some(frame) = popped_frame.as_ref() {
-            let waiting = state.native_chains.remove(&frame.id);
+            let waiting = state.native_chains.remove(frame.id);
             if let Some(gs) = frame.generator_id.and_then(|id| heap.get_generator_mut(id))
                 && gs.async_requests.is_none()
             {
@@ -4346,7 +4377,7 @@ fn continue_chain(
         let step = match next {
             Next::Step(step) => step,
             Next::Value(value) => match chain.pop() {
-                Some(link) => (link.then)(value, heap),
+                Some(link) => link.then.go(value, heap),
                 None => {
                     state.stack.push(value);
                     return Ok(None);
@@ -4380,11 +4411,15 @@ fn continue_chain(
                 continue;
             }
             NativeStep::Call { callee, this_arg, args, then } => {
-                chain.push(Link { then, catch: None });
+                chain.push(Link { then: Then::Once(then), catch: None });
+                (callee, this_arg, args)
+            }
+            NativeStep::Repeat { callee, this_arg, args, then } => {
+                chain.push(Link { then: Then::Turns(then), catch: None });
                 (callee, this_arg, args)
             }
             NativeStep::Try { callee, this_arg, args, then, catch } => {
-                chain.push(Link { then, catch: Some(catch) });
+                chain.push(Link { then: Then::Once(then), catch: Some(catch) });
                 (callee, this_arg, args)
             }
         };
@@ -4527,6 +4562,13 @@ fn apply_invoke_once(
             }
             callee = bound.target.clone();
             continue;
+        }
+        if new_object.is_none() && state.enterable(program, heap, &callee).is_some() {
+            let at = state.stack.len();
+            state.stack.extend([Value::Undefined, callee]);
+            state.stack.append(&mut args);
+            state.enter(program, heap, at, this_arg, None);
+            return Ok(None);
         }
         match &callee {
             Value::Builtin(builtin_id) => {
@@ -4894,9 +4936,9 @@ fn create_generator_state(
     this_value: Value,
 ) -> usize {
     let mut locals = setup_dynamic_function_locals(chunk, args, dyn_index, heap);
-    for capture in heap.dynamic_captures_slice(dyn_index) {
-        if (capture.inner_slot as usize) < locals.len() {
-            locals[capture.inner_slot as usize] = Value::Cell(capture.cell);
+    for (slot, cell) in heap.captures(dyn_index) {
+        if slot < locals.len() {
+            locals[slot] = Value::Cell(cell);
         }
     }
     let gs = crate::runtime::GeneratorState {
@@ -5075,7 +5117,7 @@ fn suspend_async(
         state.chunks_stack.pop();
     }
     state.stack.truncate(frame.stack_base);
-    let waiting = state.native_chains.remove(&frame.id);
+    let waiting = state.native_chains.remove(frame.id);
     // An async generator's caller (the request that resumed it) needs no value.
     let result = promise.map(Value::Promise).unwrap_or(Value::Undefined);
     deliver_to_caller(program, heap, state, frame.id, waiting, result)

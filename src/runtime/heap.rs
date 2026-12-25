@@ -1,6 +1,6 @@
 use crate::runtime::JsStr;
 use super::Value;
-use super::state::{DynamicCapture, GeneratorState, PromiseRecord};
+use super::state::{GeneratorState, PromiseRecord};
 use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::builtins;
 use crate::fast_hash::{HashMap, HashSet};
@@ -221,7 +221,8 @@ pub struct Heap {
     deleted_builtin_props: HashMap<u16, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<std::rc::Rc<BytecodeChunk>>,
-    pub dynamic_captures: Vec<Vec<DynamicCapture>>,
+    /// The cells of what each closure captured.
+    pub dynamic_captures: Vec<Box<[u32]>>,
     /// Captured variables shared between a frame and its closures.
     pub(crate) capture_cells: Vec<Value>,
     pub generator_states: Vec<GeneratorState>,

@@ -10,6 +10,6 @@ pub mod zone;
 
 pub use heap::Heap;
 pub use json::{JsonParseError, JsonStringifyError, json_parse, json_stringify};
-pub use state::{AsyncGenKind, AsyncGenRequest, DynamicCapture, GeneratorState, GeneratorStatus, Job, PromiseRecord, PromiseState, Reaction, ReactionKind, RejectionEvent};
+pub use state::{AsyncGenKind, AsyncGenRequest, GeneratorState, GeneratorStatus, Job, PromiseRecord, PromiseState, Reaction, ReactionKind, RejectionEvent};
 pub use js_str::JsStr;
 pub use value::Value;

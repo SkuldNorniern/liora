@@ -70,7 +70,7 @@ impl Heap {
     pub(crate) const ACCESSOR_BYTES: usize = 96;
     /// A closure's captured variable cell, and each capture record it keeps.
     pub(crate) const CAPTURE_CELL_BYTES: usize = 64;
-    pub(crate) const CAPTURE_BYTES: usize = 96;
+    pub(crate) const CAPTURE_BYTES: usize = 8;
     pub(crate) const PROMISE_BYTES: usize = 160;
     /// A generator's or async function's saved frame, without its values.
     pub(crate) const GENERATOR_BYTES: usize = 1024;

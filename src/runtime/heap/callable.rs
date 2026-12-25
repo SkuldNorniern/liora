@@ -1,7 +1,7 @@
 use crate::runtime::JsStr;
 use super::Heap;
 use crate::ir::bytecode::BytecodeChunk;
-use crate::runtime::{DynamicCapture, Value};
+use crate::runtime::Value;
 
 impl Heap {
     pub fn set_eval_scope_bindings(&mut self, bindings: Vec<(String, Value)>) {
@@ -16,21 +16,13 @@ impl Heap {
         self.eval_scope_bindings.clone()
     }
 
-    pub fn alloc_dynamic_function_with_captures(
-        &mut self,
-        chunk: BytecodeChunk,
-        captures: Vec<DynamicCapture>,
-    ) -> usize {
-        self.place_function(std::rc::Rc::new(chunk), captures)
-    }
-
-    /// A function with captures whose code is already shared (no per-closure copy of the chunk).
-    pub fn alloc_shared_dynamic_function_with_captures(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Vec<DynamicCapture>) -> usize {
+    /// A closure of shared code; `cells` hold its captured variables in the order of the code's `capture_slots`.
+    pub fn alloc_closure(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Box<[u32]>) -> usize {
         self.charge(Self::OBJECT_BYTES + Self::CAPTURE_BYTES * captures.len());
         self.place_function(chunk, captures)
     }
 
-    fn place_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Vec<DynamicCapture>) -> usize {
+    fn place_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Box<[u32]>) -> usize {
         let index = super::place(&mut self.dynamic_chunks, &mut self.free.functions, chunk);
         if index < self.dynamic_captures.len() {
             self.dynamic_captures[index] = captures;
@@ -43,7 +35,10 @@ impl Heap {
     /// A cell holding a variable that closures share.
     pub(crate) fn alloc_cell(&mut self, value: Value) -> usize {
         self.charge(Self::CAPTURE_CELL_BYTES);
-        super::place(&mut self.capture_cells, &mut self.free.cells, value)
+        let cell = super::place(&mut self.capture_cells, &mut self.free.cells, value);
+        // Closures know their cells by 32 bits.
+        assert!(cell <= u32::MAX as usize, "too many captured variables");
+        cell
     }
 
     /// The cell of the variable in a local slot; its value moves there on first use.
@@ -73,11 +68,15 @@ impl Heap {
         }
     }
 
-    pub fn dynamic_captures_slice(&self, dynamic_function_index: usize) -> &[DynamicCapture] {
-        self.dynamic_captures
-            .get(dynamic_function_index)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+    /// What a closure captured: the local slot of each variable and the cell it shares.
+    #[inline(always)]
+    pub fn captures(&self, function: usize) -> impl Iterator<Item = (usize, usize)> {
+        let cells = self.dynamic_captures.get(function).map(|cells| &**cells).unwrap_or_default();
+        let slots = match cells.is_empty() {
+            true => None,
+            false => self.dynamic_chunks[function].capture_slots.get(),
+        };
+        slots.map(|slots| &**slots).unwrap_or_default().iter().zip(cells).map(|(&(_, slot), &cell)| (slot as usize, cell as usize))
     }
 
     /// The object holding a function's own properties, if it has any yet.
@@ -288,7 +287,7 @@ impl Heap {
     /// A new function value that runs the shared chunk `chunk`, with no captures.
     pub fn alloc_shared_dynamic_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        self.place_function(chunk, Vec::new())
+        self.place_function(chunk, Box::default())
     }
 }
 

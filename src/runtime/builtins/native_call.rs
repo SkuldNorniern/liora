@@ -23,6 +23,13 @@ pub enum NativeStep {
         args: Vec<Value>,
         then: NativeThen,
     },
+    /// Like `Call`, by a continuation that goes on where it is.
+    Repeat {
+        callee: Value,
+        this_arg: Value,
+        args: Vec<Value>,
+        then: Box<dyn Turns>,
+    },
     /// Call `callee`; continue with its result, or with `catch` given what
     /// it threw.
     Try {
@@ -37,11 +44,31 @@ pub enum NativeStep {
 /// One waiting continuation: what to do with a call's result, and with
 /// what it throws when the call was a `Try`.
 pub struct Link {
-    pub then: NativeThen,
+    pub then: Then,
     pub catch: Option<NativeThen>,
 }
 
 pub type NativeThen = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
+
+/// A continuation that asks for call after call and goes on in the same place in memory.
+pub trait Turns {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep;
+}
+
+pub enum Then {
+    Once(NativeThen),
+    Turns(Box<dyn Turns>),
+}
+
+impl Then {
+    #[inline]
+    pub fn go(self, result: Value, heap: &mut Heap) -> NativeStep {
+        match self {
+            Self::Once(then) => then(result, heap),
+            Self::Turns(turns) => turns.turn(result, heap),
+        }
+    }
+}
 
 /// A continuation waiting on the heap for the VM to pick it up.
 pub struct Parked(pub Link);
@@ -58,6 +85,7 @@ impl std::fmt::Debug for NativeStep {
             Self::Done(value) => f.debug_tuple("Done").field(value).finish(),
             Self::Throw(value) => f.debug_tuple("Throw").field(value).finish(),
             Self::Call { callee, .. } => f.debug_struct("Call").field("callee", callee).finish_non_exhaustive(),
+            Self::Repeat { callee, .. } => f.debug_struct("Repeat").field("callee", callee).finish_non_exhaustive(),
             Self::Try { callee, .. } => f.debug_struct("Try").field("callee", callee).finish_non_exhaustive(),
         }
     }
@@ -74,6 +102,12 @@ impl NativeStep {
                 args,
                 then: Box::new(move |result, heap| then(result, heap).with_result(value)),
             },
+            Self::Repeat { callee, this_arg, args, then } => Self::Call {
+                callee,
+                this_arg,
+                args,
+                then: Box::new(move |result, heap| then.turn(result, heap).with_result(value)),
+            },
             other => other,
         }
     }
@@ -86,11 +120,15 @@ pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
         NativeStep::Done(value) => Ok(value),
         NativeStep::Throw(value) => Err(BuiltinError::Throw(value)),
         NativeStep::Call { callee, this_arg, args, then } => {
-            heap.park_native_then(Link { then, catch: None });
+            heap.park_native_then(Link { then: Then::Once(then), catch: None });
+            Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
+        }
+        NativeStep::Repeat { callee, this_arg, args, then } => {
+            heap.park_native_then(Link { then: Then::Turns(then), catch: None });
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
         NativeStep::Try { callee, this_arg, args, then, catch } => {
-            heap.park_native_then(Link { then, catch: Some(catch) });
+            heap.park_native_then(Link { then: Then::Once(then), catch: Some(catch) });
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
     }
@@ -110,34 +148,46 @@ pub struct Each<S> {
 
 impl<S: 'static> Each<S> {
     pub fn start(self, state: S, heap: &mut Heap) -> NativeStep {
-        Rc::new(self).at(state, 0, heap)
+        Box::new(Walk { each: self, state, index: 0 }).next(heap)
     }
+}
 
-    fn at(self: Rc<Self>, state: S, mut index: usize, heap: &mut Heap) -> NativeStep {
+/// An [`Each`] on its way.
+struct Walk<S> {
+    each: Each<S>,
+    state: S,
+    index: usize,
+}
+
+impl<S: 'static> Walk<S> {
+    fn next(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
         let args = loop {
-            if index >= self.count {
-                return NativeStep::Done((self.finish)(heap, state));
+            if self.index >= self.each.count {
+                return self.end(heap);
             }
-            let args = (self.args)(heap, &state, index);
+            let args = (self.each.args)(heap, &self.state, self.index);
             if !args.is_empty() {
                 break args;
             }
-            index += 1;
+            self.index += 1;
         };
-        let (callee, this_arg) = (self.callee.clone(), self.this_arg.clone());
-        NativeStep::Call {
-            callee,
-            this_arg,
-            args,
-            then: Box::new(move |result, heap| {
-                let mut state = state;
-                if (self.step)(heap, &mut state, index, result) {
-                    self.at(state, index + 1, heap)
-                } else {
-                    NativeStep::Done((self.finish)(heap, state))
-                }
-            }),
+        NativeStep::Repeat { callee: self.each.callee.clone(), this_arg: self.each.this_arg.clone(), args, then: self }
+    }
+
+    fn end(self: Box<Self>, heap: &mut Heap) -> NativeStep {
+        let walk = *self;
+        NativeStep::Done((walk.each.finish)(heap, walk.state))
+    }
+}
+
+impl<S: 'static> Turns for Walk<S> {
+    fn turn(mut self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        let index = self.index;
+        if !(self.each.step)(heap, &mut self.state, index, result) {
+            return self.end(heap);
         }
+        self.index += 1;
+        self.next(heap)
     }
 }
 

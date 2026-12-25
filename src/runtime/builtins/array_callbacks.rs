@@ -686,6 +686,15 @@ pub(super) fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: n
                 chain_then(step, heap, next)
             }),
         },
+        native_call::NativeStep::Repeat { callee, this_arg, args, then } => native_call::NativeStep::Call {
+            callee,
+            this_arg,
+            args,
+            then: Box::new(move |result, heap| {
+                let step = then.turn(result, heap);
+                chain_then(step, heap, next)
+            }),
+        },
         native_call::NativeStep::Try { callee, this_arg, args, then, catch } => {
             // Either way the step goes on, `next` waits for both.
             let next = std::rc::Rc::new(std::cell::RefCell::new(Some(next)));
