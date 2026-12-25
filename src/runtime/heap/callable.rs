@@ -32,6 +32,26 @@ impl Heap {
         index
     }
 
+    /// The code of a function about to run, made now if it waited for that.
+    pub(crate) fn ready_function(&mut self, function: usize) -> Option<std::rc::Rc<BytecodeChunk>> {
+        let chunk = self.dynamic_chunks.get_mut(function)?;
+        if let Some(later) = &chunk.later {
+            *chunk = later.code(chunk);
+        }
+        Some(std::rc::Rc::clone(chunk))
+    }
+
+    /// Makes the code of `callee` if it is a function that waits for that; whether it did.
+    #[inline(always)]
+    pub(crate) fn make_ready(&mut self, callee: &Value) -> bool {
+        match *callee {
+            Value::DynamicFunction(function) if self.dynamic_chunks.get(function).is_some_and(|chunk| chunk.later.is_some()) => {
+                self.ready_function(function).is_some()
+            }
+            _ => false,
+        }
+    }
+
     /// A cell holding a variable that closures share.
     pub(crate) fn alloc_cell(&mut self, value: Value) -> usize {
         self.charge(Self::CAPTURE_CELL_BYTES);

@@ -95,6 +95,13 @@ impl Lexer<'_> {
         }
     }
 
+    /// Starts at a place where a token starts.
+    pub(crate) fn starting_at(mut self, place: Position) -> Self {
+        self.position = place;
+        self.current_char = self.char_at(place.byte_offset as usize);
+        self
+    }
+
     pub fn position(&self) -> Position {
         self.position
     }

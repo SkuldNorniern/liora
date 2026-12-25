@@ -1,6 +1,7 @@
 use crate::diagnostics::{ErrorCode, Span};
 use crate::frontend::Lexer;
 use crate::frontend::ast::*;
+use crate::frontend::later::LaterKind;
 use crate::frontend::token_type::{Token, TokenType};
 use crate::runtime::stack;
 
@@ -336,19 +337,50 @@ pub struct Parser {
     arrow_count: u32,
     /// While above zero, passed tokens may be read again and are kept.
     token_pins: u32,
+    /// How many functions are around what is being read.
+    function_depth: u32,
+    /// Functions deeper than this lose their bodies (see `later`).
+    later_from: u32,
+}
+
+/// Shorter function bodies are kept: what stands for them would not be smaller.
+const LATER_MIN: u32 = 60;
+
+/// `LIORA_LATER` sets another length; 0 keeps every body.
+fn later_min() -> u32 {
+    static LEAST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *LEAST.get_or_init(|| match std::env::var("LIORA_LATER").ok().and_then(|value| value.parse().ok()) {
+        Some(0) => u32::MAX,
+        Some(least) => least,
+        None => LATER_MIN,
+    })
 }
 
 impl Parser {
     pub fn new(source: &str) -> Self {
-        let mut lexer = Lexer::new(source.to_string());
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX)
+    }
+
+    /// Has the bodies of functions inside more than `depth` others read again when they are called.
+    pub fn later_from(mut self, depth: u32) -> Self {
+        self.later_from = depth;
+        self
+    }
+
+    /// Reads the text between two places of `source`.
+    fn over(source: std::rc::Rc<str>, start: crate::diagnostics::Position, end: u32) -> Self {
+        let mut lexer = Lexer::from_shared(std::rc::Rc::clone(&source)).starting_at(start);
         let mut tokens = super::token_list::TokenList::default();
         while let Some(mut token) = lexer.next_in_stream() {
+            if token.span.start.byte_offset >= end {
+                break;
+            }
             // `of` is an identifier except at the separator in a for-of head.
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
             tokens.push(token);
         }
         Self {
-            source: std::rc::Rc::from(source),
+            source,
             tokens,
             pos: 0,
             next_id: 0,
@@ -360,7 +392,102 @@ impl Parser {
             paren_matches: None,
             arrow_count: 0,
             token_pins: 0,
+            function_depth: 0,
+            later_from: u32::MAX,
         }
+    }
+
+    /// Reads a function whose body was dropped; those inside it lose theirs again.
+    pub(crate) fn again(source: std::rc::Rc<str>, text: &super::later::LaterText) -> Result<FunctionExprData, ParseError> {
+        let mut parser = Self::over(source, text.at, text.end).later_from(1);
+        parser.next_id = text.id;
+        parser.generator_depth = u32::from(text.in_generator);
+        parser.async_depth = u32::from(text.in_async);
+        if text.kind == LaterKind::Expression {
+            return match parser.parse_expression_no_comma()? {
+                Expression::FunctionExpr(function) => Ok(function),
+                Expression::ArrowFunction(arrow) => Ok(FunctionExprData {
+                    id: arrow.id,
+                    span: arrow.span,
+                    name: None,
+                    params: arrow.params,
+                    body: arrow.body.into_block(arrow.span),
+                    is_generator: false,
+                    is_async: arrow.is_async,
+                    inferred_name: true,
+                    contains_arrow: false,
+                    is_arrow: true,
+                    is_method: false,
+                    source: arrow.source,
+                }),
+                other => Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "expected a function".to_string(), span: Some(other.span()) }),
+            };
+        }
+        let id = parser.next_id();
+        let start = parser.expect_span(TokenType::LeftParen)?;
+        let (params, _) = parser.parse_pinned_params()?;
+        parser.generator_depth += u32::from(text.is_generator);
+        parser.async_depth += u32::from(text.is_async);
+        let body = parser.function_body()?;
+        let body = if text.kind == LaterKind::ClassMethod { parser.class_code_block(body) } else { body };
+        Ok(FunctionExprData {
+            id,
+            span: start.merge(body.span()),
+            name: None,
+            params,
+            body: std::rc::Rc::new(body),
+            is_generator: text.is_generator,
+            is_async: text.is_async,
+            inferred_name: true,
+            contains_arrow: parser.arrow_count > 0,
+            is_arrow: false,
+            is_method: true,
+            source: Some(std::rc::Rc::clone(&parser.source)),
+        })
+    }
+
+    fn function_body(&mut self) -> Result<Statement, ParseError> {
+        self.function_depth += 1;
+        let body = self.parse_block();
+        self.function_depth -= 1;
+        body
+    }
+
+    /// Whether the function whose first token is at `at` stands in parentheses of its own or
+    /// after `!`: it is most likely called at once.
+    fn called_at_once(&self, at: usize) -> bool {
+        let before = |back: usize| at.checked_sub(back).and_then(|at| self.tokens.get(at)).map(|token| &token.token_type);
+        match before(1) {
+            Some(TokenType::LogicalNot) => true,
+            Some(TokenType::LeftParen) => !matches!(before(2), Some(TokenType::Identifier | TokenType::RightParen | TokenType::RightBracket | TokenType::RightBrace)),
+            _ => false,
+        }
+    }
+
+    /// The body to keep of a function just read, whose text starts at `at`.
+    fn settle_body(
+        &self,
+        body: Statement,
+        name: Option<&str>,
+        params: &[Param],
+        (at, kind, id): (crate::diagnostics::Position, LaterKind, NodeId),
+        (is_generator, is_async, is_arrow): (bool, bool, bool),
+    ) -> std::rc::Rc<Statement> {
+        let span = body.span();
+        if self.function_depth < self.later_from || span.end.byte_offset - span.start.byte_offset < later_min() {
+            return std::rc::Rc::new(body);
+        }
+        let text = super::later::LaterText {
+            at,
+            end: span.end.byte_offset,
+            kind,
+            is_generator,
+            is_async,
+            in_generator: self.generator_depth > 0,
+            in_async: self.async_depth > 0,
+            id: id.0,
+        };
+        std::rc::Rc::new(super::later::drop_body(name, params, body, is_arrow, text))
     }
 
     /// Whether the `(` at token `open` closes with a `)` followed by `=>`:
@@ -1137,7 +1264,7 @@ impl Parser {
             self.async_depth += 1;
         }
         let arrows_before = self.arrow_count;
-        let body = Box::new(self.parse_block()?);
+        let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
@@ -1147,12 +1274,13 @@ impl Parser {
         }
         let span = start_span.merge(body.span());
 
+        let body = self.settle_body(body, None, &params, (start_span.start, LaterKind::Expression, id), (is_generator, is_async, false));
         Ok(Statement::FunctionDecl(FunctionDeclStmt {
             id,
             span,
             name,
             params,
-            body: std::rc::Rc::new(*body),
+            body,
             is_generator,
             is_async,
             contains_arrow,
@@ -1247,7 +1375,8 @@ impl Parser {
         is_generator: bool,
         is_async: bool,
     ) -> Result<Expression, ParseError> {
-        self.expect(TokenType::LeftParen)?;
+        let paren = self.expect_span(TokenType::LeftParen)?;
+        let first_id = NodeId(self.next_id);
         let params_start_index = self.pos;
         let (params, right_paren) = self.parse_pinned_params()?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
@@ -1271,7 +1400,7 @@ impl Parser {
             self.async_depth += 1;
         }
         let arrows_before = self.arrow_count;
-        let body = Box::new(self.parse_block()?);
+        let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
@@ -1280,12 +1409,13 @@ impl Parser {
             self.generator_depth -= 1;
         }
         let span = start_span.merge(body.span());
+        let body = self.settle_body(body, None, &params, (paren.start, LaterKind::Method, first_id), (is_generator, is_async, false));
         Ok(Expression::FunctionExpr(FunctionExprData {
             id: self.next_id(),
             span,
             name: method_name,
             params,
-            body: std::rc::Rc::new(*body),
+            body,
             is_generator,
             is_async,
             // A method's name is not a binding inside it.
@@ -1307,6 +1437,7 @@ impl Parser {
         &mut self,
         is_async: bool,
     ) -> Result<crate::frontend::ast::FunctionExprData, ParseError> {
+        let at_once = self.called_at_once(self.pos - usize::from(is_async));
         let start_span = self.function_start(is_async)?;
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
@@ -1342,7 +1473,7 @@ impl Parser {
             self.async_depth += 1;
         }
         let arrows_before = self.arrow_count;
-        let body = Box::new(self.parse_block()?);
+        let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         if is_async {
             self.async_depth -= 1;
@@ -1351,12 +1482,17 @@ impl Parser {
             self.generator_depth -= 1;
         }
         let span = start_span.merge(body.span());
+        let body = if at_once {
+            std::rc::Rc::new(body)
+        } else {
+            self.settle_body(body, name.as_deref(), &params, (start_span.start, LaterKind::Expression, id), (is_generator, is_async, false))
+        };
         Ok(crate::frontend::ast::FunctionExprData {
             id,
             span,
             name,
             params,
-            body: std::rc::Rc::new(*body),
+            body,
             is_generator,
             is_async,
             inferred_name: false,
@@ -1586,7 +1722,8 @@ impl Parser {
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::LeftParen)
             ) {
-                self.expect(TokenType::LeftParen)?;
+                let paren = self.expect_span(TokenType::LeftParen)?;
+                let first_id = NodeId(self.next_id);
                 let params = self.parse_params()?;
                 self.expect(TokenType::RightParen)?;
                 if method_is_generator {
@@ -1596,7 +1733,7 @@ impl Parser {
                     self.async_depth += 1;
                 }
                 let arrows_before = self.arrow_count;
-                let parsed = self.parse_block()?;
+                let parsed = self.function_body()?;
                 let body = self.class_code_block(parsed);
                 let contains_arrow = self.arrow_count != arrows_before;
                 if method_is_async {
@@ -1607,17 +1744,24 @@ impl Parser {
                 }
                 let fe_span = method_source_start.merge(body.span());
                 let fe_id = self.next_id();
+                let is_constructor = !is_static && matches!(&key, ClassMemberKey::Ident(name) if name == "constructor");
+                let body = if is_constructor {
+                    // The class's fields go into it.
+                    std::rc::Rc::new(body)
+                } else {
+                    self.settle_body(body, None, &params, (paren.start, LaterKind::ClassMethod, first_id), (method_is_generator, method_is_async, false))
+                };
                 let fe = FunctionExprData {
                     id: fe_id,
                     span: fe_span,
                     name: None,
                     params,
-                    body: std::rc::Rc::new(body),
+                    body,
                     is_generator: method_is_generator,
                     is_async: method_is_async,
                     inferred_name: false,
                     is_arrow: false,
-                    is_method: is_static || !matches!(&key, ClassMemberKey::Ident(name) if name == "constructor"),
+                    is_method: !is_constructor,
                     contains_arrow,
                     source: Some(self.source.clone()),
                 };
@@ -1812,7 +1956,8 @@ impl Parser {
         self.advance();
         if let Some(params) = self.try_arrow_params() {
             self.advance();
-            return Ok(Some(self.parse_arrow_body(start_span, params, false)?));
+            let at_once = self.called_at_once(saved_pos);
+            return Ok(Some(self.parse_arrow_body(start_span, params, false, at_once)?));
         }
         self.pos = saved_pos;
         Ok(None)
@@ -1823,15 +1968,25 @@ impl Parser {
         start_span: Span,
         params: Vec<Param>,
         is_async: bool,
+        at_once: bool,
     ) -> Result<(Expression, Span), ParseError> {
         self.arrow_count += 1;
         let body = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
         ) {
-            ArrowBody::Block(std::rc::Rc::new(self.parse_block()?))
+            let first_id = NodeId(self.next_id);
+            let body = self.function_body()?;
+            ArrowBody::Block(if at_once {
+                std::rc::Rc::new(body)
+            } else {
+                self.settle_body(body, None, &params, (start_span.start, LaterKind::Expression, first_id), (false, is_async, true))
+            })
         } else {
-            ArrowBody::Expression(Box::new(self.parse_expression_no_comma()?))
+            self.function_depth += 1;
+            let body = self.parse_expression_no_comma();
+            self.function_depth -= 1;
+            ArrowBody::Expression(Box::new(body?))
         };
         // The last token read: the span of `(a)` is that of `a`.
         let end_span = self.tokens.get(self.pos.wrapping_sub(1)).map_or(start_span, |token| token.span);
@@ -1859,7 +2014,7 @@ impl Parser {
         if let Some(params) = self.try_arrow_params() {
             self.advance();
             self.async_depth += 1;
-            let result = self.parse_arrow_body(async_span, params, true);
+            let result = self.parse_arrow_body(async_span, params, true, false);
             self.async_depth -= 1;
             return result.map(Some);
         }
@@ -4032,7 +4187,7 @@ impl Parser {
                 ) {
                     self.advance();
                     let (arrow_expr, _) =
-                        self.parse_arrow_body(span, vec![Param::Ident(name.clone())], false)?;
+                        self.parse_arrow_body(span, vec![Param::Ident(name.clone())], false, false)?;
                     return Ok(arrow_expr);
                 }
                 (
@@ -4430,11 +4585,13 @@ impl Parser {
             }
             TokenType::Function => {
                 let fe = self.parse_function_expr()?;
-                (Expression::FunctionExpr(fe.clone()), fe.span)
+                let span = fe.span;
+                (Expression::FunctionExpr(fe), span)
             }
             TokenType::Class => {
                 let ce = self.parse_class_expr()?;
-                (Expression::ClassExpr(ce.clone()), ce.span)
+                let span = ce.span;
+                (Expression::ClassExpr(ce), span)
             }
             TokenType::Import => {
                 // `import.meta` reads the module's meta object (a parameter of

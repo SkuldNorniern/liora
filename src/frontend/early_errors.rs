@@ -37,7 +37,7 @@ fn block_is_strict(body: &[Statement]) -> bool {
     body.first().is_some_and(is_use_strict)
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EarlyError {
     pub code: ErrorCode,
     pub message: String,
@@ -145,6 +145,28 @@ struct CheckContext {
     in_params: bool,
     generator: bool,
     is_async: bool,
+}
+
+impl CheckContext {
+    /// Outside of any function.
+    fn outermost(strict: bool, allow_unknown_private_names: bool) -> Self {
+        Self {
+            in_function: false,
+            in_iteration: false,
+            in_switch: false,
+            strict,
+            allow_super: false,
+            allow_super_call: false,
+            iter_labels: Vec::new(),
+            break_labels: Vec::new(),
+            private_names: Vec::new(),
+            allow_unknown_private_names,
+            in_field_init: false,
+            in_params: false,
+            generator: false,
+            is_async: false,
+        }
+    }
 }
 
 fn param_binding_names(param: &Param) -> Vec<String> {
@@ -401,6 +423,34 @@ fn check_class(
     }
 }
 
+/// Whether a body starts with `"use strict"`, and whether the source wrote it.
+pub(super) fn body_strictness(body: &Statement) -> (bool, bool) {
+    match body {
+        Statement::Block(block) => {
+            (block_is_strict(&block.body), block.body.iter().take_while(|s| is_string_directive(s)).any(is_written_use_strict))
+        }
+        Statement::Later(later) => (later.strict, later.written_strict),
+        _ => (false, false),
+    }
+}
+
+/// The parameters a body declares again.
+pub(super) fn clashes(params: &[Param], body: &Statement) -> Box<[String]> {
+    let lexicals = top_level_lexical_names(body);
+    params.iter().flat_map(param_binding_names).filter(|name| lexicals.contains(name)).collect()
+}
+
+/// The early errors of a function's body, apart from those its parameters or its place cause.
+pub(super) fn check_body(body: &Statement, strict: bool) -> Vec<EarlyError> {
+    let ctx = CheckContext { in_function: true, ..CheckContext::outermost(strict, false) };
+    let mut errors = Vec::new();
+    if let Statement::Block(block) = body {
+        let mut scope = Scope::new();
+        block.body.iter().for_each(|statement| check_statement(statement, &mut scope, &ctx, &mut errors));
+    }
+    errors
+}
+
 enum FunctionBody<'a> {
     Block(&'a Statement),
     Expression(&'a Expression),
@@ -422,13 +472,9 @@ struct FunctionInfo<'a> {
 }
 
 fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
-    let written_strict = match info.body {
-        FunctionBody::Block(Statement::Block(block)) => block.body.iter().take_while(|s| is_string_directive(s)).any(is_written_use_strict),
-        _ => false,
-    };
-    let body_strict = match info.body {
-        FunctionBody::Block(Statement::Block(block)) => block_is_strict(&block.body),
-        _ => false,
+    let (body_strict, written_strict) = match info.body {
+        FunctionBody::Block(body) => body_strictness(body),
+        FunctionBody::Expression(_) => (false, false),
     };
     let strict = ctx.strict || body_strict;
     let simple = is_simple_parameter_list(info.params);
@@ -444,6 +490,7 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         check_binding_name(name, strict, info.span, errors);
     }
     let lexicals = match info.body {
+        FunctionBody::Block(Statement::Later(later)) => later.clashes.to_vec(),
         FunctionBody::Block(block) => top_level_lexical_names(block),
         FunctionBody::Expression(_) => Vec::new(),
     };
@@ -496,6 +543,12 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
             for statement in &block.body {
                 check_statement(statement, scope, &fn_ctx, errors);
             }
+        }
+        FunctionBody::Block(Statement::Later(later)) => {
+            if fn_ctx.in_field_init && later.free.iter().any(|name| &**name == "arguments") {
+                error(errors, ErrorCode::EarlyStrictReserved, info.span, "'arguments' is not allowed in a class field initializer");
+            }
+            errors.extend(later.errors.iter().flat_map(|errors| errors[usize::from(strict)].iter().cloned()));
         }
         FunctionBody::Block(block) => check_statement(block, scope, &fn_ctx, errors),
         FunctionBody::Expression(expr) => check_expression(expr, scope, &fn_ctx, errors),
@@ -742,22 +795,7 @@ fn check_expression(
 fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyError>) {
     let mut scope = Scope::new();
     let script_strict = script_is_strict(script);
-    let ctx = CheckContext {
-        in_function: false,
-        in_iteration: false,
-        in_switch: false,
-        strict: script_strict,
-        allow_super: false,
-        allow_super_call: false,
-        iter_labels: Vec::new(),
-        break_labels: Vec::new(),
-        private_names: Vec::new(),
-        allow_unknown_private_names: options.allow_unknown_private_names,
-        in_field_init: false,
-        in_params: false,
-        generator: false,
-        is_async: false,
-    };
+    let ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
     for stmt in &script.body {
         check_statement(stmt, &mut scope, &ctx, errors);
     }
@@ -818,6 +856,8 @@ fn check_statement(
     errors: &mut Vec<EarlyError>,
 ) {
     match stmt {
+        // `check_function` has what was found in it.
+        Statement::Later(_) => {}
         Statement::Block(b) => {
             scope.enter_block();
             for s in &b.body {

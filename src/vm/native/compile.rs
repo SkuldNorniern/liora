@@ -1418,7 +1418,7 @@ impl Compiler<'_> {
                 self.get_global(Int::Is(name as *const JsStr as i64), false);
                 return Some(());
             }
-            ConstEntry::Function(_) | ConstEntry::DynamicFunction(_) => {
+            ConstEntry::Function(_) | ConstEntry::DynamicFunction(_) | ConstEntry::Code(_) => {
                 // Locals may become cells: nothing may still be waiting to be read from them.
                 self.settle_all();
                 let out = self.bail();

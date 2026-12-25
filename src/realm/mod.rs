@@ -470,7 +470,8 @@ impl Realm {
             return self.run_entry(host, source, line_offset);
         }
         let wrapped = wrap_classic_script(source);
-        let mut script = Driver::ast(&wrapped)?;
+        // Functions inside `main` and the wrapper within it.
+        let mut script = Driver::ast_later(&wrapped, 2)?;
         if let Some(body) = script_body(&mut script.body) {
             splice(body)?;
         }

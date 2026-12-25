@@ -113,21 +113,6 @@ impl std::fmt::Display for LowerError {
 
 impl std::error::Error for LowerError {}
 
-fn arrow_body_to_block(body: &ArrowBody, span: Span) -> Statement {
-    match body {
-        ArrowBody::Block(s) => (**s).clone(),
-        ArrowBody::Expression(e) => Statement::Block(BlockStmt {
-            id: NodeId(0),
-            span,
-            body: vec![Statement::Return(ReturnStmt {
-                id: NodeId(0),
-                span: e.span(),
-                argument: Some(e.clone()),
-            })],
-        }),
-    }
-}
-
 /// A function found in the script. Function expressions are borrowed from the
 /// AST; declarations, arrows and synthetic constructors are converted when compiled.
 enum CollectedFn<'a> {
@@ -166,7 +151,7 @@ impl CollectedFn<'_> {
                 span: af.span,
                 name: af.name.clone(),
                 params: af.params.clone(),
-                body: std::rc::Rc::new(arrow_body_to_block(&af.body, af.span)),
+                body: af.body.clone().into_block(af.span),
                 is_generator: false,
                 is_async: af.is_async,
                 inferred_name: true,
@@ -598,6 +583,7 @@ pub fn script_to_hir_with_globals(
                 func_decls.push(f);
             }
             Statement::Empty(_)
+            | Statement::Later(_)
             | Statement::Expression(_)
             | Statement::VarDecl(_)
             | Statement::LetDecl(_)
@@ -2812,6 +2798,122 @@ fn emit_param_preamble(
     Ok(())
 }
 
+/// Reads a dropped body again, for a function that cannot wait.
+fn read_again(later: &crate::frontend::later::LaterBody, source: &Option<Rc<str>>, span: Span) -> Result<FunctionExprData, LowerError> {
+    let text = source.clone().ok_or_else(|| LowerError::Unsupported("a function without its text".to_string(), Some(span)))?;
+    crate::frontend::Parser::again(text, &later.text).map_err(|error| LowerError::Unsupported(error.message, Some(span)))
+}
+
+/// What stands for a function until its first call. Of the names it uses, those of the
+/// functions around it are captured; its code will find nothing else of them.
+fn later_function(
+    later: &crate::frontend::later::LaterBody,
+    params: &[Param],
+    span: Span,
+    source: &Option<Rc<str>>,
+    outer: &OuterNames,
+    inherited_strict: bool,
+    declared: bool,
+) -> HirFunction {
+    let aliases = outer.aliases();
+    let mut captured: Vec<String> = Vec::new();
+    for name in &later.free {
+        let slot_name = aliases.get(&**name).map_or(&**name, String::as_str);
+        if outer.contains(slot_name) && !captured.iter().any(|known| known == slot_name) {
+            captured.push(slot_name.to_string());
+        }
+    }
+    let text = later.text;
+    let place = (span.start.byte_offset, span.end.byte_offset);
+    let chunk = super::BytecodeChunk {
+        captured_names: captured.iter().map(|name| crate::runtime::heap::shapes::name(name)).collect(),
+        is_generator: text.is_generator,
+        is_async: text.is_async,
+        is_strict: inherited_strict || later.strict,
+        length: expected_argument_count(params),
+        source_span: Some(super::bytecode::FunctionSource { start: place.0, end: place.1, text: source.clone(), native: false }),
+        later: Some(Box::new(super::bytecode::LaterCode { text, declared, names_itself: false, made: Default::default() })),
+        ..Default::default()
+    };
+    HirFunction {
+        captured_names: captured,
+        is_generator: text.is_generator,
+        is_async: text.is_async,
+        is_strict: chunk.is_strict,
+        length: chunk.length,
+        source_span: Some(place),
+        source_text: source.clone(),
+        sealed: Some(Box::new(chunk)),
+        blocks: Vec::new(),
+        ..hir_placeholder()
+    }
+}
+
+/// In code made on its own, functions have numbers from here: the first is the function itself.
+pub(crate) const LATER_BASE: u32 = 1 << 30;
+
+/// The code of a function that waited for its first call, then that of the functions in it.
+pub(crate) fn compile_later(chunk: &super::BytecodeChunk) -> Result<Vec<HirFunction>, LowerError> {
+    let lost = || LowerError::Unsupported("a function without its text".to_string(), None);
+    let later = chunk.later.as_ref().ok_or_else(lost)?;
+    let source = chunk.source_span.as_ref().and_then(|source| source.text.clone()).ok_or_else(lost)?;
+    let mut again = crate::frontend::Parser::again(source, &later.text).map_err(|error| LowerError::Unsupported(error.message, error.span))?;
+    // A script's own declarations are assignments of such expressions.
+    again.inferred_name = !later.names_itself;
+    // What it captures is all it sees of the functions around it.
+    let mut names = HashSet::default();
+    let mut aliases = HashMap::default();
+    for name in &chunk.captured_names {
+        let source_name = name.split('@').next().unwrap_or(name);
+        names.extend([name.to_string(), source_name.to_string()]);
+        if source_name != &**name {
+            aliases.insert(source_name.to_string(), name.to_string());
+        }
+    }
+    let outer = OuterNames::default().extended(VisibleSnapshot { names: Rc::new(names), aliases: Rc::new(aliases) });
+    let (no_names, no_expressions) = (HashMap::default(), HashMap::default());
+    let mut functions = vec![hir_placeholder()];
+    let mut made = if later.declared {
+        let function = FunctionDeclStmt {
+            id: again.id,
+            span: again.span,
+            name: again.name.unwrap_or_default(),
+            params: again.params,
+            body: again.body,
+            is_generator: again.is_generator,
+            is_async: again.is_async,
+            contains_arrow: again.contains_arrow,
+            source: again.source,
+        };
+        compile_function(&function, LATER_BASE, false, &no_names, &no_expressions, Some(&mut functions), LATER_BASE, Some(outer), None, chunk.is_strict)?
+    } else {
+        compile_function_expr_to_hir(
+            &again, &no_names, &no_expressions, Some(&mut functions), LATER_BASE, Some(outer), None, chunk.is_strict, Some(LATER_BASE), false, None,
+        )?
+    };
+    // Closures exist already with exactly these variables, in this order.
+    for name in &made.captured_names {
+        if !chunk.captured_names.iter().any(|known| **known == **name) {
+            return Err(LowerError::Unsupported(format!("'{name}' was not expected to be captured"), Some(again_span(&made))));
+        }
+    }
+    for name in &chunk.captured_names {
+        if !made.captured_names.iter().any(|known| **known == **name) && !made.named_locals.iter().any(|(known, _)| **known == **name) {
+            made.named_locals.push((name.to_string(), made.num_locals));
+            made.num_locals += 1;
+        }
+    }
+    made.named_locals.sort_unstable();
+    made.captured_names = chunk.captured_names.iter().map(|name| name.to_string()).collect();
+    functions[0] = made.seal();
+    Ok(functions)
+}
+
+fn again_span(function: &HirFunction) -> Span {
+    let start = crate::diagnostics::Position { byte_offset: function.source_span.map_or(0, |span| span.0), ..crate::diagnostics::Position::start() };
+    Span::point(start)
+}
+
 fn compile_function(
     f: &FunctionDeclStmt,
     self_function_index: u32,
@@ -2824,6 +2926,23 @@ fn compile_function(
     outer_with_binding_names: Option<Vec<String>>,
     inherited_strict: bool,
 ) -> Result<HirFunction, LowerError> {
+    if let Statement::Later(later) = &*f.body {
+        let outer = outer_binding_names.unwrap_or_default();
+        let with_names = outer_with_binding_names.unwrap_or_default();
+        // Its own name is the variable around it, which the later code finds by capturing it.
+        if functions.is_some() && with_names.is_empty() && (!use_local_function_name_binding || outer.contains(&f.name)) {
+            return Ok(HirFunction {
+                name: Some(f.name.clone()),
+                ..later_function(later, &f.params, f.span, &f.source, &outer, inherited_strict, true)
+            });
+        }
+        let again = read_again(later, &f.source, f.span)?;
+        let whole = FunctionDeclStmt { body: again.body, params: again.params, ..f.clone() };
+        return compile_function(
+            &whole, self_function_index, use_local_function_name_binding, func_index, func_expr_map, functions, functions_base,
+            Some(outer), Some(with_names), inherited_strict,
+        );
+    }
     let span = f.span;
     let function_is_strict = inherited_strict
         || match f.body.as_ref() {
@@ -3213,6 +3332,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
 
 fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     match stmt {
+        Statement::Later(later) => return Err(LowerError::Unsupported("a function without its body".to_string(), Some(later.span))),
         Statement::Throw(t) => {
             compile_expression(&t.argument, ctx)?;
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Throw { span: t.span };
@@ -5270,6 +5390,27 @@ fn compile_function_expr_to_hir(
     static_home: bool,
     super_name: Option<String>,
 ) -> Result<HirFunction, LowerError> {
+    if let Statement::Later(later) = &*fe.body {
+        let outer = outer_binding_names.unwrap_or_default();
+        let with_names = outer_with_binding_names.unwrap_or_default();
+        if functions.is_some() && with_names.is_empty() {
+            let mut function = later_function(later, &fe.params, fe.span, &fe.source, &outer, inherited_strict, false);
+            if let Some(chunk) = &mut function.sealed {
+                chunk.given_name = fe.name.as_deref().map(Rc::from);
+                chunk.no_construct = fe.is_arrow || fe.is_method;
+                if let Some(later) = &mut chunk.later {
+                    later.names_itself = fe.name.is_some() && !fe.inferred_name;
+                }
+            }
+            return Ok(function);
+        }
+        let again = read_again(later, &fe.source, fe.span)?;
+        let whole = FunctionExprData { body: again.body, params: again.params, ..fe.clone() };
+        return compile_function_expr_to_hir(
+            &whole, func_index, func_expr_map, functions, functions_base, Some(outer), Some(with_names), inherited_strict, self_index,
+            static_home, super_name,
+        );
+    }
     let span = fe.span;
     let function_is_strict = inherited_strict
         || match fe.body.as_ref() {
@@ -5473,7 +5614,6 @@ fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool
 
 fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = af.span;
-    let body_stmt = arrow_body_to_block(&af.body, span);
     ctx.next_is_arrow = true;
     let as_fe = FunctionExprData {
         id: af.id,
@@ -5481,7 +5621,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         span,
         name: af.name.clone(),
         params: af.params.clone(),
-        body: std::rc::Rc::new(body_stmt),
+        body: af.body.clone().into_block(span),
         is_generator: false,
         is_async: af.is_async,
         inferred_name: true,

@@ -44,8 +44,22 @@ pub struct BytecodeChunk {
     /// Where each captured variable is in the enclosing function's locals and
     /// in this one's, worked out when the first closure is made.
     pub capture_slots: OnceCell<Box<[(Option<u32>, u32)]>>,
+    /// How to make its code, when that waits for the first call: then this only stands for the
+    /// function, and `code` is empty.
+    pub later: Option<Box<LaterCode>>,
     /// Its machine code, once it runs often.
     pub native: crate::vm::native::Native,
+}
+
+/// A function whose code is made when it is first called.
+#[derive(Debug, Clone)]
+pub struct LaterCode {
+    pub text: crate::frontend::later::LaterText,
+    /// It is a function declaration.
+    pub declared: bool,
+    /// It is a function expression that sees itself under its name.
+    pub names_itself: bool,
+    pub made: OnceCell<std::rc::Rc<BytecodeChunk>>,
 }
 
 /// Source positions: `(pc, line, column)` where an instruction from a new source location starts,
@@ -121,7 +135,9 @@ impl BytecodeChunk {
     /// around it makes closures of this code, so `outer` is always the same.
     pub fn capture_slots(&self, outer: &BytecodeChunk) -> &[(Option<u32>, u32)] {
         self.capture_slots.get_or_init(|| {
-            self.captured_names.iter().filter_map(|name| Some((outer.slot_named(name), self.slot_named(name)?))).collect()
+            // Code still to be made gets its own slots with it.
+            let own = |name: &JsStr| if self.later.is_some() { Some(0) } else { self.slot_named(name) };
+            self.captured_names.iter().filter_map(|name| Some((outer.slot_named(name), own(name)?))).collect()
         })
     }
 
@@ -173,6 +189,8 @@ pub enum ConstEntry {
     Undefined,
     Function(usize),
     DynamicFunction(usize),
+    /// A function made with this code, on its own.
+    Code(std::rc::Rc<BytecodeChunk>),
     Global(JsStr),
 }
 

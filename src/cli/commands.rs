@@ -28,6 +28,7 @@ pub fn ast(script: &Script) {
 fn print_stmt(idx: usize, stmt: &Statement, indent: usize) {
     let pad = "  ".repeat(indent);
     match stmt {
+        Statement::Later(_) => println!("{}[{}] Body read when called", pad, idx),
         Statement::Block(s) => {
             println!("{}[{}] Block", pad, idx);
             for (i, s) in s.body.iter().enumerate() {

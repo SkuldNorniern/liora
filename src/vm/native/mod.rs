@@ -152,6 +152,7 @@ impl Native {
             let captured = |constant: &ConstEntry| match constant {
                 ConstEntry::Function(index) => program.chunks.captured_names(*index),
                 ConstEntry::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|chunk| chunk.captured_names.clone()),
+                ConstEntry::Code(code) => Some(code.captured_names.clone()),
                 _ => None,
             };
             let code = compile::compile(chunk, &captured).map(Box::new);

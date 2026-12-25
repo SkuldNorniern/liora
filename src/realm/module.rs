@@ -461,6 +461,8 @@ impl Rewriter {
 
     fn statement(&mut self, statement: &mut Statement) {
         match statement {
+            // The parser keeps the bodies of a module, whose names change here.
+            Statement::Later(_) => {}
             Statement::Block(b) => self.statements_in_block(&mut b.body),
             Statement::Labeled(l) => self.statement(&mut l.body),
             Statement::If(i) => {

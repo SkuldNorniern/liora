@@ -331,6 +331,7 @@ fn format_const(c: &ConstEntry) -> String {
         ConstEntry::Undefined => "undefined".to_string(),
         ConstEntry::Function(i) => format!("fn#{}", i),
         ConstEntry::DynamicFunction(i) => format!("dynamic-fn#{}", i),
+        ConstEntry::Code(code) => format!("fn {}", code.declared_name().unwrap_or_default()),
         ConstEntry::Global(s) => format!("global:{}", s),
     }
 }

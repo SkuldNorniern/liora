@@ -447,6 +447,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
             length: func.length,
             given_name: func.given_name.clone(),
             capture_slots: Default::default(),
+            later: None,
             native: Default::default(),
         },
     }

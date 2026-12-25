@@ -2,6 +2,7 @@ pub mod bytecode;
 pub mod compile;
 pub mod disasm;
 pub mod hir;
+pub mod later;
 pub mod lower;
 pub mod pipeline;
 

@@ -191,6 +191,7 @@ pub(super) unsafe extern "C" fn closure(context: *mut Context, index: i64, local
         let callee = match chunk.constants.get(index as usize) {
             Some(ConstEntry::Function(function)) => program.chunks.shared(*function).cloned(),
             Some(ConstEntry::DynamicFunction(function)) => heap.dynamic_chunks.get(*function).cloned(),
+            Some(ConstEntry::Code(code)) => Some(std::rc::Rc::clone(code)),
             _ => None,
         };
         let Some(callee) = callee else { return 0 };

@@ -1,6 +1,7 @@
 pub mod ast;
 pub mod early_errors;
 mod html_comments;
+pub mod later;
 pub mod lexer;
 pub mod parser;
 mod token_list;

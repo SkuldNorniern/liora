@@ -157,7 +157,7 @@ impl<'a> RunState<'a> {
             Value::Function(function) if self.tiering.is_off() => program.chunks.get(function)?,
             _ => return None,
         };
-        (!chunk.is_generator).then_some(chunk)
+        (!chunk.is_generator && chunk.later.is_none()).then_some(chunk)
     }
 
     /// Makes `f.call(this, ...)` and `f.apply(this, list)` the call of `f` itself: `f` is at `at`
@@ -206,7 +206,9 @@ impl<'a> RunState<'a> {
         if matches!(self.stack[at + 1], Value::Builtin(_)) && self.call_directly(program, heap, at, argc).is_none() {
             return false;
         }
-        if self.enterable(program, heap, &self.stack[at + 1]).is_none() {
+        if self.enterable(program, heap, &self.stack[at + 1]).is_none()
+            && !(heap.make_ready(&self.stack[at + 1]) && self.enterable(program, heap, &self.stack[at + 1]).is_some())
+        {
             return false;
         }
         let this_value = std::mem::replace(&mut self.stack[at], Value::Undefined);
@@ -219,6 +221,7 @@ impl<'a> RunState<'a> {
     #[inline(always)]
     fn enter_plain_construct(&mut self, program: &Program, heap: &mut Heap, argc: usize) -> bool {
         let Some(at) = self.stack.len().checked_sub(argc + 1) else { return false };
+        heap.make_ready(&self.stack[at]);
         let Some(chunk) = self.enterable(program, heap, &self.stack[at]) else { return false };
         if chunk.is_async || chunk.no_construct {
             return false;
@@ -966,6 +969,8 @@ pub(super) fn make_closure(
     stack_base: usize,
     num_locals: usize,
 ) -> Value {
+    let made = callee.later.as_ref().and_then(|later| later.made.get()).cloned();
+    let callee = made.unwrap_or(callee);
     if callee.captured_names.is_empty() {
         return Value::DynamicFunction(heap.alloc_shared_dynamic_function(callee));
     }
@@ -1715,6 +1720,7 @@ fn run_frames(
                 pc += 1;
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.read_global(name),
+                    ConstEntry::Code(code) => make_closure(&mut state.stack, heap, chunk, Rc::clone(code), stack_base, num_locals),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
@@ -1742,6 +1748,7 @@ fn run_frames(
                 };
                 let val = match constants.get(idx).ok_or(VmError::InvalidConstIndex(idx))? {
                     ConstEntry::Global(name) => heap.read_global(name),
+                    ConstEntry::Code(code) => make_closure(&mut state.stack, heap, chunk, Rc::clone(code), stack_base, num_locals),
                     ConstEntry::Function(func_idx) | ConstEntry::DynamicFunction(func_idx) => {
                         let dynamic =
                             matches!(constants.get(idx), Some(ConstEntry::DynamicFunction(_)));
@@ -2644,11 +2651,7 @@ fn run_frames(
                         // Sloppy callees see the global object (LoadThis); strict ones
                         // keep undefined or null.
                         let this_value = receiver;
-                        let callee_chunk = heap
-                            .dynamic_chunks
-                            .get(heap_idx)
-                            .ok_or(VmError::InvalidConstIndex(heap_idx))?
-                            .clone();
+                        let callee_chunk = heap.ready_function(heap_idx).ok_or(VmError::InvalidConstIndex(heap_idx))?;
                         if callee_chunk.is_generator {
                             let gen_id = create_generator_state(
                                 heap,
@@ -3074,11 +3077,7 @@ fn run_frames(
                         }
                     }
                     Value::DynamicFunction(heap_idx) => {
-                        let callee_chunk = heap
-                            .dynamic_chunks
-                            .get(heap_idx)
-                            .ok_or(VmError::InvalidConstIndex(heap_idx))?
-                            .clone();
+                        let callee_chunk = heap.ready_function(heap_idx).ok_or(VmError::InvalidConstIndex(heap_idx))?;
                         let callee_locals =
                             setup_dynamic_function_locals(&callee_chunk, &args, heap_idx, heap);
                         let num_locals = callee_locals.len();
@@ -4627,11 +4626,7 @@ fn apply_invoke_once(
                 }
             }
             Value::DynamicFunction(heap_idx) => {
-                let callee_chunk = heap
-                    .dynamic_chunks
-                    .get(*heap_idx)
-                    .ok_or(VmError::InvalidConstIndex(*heap_idx))?
-                    .clone();
+                let callee_chunk = heap.ready_function(*heap_idx).ok_or(VmError::InvalidConstIndex(*heap_idx))?;
                 if callee_chunk.is_generator {
                     let gen_id = create_generator_state(
                         heap,
@@ -5169,7 +5164,7 @@ impl ConstEntry {
             ConstEntry::Undefined => Value::Undefined,
             ConstEntry::Function(i) => Value::Function(*i),
             ConstEntry::DynamicFunction(i) => Value::DynamicFunction(*i),
-            ConstEntry::Global(_) => Value::Undefined,
+            ConstEntry::Global(_) | ConstEntry::Code(_) => Value::Undefined,
         }
     }
 }

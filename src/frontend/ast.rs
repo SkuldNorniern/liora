@@ -74,6 +74,8 @@ pub enum Statement {
     Try(TryStmt),
     Switch(SwitchStmt),
     Empty(EmptyStmt),
+    /// The body of a function that is read again when it is first called.
+    Later(Box<super::later::LaterBody>),
 }
 
 #[derive(Debug, Clone)]
@@ -579,6 +581,20 @@ pub enum ArrowBody {
     Block(std::rc::Rc<Statement>),
 }
 
+impl ArrowBody {
+    /// As a function's body: an expression is what it returns.
+    pub fn into_block(self, span: Span) -> std::rc::Rc<Statement> {
+        match self {
+            ArrowBody::Block(block) => block,
+            ArrowBody::Expression(value) => std::rc::Rc::new(Statement::Block(BlockStmt {
+                id: NodeId(0),
+                span,
+                body: vec![Statement::Return(ReturnStmt { id: NodeId(0), span: value.span(), argument: Some(value) })],
+            })),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ObjectLiteralExpr {
     pub id: NodeId,
@@ -819,6 +835,7 @@ impl Statement {
             Statement::ForIn(s) => s.span,
             Statement::ForOf(s) => s.span,
             Statement::Empty(s) => s.span,
+            Statement::Later(s) => s.span,
         }
     }
 }

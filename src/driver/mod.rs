@@ -21,7 +21,15 @@ impl Driver {
     }
 
     pub fn ast(source: &str) -> Result<crate::frontend::Script, DriverError> {
-        let mut parser = Parser::new(source);
+        Self::checked(source, Parser::new(source))
+    }
+
+    /// The tree of a script whose functions inside `depth` others are read when they are called.
+    pub fn ast_later(source: &str, depth: u32) -> Result<crate::frontend::Script, DriverError> {
+        Self::checked(source, Parser::new(source).later_from(depth))
+    }
+
+    fn checked(source: &str, mut parser: Parser) -> Result<crate::frontend::Script, DriverError> {
         let script = parser.parse().map_err(|error| DriverError::Parse {
             error,
             source: Some(source.to_string()),
@@ -223,7 +231,8 @@ impl Driver {
         compat_mode: bool,
         step_limit: Option<u64>,
     ) -> Result<Value, DriverError> {
-        let script = Self::ast(source)?;
+        // Functions inside top-level ones.
+        let script = Self::ast_later(source, 1)?;
         let (funcs, global_funcs) = lower_script_with_globals(&script)?;
         let entry = funcs
             .iter()
