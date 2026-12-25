@@ -1785,7 +1785,7 @@ impl Parser {
             ) {
                 self.advance();
                 let init = self.parse_expression()?;
-                self.optional(TokenType::Semicolon);
+                self.end_statement()?;
                 let member_span = member_span_start.merge(init.span());
                 members.push(ClassMember {
                     span: member_span,
@@ -1794,7 +1794,7 @@ impl Parser {
                     is_static,
                 });
             } else {
-                self.optional(TokenType::Semicolon);
+                self.end_statement()?;
                 members.push(ClassMember {
                     span: member_span_start,
                     key,
@@ -3365,15 +3365,23 @@ impl Parser {
     /// Early error: only identifiers and member expressions can be assigned to
     /// (destructuring literals too, for plain `=`).
     fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
+        // How `import(...)` and `import.meta` are read.
+        let imports = |e: &Expression| matches!(e, Expression::Identifier(id) if matches!(id.name.as_str(), "__liora_dynamic_import" | "__liora_meta"));
         match target {
+            Expression::Call(call) if imports(&call.callee) => Err(self.not_a_target(target)),
+            Expression::Identifier(_) if imports(target) => Err(self.not_a_target(target)),
             // A call target is an early error only in strict code (checked by early_errors).
             Expression::Identifier(_) | Expression::Member(_) | Expression::Call(_) => Ok(()),
             Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) if allow_pattern => Ok(()),
-            _ => Err(ParseError {
-                code: ErrorCode::EarlyInvalidAssignmentTarget,
-                message: "invalid assignment target".to_string(),
-                span: Some(target.span()),
-            }),
+            _ => Err(self.not_a_target(target)),
+        }
+    }
+
+    fn not_a_target(&self, target: &Expression) -> ParseError {
+        ParseError {
+            code: ErrorCode::EarlyInvalidAssignmentTarget,
+            message: "invalid assignment target".to_string(),
+            span: Some(target.span()),
         }
     }
 
@@ -4649,11 +4657,19 @@ mod tests {
 
     #[test]
     fn invalid_assignment_targets_are_early_errors() {
-        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;", "a + b = 1;", "a || b = 1;", "-a = 1;"] {
+        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;", "a + b = 1;", "a || b = 1;", "-a = 1;", "import('') = 1;", "import(a) += 1;", "import.meta = 1;"] {
             let err = Parser::new(source).parse().err().expect(source);
             assert_eq!(err.code, ErrorCode::EarlyInvalidAssignmentTarget, "{source}");
         }
         parse_ok("a.b = 1; [a, b] = c; ({a} = c); a ||= 1; x ? y : z = 1; a = b = c; a, b = 1;");
+    }
+
+    #[test]
+    fn class_fields_on_one_line_need_a_semicolon() {
+        for source in ["class A { a b }", "class A { a m() {} }", "class A { a = 1 b }"] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+        parse_ok("class A { a; b = 1; c\n d = 2\n static e } class B { a = 1; m() {} get\n x() {} }");
     }
 
     #[test]

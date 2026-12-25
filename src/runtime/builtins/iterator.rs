@@ -579,7 +579,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
                 this_arg: Value::Array(arr_id),
                 args: Vec::new(),
                 then: Box::new(|iterator, heap| match iterator {
-                    Value::Object(_) => NativeStep::Done(iterator),
+                    Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
                     _ => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Result of the Symbol.iterator method is not an object".to_string()))], heap)),
                 }),
             };
