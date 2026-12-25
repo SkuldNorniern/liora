@@ -7,115 +7,173 @@
 //! loop are visited, deleted ones are not).
 
 use super::Heap;
+use crate::fast_hash::FastHasher;
 use crate::runtime::Value;
-use crate::fast_hash::HashMap;
+use std::hash::{Hash, Hasher};
 
-/// A value as a collection key: equal exactly when SameValueZero says so.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum CollectionKey {
-    Undefined,
-    Null,
-    Bool(bool),
-    /// The bits of the number, `-0` folded into `+0` and every `NaN` into one.
-    Number(u64),
-    BigInt(String),
-    String(String),
-    Symbol(usize),
-    Object(usize),
-    Array(usize),
-    Map(usize),
-    Set(usize),
-    Date(usize),
-    Function(usize),
-    DynamicFunction(usize),
-    Builtin(u16),
-    Generator(usize),
-    Promise(usize),
-    /// Bound functions have no identity of their own here; keyed by shape.
-    Other(String),
+/// Whether the value can be held weakly (objects and unregistered symbols).
+pub fn can_be_held_weakly(value: &Value) -> bool {
+    !matches!(
+        value,
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::BigInt(_) | Value::String(_)
+    )
 }
 
-impl CollectionKey {
-    pub fn of(value: &Value) -> Self {
-        let number = |n: f64| {
-            let n = if n == 0.0 { 0.0 } else { n };
-            Self::Number(if n.is_nan() { f64::NAN.to_bits() } else { n.to_bits() })
-        };
-        match value {
-            Value::Undefined => Self::Undefined,
-            Value::Null => Self::Null,
-            Value::Bool(b) => Self::Bool(*b),
-            Value::Int(n) => number(f64::from(*n)),
-            Value::Number(n) => number(*n),
-            Value::BigInt(text) => Self::BigInt(text.to_string()),
-            Value::String(text) => Self::String(text.clone().into()),
-            Value::Symbol(id) => Self::Symbol(*id),
-            Value::Object(id) => Self::Object(*id),
-            Value::Array(id) => Self::Array(*id),
-            Value::Map(id) => Self::Map(*id),
-            Value::Set(id) => Self::Set(*id),
-            Value::Date(id) => Self::Date(*id),
-            Value::Function(id) => Self::Function(*id),
-            Value::DynamicFunction(id) => Self::DynamicFunction(*id),
-            Value::Builtin(id) => Self::Builtin(*id),
-            Value::Generator(id) => Self::Generator(*id),
-            Value::Promise(id) => Self::Promise(*id),
-            other => Self::Other(format!("{other:?}")),
+/// The bits of a number, `-0` folded into `+0` and every `NaN` into one.
+fn number_bits(value: &Value) -> Option<u64> {
+    let number = match value {
+        Value::Int(n) => f64::from(*n),
+        Value::Number(n) => *n,
+        _ => return None,
+    };
+    Some(if number.is_nan() { f64::NAN.to_bits() } else { (number + 0.0).to_bits() })
+}
+
+/// SameValueZero.
+#[inline]
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Int(a), Value::Int(b)) => a == b,
+        (Value::Int(_) | Value::Number(_), _) => number_bits(a) == number_bits(b),
+        (_, Value::Int(_) | Value::Number(_)) => false,
+        _ => a == b,
+    }
+}
+
+fn hash_of(value: &Value) -> usize {
+    let mut hasher = FastHasher::default();
+    match value {
+        Value::Int(_) | Value::Number(_) => hasher.write_u64(number_bits(value).unwrap_or(0)),
+        Value::String(text) | Value::BigInt(text) => hasher.write(text.as_bytes()),
+        Value::Symbol(id)
+        | Value::Object(id)
+        | Value::Array(id)
+        | Value::Map(id)
+        | Value::Set(id)
+        | Value::Date(id)
+        | Value::Function(id)
+        | Value::DynamicFunction(id)
+        | Value::Generator(id)
+        | Value::Promise(id)
+        | Value::Cell(id) => {
+            std::mem::discriminant(value).hash(&mut hasher);
+            hasher.write_usize(*id);
+        }
+        // Few of these are keys: they meet in one place.
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => {
+            std::mem::discriminant(value).hash(&mut hasher)
         }
     }
-
-    /// Whether the value can be held weakly (objects and unregistered symbols).
-    pub fn can_be_held_weakly(value: &Value) -> bool {
-        !matches!(
-            value,
-            Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::BigInt(_) | Value::String(_)
-        )
-    }
+    hasher.finish() as usize
 }
+
+/// A slot no entry was put in.
+const EMPTY: u32 = 0;
+/// A slot whose entry was deleted: a search goes on past it.
+const DELETED: u32 = u32::MAX;
+/// Tables of up to this many entries are searched one by one.
+const SEARCHED: usize = 8;
 
 /// One collection's entries.
 #[derive(Debug, Default)]
 pub struct Table {
     entries: Vec<Option<(Value, Value)>>,
-    pub(super) index: HashMap<CollectionKey, usize>,
+    /// Where keys are among the entries, plus one, by hash with the next slot tried after a
+    /// taken one. Empty while the table is small.
+    slots: Box<[u32]>,
+    /// How many slots are not `EMPTY`.
+    taken: usize,
+    live: usize,
     /// Set for `WeakMap` / `WeakSet`.
     pub weak: bool,
 }
 
 impl Table {
+    /// Where `key` is among the entries, and its slot if it has one.
+    #[inline]
+    fn find(&self, key: &Value) -> Option<(usize, Option<usize>)> {
+        let is_at = |at: usize| matches!(self.entries.get(at), Some(Some((known, _))) if same(known, key));
+        if self.slots.is_empty() {
+            return (0..self.entries.len()).find(|at| is_at(*at)).map(|at| (at, None));
+        }
+        let mask = self.slots.len() - 1;
+        let mut slot = hash_of(key) & mask;
+        loop {
+            match self.slots[slot] {
+                EMPTY => return None,
+                DELETED => {}
+                at if is_at(at as usize - 1) => return Some((at as usize - 1, Some(slot))),
+                _ => {}
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    /// Notes the place of an entry that has no slot yet.
+    fn note(&mut self, at: usize) {
+        let Some(Some((key, _))) = self.entries.get(at) else { return };
+        let mask = self.slots.len() - 1;
+        let mut slot = hash_of(key) & mask;
+        while self.slots[slot] != EMPTY {
+            slot = (slot + 1) & mask;
+        }
+        // Entries take 32 bytes each: memory ends long before their number leaves 32 bits.
+        self.slots[slot] = at as u32 + 1;
+        self.taken += 1;
+    }
+
+    /// Makes the slots anew, with room for as many entries again.
+    fn index(&mut self) {
+        self.taken = 0;
+        if self.entries.len() <= SEARCHED {
+            self.slots = Box::default();
+            return;
+        }
+        self.slots = vec![EMPTY; (self.live.max(SEARCHED) * 2).next_power_of_two()].into_boxed_slice();
+        (0..self.entries.len()).for_each(|at| self.note(at));
+    }
+
     pub fn get(&self, key: &Value) -> Option<&Value> {
-        let at = *self.index.get(&CollectionKey::of(key))?;
+        let (at, _) = self.find(key)?;
         self.entries[at].as_ref().map(|(_, v)| v)
     }
 
     pub fn has(&self, key: &Value) -> bool {
-        self.index.contains_key(&CollectionKey::of(key))
+        self.find(key).is_some()
     }
 
     pub fn set(&mut self, key: Value, value: Value) {
-        let normalized = match key {
-            Value::Number(n) if n == 0.0 => Value::Int(0),
-            other => other,
-        };
-        let id = CollectionKey::of(&normalized);
-        if let Some(&at) = self.index.get(&id) {
+        if let Some((at, _)) = self.find(&key) {
             if let Some(entry) = &mut self.entries[at] {
                 entry.1 = value;
             }
             return;
         }
-        self.index.insert(id, self.entries.len());
-        self.entries.push(Some((normalized, value)));
+        let key = match key {
+            Value::Number(n) if n == 0.0 => Value::Int(0),
+            other => other,
+        };
+        self.entries.push(Some((key, value)));
+        self.live += 1;
+        if self.slots.is_empty() && self.entries.len() <= SEARCHED {
+            return;
+        }
+        // At least a quarter stays empty, so searches end.
+        if (self.taken + 1) * 4 > self.slots.len() * 3 {
+            self.index();
+        } else {
+            self.note(self.entries.len() - 1);
+        }
     }
 
     pub fn delete(&mut self, key: &Value) -> bool {
-        match self.index.remove(&CollectionKey::of(key)) {
-            Some(at) => {
-                self.entries[at] = None;
-                true
-            }
-            None => false,
+        let Some((at, slot)) = self.find(key) else { return false };
+        self.entries[at] = None;
+        self.live -= 1;
+        if let Some(slot) = slot {
+            self.slots[slot] = DELETED;
         }
+        true
     }
 
     /// Empties the table. Iterators past the old entries simply finish.
@@ -123,36 +181,37 @@ impl Table {
         for entry in &mut self.entries {
             *entry = None;
         }
-        self.index.clear();
+        self.live = 0;
+        self.index();
     }
 
     pub fn size(&self) -> usize {
-        self.index.len()
+        self.live
     }
 
     /// Drops the entries whose keys `keep` turns down.
     pub(super) fn retain(&mut self, keep: impl Fn(&Value) -> bool) {
+        let before = self.live;
         for entry in &mut self.entries {
-            if let Some((key, _)) = entry
-                && !keep(key)
-            {
-                self.index.remove(&CollectionKey::of(key));
+            if entry.as_ref().is_some_and(|(key, _)| !keep(key)) {
                 *entry = None;
+                self.live -= 1;
             }
+        }
+        if self.live != before {
+            self.index();
         }
     }
 
     /// Closes the holes deleted entries left, when they are most of the table.
     /// No iterator may be walking it.
     pub(super) fn compact(&mut self) {
-        if self.entries.len() < 2 * self.index.len() + 8 {
+        if self.entries.len() < 2 * self.live + 8 {
             return;
         }
         self.entries.retain(Option::is_some);
         self.entries.shrink_to_fit();
-        for (at, (key, _)) in self.entries.iter().flatten().enumerate() {
-            self.index.insert(CollectionKey::of(key), at);
-        }
+        self.index();
     }
 
     /// The first live entry at or after `position`, with its position.
@@ -244,5 +303,48 @@ impl Heap {
         if let Some(date_slot) = self.dates.get_mut(date_id) {
             *date_slot = milliseconds;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tables_find_what_they_hold_and_nothing_else() {
+        let mut table = Table::default();
+        let key = |n: i32| if n % 3 == 0 { Value::String(format!("k{n}").as_str().into()) } else { Value::Int(n) };
+        for round in 0..3 {
+            for n in 0..500 {
+                table.set(key(n), Value::Int(n + round));
+            }
+            for n in (0..500).step_by(2) {
+                assert!(table.delete(&key(n)));
+                assert!(!table.delete(&key(n)));
+            }
+            assert_eq!(table.size(), 250);
+            assert!((0..500).all(|n| table.get(&key(n)) == (n % 2 == 1).then_some(&Value::Int(n + round))));
+            table.compact();
+            assert_eq!(table.iter().count(), 250);
+        }
+        table.retain(|key| matches!(key, Value::Int(_)));
+        assert!(!table.has(&key(3)) && table.has(&key(5)));
+        table.clear();
+        assert!(table.size() == 0 && !table.has(&key(5)));
+    }
+
+    #[test]
+    fn numbers_are_keys_by_value() {
+        let mut table = Table::default();
+        table.set(Value::Number(-0.0), Value::Int(1));
+        table.set(Value::Number(f64::NAN), Value::Int(2));
+        table.set(Value::Int(7), Value::Int(3));
+        table.set(Value::Object(7), Value::Int(4));
+        let get = |key: Value| table.get(&key).cloned();
+        assert_eq!(get(Value::Int(0)), Some(Value::Int(1)));
+        assert_eq!(get(Value::Number(-f64::NAN)), Some(Value::Int(2)));
+        assert_eq!(get(Value::Number(7.0)), Some(Value::Int(3)));
+        assert_eq!(get(Value::Object(7)), Some(Value::Int(4)));
+        assert_eq!(get(Value::Array(7)), None);
     }
 }

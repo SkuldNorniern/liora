@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::native_call;
 use super::{BuiltinContext, BuiltinError, error, is_callable_value};
-use crate::runtime::heap::collections::CollectionKey;
+use crate::runtime::heap::collections::can_be_held_weakly;
 use crate::runtime::{Heap, Value};
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
@@ -59,7 +59,7 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
             let Some((key, value)) = entry_parts(&entry, heap) else {
                 return Err(error::type_error(&[Value::String(JsStr::from("Iterator value is not an entry object".to_string()))], heap));
             };
-            if weak && !CollectionKey::can_be_held_weakly(&key) {
+            if weak && !can_be_held_weakly(&key) {
                 return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used as weak map key".to_string()))], heap));
             }
             heap.map_set(id, key, value);
@@ -83,7 +83,7 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
         source,
         ctx.heap,
         Rc::new(move |heap, value| {
-            if weak && !CollectionKey::can_be_held_weakly(&value) {
+            if weak && !can_be_held_weakly(&value) {
                 return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used in weak set".to_string()))], heap));
             }
             heap.set_add(id, value);
@@ -115,7 +115,7 @@ pub fn map_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
 pub fn map_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = map_id(args, ctx.heap, "set")?;
     let key = arg(args, 1);
-    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !CollectionKey::can_be_held_weakly(&key) {
+    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !can_be_held_weakly(&key) {
         return Err(type_error(ctx.heap, "Invalid value used as weak map key"));
     }
     ctx.heap.map_set(id, key, arg(args, 2));
@@ -143,7 +143,7 @@ pub fn map_clear(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
 pub fn set_add(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = set_id(args, ctx.heap, "add")?;
     let value = arg(args, 1);
-    if ctx.heap.set_table(id).is_some_and(|t| t.weak) && !CollectionKey::can_be_held_weakly(&value) {
+    if ctx.heap.set_table(id).is_some_and(|t| t.weak) && !can_be_held_weakly(&value) {
         return Err(type_error(ctx.heap, "Invalid value used in weak set"));
     }
     ctx.heap.set_add(id, value);
