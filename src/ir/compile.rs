@@ -85,6 +85,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             HirOp::NewObject { .. } | HirOp::NewObjectWithProto { .. } | HirOp::NewArray { .. } | HirOp::Append { .. } | HirOp::StepIterator { .. } => {
                 1
             }
+            HirOp::ArrayOf { .. } => 4,
             HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => {
                 let n = const_operand_size(idx);
                 idx += 1;
@@ -260,6 +261,10 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::NewObjectWithProto { .. } => code.push(Opcode::NewObjectWithProto as u8),
                 HirOp::NewArray { .. } => code.push(Opcode::NewArray as u8),
                 HirOp::Append { .. } => code.push(Opcode::Append as u8),
+                HirOp::ArrayOf { taken, total, .. } => {
+                    code.extend([Opcode::ArrayOf as u8, *taken]);
+                    code.extend_from_slice(&total.to_le_bytes());
+                }
                 HirOp::StepIterator { .. } => code.push(Opcode::StepIterator as u8),
                 HirOp::CheckGlobal { .. } => {
                     let idx = const_idx;

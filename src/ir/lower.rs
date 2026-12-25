@@ -5651,6 +5651,9 @@ fn compile_call_arg(arg: &CallArg, ctx: &mut LowerCtx<'_>, _span: Span) -> Resul
 /// Leaves a new array on the stack holding `items` in order: `None` is a
 /// hole, `(true, e)` spreads everything iterable `e` yields, `(false, e)`
 /// is one value. Stack-neutral apart from the result.
+/// Elements of an array literal that are worked out before the array is made.
+const MOST_WAITING: usize = 16;
+
 fn compile_spread_list<'e>(
     items: impl IntoIterator<Item = Option<(bool, &'e Expression)>>,
     ctx: &mut LowerCtx<'_>,
@@ -9498,7 +9501,17 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             // Most arrays are built by adding to the end; only holes need indices.
             let has_holes = e.elements.iter().any(|x| matches!(x, ArrayElement::Hole));
             let has_spread = !has_holes || e.elements.iter().any(|x| matches!(x, ArrayElement::Spread(_)));
-            if has_spread {
+            let plain: Vec<&Expression> = e.elements.iter().map_while(|x| if let ArrayElement::Expr(expr) = x { Some(expr) } else { None }).collect();
+            if plain.len() == e.elements.len() && !plain.is_empty() {
+                // The first ones wait on the stack, so the array starts with them.
+                let (first, rest) = plain.split_at(plain.len().min(MOST_WAITING));
+                first.iter().try_for_each(|expr| compile_expression(expr, ctx))?;
+                op(ctx, HirOp::ArrayOf { taken: first.len() as u8, total: plain.len().min(usize::from(u16::MAX)) as u16, span: e.span });
+                for expr in rest {
+                    compile_expression(expr, ctx)?;
+                    op(ctx, HirOp::Append { span: e.span });
+                }
+            } else if has_spread {
                 let items = e.elements.iter().map(|elem| match elem {
                     ArrayElement::Expr(expr) => Some((false, expr)),
                     ArrayElement::Spread(expr) => Some((true, expr)),

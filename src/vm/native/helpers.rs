@@ -172,6 +172,19 @@ pub(super) unsafe extern "C" fn new_array(context: *mut Context, out: *mut Value
     1
 }
 
+/// An array of the `count` values from `at` on, which it takes over; the array goes there.
+pub(super) unsafe extern "C" fn array_of(context: *mut Context, at: *mut Value, count: i64, total: i64) -> i64 {
+    unsafe {
+        let count = count as usize;
+        let mut elements = Vec::with_capacity(count.max(total as usize));
+        std::ptr::copy_nonoverlapping(at, elements.as_mut_ptr(), count);
+        elements.set_len(count);
+        at.write(Value::Array((*(*context).heap).alloc_array_of(elements)));
+        grew(context);
+    }
+    1
+}
+
 /// Adds a value to the end of an array literal; it takes over the value when `owned`.
 pub(super) unsafe extern "C" fn append(context: *mut Context, array: *const Value, value: *const Value, owned: i64) -> i64 {
     unsafe {

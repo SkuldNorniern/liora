@@ -27,7 +27,7 @@ impl Heap {
         if index < self.dynamic_captures.len() {
             self.dynamic_captures[index] = captures;
         } else {
-            self.dynamic_captures.push(captures);
+            super::push(&mut self.dynamic_captures, captures);
         }
         index
     }

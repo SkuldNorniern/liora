@@ -200,6 +200,12 @@ pub enum HirOp {
         span: Span,
     },
     /// Pops a value and adds it to the array below it, which stays.
+    /// An array of the last `taken` operands, with room for `total`.
+    ArrayOf {
+        taken: u8,
+        total: u16,
+        span: Span,
+    },
     Append {
         span: Span,
     },
@@ -350,6 +356,7 @@ impl HirOp {
             Self::NewObjectWithProto { span, .. } |
             Self::NewArray { span, .. } |
             Self::Append { span, .. } |
+            Self::ArrayOf { span, .. } |
             Self::StepIterator { span, .. } |
             Self::CheckGlobal { span, .. } |
             Self::GetProp { span, .. } |

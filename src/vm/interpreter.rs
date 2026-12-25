@@ -3274,6 +3274,14 @@ fn run_frames(
             0x51 => {
                 state.stack.push(Value::Array(heap.alloc_array()));
             }
+            0x5c => {
+                let (taken, total) = (code[pc] as usize, read_u16(code, pc + 1) as usize);
+                pc += 3;
+                let from = state.stack.len().checked_sub(taken).ok_or_else(underflow)?;
+                let mut elements = Vec::with_capacity(total.max(taken));
+                elements.extend(state.stack.drain(from..));
+                state.stack.push(Value::Array(heap.alloc_array_of(elements)));
+            }
             0x5a => {
                 let value = state.stack.pop().ok_or_else(underflow)?;
                 if let Some(Value::Array(array)) = state.stack.last() {

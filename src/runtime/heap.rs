@@ -371,6 +371,21 @@ impl Heap {
     }
 }
 
+/// A large table grows by a quarter: twice its size would mostly stay unused.
+#[cold]
+fn widen<T>(slots: &mut Vec<T>) {
+    let len = slots.len();
+    slots.reserve_exact(if len < 1 << 14 { len.max(64) } else { len / 4 });
+}
+
+#[inline]
+fn push<T>(slots: &mut Vec<T>, value: T) {
+    if slots.len() == slots.capacity() {
+        widen(slots);
+    }
+    slots.push(value);
+}
+
 /// Puts `value` in a freed slot, or a new one, and returns its index.
 #[inline]
 fn place<T>(slots: &mut Vec<T>, free: &mut gc::FreeSlots, value: T) -> usize {
@@ -380,7 +395,7 @@ fn place<T>(slots: &mut Vec<T>, free: &mut gc::FreeSlots, value: T) -> usize {
             index
         }
         None => {
-            slots.push(value);
+            push(slots, value);
             slots.len() - 1
         }
     }

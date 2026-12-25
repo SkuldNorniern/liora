@@ -691,6 +691,21 @@ mod tests {
     }
 
     #[test]
+    fn array_literals_of_any_length_hold_their_elements_in_order() {
+        let long: Vec<String> = (0..40).map(|i| format!("n + {i}")).collect();
+        let source = format!(
+            "function f(n) {{ return [[], [n], [n, 'a' + n, {{ n }}, [n, [n]]], [{}]]; }}
+            let bad = 0; for (let i = 0; i < 1500; i++) {{ const [none, one, four, long] = f(i);
+              if (none.length || one[0] !== i || four[1] !== 'a' + i || four[3][1][0] !== i || long.length !== 40 || long[39] !== i + 39 || long[3] !== i + 3) bad++; }}
+            const log = []; function* g() {{ log.push([yield 1, (() => {{ log.push('b'); return 2; }})(), yield 3]); }} const it = g(); it.next(); it.next('x'); it.next('z');
+            try {{ [log.push('c'), nothing, log.push('d')]; }} catch (e) {{ log.push(e.name); }}
+            console.log(bad, JSON.stringify(log), [1, , 2, ...[3, 4], 5].length);",
+            long.join(", ")
+        );
+        assert_eq!(run(&[&source]), [r#"0 ["b",["x",2,"z"],"c","ReferenceError"] 6"#]);
+    }
+
+    #[test]
     fn a_class_is_known_by_its_name_and_text() {
         let source = "class A { constructor() {} } class B extends A {} class C { x = 1; constructor(a) {} } const D = class { constructor(a, b) {} }, E = class F { constructor() {} };
             console.log([A, B, C, D, E, class { constructor() {} }].map(c => c.name + c.length).join());

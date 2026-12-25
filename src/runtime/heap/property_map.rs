@@ -398,7 +398,18 @@ impl PropertyMap {
                 }
             }
         }
+        if self.values.capacity() == 0 {
+            self.values.reserve_exact(2);
+        }
         self.values.push(value);
+    }
+
+    /// Gives back unused room.
+    pub(super) fn fit(&mut self) {
+        super::gc::fit(&mut self.values);
+        if let Keys::Own(own) = &mut self.keys {
+            super::gc::fit(&mut own.entries);
+        }
     }
 
     pub fn attrs(&self, key: &str) -> Option<u8> {

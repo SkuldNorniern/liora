@@ -507,15 +507,18 @@ impl Heap {
         self.free.objects = sweep_slots(&mut self.objects, &marks.objects, |object| {
             bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
             object.props.values().for_each(|value| bytes.add_text(value));
+            object.props.fit();
         }, || super::HeapObject { props: PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false });
         self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, |elements| {
             bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
             elements.iter().for_each(|value| bytes.add_text(value));
+            fit(elements);
         }, Vec::new);
         self.array_props.retain(|id, props| {
             let live = marks.arrays.has(*id);
             if live {
                 bytes.add(props.len() * Self::PROP_BYTES);
+                props.fit();
             }
             live
         });
@@ -576,13 +579,20 @@ impl Heap {
     }
 }
 
+/// Gives back room for more elements when most of it is unused: what lived this long seldom grows.
+pub(super) fn fit<T>(elements: &mut Vec<T>) {
+    if elements.capacity() >= elements.len() * 2 {
+        elements.shrink_to_fit();
+    }
+}
+
 /// Replaces the slots not in `live` by `empty` ones and returns them; the table ends after its
 /// last live slot. `keep` sees each live slot.
-fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, mut keep: impl FnMut(&T), empty: impl Fn() -> T) -> FreeSlots {
+fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T) -> FreeSlots {
     let used = slots.iter().enumerate().rposition(|(index, _)| live.has(index)).map_or(0, |last| last + 1);
     slots.truncate(used);
-    if slots.capacity() > 2 * used + 4096 {
-        slots.shrink_to(used + used / 4);
+    if slots.capacity() > used + used / 2 + 4096 {
+        slots.shrink_to(used + used / 8);
     }
     let mut free = FreeSlots::default();
     for (index, slot) in slots.iter_mut().enumerate().rev() {
