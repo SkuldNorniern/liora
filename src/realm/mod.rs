@@ -423,12 +423,12 @@ impl Realm {
 
         let mut functions = Vec::new();
         let mut plan = Vec::new();
-        for Parsed { module, text, program, requests } in order {
+        for Parsed { module, text, mut program, requests } in order {
             // The module's functions carry this text: frames in it name the URL.
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
             self.script_names.push((text, module.url.clone()));
-            check_module_early_errors(&program, &module.source)?;
+            check_module_early_errors(&mut program, &module.source)?;
             let (function, is_async) = module::wrap(program).map_err(module_error)?;
             functions.push(Some(function));
             plan.push((module, requests, is_async));
@@ -515,8 +515,11 @@ impl Realm {
             for function in &functions {
                 if let Some(source) = function.source_text.as_ref() {
                     let key = std::rc::Rc::as_ptr(source) as *const u8 as usize;
-                    self.heap.script_names_by_text.insert(key, (name.clone(), line_offset));
-                    self.script_names.push((std::rc::Rc::clone(source), name.clone()));
+                    // They share a few texts between them.
+                    if let std::collections::hash_map::Entry::Vacant(entry) = self.heap.script_names_by_text.entry(key) {
+                        entry.insert((name.clone(), line_offset));
+                        self.script_names.push((std::rc::Rc::clone(source), name.clone()));
+                    }
                 }
             }
         }
@@ -604,21 +607,37 @@ fn module_error(message: impl Into<String>) -> DriverError {
 }
 
 /// Early errors of a module's statements, checked as strict code.
-fn check_module_early_errors(parsed: &crate::frontend::ast::Module, source: &str) -> Result<(), DriverError> {
+fn check_module_early_errors(parsed: &mut crate::frontend::ast::Module, source: &str) -> Result<(), DriverError> {
     use crate::frontend::ast::{ExportDecl, ModuleItem};
     let mut script = crate::frontend::Parser::new("'use strict';").parse().map_err(|error| DriverError::Parse { error, source: None })?;
-    for item in &parsed.items {
-        match item {
+    // The statements move there and back: a copy of a large module's tree is large.
+    let empty = || Statement::Empty(crate::frontend::ast::EmptyStmt { id: crate::frontend::ast::NodeId(0), span: parsed.span });
+    let mut places: Vec<&mut Statement> = parsed
+        .items
+        .iter_mut()
+        .filter_map(|item| match item {
             ModuleItem::Statement(statement)
             | ModuleItem::Export(ExportDecl::Declaration(statement))
-            | ModuleItem::Export(ExportDecl::DefaultDeclaration(statement)) => script.body.push(statement.clone()),
-            _ => {}
-        }
+            | ModuleItem::Export(ExportDecl::DefaultDeclaration(statement)) => Some(statement),
+            _ => None,
+        })
+        .collect();
+    let first = script.body.len();
+    script.body.extend(places.iter_mut().map(|place| std::mem::replace(*place, empty())));
+    let checked = crate::frontend::check_early_errors(&script);
+    for (place, statement) in places.into_iter().zip(script.body.drain(first..)) {
+        *place = statement;
     }
-    crate::frontend::check_early_errors(&script).map_err(|early| DriverError::Diagnostic {
+    checked.map_err(|early| DriverError::Diagnostic {
         diagnostics: early.into_iter().map(|e| e.to_diagnostic()).collect(),
         source: Some(source.to_string()),
     })
+}
+
+/// What a script prints.
+#[cfg(test)]
+pub(crate) fn printed_by(script: &str) -> Vec<String> {
+    tests::run(&[script])
 }
 
 #[cfg(test)]
@@ -635,7 +654,7 @@ mod tests {
         }
     }
 
-    fn run(scripts: &[&str]) -> Vec<String> {
+    pub(super) fn run(scripts: &[&str]) -> Vec<String> {
         let lines = Rc::new(RefCell::new(Vec::new()));
         let host = Capture(lines.clone());
         let mut realm = Realm::new();
