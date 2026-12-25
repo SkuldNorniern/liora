@@ -1,12 +1,11 @@
 //! How much of the thread's native stack is left. What calls itself for nested source or values
 //! asks here, so hostile nesting becomes an error and not a crash.
 
-use std::cell::Cell;
-
-thread_local!(static ENDS: Cell<(usize, usize)> = const { Cell::new((0, 0)) });
-
+/// Asked each time: a thread may run on more than one stack, as an embedder can switch to a larger
+/// one, and the next can lie where an earlier one was.
 #[cfg(windows)]
-fn ends() -> (usize, usize) {
+#[inline]
+fn bounds() -> (usize, usize) {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetCurrentThreadStackLimits(low: *mut usize, high: *mut usize);
@@ -19,27 +18,21 @@ fn ends() -> (usize, usize) {
 
 /// Elsewhere the least a thread gets is taken to start at the first call.
 #[cfg(not(windows))]
-fn ends() -> (usize, usize) {
+fn bounds() -> (usize, usize) {
+    thread_local!(static ENDS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) });
+    let known = ENDS.get();
+    if (known.0..known.1).contains(&here()) {
+        return known;
+    }
     let high = here();
-    (high.saturating_sub(1 << 20), high)
+    ENDS.set((high.saturating_sub(1 << 20), high));
+    ENDS.get()
 }
 
 #[inline(always)]
 fn here() -> usize {
     let mark = 0u8;
     std::ptr::from_ref(std::hint::black_box(&mark)) as usize
-}
-
-#[inline]
-fn bounds() -> (usize, usize) {
-    let known = ENDS.get();
-    // A thread may run on more than one stack: an embedder can switch to a larger one.
-    if (known.0..known.1).contains(&here()) {
-        return known;
-    }
-    let found = ends();
-    ENDS.set(found);
-    found
 }
 
 /// The bytes of the whole stack.
