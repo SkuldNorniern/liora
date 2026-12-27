@@ -202,12 +202,12 @@ impl Lexer<'_> {
     }
 
     /// `IdentifierStartChar`: `$`, `_` or Unicode ID_Start.
-    fn is_identifier_start(ch: char) -> bool {
+    pub(crate) fn is_identifier_start(ch: char) -> bool {
         ch == '_' || ch == '$' || unicode_ident::is_xid_start(ch) || Self::is_other_id_start(ch)
     }
 
     /// `IdentifierPartChar`: `$`, ZWNJ, ZWJ or Unicode ID_Continue.
-    fn is_identifier_part(ch: char) -> bool {
+    pub(crate) fn is_identifier_part(ch: char) -> bool {
         ch == '$'
             || ch == '\u{200C}'
             || ch == '\u{200D}'

@@ -40,7 +40,7 @@ pub mod wasm_native;
 mod reflect;
 mod set_methods;
 pub(crate) mod regex_engine;
-mod regex_unicode;
+pub(crate) mod regex_unicode;
 mod regex_unicode_tables;
 mod regexp;
 mod regexp_ops;

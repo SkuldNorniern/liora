@@ -1065,6 +1065,7 @@ impl Run<'_> {
 
 impl Regex {
     pub fn new(pattern: &str, flags: &str) -> Result<Self, String> {
+        crate::frontend::regexp_syntax::check(pattern, flags)?;
         let flags = Flags::parse(flags)?;
         let chars: Vec<char> = pattern.chars().collect();
         let (total_groups, _) = count_groups(&chars);
