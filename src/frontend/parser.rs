@@ -719,6 +719,29 @@ impl Parser {
 
     /// Consume a binding identifier: Identifier or Yield (yield is a valid identifier in binding positions).
     /// Returns (name, span).
+    /// An identifier token spelled with an escape whose text is a reserved word.
+    fn escaped_reserved_word(&self, token: &Token) -> bool {
+        const RESERVED: &[&str] = &[
+            "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false",
+            "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try",
+            "typeof", "var", "void", "while", "with",
+        ];
+        token.token_type == TokenType::Identifier
+            && RESERVED.contains(&token.lexeme.as_str())
+            && self
+                .source
+                .get(token.span.start.byte_offset as usize..token.span.end.byte_offset as usize)
+                .is_some_and(|text| text.contains('\\'))
+    }
+
+    fn reserved_word_error(&self, token: &Token) -> ParseError {
+        ParseError {
+            code: ErrorCode::ParseUnexpectedToken,
+            message: format!("'{}' is a reserved word and cannot be written with an escape", token.lexeme),
+            span: Some(token.span),
+        }
+    }
+
     fn expect_binding_identifier(&mut self) -> Result<(String, Span), ParseError> {
         let token = self
             .current()
@@ -728,6 +751,9 @@ impl Parser {
                 span: None,
             })?
             .clone();
+        if self.escaped_reserved_word(&token) {
+            return Err(self.reserved_word_error(&token));
+        }
         let name = match &token.token_type {
             TokenType::Identifier => token.lexeme.to_string(),
             TokenType::Yield => "yield".to_string(),
@@ -1110,7 +1136,11 @@ impl Parser {
             Some(TokenType::LeftBrace) => {
                 self.advance();
                 let mut specifiers = Vec::new();
+                let mut string_local = None;
                 while !self.optional(TokenType::RightBrace) {
+                    if string_local.is_none() && matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
+                        string_local = self.current().map(|t| t.span);
+                    }
                     let local = self.parse_module_export_name()?;
                     let exported = if self.is_contextual("as") {
                         self.advance();
@@ -1132,6 +1162,13 @@ impl Parser {
                 } else {
                     None
                 };
+                if let (None, Some(span)) = (&from, string_local) {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "a string name can only be exported from another module".to_string(),
+                        span: Some(span),
+                    });
+                }
                 self.end_statement()?;
                 Ok(ExportDecl::Named { specifiers, from })
             }
@@ -1156,7 +1193,21 @@ impl Parser {
                     _ => {
                         let anonymous_function = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Function))
                             || (self.current().map(|t| &t.token_type) == Some(&TokenType::Async) && self.peek() == Some(&TokenType::Function));
-                        let mut expression = self.parse_expression_no_comma()?;
+                        if self.current().map(|t| &t.token_type) == Some(&TokenType::Class) {
+                            let mut class = Expression::ClassExpr(self.parse_class_expr()?);
+                            name_anonymous_function(&mut class, "default");
+                            return Ok(ExportDecl::Default(class));
+                        }
+                        let mut expression = if anonymous_function {
+                            if self.current().map(|t| &t.token_type) == Some(&TokenType::Async) {
+                                self.advance();
+                                Expression::FunctionExpr(self.parse_function_expr_with_async(true)?)
+                            } else {
+                                Expression::FunctionExpr(self.parse_function_expr()?)
+                            }
+                        } else {
+                            self.parse_expression_no_comma()?
+                        };
                         if anonymous_function && let Expression::FunctionExpr(function) = expression {
                             let function = FunctionDeclStmt {
                                 id: function.id,
@@ -1982,7 +2033,8 @@ impl Parser {
         let name = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
-        ) {
+        ) || (self.async_depth == 0 && self.current().map(|t| &t.token_type) == Some(&TokenType::Await))
+        {
             Some(self.advance_take().lexeme.to_string())
         } else if require_name {
             return Err(ParseError {
@@ -3469,7 +3521,7 @@ impl Parser {
     /// (destructuring literals too, for plain `=`).
     fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
         // How `import(...)` and `import.meta` are read.
-        let imports = |e: &Expression| matches!(e, Expression::Identifier(id) if matches!(id.name.as_str(), "__liora_dynamic_import" | "__liora_meta"));
+        let imports = |e: &Expression| matches!(e, Expression::Identifier(id) if matches!(id.name.as_str(), "__liora_dynamic_import" | "__liora_import_defer" | "__liora_import_source" | "__liora_meta"));
         match target {
             Expression::Call(call) if imports(&call.callee) => Err(self.not_a_target(target)),
             Expression::Identifier(_) if imports(target) => Err(self.not_a_target(target)),
@@ -3788,6 +3840,7 @@ impl Parser {
                 TokenType::Increment => {
                     self.advance();
                     let argument = self.parse_unary()?;
+                    self.check_assign_target(&argument, false)?;
                     let span = t.span.merge(argument.span());
                     self.end_recursion();
                     return Ok(Expression::PrefixIncrement(PostfixExpr {
@@ -3799,6 +3852,7 @@ impl Parser {
                 TokenType::Decrement => {
                     self.advance();
                     let argument = self.parse_unary()?;
+                    self.check_assign_target(&argument, false)?;
                     let span = t.span.merge(argument.span());
                     self.end_recursion();
                     return Ok(Expression::PrefixDecrement(PostfixExpr {
@@ -4084,6 +4138,7 @@ impl Parser {
                 Some(TokenType::Increment)
             ) {
                 let start_span = expr.span();
+                self.check_assign_target(&expr, false)?;
                 self.advance();
                 let span = start_span.merge(self.current().map(|t| t.span).unwrap_or(start_span));
                 expr = Expression::PostfixIncrement(PostfixExpr {
@@ -4096,6 +4151,7 @@ impl Parser {
                 Some(TokenType::Decrement)
             ) {
                 let start_span = expr.span();
+                self.check_assign_target(&expr, false)?;
                 self.advance();
                 let span = start_span.merge(self.current().map(|t| t.span).unwrap_or(start_span));
                 expr = Expression::PostfixDecrement(PostfixExpr {
@@ -4294,6 +4350,9 @@ impl Parser {
             TokenType::Identifier => {
                 let span = token.span;
                 let name = token.lexeme.to_string();
+                if self.escaped_reserved_word(&token) {
+                    return Err(self.reserved_word_error(&token));
+                }
                 if self.async_depth > 0 && name == "await" {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
@@ -4817,6 +4876,35 @@ mod tests {
         for source in ["new import(a)", "new import.defer(a)", "import.defer", "import.source", "import.other(a)", "import()", "import(a, b, c)", "import(...a)"] {
             assert!(Parser::new(source).parse().is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn reserved_words_cannot_be_spelled_with_escapes_as_identifiers() {
+        for source in ["var v\\u0061r = 1;", "im\\u0070ort('x');", "x = n\\u0065w.target;", "v\\u0061r;"] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+        parse_ok("o = { v\\u0061r: 1 }; o.v\\u0061r; class await {}");
+    }
+
+    #[test]
+    fn update_operators_need_a_reference_to_write() {
+        for source in ["1++;", "++1;", "(a, b)--;", "'x'++;", "import.meta++;"] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+        parse_ok("a++; --a.b; c[0]++; (d)--;");
+    }
+
+    #[test]
+    fn export_default_takes_a_function_or_class_declaration_or_an_expression() {
+        let parsed = |source: &str| Parser::new_module(source).parse_module();
+        assert!(parsed("export default function () {} if (true) {}").is_ok());
+        assert!(parsed("export default class {} if (true) {}").is_ok());
+        assert!(parsed("export default async function* () {}").is_ok());
+        assert!(parsed("export default function () {}()").is_err());
+        assert!(parsed("export default class {}()").is_err());
+        assert!(parsed("export default (function () {})()").is_ok());
+        assert!(parsed("export { 'a' as b }; var a;").is_err());
+        assert!(parsed("export { 'a' as b } from 'x';").is_ok());
     }
 
     #[test]
