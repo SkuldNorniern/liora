@@ -644,12 +644,19 @@ impl Heap {
             };
         }
 
-        self.free.objects = sweep_slots(&mut self.objects, &marks.objects, &self.free.objects, |object| {
+        let empty_object = || super::HeapObject { props: PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        let freed_object = || {
+            let mut object = empty_object();
+            object.props.insert("\u{1}freed", Value::Bool(true));
+            object.extensible = false;
+            Some(object)
+        };
+        self.free.objects = sweep_with(&mut self.objects, &marks.objects, &self.free.objects, |object| {
             object.props.fit();
-        }, || super::HeapObject { props: PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false });
-        self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, &self.free.arrays, |elements| {
+        }, empty_object, freed_object);
+        self.free.arrays = sweep_with(&mut self.arrays, &marks.arrays, &self.free.arrays, |elements| {
             fit(elements);
-        }, Vec::new);
+        }, Vec::new, || Some(vec![Value::String("\u{1}freed".into())]));
         self.array_props.retain(|id, props| {
             let live = marks.arrays.has(*id);
             if live {
@@ -725,6 +732,18 @@ pub(super) fn fit<T>(elements: &mut Vec<T>) {
 /// Replaces the slots not in `live` by `empty` ones and returns them; the table ends after its
 /// last live slot. `keep` sees each live slot.
 fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, old: &FreeSlots, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T) -> FreeSlots {
+    sweep_with(slots, live, old, keep, empty, || None)
+}
+
+/// Whether freed slots are to be filled with a marker, so that a later use of a freed index
+/// shows before the slot is handed out again.
+fn poisoning() -> bool {
+    static POISON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *POISON.get_or_init(|| std::env::var_os("LIORA_GC_STRESS").is_some())
+}
+
+/// `sweep_slots`, where `poison` makes the marker for a freed slot when the tool asks for one.
+fn sweep_with<T>(slots: &mut Vec<T>, live: &Bits, old: &FreeSlots, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T, poison: impl Fn() -> Option<T>) -> FreeSlots {
     let used = live.last().map_or(0, |last| last + 1).min(slots.len());
     slots.truncate(used);
     if slots.capacity() > used + used / 2 + 4096 {
@@ -736,7 +755,9 @@ fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, old: &FreeSlots, mut keep: im
         if live.has(index) {
             keep(slot);
         } else {
-            if !was_free.has(index) {
+            if poisoning() {
+                *slot = poison().unwrap_or_else(&empty);
+            } else if !was_free.has(index) {
                 *slot = empty();
             }
             free.add_below(index);
