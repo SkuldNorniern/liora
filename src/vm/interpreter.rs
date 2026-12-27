@@ -107,6 +107,9 @@ struct RunState<'a> {
     next_frame_id: usize,
     /// Frames whose return value is dropped (setters called by assignment).
     discard_returns: HashSet<usize>,
+    /// Frames of proxy traps that must return a truthy value, with the message of the
+    /// TypeError that strict code throws when they do not.
+    strict_traps: HashMap<usize, String>,
     /// Native continuations waiting on a frame's return, innermost last.
     native_chains: Chains,
     /// Set when a call threw instead of producing a value.
@@ -348,6 +351,7 @@ impl<'a> RunState<'a> {
                 None => !matches!(frame.new_target, Value::Undefined),
             }
             || !self.discard_returns.is_empty()
+            || !self.strict_traps.is_empty()
             || (!self.native_chains.is_empty() && self.native_chains.holds(frame.id))
         {
             return false;
@@ -1493,6 +1497,7 @@ fn run_frames(
         ),
         next_frame_id: 1,
         discard_returns: HashSet::default(),
+        strict_traps: HashMap::default(),
         native_chains: Chains::default(),
         call_threw: false,
         pending_new_target: None,
@@ -2372,6 +2377,25 @@ fn run_frames(
                         chain,
                         Next::Value(result),
                     )? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+                if let Some(message) = popped.as_ref().and_then(|f| state.strict_traps.remove(&f.id))
+                    && !super::ops::is_truthy(&result)
+                {
+                    if let Some(f) = popped.as_ref() {
+                        state.discard_returns.remove(&f.id);
+                    }
+                    let (caller_chunk_index, caller_is_dynamic, caller_pc) = {
+                        let caller = state.frames.last().ok_or_else(underflow)?;
+                        (caller.chunk_index, caller.is_dynamic, caller.pc)
+                    };
+                    let caller_chunk = resolve_active_chunk(program, &state, caller_chunk_index, caller_is_dynamic)?;
+                    let thrown = create_native_error(heap, "TypeError", message);
+                    if let Some(completion) =
+                        propagate_call_throw(program, heap, &mut state, caller_chunk.as_chunk(), caller_pc.saturating_sub(1), thrown)?
+                    {
                         return Ok(completion);
                     }
                     continue;
@@ -5646,6 +5670,25 @@ fn proxy_operation(
     discard: bool,
     forward: impl FnOnce(&mut Heap, &Value) -> Option<Value>,
 ) -> Result<ProxyOutcome, VmError> {
+    proxy_operation_checked(program, heap, state, chunk, trace_pc, object, trap, args, discard, None, forward)
+}
+
+/// As `proxy_operation`; `strict_failure` is the message of the TypeError for a trap that returns
+/// a falsy value, when the operation is in strict code.
+#[allow(clippy::too_many_arguments)]
+fn proxy_operation_checked(
+    program: &Program,
+    heap: &mut Heap,
+    state: &mut RunState,
+    chunk: &BytecodeChunk,
+    trace_pc: usize,
+    object: &Value,
+    trap: &str,
+    args: Vec<Value>,
+    discard: bool,
+    strict_failure: Option<String>,
+    forward: impl FnOnce(&mut Heap, &Value) -> Option<Value>,
+) -> Result<ProxyOutcome, VmError> {
     let Value::Object(proxy_id) = object else {
         return Ok(ProxyOutcome::NotProxy);
     };
@@ -5664,7 +5707,15 @@ fn proxy_operation(
         ProxyRoute::Trap { callee, this_arg, target } => {
             let mut trap_args = vec![target];
             trap_args.extend(args);
-            match invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, trap_args, discard)? {
+            let frames = state.frames.len();
+            let invoked = invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, trap_args, discard);
+            if let Some(message) = strict_failure
+                && state.frames.len() > frames
+                && let Some(frame) = state.frames.last()
+            {
+                state.strict_traps.insert(frame.id, message);
+            }
+            match invoked? {
                 Some(completion) => Ok(ProxyOutcome::Finished(completion)),
                 None => Ok(ProxyOutcome::Handled),
             }
@@ -5776,7 +5827,8 @@ fn proxy_set(
             None => ProxyOutcome::Handled,
         });
     }
-    proxy_operation(
+    let strict_failure = chunk.is_strict.then(|| format!("'set' on proxy: trap returned falsish for property '{key}'"));
+    proxy_operation_checked(
         program,
         heap,
         state,
@@ -5786,6 +5838,7 @@ fn proxy_set(
         "set",
         vec![key_value, written.clone(), object.clone()],
         true,
+        strict_failure,
         |heap, target| {
             crate::runtime::builtins::proxy::ordinary_set(target, key, written, heap);
             None
@@ -5851,7 +5904,8 @@ fn proxy_delete(
     }
     let (proxy, _) = forwarded_proxy(heap, object, "deleteProperty");
     let key_value = heap.property_key_value(key);
-    proxy_operation(
+    let strict_failure = chunk.is_strict.then(|| format!("'deleteProperty' on proxy: trap returned falsish for property '{key}'"));
+    proxy_operation_checked(
         program,
         heap,
         state,
@@ -5861,6 +5915,7 @@ fn proxy_delete(
         "deleteProperty",
         vec![key_value],
         false,
+        strict_failure,
         |heap, target| {
             let deleted = match target {
                 Value::Object(target_id) => heap.delete_prop(*target_id, key),

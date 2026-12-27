@@ -560,7 +560,7 @@ pub fn reflect_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result
 /// `Reflect.preventExtensions(target)`: whether the target accepts no more properties.
 pub fn reflect_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     require_object(args.first().unwrap_or(&Value::Undefined), "preventExtensions", ctx.heap)?;
-    super::proxy::trapped_call(args, ctx, "preventExtensions", &|a, c| {
+    super::proxy::reflect_prevent_extensions_trapped(args, ctx, &|a, c| {
         super::object::prevent_extensions(a, c.heap);
         Ok(Value::Bool(true))
     })

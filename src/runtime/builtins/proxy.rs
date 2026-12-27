@@ -2,7 +2,7 @@ use crate::runtime::JsStr;
 use crate::runtime::builtins::internal;
 use crate::runtime::{Heap, Value};
 
-use super::{BuiltinContext, BuiltinError, to_prop_key_with_heap};
+use super::{BuiltinContext, BuiltinError, native_call, to_prop_key_with_heap};
 
 fn is_callable(value: &Value) -> bool {
     matches!(
@@ -355,8 +355,57 @@ pub fn object_get_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Resu
     trapped_call(args, ctx, "getPrototypeOf", &|a, c| Ok(super::object::get_prototype_of(a, c.heap)))
 }
 
+/// How a boolean-returning trap's result reads: `Reflect` gives the boolean, `Object` gives the
+/// object or throws a TypeError for false.
+#[derive(Clone, Copy)]
+enum Outcome {
+    Boolean,
+    ObjectOrThrow,
+}
+
+/// `trapped_call` for the traps that answer success or failure.
+fn trapped_status(
+    args: &[Value],
+    ctx: &mut BuiltinContext,
+    trap: &'static str,
+    outcome: Outcome,
+    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
+) -> Result<Value, BuiltinError> {
+    let result = trapped_call(args, ctx, trap, operation);
+    let Err(BuiltinError::Invoke { callee, this_arg, args: trap_args, new_object }) = result else {
+        return result;
+    };
+    let proxy = args.first().cloned().unwrap_or(Value::Undefined);
+    let step = native_call::NativeStep::Call {
+        callee,
+        this_arg,
+        args: trap_args,
+        then: Box::new(move |result, heap| {
+            let succeeded = crate::vm::ops::is_truthy(&result);
+            match outcome {
+                Outcome::Boolean => native_call::NativeStep::Done(Value::Bool(succeeded)),
+                Outcome::ObjectOrThrow if succeeded => native_call::NativeStep::Done(proxy),
+                Outcome::ObjectOrThrow => native_call::NativeStep::Throw(super::error::type_error(
+                    &[Value::String(JsStr::from(format!("'{trap}' on proxy: trap returned falsish")))],
+                    heap,
+                )),
+            }
+        }),
+    };
+    let _ = new_object;
+    native_call::run(step, ctx.heap)
+}
+
+pub(crate) fn reflect_prevent_extensions_trapped(
+    args: &[Value],
+    ctx: &mut BuiltinContext,
+    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
+) -> Result<Value, BuiltinError> {
+    trapped_status(args, ctx, "preventExtensions", Outcome::Boolean, operation)
+}
+
 pub fn object_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    trapped_call(args, ctx, "setPrototypeOf", &|a, c| Ok(super::object::set_prototype_of(a, c.heap)))
+    trapped_status(args, ctx, "setPrototypeOf", Outcome::ObjectOrThrow, &|a, c| Ok(super::object::set_prototype_of(a, c.heap)))
 }
 
 pub fn object_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -364,7 +413,7 @@ pub fn object_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<
 }
 
 pub fn object_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    trapped_call(args, ctx, "preventExtensions", &|a, c| Ok(super::object::prevent_extensions(a, c.heap)))
+    trapped_status(args, ctx, "preventExtensions", Outcome::ObjectOrThrow, &|a, c| Ok(super::object::prevent_extensions(a, c.heap)))
 }
 
 pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -372,9 +421,30 @@ pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 }
 
 pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    trapped_call(args, ctx, "setPrototypeOf", &|a, c| super::reflect::reflect_set_prototype_of(a, c))
+    trapped_status(args, ctx, "setPrototypeOf", Outcome::Boolean, &|a, c| super::reflect::reflect_set_prototype_of(a, c))
 }
 
 pub fn reflect_delete_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     trapped_call(args, ctx, "deleteProperty", &|a, c| super::reflect::reflect_delete_property(a, c))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strict_code_throws_when_a_trap_refuses_and_sloppy_code_does_not() {
+        let result = crate::driver::Driver::run(
+            "function main() { const p = new Proxy({}, { set() { return false; }, deleteProperty() { return false; } }); let r = 0; p.x = 1; r += 1; if (delete p.x === false) r += 2; (function () { 'use strict'; try { p.x = 1; } catch (e) { if (e instanceof TypeError) r += 4; } try { delete p.x; } catch (e) { if (e instanceof TypeError) r += 8; } })(); const ok = new Proxy({}, { set() { return true; }, deleteProperty() { return true; } }); (function () { 'use strict'; ok.y = 1; delete ok.y; r += 16; })(); return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 31);
+    }
+
+    #[test]
+    fn prototype_and_extensibility_traps_report_success_as_the_api_does() {
+        let result = crate::driver::Driver::run(
+            "function main() { const p = new Proxy({}, { setPrototypeOf(t, v) { return v === null; }, preventExtensions() { return false; } }); let r = 0; if (Reflect.setPrototypeOf(p, null) === true) r += 1; if (Reflect.setPrototypeOf(p, {}) === false) r += 2; if (Object.setPrototypeOf(p, null) === p) r += 4; try { Object.setPrototypeOf(p, {}); } catch (e) { if (e instanceof TypeError) r += 8; } if (Reflect.preventExtensions(p) === false) r += 16; try { Object.preventExtensions(p); } catch (e) { if (e instanceof TypeError) r += 32; } return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 63);
+    }
 }
