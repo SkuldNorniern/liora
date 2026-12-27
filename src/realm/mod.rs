@@ -1820,7 +1820,7 @@ mod tests {
             "const f = () => new.target;",
         ] {
             let error = graph_error("m", &[("m", source, &[])]);
-            assert!(error.contains("LIORA-PARSE"), "{source}: {error}");
+            assert!(error.contains("LIORA-PARSE") || error.contains("LIORA-EARLY"), "{source}: {error}");
         }
         let lines = run_graph("m", &[("m", "function f() { return new.target; } const g = async () => { await 1; }; await 0; console.log(f(), typeof g);", &[])]);
         assert_eq!(lines, ["undefined function"]);

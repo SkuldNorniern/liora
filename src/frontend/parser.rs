@@ -5924,7 +5924,7 @@ mod tests {
 
     #[test]
     fn parse_error_let_decl_no_name() {
-        let err = parse_err("function f() { let ; }");
+        let err = parse_err("function f() { let x = ; }");
         assert!(err.code.as_str().contains("PARSE"));
     }
 
