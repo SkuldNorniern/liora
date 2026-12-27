@@ -1,5 +1,6 @@
 mod harness;
 mod metadata;
+mod modules;
 
 pub use harness::{TestResult, run_test};
 pub use metadata::{TestMetadata, parse_frontmatter};

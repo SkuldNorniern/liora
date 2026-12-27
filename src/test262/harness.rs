@@ -1,5 +1,6 @@
 use crate::test262::TestStatus;
 use crate::test262::metadata::{TestMetadata, parse_frontmatter};
+use crate::test262::modules::{self, Failure, ImportQueue};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -377,6 +378,13 @@ const THREAD_JOIN_TIMEOUT: Duration = Duration::from_millis(250);
 
 const TEST_THREAD_STACK_SIZE: usize = 64 * 1024 * 1024;
 
+fn phase_matches(phase: &str, before_evaluation: bool) -> bool {
+    match phase {
+        "parse" | "resolution" => before_evaluation,
+        _ => !before_evaluation,
+    }
+}
+
 fn error_matches_negative(msg: &str, neg: &crate::test262::metadata::NegativeMeta) -> bool {
     if neg.error_type.is_empty() {
         return true;
@@ -393,11 +401,24 @@ fn error_matches_negative(msg: &str, neg: &crate::test262::metadata::NegativeMet
 #[derive(Default)]
 struct CaptureHost {
     lines: std::cell::RefCell<Vec<String>>,
+    imports: ImportQueue,
 }
 
 impl crate::host::HostHooks for CaptureHost {
     fn print(&self, args: &[&str]) {
         self.lines.borrow_mut().push(args.join(" "));
+    }
+    fn import_module(&self, specifier: &str, referrer: &str, request: crate::host::ImportRequestId) -> bool {
+        self.import_module_typed(specifier, referrer, request, "")
+    }
+    fn import_module_typed(&self, specifier: &str, referrer: &str, request: crate::host::ImportRequestId, kind: &str) -> bool {
+        self.imports.0.borrow_mut().push(modules::DynamicImport {
+            kind: kind.to_string(),
+            specifier: specifier.to_string(),
+            referrer: referrer.to_string(),
+            request,
+        });
+        true
     }
 }
 
@@ -418,8 +439,13 @@ fn run_one(
     negative: Option<&crate::test262::metadata::NegativeMeta>,
     test262_mode: bool,
     is_async: bool,
+    module: Option<&Path>,
+    test_path: &Path,
 ) -> RunOutcome {
     let wrapped = wrapped.to_string();
+    let is_module = module.is_some();
+    let module = module.map(Path::to_path_buf);
+    let test_path = test_path.to_path_buf();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_clone = Arc::clone(&cancel);
     let (tx, rx) = mpsc::channel();
@@ -434,11 +460,19 @@ fn run_one(
             realm.set_interrupt_flag(Some(Arc::clone(&cancel_clone)));
             let result = realm
                 .run_script(&host, &wrapped)
-                .map(|()| 0i64)
-                .map_err(|e| e.to_string());
+                .map_err(Failure::runtime)
+                .and_then(|()| match &module {
+                    Some(entry) => modules::run_module(&mut realm, &host, &host.imports, entry),
+                    None => modules::pump_imports(&mut realm, &host, &host.imports, &test_path),
+                })
+                .map(|()| 0i64);
             let lines = host.lines.take();
             let result = result.and_then(|value| {
-                if is_async { async_outcome(&lines).map(|_| value) } else { Ok(value) }
+                if is_async {
+                    async_outcome(&lines).map(|_| value).map_err(|message| Failure { message, before_evaluation: false })
+                } else {
+                    Ok(value)
+                }
             });
             let _ = tx.send(result);
         })
@@ -453,12 +487,16 @@ fn run_one(
                 RunOutcome::Pass
             }
         }
-        Ok(Err(msg)) => {
+        Ok(Err(failure)) => {
             let _ = handle.join();
+            let msg = failure.message;
             if msg.contains("infinite loop detected") || msg.contains("cancelled") {
                 RunOutcome::Timeout
             } else if let Some(neg) = negative {
-                if error_matches_negative(&msg, neg) {
+                let phase_ok = !is_module || phase_matches(&neg.phase, failure.before_evaluation);
+                if !phase_ok {
+                    RunOutcome::Fail(format!("expected the error in the {} phase, got: {}", neg.phase, msg))
+                } else if error_matches_negative(&msg, neg) {
                     RunOutcome::Pass
                 } else {
                     RunOutcome::Fail(format!(
@@ -525,14 +563,19 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
         };
     }
 
-    let wrapped = wrap_test(body, &prelude);
-    let outcome = match script_early_error(body, &prelude) {
+    let is_module = meta.as_ref().is_some_and(|m| m.flags.iter().any(|f| f == "module"));
+    let absolute = std::fs::canonicalize(&full_path).unwrap_or_else(|_| full_path.clone());
+    let wrapped = if is_module { prelude.clone() } else { wrap_test(body, &prelude) };
+    let early = if is_module { None } else { script_early_error(body, &prelude) };
+    let outcome = match early {
         Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
         None => run_one(
             &wrapped,
             meta.as_ref().and_then(|m| m.negative.as_ref()),
             test262_root.is_some(),
             is_async,
+            is_module.then_some(absolute.as_path()),
+            &absolute,
         ),
     };
 
@@ -558,6 +601,8 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
                 meta.as_ref().and_then(|m| m.negative.as_ref()),
                 test262_root.is_some(),
                 is_async,
+                None,
+                &absolute,
             ),
         };
         if !matches!(strict_outcome, RunOutcome::Pass) {
