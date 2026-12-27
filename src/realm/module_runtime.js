@@ -73,6 +73,12 @@
     };
   };
 
+  var dataValues = Object.create(null);
+  var parseJson = JSON.parse;
+  hidden('__liora_data_module', function (kind, url, text) {
+    dataValues[url] = kind === 'json' ? parseJson(text) : text;
+  });
+  hidden('__liora_data_value', function (url) { return dataValues[url]; });
   hidden('__liora_modules', modules);
   hidden('__liora_readonly', Object.freeze(Object.create(null)));
   hidden('__liora_declare', function (url) {
@@ -316,19 +322,21 @@
         if (attributes !== undefined) {
           attributes.forEach(function (entry) {
             if (entry[0] !== 'type') throw new SyntaxError("Unsupported import attribute '" + entry[0] + "'");
+            if (entry[1] !== 'json' && entry[1] !== 'text') throw new SyntaxError("Unsupported import attribute type '" + entry[1] + "'");
             type = entry[1];
           });
         }
         var referrer = meta && meta.url ? meta.url : '';
         var table = meta && tables.get(meta);
         var url = table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
-        var linked = type === '' ? records[url] : undefined;
+        var identity = type === '' ? url : url + '#type=' + type;
+        var linked = records[identity];
         if (linked !== undefined) {
-          settle(cap, url, phase);
+          settle(cap, identity, phase);
           return cap.promise;
         }
         var id = nextRequest++;
-        pending[id] = { cap: cap, phase: phase };
+        pending[id] = { cap: cap, phase: phase, type: type };
         if (!__liora_host_import(key, referrer, id, type)) {
           delete pending[id];
           cap.reject(new TypeError('Cannot find module ' + key));
@@ -361,6 +369,10 @@
       entry.cap.reject(new ErrorType(String(message)));
       return;
     }
-    settle(entry.cap, url, entry.phase);
+    settle(entry.cap, entry.type === '' ? url : url + '#type=' + entry.type, entry.phase);
+  });
+  hidden('__liora_request_type', function (id) {
+    var entry = pending[id];
+    return entry === undefined ? '' : entry.type;
   });
 })();

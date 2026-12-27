@@ -9,6 +9,7 @@ use crate::runtime::JsStr;
 
 pub(crate) mod global_code;
 pub mod module;
+mod module_graph;
 mod module_link;
 #[cfg(test)]
 pub(crate) mod probe;
@@ -264,7 +265,8 @@ impl Realm {
                 let Some(entry) = modules.first().map(|m| m.url.clone()) else {
                     return self.settle_import(host, id, None, Some(("TypeError", "module has no source".to_string())));
                 };
-                match self.link_modules(host, &entry, &modules) {
+                let kind = self.request_type(host, id)?;
+                match self.link_modules(host, &entry, &kind, &modules) {
                     Ok(()) => self.settle_import(host, id, Some(&entry), None),
                     Err(error) => {
                         let kind = if matches!(error, DriverError::Parse { .. } | DriverError::Diagnostic { .. }) { "SyntaxError" } else { "TypeError" };
@@ -274,6 +276,14 @@ impl Realm {
             }
             Err(message) => self.settle_import(host, id, None, Some(("TypeError", message))),
         }
+    }
+
+    fn request_type<H: HostHooks + 'static>(&mut self, host: &H, id: u32) -> Result<String, DriverError> {
+        self.run_script(host, &format!("globalThis.__liora_type_probe = __liora_request_type({id});"))?;
+        Ok(match self.get_global("__liora_type_probe") {
+            Value::String(text) => text.to_string(),
+            _ => String::new(),
+        })
     }
 
     fn settle_import<H: HostHooks + 'static>(&mut self, host: &H, id: u32, url: Option<&str>, failure: Option<(&str, String)>) -> Result<(), DriverError> {
@@ -364,6 +374,19 @@ impl Realm {
         Ok(module::requests(&parsed))
     }
 
+    /// The `type` import attribute of each specifier `source` imports statically (empty for none).
+    pub fn module_request_types(source: &str) -> Result<crate::fast_hash::HashMap<String, String>, DriverError> {
+        let parsed = crate::frontend::Parser::new_module(source)
+            .parse_module()
+            .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
+        module::request_kinds(&parsed).map_err(link_error)
+    }
+
+    /// The identity a module of `url` imported with the `type` attribute `kind` is linked under.
+    pub fn module_identity(url: &str, kind: &str) -> String {
+        module_graph::identity(url, kind)
+    }
+
     /// The URLs of the modules linked in this realm.
     pub fn linked_modules(&self) -> &crate::fast_hash::HashSet<String> {
         &self.modules
@@ -383,7 +406,7 @@ impl Realm {
         entry: &str,
         modules: &[ModuleSource],
     ) -> Result<(), DriverError> {
-        self.link_modules(host, entry, modules)?;
+        self.link_modules(host, entry, "", modules)?;
         self.run_script(host, &format!("__liora_evaluate({});", module::js_string(entry)))?;
         self.perform_microtask_checkpoint(host)?;
         self.check_module(host, entry)
@@ -393,110 +416,6 @@ impl Realm {
     /// rejected by now. For a host that runs turns of its own after [`Realm::run_modules`].
     pub fn check_module<H: HostHooks + 'static>(&mut self, host: &H, entry: &str) -> Result<(), DriverError> {
         self.run_script_spliced_at(host, &format!("__liora_failure({});", module::js_string(entry)), 0, |_| Ok(()))
-    }
-
-    /// Parses, checks and links the modules of the graph rooted at `entry`
-    /// that this realm has not linked yet, without evaluating any.
-    fn link_modules<H: HostHooks + 'static>(
-        &mut self,
-        host: &H,
-        entry: &str,
-        modules: &[ModuleSource],
-    ) -> Result<(), DriverError> {
-        self.ensure_helpers(host)?;
-        self.install_intl(host)?;
-        let by_url: crate::fast_hash::HashMap<&str, &ModuleSource> = modules.iter().map(|m| (m.url.as_str(), m)).collect();
-        // Post-order over modules this realm has not linked yet. Each is parsed once.
-        struct Parsed<'a> {
-            module: &'a ModuleSource,
-            text: std::rc::Rc<str>,
-            program: crate::frontend::Module,
-            requests: Vec<String>,
-            info: module_link::ModuleInfo,
-        }
-        let mut order: Vec<Parsed> = Vec::new();
-        let mut seen = crate::fast_hash::HashSet::default();
-        fn visit<'a>(
-            url: &str,
-            by_url: &crate::fast_hash::HashMap<&str, &'a ModuleSource>,
-            linked: &crate::fast_hash::HashSet<String>,
-            seen: &mut crate::fast_hash::HashSet<String>,
-            order: &mut Vec<Parsed<'a>>,
-        ) -> Result<(), DriverError> {
-            if linked.contains(url) || !seen.insert(url.to_string()) {
-                return Ok(());
-            }
-            let Some(module) = by_url.get(url) else {
-                return Err(module_error(format!("module '{url}' was not loaded")));
-            };
-            let mut parser = crate::frontend::Parser::new_module(&module.source);
-            let mut program = parser
-                .parse_module()
-                .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
-            let requests = module::requests(&program);
-            check_module_early_errors(&mut program, &module.source)?;
-            let info = module_link::analyze(&program, &requests).map_err(link_error)?;
-            for specifier in &requests {
-                match module.resolved.get(specifier) {
-                    Some(resolved) => visit(resolved, by_url, linked, seen, order)?,
-                    None => return Err(module_error(format!("cannot resolve '{specifier}' from '{url}'"))),
-                }
-            }
-            order.push(Parsed { module, text: parser.source_text(), program, requests, info });
-            Ok(())
-        }
-        visit(entry, &by_url, &self.modules, &mut seen, &mut order)?;
-        if order.is_empty() {
-            return Ok(());
-        }
-
-        let infos: Vec<module_link::ModuleInfo> = order.iter().map(|parsed| parsed.info.clone()).collect();
-        let mut known_infos = self.module_infos.clone();
-        let mut known_requests = self.module_requests.clone();
-        for (parsed, info) in order.iter().zip(&infos) {
-            let urls = parsed.requests.iter().map(|specifier| parsed.module.resolved.get(specifier).cloned().unwrap_or_default()).collect();
-            known_requests.insert(parsed.module.url.clone(), urls);
-            known_infos.insert(parsed.module.url.clone(), info.clone());
-        }
-        let graph = module_link::Graph { infos: &known_infos, resolved: &known_requests };
-        for parsed in &order {
-            graph.check(&parsed.module.url).map_err(link_error)?;
-        }
-        let namespaces: Vec<Vec<(String, String, Option<String>)>> = order
-            .iter()
-            .map(|parsed| {
-                graph
-                    .namespace(&parsed.module.url)
-                    .into_iter()
-                    .map(|(name, found)| match found.binding {
-                        module_link::Binding::Name(local) => (name, found.module, Some(local)),
-                        module_link::Binding::Namespace => (name, found.module, None),
-                    })
-                    .collect()
-            })
-            .collect();
-
-        let mut functions = Vec::new();
-        let mut plan = Vec::new();
-        for ((Parsed { module, text, program, requests, .. }, info), namespace) in order.into_iter().zip(&infos).zip(namespaces) {
-            // The module's functions carry this text: frames in it name the URL.
-            let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
-            self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
-            self.script_names.push((text, module.url.clone()));
-            let (function, is_async) = module::wrap(program, info).map_err(link_error)?;
-            functions.push(Some(function));
-            plan.push(module::Planned { module, requests, is_async, namespace });
-        }
-        let script = module::graph_script(&plan);
-        self.module_infos = known_infos;
-        self.module_requests = known_requests;
-        for planned in &plan {
-            self.modules.insert(planned.module.url.clone());
-        }
-        self.run_script_spliced_at(host, &script, 0, |body| {
-            module::splice(body, &mut functions);
-            Ok(())
-        })
     }
 
     fn run_script_spliced<H: HostHooks + 'static>(
@@ -658,19 +577,19 @@ fn script_body(body: &mut [Statement]) -> Option<&mut Vec<Statement>> {
     }
 }
 
-fn link_error(message: String) -> DriverError {
+pub(super) fn link_error(message: String) -> DriverError {
     DriverError::Parse {
         error: crate::frontend::ParseError { code: crate::diagnostics::ErrorCode::ParseUnexpectedToken, message, span: None },
         source: None,
     }
 }
 
-fn module_error(message: impl Into<String>) -> DriverError {
+pub(super) fn module_error(message: impl Into<String>) -> DriverError {
     DriverError::Lower(LowerError::Unsupported(message.into(), None))
 }
 
 /// Early errors of a module's statements, checked as strict code.
-fn check_module_early_errors(parsed: &mut crate::frontend::ast::Module, source: &str) -> Result<(), DriverError> {
+pub(super) fn check_module_early_errors(parsed: &mut crate::frontend::ast::Module, source: &str) -> Result<(), DriverError> {
     use crate::frontend::ast::{ExportDecl, ModuleItem};
     let mut script = crate::frontend::Parser::new("'use strict';").parse().map_err(|error| DriverError::Parse { error, source: None })?;
     // The statements move there and back: a copy of a large module's tree is large.
@@ -1917,6 +1836,28 @@ mod tests {
             ],
         );
         assert_eq!(lines, ["TypeError TypeError TypeError TypeError"]);
+    }
+
+    #[test]
+    fn json_and_text_modules_export_their_content_as_default() {
+        let lines = run_graph(
+            "m",
+            &[
+                (
+                    "m",
+                    "import data from './d.json' with { type: 'json' }; import * as ns from './d.json' with { type: 'json' }; import words from './t.txt' with { type: 'text' };
+                     console.log(data.a[1], Object.getOwnPropertyNames(ns).join(), typeof words, words.length);",
+                    &[("./d.json", "d.json"), ("./t.txt", "t.txt")],
+                ),
+                ("d.json", "{ \"a\": [1, 2] }", &[]),
+                ("t.txt", "{ \"a\": [1, 2] }", &[]),
+            ],
+        );
+        assert_eq!(lines, ["2 default string 15"]);
+        let invalid = graph_error("m", &[("m", "import d from './d.json' with { type: 'json' };", &[("./d.json", "d.json")]), ("d.json", "{ nope", &[])]);
+        assert!(invalid.contains("JSON") || invalid.contains("json") || invalid.contains("Unexpected"), "{invalid}");
+        let unknown = graph_error("m", &[("m", "import './d.json' with { type: 'bytes' };", &[("./d.json", "d.json")]), ("d.json", "1", &[])]);
+        assert!(unknown.contains("unsupported import attribute"), "{unknown}");
     }
 
     #[test]

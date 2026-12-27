@@ -23,6 +23,32 @@ use crate::frontend::ast::*;
 /// Node ids for synthetic nodes, clear of the parser's and of global code's.
 const SYNTHETIC: u32 = (1 << 31) | (1 << 29);
 
+/// The `type` import attribute each requested specifier carries (empty for none). Only
+/// `json` and `text` are supported.
+pub fn request_kinds(module: &Module) -> Result<HashMap<String, String>, String> {
+    let mut kinds: HashMap<String, String> = HashMap::default();
+    let mut note = |specifier: &str, attributes: &[(String, String)]| -> Result<(), String> {
+        let mut kind = String::new();
+        for (key, value) in attributes {
+            if key != "type" || !matches!(value.as_str(), "json" | "text") {
+                return Err(format!("unsupported import attribute '{key}: {value}'"));
+            }
+            kind = value.clone();
+        }
+        kinds.entry(specifier.to_string()).or_insert(kind);
+        Ok(())
+    };
+    for item in &module.items {
+        if let ModuleItem::Import(import) = item {
+            note(&import.specifier, &import.attributes)?;
+        }
+    }
+    for (specifier, attributes) in &module.export_attributes {
+        note(specifier, attributes)?;
+    }
+    Ok(kinds)
+}
+
 /// The specifiers a module requests, in source order, without duplicates.
 pub fn requests(module: &Module) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -789,6 +815,7 @@ pub const HELPERS: &str = include_str!("module_runtime.js");
 
 /// One module of a graph to run: its URL, source and how each of its
 /// specifiers resolved.
+#[derive(Clone)]
 pub struct ModuleSource {
     pub url: String,
     pub source: String,
@@ -797,8 +824,10 @@ pub struct ModuleSource {
 
 /// A module of the graph being linked.
 pub struct Planned<'a> {
-    pub module: &'a ModuleSource,
+    pub module: std::borrow::Cow<'a, ModuleSource>,
     pub requests: Vec<String>,
+    /// The module each request stands for, by identity (see `module_graph::identity`).
+    pub dependencies: Vec<String>,
     pub is_async: bool,
     /// Namespace entries: export name, defining module, local binding (`None` for a namespace).
     pub namespace: Vec<(String, String, Option<String>)>,
@@ -809,14 +838,13 @@ pub struct Planned<'a> {
 pub fn graph_script(order: &[Planned]) -> String {
     let mut text = String::from("(function () {\nvar M = __liora_modules;\n");
     for (i, planned) in order.iter().enumerate() {
-        let module = planned.module;
+        let module = &planned.module;
         text.push_str(&format!("var n{i} = __liora_declare({});\n", js_string(&module.url)));
         let resolve: Vec<String> = module.resolved.iter().map(|(spec, url)| format!("{}: {}", js_string(spec), js_string(url))).collect();
         text.push_str(&format!("var meta{i} = __liora_make_meta({}, {{ {} }});\n", js_string(&module.url), resolve.join(", ")));
     }
-    let target = |module: &ModuleSource, specifier: &String| js_string(module.resolved.get(specifier).map(String::as_str).unwrap_or(specifier));
     for (i, planned) in order.iter().enumerate() {
-        let deps: Vec<String> = planned.requests.iter().map(|specifier| format!("M[{}]", target(planned.module, specifier))).collect();
+        let deps: Vec<String> = planned.dependencies.iter().map(|url| format!("M[{}]", js_string(url))).collect();
         let mut args = vec![format!("n{i}")];
         args.extend(deps);
         args.push(format!("meta{i}"));
@@ -833,7 +861,7 @@ pub fn graph_script(order: &[Planned]) -> String {
         text.push_str(&format!("__liora_seal(n{i}, [{}]);\n", entries.join(", ")));
     }
     for (i, planned) in order.iter().enumerate() {
-        let requested: Vec<String> = planned.requests.iter().map(|specifier| target(planned.module, specifier)).collect();
+        let requested: Vec<String> = planned.dependencies.iter().map(|url| js_string(url)).collect();
         text.push_str(&format!(
             "__liora_record({}, g{i}, {}, [{}], f{i});\n",
             js_string(&planned.module.url),
