@@ -2143,6 +2143,8 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "isFastArray",
         entry: BuiltinEntry::Normal(iterator::is_fast_array),
     },
+    BuiltinDef { category: "Iterator", name: "getLoopIterator", entry: BuiltinEntry::Throwing(iterator::get_loop_iterator) },
+    BuiltinDef { category: "Iterator", name: "close", entry: BuiltinEntry::Normal(iterator::close) },
     BuiltinDef { category: "Iterator", name: "regExpStringNext", entry: BuiltinEntry::Throwing(iterator::regexp_string_next) },
     BuiltinDef { category: "Symbol", name: "species", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {

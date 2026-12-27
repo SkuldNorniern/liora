@@ -195,7 +195,8 @@ pub enum HirOp {
         span: Span,
     },
     /// Pops an iterator; pushes its next value and whether it gave one. A built-in iterator that
-    /// has one gives it; any other is left where it is, for its `next` to be called.
+    /// has one gives it; any other is left where it is, for its `next` to be called. Without a
+    /// value, `true` takes the place of it when the iterator has nothing left.
     StepIterator {
         span: Span,
     },

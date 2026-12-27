@@ -230,10 +230,9 @@ pub(super) unsafe extern "C" fn type_of(context: *mut Context, value: *mut Value
 /// Whether the iterator gave its next value, which goes to `out`.
 pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value) -> i64 {
     unsafe {
-        let value = builtins::iterator::quick_step(&*iterator, &mut *(*context).heap);
+        let (value, stepped) = builtins::iterator::loop_step(&*iterator, &mut *(*context).heap);
         release(iterator, iterator, owned);
-        let stepped = value.is_some();
-        out.write(value.unwrap_or(Value::Undefined));
+        out.write(value);
         grew(context);
         i64::from(stepped)
     }

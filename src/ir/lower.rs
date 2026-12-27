@@ -1306,6 +1306,20 @@ fn emit_iterator_close(ctx: &mut LowerCtx<'_>, iter_slot: u32, is_await: bool, s
     let call = new_block(ctx, span);
     let join = new_block(ctx, span);
     ctx.current_block = start as usize;
+    if !is_await {
+        let lookup = new_block(ctx, span);
+        let gone = new_block(ctx, span);
+        let closed = alloc_slot(ctx);
+        op(ctx, HirOp::LoadLocal { id: iter_slot, span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "close"), argc: 1, span });
+        op(ctx, HirOp::StoreLocal { id: closed, span });
+        set_term(ctx, HirTerminator::Branch { cond: closed, then_block: gone, else_block: lookup });
+        ctx.current_block = gone as usize;
+        op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        op(ctx, HirOp::StoreLocal { id: iter_slot, span });
+        set_term(ctx, HirTerminator::Jump { target: join });
+        ctx.current_block = lookup as usize;
+    }
     op(ctx, HirOp::LoadLocal { id: iter_slot, span });
     op(ctx, HirOp::GetProp { key: "return".to_string(), span });
     op(ctx, HirOp::StoreLocal { id: method, span });
@@ -4198,7 +4212,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             compile_expression(&f.right, ctx)?;
             push_source_text(&f.right, ctx, f.span);
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                builtin: b("Iterator", if f.is_await { "getAsyncIterator" } else { "getIterator" }),
+                builtin: b("Iterator", if f.is_await { "getAsyncIterator" } else { "getLoopIterator" }),
                 argc: 2,
                 span: f.span,
             });
@@ -4228,9 +4242,10 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: loop_id };
 
-            // Guarded blocks are the ones made from here on: this one must not be.
+            // Guarded blocks are the ones made from here on: these must not be.
             let call_next = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock { id: call_next, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
+            let (spent, slow_next) = if f.is_await { (call_next, call_next) } else { (new_block(ctx, f.span), new_block(ctx, f.span)) };
             // Where the value is in its slot: the binding and the body.
             let guarded_start = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock { id: guarded_start, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
@@ -4247,7 +4262,15 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             } else {
                 ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: call_next };
             }
-            ctx.current_block = call_next as usize;
+            if !f.is_await {
+                // A built-in iterator that has nothing left says so in the value slot.
+                ctx.blocks[call_next as usize].terminator = HirTerminator::Branch { cond: iter_value_slot, then_block: spent, else_block: slow_next };
+                ctx.current_block = spent as usize;
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: f.span });
+                op(ctx, HirOp::StoreLocal { id: iter_slot, span: f.span });
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: exit_id };
+            }
+            ctx.current_block = slow_next as usize;
             // Stack: [iter(receiver), iter(for getprop), "next"-method] → CallMethod(0) → result
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                 id: iter_slot,

@@ -255,7 +255,8 @@ pub enum Opcode {
     Append = 0x5a,
     /// How many operands it takes, and how many elements will come (16 bits).
     ArrayOf = 0x5c,
-    /// Pop an iterator; push its next value and whether it gave one without its `next`.
+    /// Pop an iterator; push its next value and whether it gave one without its `next`. Without a
+    /// value, `true` takes the place of it when the iterator has nothing left.
     StepIterator = 0x5b,
     GetProp = 0x52,
     SetProp = 0x53,

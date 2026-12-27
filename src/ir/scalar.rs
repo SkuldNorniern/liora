@@ -381,35 +381,7 @@ impl<'a> Uses<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::host::HostHooks;
-    use crate::realm::Realm;
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    struct Capture(Rc<RefCell<Vec<String>>>);
-
-    impl HostHooks for Capture {
-        fn print(&self, args: &[&str]) {
-            self.0.borrow_mut().push(args.join(" "));
-        }
-    }
-
-    fn run(body: &str) -> (String, usize) {
-        let lines = Rc::new(RefCell::new(Vec::new()));
-        let host = Capture(lines.clone());
-        let mut realm = Realm::new();
-        realm.run_script(&host, "0;").expect("runs");
-        let base = realm.collect(&mut |_| Vec::new()).total_objects;
-        let source = format!("function f() {{ {body} }} console.log(String(f()));");
-        realm.run_script(&host, &source).expect("runs");
-        let made = realm.collect(&mut |_| Vec::new()).total_objects.saturating_sub(base);
-        let printed = lines.borrow().join("|");
-        (printed, made)
-    }
-
-    fn stressed() -> bool {
-        std::env::var_os("LIORA_GC_STRESS").is_some()
-    }
+    use crate::realm::probe::{run, stressed};
 
     fn replaced(body: &str, expected: &str) {
         let (printed, made) = run(&format!("let s = 0; for (let i = 0; i < 500; i++) {{ {body} }} return s;"));

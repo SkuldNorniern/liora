@@ -3290,10 +3290,9 @@ fn run_frames(
             }
             0x5b => {
                 let iterator = state.stack.pop().ok_or_else(underflow)?;
-                let value = builtins::iterator::quick_step(&iterator, heap);
-                let stepped = Value::Bool(value.is_some());
-                state.stack.push(value.unwrap_or(Value::Undefined));
-                state.stack.push(stepped);
+                let (value, stepped) = builtins::iterator::loop_step(&iterator, heap);
+                state.stack.push(value);
+                state.stack.push(Value::Bool(stepped));
             }
             0x4A..=0x4C => {
                 let key_idx = match op {

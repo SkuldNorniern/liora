@@ -280,11 +280,14 @@ pub(crate) struct BuiltinIterator {
     pub(crate) walk: Option<Walk>,
     at: usize,
     yields: Yields,
+    /// Made for one loop, which alone has it: no script has been given it, and nothing is
+    /// cached about it.
+    owned: bool,
 }
 
 pub(crate) fn make(kind: IteratorKind, walk: Walk, yields: Yields, heap: &mut Heap) -> Value {
     let id = heap.alloc_object_with_prototype(heap.iterator_prototype(kind));
-    heap.iterators.insert(id, BuiltinIterator { kind, walk: Some(walk), at: 0, yields });
+    heap.iterators.insert(id, BuiltinIterator { kind, walk: Some(walk), at: 0, yields, owned: false });
     Value::Object(id)
 }
 
@@ -358,10 +361,6 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
 /// The next value of a built-in iterator over an array, map or set that still has its `next`.
 /// `None`, with nothing changed, for any other and at the end.
 pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
-    thread_local! {
-        static NEXT: (JsStr, [Option<u16>; 5]) =
-            (crate::runtime::heap::shapes::name("next"), IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name)));
-    }
     let Value::Object(id) = iterator else { return None };
     let state = heap.iterators.get(id)?;
     let (at, yields, kind) = (state.at, state.yields, state.kind);
@@ -375,8 +374,7 @@ pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
         Walk::Set(set) => heap.set_table(*set)?.next_from(at).map(|(found, key, _)| (found + 1, key.clone(), key.clone()))?,
         _ => return None,
     };
-    let intact = NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]));
-    if !intact {
+    if !next_is_intrinsic(iterator, kind, heap) {
         return None;
     }
     if let Some(state) = heap.iterators.get_mut(id) {
@@ -387,6 +385,15 @@ pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
         Yields::Values => second,
         Yields::Entries => pair(first, second, heap),
     })
+}
+
+/// Whether calling `next` on the iterator runs the built-in one and nothing else.
+fn next_is_intrinsic(iterator: &Value, kind: IteratorKind, heap: &Heap) -> bool {
+    thread_local! {
+        static NEXT: (JsStr, [Option<u16>; 5]) =
+            (crate::runtime::heap::shapes::name("next"), IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name)));
+    }
+    NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]))
 }
 
 fn shaped(yields: Yields, at: usize, element: impl FnOnce(&mut Heap) -> Value, heap: &mut Heap) -> Value {
@@ -623,6 +630,79 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     }
 }
 
+/// `GetIterator` for a `for-of` loop. The iterator that comes straight from a built-in array,
+/// string, map or set is the loop's own until `finish` says otherwise.
+pub fn get_loop_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let direct = match args.first() {
+        Some(Value::Array(array)) => ctx.heap.array_iterates_with_builtin(*array, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))),
+        Some(Value::String(_) | Value::Map(_) | Value::Set(_)) => true,
+        _ => false,
+    };
+    let iterator = get_iterator(args, ctx)?;
+    if direct
+        && let Value::Object(id) = &iterator
+        && let Some(state) = ctx.heap.iterators.get_mut(id)
+    {
+        state.owned = true;
+    }
+    Ok(iterator)
+}
+
+/// A loop's step: the next value of a built-in iterator, else `false` and `true` when it has
+/// nothing left, or `false` and `false` when the loop must call `next` itself.
+pub(crate) fn loop_step(iterator: &Value, heap: &mut Heap) -> (Value, bool) {
+    match quick_step(iterator, heap) {
+        Some(value) => (value, true),
+        None => (Value::Bool(spent(iterator, heap)), false),
+    }
+}
+
+/// Whether the built-in iterator has nothing left and its `next` would only say so. It is done
+/// then, as that call would leave it, and the loop's own iterator is given back. Otherwise the
+/// call may let script see the iterator, which is no longer the loop's alone.
+fn spent(iterator: &Value, heap: &mut Heap) -> bool {
+    let Value::Object(id) = iterator else { return false };
+    let Some(state) = heap.iterators.get(id) else { return false };
+    let (kind, at, owned) = (state.kind, state.at, state.owned);
+    let done = match state.walk.as_ref() {
+        None => true,
+        Some(Walk::Indexed(Value::Array(array))) => at >= heap.array_len(*array),
+        Some(Walk::Ready(array)) => heap.array_elements(*array).and_then(|values| values.get(at)).is_none(),
+        Some(Walk::Map(map)) => heap.map_table(*map).and_then(|table| table.next_from(at)).is_none(),
+        Some(Walk::Set(set)) => heap.set_table(*set).and_then(|table| table.next_from(at)).is_none(),
+        Some(_) => false,
+    };
+    if !done || !next_is_intrinsic(iterator, kind, heap) {
+        if let Some(state) = heap.iterators.get_mut(id) {
+            state.owned = false;
+        }
+        return false;
+    }
+    advance(*id, None, heap);
+    if owned {
+        heap.iterators.remove(id);
+        heap.release_object(*id);
+    }
+    true
+}
+
+/// Before a loop that ends early looks for the iterator's `return`: whether there is none to
+/// call, and the iterator was the loop's own, which is given back. An iterator that is no
+/// longer there needs nothing.
+pub fn close(args: &[Value], heap: &mut Heap) -> Value {
+    let id = match args.first() {
+        None | Some(Value::Undefined) => return Value::Bool(true),
+        Some(Value::Object(id)) => *id,
+        Some(_) => return Value::Bool(false),
+    };
+    if !heap.iterators.get(&id).is_some_and(|state| state.owned) || !heap.lacks_on_chain(id, "return") {
+        return Value::Bool(false);
+    }
+    heap.iterators.remove(&id);
+    heap.release_object(id);
+    Value::Bool(true)
+}
+
 pub fn array_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     step(args, IteratorKind::Array, ctx)
 }
@@ -656,4 +736,52 @@ pub fn is_fast_array(args: &[Value], heap: &mut crate::runtime::heap::Heap) -> V
         return Value::Bool(false);
     };
     Value::Bool(heap.array_iterates_with_builtin(*id, *expected))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::realm::probe::{run, stressed};
+
+    fn loops(body: &str, expected: &str, kept: bool) {
+        let (printed, made) = run(&format!("let s = 0; for (let i = 0; i < 400; i++) {{ {body} }} return s;"));
+        assert_eq!(printed, expected, "{body}");
+        if !stressed() {
+            assert!(if kept { made >= 100 } else { made < 100 }, "{made} objects made for {body}");
+        }
+    }
+
+    #[test]
+    fn a_loop_to_its_end_leaves_no_iterator() {
+        loops("for (const v of [i, 1, 2]) s += v;", "81000", false);
+        let (printed, made) = run("const set = new Set([1, 2]), map = new Map([[1, 2]]); let s = 0; for (let i = 0; i < 400; i++) { for (const v of set) s += v; for (const [k, v] of map) s += k + v; } return s;");
+        assert_eq!(printed, "2400");
+        assert!(made < 100 || stressed(), "{made}");
+    }
+
+    #[test]
+    fn a_loop_left_early_leaves_no_iterator() {
+        loops("for (const v of [1, 2, 3]) { if (v == 2) break; s += v; }", "400", false);
+        loops("o: for (const a of [1, 2]) { for (const b of [3, 4]) { if (b == 4) continue o; s += a * b; } }", "3600", false);
+        loops("try { for (const v of [1, 2]) { throw v; } } catch (e) { s += e; }", "400", false);
+        let (printed, made) = run("function g(a) { for (const v of a) { if (v == 2) return v; } return 0; } let s = 0; for (let i = 0; i < 400; i++) s += g([1, 2]); return s;");
+        assert_eq!(printed, "800");
+        assert!(made < 400 || stressed(), "{made}");
+    }
+
+    #[test]
+    fn what_script_may_hold_stays_on_the_heap() {
+        loops("const it = [i].values(); for (const v of it) s += 1; if (it.next().done) s += 1;", "800", true);
+        loops("const proto = Object.getPrototypeOf([][Symbol.iterator]()); const next = proto.next; let seen; proto.next = function () { seen = this; return next.call(this); }; for (const v of [1]) s += 1; proto.next = next; s += typeof seen.next === 'function';", "800", true);
+        loops("Object.prototype.return = function () { held = this; return {}; }; var held; for (const v of [1, 2]) break; delete Object.prototype.return; s += held.next().value;", "800", true);
+        loops("const real = [1, 2].values(); const a = [1, 2]; a[Symbol.iterator] = () => real; for (const v of a) break; s += real.next().value;", "800", true);
+        loops("const it = Iterator.from([1, 2]); for (const v of it) break; s += it.next().value;", "800", true);
+    }
+
+    #[test]
+    fn script_sees_the_same_after_a_loop_as_without_the_shortcut() {
+        let (printed, _) = run("const proto = Object.getPrototypeOf([][Symbol.iterator]()); const next = proto.next; let n = 0; proto.next = function () { n++; return next.call(this); }; for (const v of [1, 2]) {} proto.next = next; return n;");
+        assert_eq!(printed, "3");
+        let (printed, _) = run("const a = [1, 2]; let s = 0; for (const v of a) { s += v; if (a.length < 4) a.push(v); } return s;");
+        assert_eq!(printed, "6");
+    }
 }

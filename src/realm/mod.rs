@@ -9,6 +9,8 @@ use crate::runtime::JsStr;
 
 pub(crate) mod global_code;
 pub mod module;
+#[cfg(test)]
+pub(crate) mod probe;
 
 use crate::driver::{Driver, DriverError, uncaught, wrap_classic_script};
 use crate::frontend::ast::{Expression, LiteralExpr, LiteralValue, Statement};
