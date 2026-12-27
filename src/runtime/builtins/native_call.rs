@@ -354,7 +354,7 @@ fn property(value: &Value, key: &str, heap: &mut Heap) -> Value {
     }
 }
 
-fn is_object(value: &Value) -> bool {
+pub(super) fn is_object(value: &Value) -> bool {
     matches!(
         value,
         Value::Object(_)
