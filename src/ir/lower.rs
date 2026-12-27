@@ -1901,12 +1901,17 @@ fn compile_binding_from_slot(
                         ObjectPatternTarget::Expr(expr) => {
                             store_value_to_expression(expr, rest_slot, None, span, ctx)?;
                         }
-                        ObjectPatternTarget::Pattern(_) => {
-                            return Err(LowerError::Unsupported(
-                                "nested object rest pattern".to_string(),
-                                None,
-                            ));
-                        }
+                        ObjectPatternTarget::Pattern(pattern) => match pattern.as_ref() {
+                            crate::frontend::ast::Binding::Target(expr) => {
+                                store_value_to_expression(expr, rest_slot, None, span, ctx)?;
+                            }
+                            _ => {
+                                return Err(LowerError::Unsupported(
+                                    "nested object rest pattern".to_string(),
+                                    None,
+                                ));
+                            }
+                        },
                     }
                     continue;
                 }
@@ -6143,112 +6148,7 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
 }
 
 fn expr_to_binding_for_assign(expr: &Expression) -> Option<Binding> {
-    use crate::frontend::ast::{ArrayPatternElem, ObjectPatternProp, ObjectPatternTarget};
-    match expr {
-        Expression::ObjectLiteral(obj) => {
-            let mut props = Vec::new();
-            for po in &obj.properties {
-                let ObjectPropertyOrSpread::Property(p) = po else {
-                    if let ObjectPropertyOrSpread::Spread(Expression::Identifier(ident)) = po {
-                        props.push(ObjectPatternProp {
-                            key: String::new(),
-                            computed: None,
-                            target: ObjectPatternTarget::Ident(ident.name.clone()),
-                            shorthand: false,
-                            default_init: None,
-                            rest: true,
-                        });
-                        continue;
-                    }
-                    return None;
-                };
-                if p.kind != ObjectPropertyKind::Data {
-                    return None;
-                }
-                let key_str = match &p.key {
-                    ObjectPropertyKey::Static(s) => s.clone(),
-                    ObjectPropertyKey::Computed(_) => return None,
-                };
-                let (value, default_init) = expr_to_binding_element(&p.value)?;
-                let (target, shorthand) = match value {
-                    Binding::Ident(name) => {
-                        let shorthand = key_str == name;
-                        (ObjectPatternTarget::Ident(name), shorthand)
-                    }
-                    pattern => (ObjectPatternTarget::Pattern(Box::new(pattern)), false),
-                };
-                props.push(ObjectPatternProp {
-                    key: key_str,
-                    computed: None,
-                    target,
-                    shorthand,
-                    default_init,
-                    rest: false,
-                });
-            }
-            Some(Binding::ObjectPattern(props))
-        }
-        Expression::ArrayLiteral(arr) => {
-            let mut elems = Vec::new();
-            for el in &arr.elements {
-                match el {
-                    ArrayElement::Expr(expr) => {
-                        let (binding, default_init) = expr_to_binding_element(expr)?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(binding),
-                            default_init,
-                            rest: false,
-                        });
-                    }
-                    ArrayElement::Hole => {
-                        elems.push(ArrayPatternElem {
-                            binding: None,
-                            default_init: None,
-                            rest: false,
-                        });
-                    }
-                    ArrayElement::Spread(expr) => {
-                        let binding = expr_target_to_binding(expr)?;
-                        elems.push(ArrayPatternElem {
-                            binding: Some(binding),
-                            default_init: None,
-                            rest: true,
-                        });
-                    }
-                }
-            }
-            Some(Binding::ArrayPattern(elems))
-        }
-        _ => None,
-    }
-}
-
-/// An assignment target: an identifier or a nested literal pattern.
-fn expr_target_to_binding(expr: &Expression) -> Option<Binding> {
-    match expr {
-        Expression::Identifier(id) => Some(Binding::Ident(id.name.clone())),
-        Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => {
-            expr_to_binding_for_assign(expr)
-        }
-        Expression::Member(_) => Some(Binding::Target(Box::new(expr.clone()))),
-        _ => None,
-    }
-}
-
-/// One pattern element: a target, optionally with `= default`. The default is
-/// named after the target when the target is a plain identifier.
-fn expr_to_binding_element(expr: &Expression) -> Option<(Binding, Option<Box<Expression>>)> {
-    match expr {
-        Expression::Assign(assign) => {
-            let binding = expr_target_to_binding(&assign.left)?;
-            let mut default_init = (*assign.right).clone();
-            if let Binding::Ident(name) = &binding {
-                crate::frontend::ast::name_anonymous_function(&mut default_init, name);
-            }
-            Some((binding, Some(Box::new(default_init))))
-        }
-        other => Some((expr_target_to_binding(other)?, None)),
-    }
+    crate::frontend::parser::assignment_binding(expr)
 }
 
 fn alloc_slot(ctx: &mut LowerCtx<'_>) -> u32 {

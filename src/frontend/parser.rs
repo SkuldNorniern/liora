@@ -5,6 +5,9 @@ use crate::frontend::later::LaterKind;
 use crate::frontend::token_type::{Token, TokenType};
 use crate::runtime::stack;
 
+mod cover;
+pub(crate) use cover::assignment_binding;
+
 const MAX_RECURSION: u32 = 2_000;
 /// The links of one chain, like `1+1+…` or `a.b.c…`, with those of the chains inside it.
 const LONGEST_CHAIN: usize = 10_000;
@@ -400,6 +403,11 @@ pub struct Parser {
     /// Functions deeper than this lose their bodies (see `later`).
     later_from: u32,
     export_attributes: Vec<(String, Vec<(String, String)>)>,
+    marks: cover::Marks,
+    /// The first `{ a = 1 }` in what is being read, which only a pattern may contain.
+    cover_init: Option<Span>,
+    /// The expression about to be read may be a pattern: its literals keep their shorthand initializers.
+    cover_ok: bool,
 }
 
 /// Shorter function bodies are kept: what stands for them would not be smaller.
@@ -462,6 +470,9 @@ impl Parser {
             function_depth: 0,
             later_from: u32::MAX,
             export_attributes: Vec::new(),
+            marks: cover::Marks::default(),
+            cover_init: None,
+            cover_ok: false,
         }
     }
 
@@ -610,8 +621,7 @@ impl Parser {
         if matches!(next.token_type, TokenType::RightBrace | TokenType::Eof) {
             return Ok(());
         }
-        let previous_line = self.pos.checked_sub(1).and_then(|i| self.tokens.get(i)).map(|t| t.span.end.line);
-        if previous_line.is_some_and(|line| next.span.start.line > line) {
+        if self.line_break_before(self.pos) {
             return Ok(());
         }
         Err(ParseError {
@@ -619,6 +629,13 @@ impl Parser {
             message: format!("unexpected token '{}': expected ';' or a line break", next.lexeme),
             span: Some(next.span),
         })
+    }
+
+    /// Whether a line terminator, in a comment or not, lies between token `at` and the one before it.
+    fn line_break_before(&self, at: usize) -> bool {
+        let (Some(previous), Some(token)) = (at.checked_sub(1).and_then(|i| self.tokens.get(i)), self.tokens.get(at)) else { return false };
+        let gap = self.source.as_bytes().get(previous.span.end.byte_offset as usize..token.span.start.byte_offset as usize).unwrap_or_default();
+        gap.iter().enumerate().any(|(i, byte)| matches!(byte, b'\n' | b'\r') || (*byte == 0xE2 && gap.get(i + 1) == Some(&0x80) && matches!(gap.get(i + 2), Some(0xA8 | 0xA9))))
     }
 
     fn peek(&self) -> Option<&TokenType> {
@@ -2311,7 +2328,7 @@ impl Parser {
         let start_span = self.expect_span(TokenType::Return)?;
         let id = self.next_id();
         // A line break right after `return` ends the statement: it returns nothing.
-        let line_break = self.current().is_some_and(|t| t.span.start.line > start_span.end.line);
+        let line_break = self.line_break_before(self.pos);
         let argument = if line_break || matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Semicolon) | Some(TokenType::RightBrace)
@@ -2333,7 +2350,7 @@ impl Parser {
     fn parse_throw(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::Throw)?;
         let id = self.next_id();
-        if self.current().is_some_and(|t| t.span.start.line > start_span.end.line) {
+        if self.line_break_before(self.pos) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
                 message: "illegal newline after throw".to_string(),
@@ -2726,9 +2743,13 @@ impl Parser {
             Some(Box::new(decl_stmt))
         } else {
             self.no_in = true;
+            self.cover_ok = true;
             let expr = self.parse_expression();
             self.no_in = false;
+            self.cover_ok = false;
             let expr = expr?;
+            let of_follows = self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of");
+            self.finish_cover_head(&expr, matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) || of_follows)?;
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
@@ -2978,20 +2999,11 @@ impl Parser {
             });
         }
         let left = match &expr {
-            Expression::Identifier(e) => {
-                crate::frontend::ast::ForInOfLeft::Identifier(e.name.clone())
-            }
+            Expression::Identifier(e) => crate::frontend::ast::ForInOfLeft::Identifier(e.name.clone()),
+            Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => crate::frontend::ast::ForInOfLeft::Pattern(self.assignment_pattern(&expr)?),
             _ => {
-                if let Some(binding) = self.expression_to_for_in_of_pattern(&expr) {
-                    crate::frontend::ast::ForInOfLeft::Pattern(binding)
-                } else {
-                    return Err(ParseError {
-                        code: ErrorCode::ParseForInOfDecl,
-                        message: "for-in/for-of left must be identifier, pattern, or var/let/const"
-                            .to_string(),
-                        span: Some(expr.span()),
-                    });
-                }
+                self.check_simple_target(&expr, false)?;
+                crate::frontend::ast::ForInOfLeft::Pattern(Binding::Target(Box::new(expr.clone())))
             }
         };
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
@@ -3016,128 +3028,6 @@ impl Parser {
                 right,
                 body,
             }))
-        }
-    }
-
-    fn expression_to_for_in_of_pattern(&self, expr: &Expression) -> Option<Binding> {
-        match expr {
-            Expression::ObjectLiteral(obj) => {
-                let mut props = Vec::new();
-                for prop in &obj.properties {
-                    let ObjectPropertyOrSpread::Property(prop) = prop else {
-                        if let ObjectPropertyOrSpread::Spread(Expression::Identifier(ident)) = prop {
-                            props.push(ObjectPatternProp {
-                                key: String::new(),
-                                computed: None,
-                                target: crate::frontend::ast::ObjectPatternTarget::Ident(ident.name.clone()),
-                                shorthand: false,
-                                default_init: None,
-                                rest: true,
-                            });
-                            continue;
-                        }
-                        return None;
-                    };
-                    if prop.kind != ObjectPropertyKind::Data {
-                        return None;
-                    }
-                    let (key, computed) = match &prop.key {
-                        ObjectPropertyKey::Static(k) => (k.clone(), None),
-                        ObjectPropertyKey::Computed(expr) => (String::new(), Some(Box::new(expr.clone()))),
-                    };
-                    let (target, default_init, shorthand) = match &prop.value {
-                        Expression::Identifier(ident) => (
-                            crate::frontend::ast::ObjectPatternTarget::Ident(ident.name.clone()),
-                            None,
-                            key == ident.name,
-                        ),
-                        Expression::Assign(assign) => {
-                            if let Expression::Identifier(ident) = assign.left.as_ref() {
-                                let mut default_init = *assign.right.clone();
-                                name_anonymous_function(&mut default_init, &ident.name);
-                                (
-                                    crate::frontend::ast::ObjectPatternTarget::Ident(
-                                        ident.name.clone(),
-                                    ),
-                                    Some(Box::new(default_init)),
-                                    false,
-                                )
-                            } else if let Expression::Member(m) = assign.left.as_ref() {
-                                (
-                                    crate::frontend::ast::ObjectPatternTarget::Expr(
-                                        Expression::Member(m.clone()),
-                                    ),
-                                    Some(Box::new((*assign.right).clone())),
-                                    false,
-                                )
-                            } else {
-                                return None;
-                            }
-                        }
-                        Expression::Member(m) => (
-                            crate::frontend::ast::ObjectPatternTarget::Expr(Expression::Member(
-                                m.clone(),
-                            )),
-                            None,
-                            false,
-                        ),
-                        _ => return None,
-                    };
-                    props.push(ObjectPatternProp {
-                        key,
-                        computed,
-                        target,
-                        shorthand,
-                        default_init,
-                        rest: false,
-                    });
-                }
-                Some(Binding::ObjectPattern(props))
-            }
-            Expression::ArrayLiteral(arr) => {
-                let mut elems = Vec::new();
-                for elem in &arr.elements {
-                    match elem {
-                        ArrayElement::Hole => elems.push(ArrayPatternElem {
-                            binding: None,
-                            default_init: None,
-                            rest: false,
-                        }),
-                        ArrayElement::Spread(expr) => {
-                            let binding = self.expression_to_for_in_of_pattern(expr)?;
-                            elems.push(ArrayPatternElem {
-                                binding: Some(binding),
-                                default_init: None,
-                                rest: true,
-                            });
-                        }
-                        ArrayElement::Expr(Expression::Assign(assign)) => {
-                            let binding =
-                                self.expression_to_for_in_of_pattern(assign.left.as_ref())?;
-                            let mut default_init = *assign.right.clone();
-                            if let Binding::Ident(name) = &binding {
-                                name_anonymous_function(&mut default_init, name);
-                            }
-                            elems.push(ArrayPatternElem {
-                                binding: Some(binding),
-                                default_init: Some(Box::new(default_init)),
-                                rest: false,
-                            });
-                        }
-                        ArrayElement::Expr(expr) => {
-                            let binding = self.expression_to_for_in_of_pattern(expr)?;
-                            elems.push(ArrayPatternElem {
-                                binding: Some(binding),
-                                default_init: None,
-                                rest: false,
-                            });
-                        }
-                    }
-                }
-                Some(Binding::ArrayPattern(elems))
-            }
-            Expression::Identifier(ident) => Some(Binding::Ident(ident.name.clone())),
-            _ => None,
         }
     }
 
@@ -3469,11 +3359,11 @@ impl Parser {
 
     fn parse_yield(&mut self) -> Result<Expression, ParseError> {
         let start_span = self.expect_span(TokenType::Yield)?;
-        let next = self.current().map(|t| (t.token_type.clone(), t.span.start.line));
+        let next = self.current().map(|t| (t.token_type.clone(), self.line_break_before(self.pos)));
         let ends = match &next {
             None => true,
-            Some((tt, line)) => {
-                *line != start_span.end.line
+            Some((tt, broken)) => {
+                *broken
                     || matches!(
                         tt,
                         TokenType::Semicolon
@@ -3543,18 +3433,15 @@ impl Parser {
         )
     }
 
-    /// Early error: only identifiers and member expressions can be assigned to
-    /// (destructuring literals too, for plain `=`).
-    fn check_assign_target(&self, target: &Expression, allow_pattern: bool) -> Result<(), ParseError> {
+    /// Early error: only identifiers and member expressions can be assigned to.
+    fn check_assign_target(&self, target: &Expression, calls_allowed: bool) -> Result<(), ParseError> {
         // How `import(...)` and `import.meta` are read.
         let imports = |e: &Expression| matches!(e, Expression::Identifier(id) if matches!(id.name.as_str(), "__liora_dynamic_import" | "__liora_import_defer" | "__liora_import_source" | "__liora_meta"));
         match target {
             Expression::Call(call) if imports(&call.callee) => Err(self.not_a_target(target)),
             Expression::Identifier(_) if imports(target) => Err(self.not_a_target(target)),
             // A call target is an early error only in strict code (checked by early_errors).
-            Expression::Identifier(_) | Expression::Member(_) | Expression::Call(_) => Ok(()),
-            Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) if allow_pattern => Ok(()),
-            _ => Err(self.not_a_target(target)),
+            _ => self.check_simple_target(target, calls_allowed),
         }
     }
 
@@ -3615,7 +3502,7 @@ impl Parser {
 
     fn parse_expression_prec(&mut self, min_prec: u8) -> Result<Expression, ParseError> {
         let around = std::mem::take(&mut self.links);
-        let read = self.parse_operators(min_prec);
+        let read = if min_prec <= 2 { self.parse_assignment_cover(min_prec) } else { self.parse_operators(min_prec) };
         self.links = self.links.max(around);
         read
     }
@@ -3695,7 +3582,11 @@ impl Parser {
                 Some(TokenType::Assign) => {
                     self.end_recursion();
                     let left_span = left.span();
-                    self.check_assign_target(&left, true)?;
+                    if matches!(left, Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_)) {
+                        self.assignment_pattern(&left)?;
+                    } else {
+                        self.check_assign_target(&left, true)?;
+                    }
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
                     if let Expression::Identifier(target) = &left {
@@ -3738,7 +3629,7 @@ impl Parser {
                     };
                     self.end_recursion();
                     let left_span = left.span();
-                    self.check_assign_target(&left, false)?;
+                    self.check_assign_target(&left, true)?;
                     self.advance();
                     let right = self.parse_expression_prec(2)?;
                     let span = left_span.merge(right.span());
@@ -3866,7 +3757,7 @@ impl Parser {
                 TokenType::Increment => {
                     self.advance();
                     let argument = self.parse_unary()?;
-                    self.check_assign_target(&argument, false)?;
+                    self.check_assign_target(&argument, true)?;
                     let span = t.span.merge(argument.span());
                     self.end_recursion();
                     return Ok(Expression::PrefixIncrement(PostfixExpr {
@@ -3878,7 +3769,7 @@ impl Parser {
                 TokenType::Decrement => {
                     self.advance();
                     let argument = self.parse_unary()?;
-                    self.check_assign_target(&argument, false)?;
+                    self.check_assign_target(&argument, true)?;
                     let span = t.span.merge(argument.span());
                     self.end_recursion();
                     return Ok(Expression::PrefixDecrement(PostfixExpr {
@@ -4091,8 +3982,10 @@ impl Parser {
                 self.advance();
                 let args = self.tagged_template_args(&raw, template_span)?;
                 let span = expr.span().merge(template_span);
+                let call_id = self.next_id();
+                self.mark_tagged(call_id);
                 expr = Expression::Call(CallExpr {
-                    id: self.next_id(),
+                    id: call_id,
                     span,
                     callee: Box::new(expr),
                     args,
@@ -4162,9 +4055,10 @@ impl Parser {
             } else if matches!(
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::Increment)
-            ) {
+            ) && !self.line_break_before(self.pos)
+            {
                 let start_span = expr.span();
-                self.check_assign_target(&expr, false)?;
+                self.check_assign_target(&expr, true)?;
                 self.advance();
                 let span = start_span.merge(self.current().map(|t| t.span).unwrap_or(start_span));
                 expr = Expression::PostfixIncrement(PostfixExpr {
@@ -4175,9 +4069,10 @@ impl Parser {
             } else if matches!(
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::Decrement)
-            ) {
+            ) && !self.line_break_before(self.pos)
+            {
                 let start_span = expr.span();
-                self.check_assign_target(&expr, false)?;
+                self.check_assign_target(&expr, true)?;
                 self.advance();
                 let span = start_span.merge(self.current().map(|t| t.span).unwrap_or(start_span));
                 expr = Expression::PostfixDecrement(PostfixExpr {
@@ -4542,6 +4437,7 @@ impl Parser {
                 let expr = self.parse_expression();
                 self.no_in = no_in;
                 let expr = expr?;
+                self.mark_parenthesized(&expr);
                 let end_tok = self.expect(TokenType::RightParen)?;
                 let span = start_span.merge(end_tok.span);
                 (expr, span)
@@ -4550,7 +4446,6 @@ impl Parser {
                 let start_span = token.span;
                 self.advance();
                 let mut properties = Vec::new();
-                let mut has_cover_initialized_name = false;
                 while !matches!(
                     self.current().map(|t| &t.token_type),
                     Some(TokenType::RightBrace) | Some(TokenType::Eof) | None
@@ -4572,6 +4467,7 @@ impl Parser {
                         if !self.optional(TokenType::Comma) {
                             break;
                         }
+                        self.mark_spread_comma(start_span);
                         continue;
                     }
 
@@ -4673,6 +4569,7 @@ impl Parser {
                             )?
                         } else {
                             self.expect(TokenType::Colon)?;
+                            self.cover_ok = true;
                             self.parse_assignment_expression_allow_in()?
                         };
 
@@ -4684,6 +4581,17 @@ impl Parser {
                     } else {
                         let (key, is_identifier_key, key_span) =
                             self.parse_object_literal_static_key()?;
+                        let is_identifier_key = is_identifier_key
+                            || !method_is_async && !method_is_generator && match property_token.token_type {
+                                TokenType::Yield => self.generator_depth == 0,
+                                TokenType::Await => self.async_depth == 0,
+                                TokenType::Async | TokenType::Let => true,
+                                _ => false,
+                            };
+                        let shorthand_ends = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Comma | TokenType::RightBrace | TokenType::Assign));
+                        if is_identifier_key && shorthand_ends && self.escaped_reserved_word(&property_token) {
+                            return Err(self.reserved_word_error(&property_token));
+                        }
 
                         let value = if matches!(
                             self.current().map(|t| &t.token_type),
@@ -4696,13 +4604,14 @@ impl Parser {
                                 method_is_async,
                             )?
                         } else if self.optional(TokenType::Colon) {
+                            self.cover_ok = true;
                             let mut value = self.parse_assignment_expression_allow_in()?;
                             name_anonymous_function(&mut value, &key);
                             value
                         } else if is_identifier_key && self.optional(TokenType::Assign) {
                             // Cover grammar for `{ key = default } = source`; only valid as
                             // a destructuring target, which is checked after the literal.
-                            has_cover_initialized_name = true;
+                            self.cover_init.get_or_insert(key_span);
                             let mut default_expr = self.parse_assignment_expression_allow_in()?;
                             name_anonymous_function(&mut default_expr, &key);
                             let target = Expression::Identifier(IdentifierExpr {
@@ -4742,15 +4651,6 @@ impl Parser {
                     }
                 }
                 let end_tok = self.expect(TokenType::RightBrace)?;
-                if has_cover_initialized_name
-                    && !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Assign))
-                {
-                    return Err(ParseError {
-                        code: ErrorCode::ParseUnexpectedToken,
-                        message: "invalid shorthand property initializer".to_string(),
-                        span: Some(end_tok.span),
-                    });
-                }
                 let span = start_span.merge(end_tok.span);
                 (
                     Expression::ObjectLiteral(ObjectLiteralExpr {
@@ -4776,12 +4676,13 @@ impl Parser {
                         elements.push(ArrayElement::Hole);
                         self.advance();
                     } else if self.optional(TokenType::Spread) {
-                        elements.push(ArrayElement::Spread(self.parse_expression_prec(1)?));
+                        elements.push(ArrayElement::Spread(self.parse_cover_element(1)?));
                         if !self.optional(TokenType::Comma) {
                             break;
                         }
+                        self.mark_spread_comma(start_span);
                     } else {
-                        elements.push(ArrayElement::Expr(self.parse_expression_prec(1)?));
+                        elements.push(ArrayElement::Expr(self.parse_cover_element(1)?));
                         if !self.optional(TokenType::Comma) {
                             break;
                         }
@@ -4975,7 +4876,7 @@ mod tests {
         assert!(!strict_error("f() = 1;"));
         assert!(strict_error("'use strict'; f() = 1;"));
         assert!(strict_error("'use strict'; f()++;"));
-        assert!(strict_error("'use strict'; f() ||= 1;"));
+        assert!(Parser::new("f() ||= 1;").parse().is_err());
         assert_eq!(crate::driver::Driver::run("function main() { try { (function () { f() = 1; })(); } catch (e) { return e instanceof ReferenceError ? 1 : 0; } function f() {} return 0; }").unwrap(), 1);
     }
     #[test]

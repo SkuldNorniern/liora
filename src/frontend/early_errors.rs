@@ -529,6 +529,12 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
     };
     scope.enter_function();
     for param in info.params {
+        match param {
+            Param::ObjectPattern(props) | Param::ObjectPatternDefault(props, _) => check_props_exprs(props, scope, &fn_ctx, errors),
+            Param::ArrayPattern(elems) | Param::ArrayPatternDefault(elems, _) => check_elems_exprs(elems, scope, &fn_ctx, errors),
+            Param::RestPattern(binding) => check_binding_exprs(binding, scope, &fn_ctx, errors),
+            _ => {}
+        }
         if let Some(default) = param_default(param) {
             check_expression(default, scope, &fn_ctx, errors);
         }
@@ -644,6 +650,11 @@ fn check_expression(
                     identifier.span,
                     format!("'{}' may not be assigned in strict mode", identifier.name),
                 );
+            }
+            if matches!(&*a.left, Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_))
+                && let Some(pattern) = crate::frontend::parser::assignment_binding(&a.left)
+            {
+                check_assigned_names(&pattern, a.span, ctx, errors);
             }
             check_expression(&a.left, scope, ctx, errors);
             check_expression(&a.right, scope, ctx, errors);
@@ -824,6 +835,55 @@ fn iteration_context(ctx: &CheckContext) -> CheckContext {
     iter_ctx
 }
 
+fn check_props_exprs(props: &[ObjectPatternProp], scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
+    for prop in props {
+        if let Some(computed) = &prop.computed {
+            check_expression(computed, scope, ctx, errors);
+        }
+        if let Some(default) = &prop.default_init {
+            check_expression(default, scope, ctx, errors);
+        }
+        match &prop.target {
+            ObjectPatternTarget::Ident(_) => {}
+            ObjectPatternTarget::Expr(target) => check_expression(target, scope, ctx, errors),
+            ObjectPatternTarget::Pattern(binding) => check_binding_exprs(binding, scope, ctx, errors),
+        }
+    }
+}
+
+fn check_elems_exprs(elems: &[ArrayPatternElem], scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
+    for elem in elems {
+        if let Some(binding) = &elem.binding {
+            check_binding_exprs(binding, scope, ctx, errors);
+        }
+        if let Some(default) = &elem.default_init {
+            check_expression(default, scope, ctx, errors);
+        }
+    }
+}
+
+/// The expressions inside a pattern: computed keys, defaults and member targets.
+fn check_binding_exprs(binding: &Binding, scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
+    match binding {
+        Binding::Ident(_) => {}
+        Binding::Target(target) => check_expression(target, scope, ctx, errors),
+        Binding::ObjectPattern(props) => check_props_exprs(props, scope, ctx, errors),
+        Binding::ArrayPattern(elems) => check_elems_exprs(elems, scope, ctx, errors),
+    }
+}
+
+/// Names a pattern assigns to: strict code may not assign `eval`, `arguments` or reserved words.
+fn check_assigned_names(binding: &Binding, span: Span, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
+    if !ctx.strict {
+        return;
+    }
+    for name in binding.names() {
+        if is_strict_reserved(name) || STRICT_FUTURE_RESERVED.contains(&name) {
+            error(errors, ErrorCode::EarlyStrictReserved, span, format!("'{name}' may not be assigned in strict mode"));
+        }
+    }
+}
+
 fn check_for_in_of_left(left: &ForInOfLeft, span: Span, scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
     match left {
         ForInOfLeft::LetDecl(n) | ForInOfLeft::ConstDecl(n) => {
@@ -831,6 +891,7 @@ fn check_for_in_of_left(left: &ForInOfLeft, span: Span, scope: &mut Scope, ctx: 
             declare_lexical(n, span, scope, errors);
         }
         ForInOfLeft::LetBinding(binding) | ForInOfLeft::ConstBinding(binding) => {
+            check_binding_exprs(binding, scope, ctx, errors);
             let mut seen = HashSet::default();
             for name in binding.names() {
                 check_lexical_name(name, ctx.strict, span, errors);
@@ -845,12 +906,17 @@ fn check_for_in_of_left(left: &ForInOfLeft, span: Span, scope: &mut Scope, ctx: 
             declare_var(n, span, scope, errors);
         }
         ForInOfLeft::VarBinding(binding) => {
+            check_binding_exprs(binding, scope, ctx, errors);
             for name in binding.names() {
                 check_binding_name(name, ctx.strict, span, errors);
                 declare_var(name, span, scope, errors);
             }
         }
-        ForInOfLeft::Identifier(_) | ForInOfLeft::Pattern(_) => {}
+        ForInOfLeft::Identifier(name) => check_assigned_names(&Binding::Ident(name.clone()), span, ctx, errors),
+        ForInOfLeft::Pattern(binding) => {
+            check_assigned_names(binding, span, ctx, errors);
+            check_binding_exprs(binding, scope, ctx, errors);
+        }
     }
 }
 
@@ -967,6 +1033,7 @@ fn check_statement(
         }
         Statement::LetDecl(d) => {
             for decl in &d.declarations {
+                check_binding_exprs(&decl.binding, scope, ctx, errors);
                 if let Some(init) = &decl.init {
                     check_expression(init, scope, ctx, errors);
                 }
@@ -978,6 +1045,7 @@ fn check_statement(
         }
         Statement::ConstDecl(d) => {
             for decl in &d.declarations {
+                check_binding_exprs(&decl.binding, scope, ctx, errors);
                 if let Some(init) = &decl.init {
                     check_expression(init, scope, ctx, errors);
                 }
@@ -989,6 +1057,7 @@ fn check_statement(
         }
         Statement::VarDecl(d) => {
             for decl in &d.declarations {
+                check_binding_exprs(&decl.binding, scope, ctx, errors);
                 if let Some(init) = &decl.init {
                     check_expression(init, scope, ctx, errors);
                 }
