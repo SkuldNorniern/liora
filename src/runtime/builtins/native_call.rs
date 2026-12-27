@@ -53,6 +53,37 @@ pub type NativeThen = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
 /// A continuation that asks for call after call and goes on in the same place in memory.
 pub trait Turns {
     fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep;
+
+    /// Adds every value this continuation holds to `out`; false when it cannot tell, which keeps
+    /// the collector from running while it waits.
+    fn held(&self, _out: &mut Vec<Value>) -> bool {
+        false
+    }
+}
+
+/// A one-shot continuation that names the values its closure captured.
+struct Held {
+    values: Vec<Value>,
+    then: NativeThen,
+}
+
+impl Turns for Held {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        (self.then)(result, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend(self.values.iter().cloned());
+        true
+    }
+}
+
+impl NativeStep {
+    /// A call whose continuation captured exactly `held` (and no other value); the collector may
+    /// run while it waits.
+    pub fn call_held(callee: Value, this_arg: Value, args: Vec<Value>, held: Vec<Value>, then: NativeThen) -> Self {
+        Self::Repeat { callee, this_arg, args, then: Box::new(Held { values: held, then }) }
+    }
 }
 
 pub enum Then {
@@ -144,6 +175,8 @@ pub struct Each<S> {
     pub args: Rc<dyn Fn(&mut Heap, &S, usize) -> Vec<Value>>,
     pub step: Rc<dyn Fn(&mut Heap, &mut S, usize, Value) -> bool>,
     pub finish: Rc<dyn Fn(&mut Heap, S) -> Value>,
+    /// Adds the values the closures and the state hold; `None` when that is not known.
+    pub held: Option<Rc<dyn Fn(&S, &mut Vec<Value>)>>,
 }
 
 impl<S: 'static> Each<S> {
@@ -181,6 +214,14 @@ impl<S: 'static> Walk<S> {
 }
 
 impl<S: 'static> Turns for Walk<S> {
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        let Some(held) = &self.each.held else { return false };
+        out.push(self.each.callee.clone());
+        out.push(self.each.this_arg.clone());
+        held(&self.state, out);
+        true
+    }
+
     fn turn(mut self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
         let index = self.index;
         if !(self.each.step)(heap, &mut self.state, index, result) {

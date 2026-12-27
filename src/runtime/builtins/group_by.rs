@@ -65,6 +65,13 @@ fn group_by(args: &[Value], ctx: &mut BuiltinContext, keying: Keying) -> Result<
             callee: callback,
             this_arg: Value::Undefined,
             count,
+            held: {
+                let values = values.clone();
+                Some(Rc::new(move |out: &Vec<(Value, Value)>, held: &mut Vec<Value>| {
+                    held.extend(values.iter().cloned());
+                    held.extend(out.iter().flat_map(|(element, key)| [element.clone(), key.clone()]));
+                }))
+            },
             args: Rc::new(move |_, _: &Vec<(Value, Value)>, n| {
                 vec![indexed[n].clone(), Value::Int(n as i32)]
             }),

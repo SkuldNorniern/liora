@@ -72,23 +72,40 @@ fn walk_step(mut stack: Vec<Walk>, reviver: Value, root: Value, heap: &mut Heap)
                 let callee = reviver.clone();
                 let this_arg = holder.clone();
                 let args = vec![Value::String(JsStr::from(key.clone())), value];
-                return NativeStep::Call {
-                    callee,
-                    this_arg,
-                    args,
-                    then: Box::new(move |result, heap| {
-                        if matches!(result, Value::Undefined) {
-                            holder_delete(heap, &holder, &key);
-                        } else {
-                            holder_set(heap, &holder, &key, result);
-                        }
-                        walk_step(stack, reviver, root, heap)
-                    }),
-                };
+                return NativeStep::Repeat { callee, this_arg, args, then: Box::new(Reviving { stack, holder, key, reviver, root }) };
             }
         }
     }
     NativeStep::Done(holder_get(heap, &root, ""))
+}
+
+struct Reviving {
+    stack: Vec<Walk>,
+    holder: Value,
+    key: String,
+    reviver: Value,
+    root: Value,
+}
+
+impl super::native_call::Turns for Reviving {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        let Reviving { stack, holder, key, reviver, root } = *self;
+        if matches!(result, Value::Undefined) {
+            holder_delete(heap, &holder, &key);
+        } else {
+            holder_set(heap, &holder, &key, result);
+        }
+        walk_step(stack, reviver, root, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        for item in &self.stack {
+            let (Walk::Visit { holder, .. } | Walk::Revive { holder, .. }) = item;
+            out.push(holder.clone());
+        }
+        out.extend([self.holder.clone(), self.reviver.clone(), self.root.clone()]);
+        true
+    }
 }
 
 fn holder_get(heap: &Heap, holder: &Value, key: &str) -> Value {
@@ -272,6 +289,40 @@ fn property_list(heap: &Heap, array_id: usize) -> Vec<String> {
     names
 }
 
+struct Serializing {
+    stack: Vec<Ser>,
+    filter: Rc<Filter>,
+    /// Set after a getter: the property it read, to be serialized next.
+    resume: Option<(Value, String)>,
+}
+
+impl super::native_call::Turns for Serializing {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        let Serializing { mut stack, filter, resume } = *self;
+        match resume {
+            Some((holder, key)) => stack.push(Ser::Prop { holder, key, value: result, stage: 0 }),
+            None => {
+                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
+                    *value = result;
+                }
+            }
+        }
+        ser_step(stack, filter, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        for item in &self.stack {
+            match item {
+                Ser::Prop { holder, value, .. } => out.extend([holder.clone(), value.clone()]),
+                Ser::Obj { source, out: target, .. } => out.extend([source.clone(), target.clone()]),
+            }
+        }
+        out.extend(self.filter.replacer.iter().cloned());
+        out.extend(self.resume.iter().map(|(holder, _)| holder.clone()));
+        true
+    }
+}
+
 /// Runs the serialization until the replacer or `toJSON` must be called, then
 /// parks the rest of the walk in the continuation.
 fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeStep {
@@ -294,32 +345,22 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     {
                         let this_arg = value.clone();
                         let args = vec![Value::String(JsStr::from(key.clone()))];
-                        return NativeStep::Call {
+                        return NativeStep::Repeat {
                             callee,
                             this_arg,
                             args,
-                            then: Box::new(move |result, heap| {
-                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
-                                    *value = result;
-                                }
-                                ser_step(stack, filter, heap)
-                            }),
+                            then: Box::new(Serializing { stack, filter, resume: None }),
                         };
                     }
                     let to_json = to_json_method(heap, value);
                     if is_callable_value(&to_json, heap) {
                         let this_arg = value.clone();
                         let args = vec![Value::String(JsStr::from(key.clone()))];
-                        return NativeStep::Call {
+                        return NativeStep::Repeat {
                             callee: to_json,
                             this_arg,
                             args,
-                            then: Box::new(move |result, heap| {
-                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
-                                    *value = result;
-                                }
-                                ser_step(stack, filter, heap)
-                            }),
+                            then: Box::new(Serializing { stack, filter, resume: None }),
                         };
                     }
                 }
@@ -328,16 +369,11 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     if let Some(replacer) = filter.replacer.clone() {
                         let this_arg = holder.clone();
                         let args = vec![Value::String(JsStr::from(key.clone())), value.clone()];
-                        return NativeStep::Call {
+                        return NativeStep::Repeat {
                             callee: replacer,
                             this_arg,
                             args,
-                            then: Box::new(move |result, heap| {
-                                if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
-                                    *value = result;
-                                }
-                                ser_step(stack, filter, heap)
-                            }),
+                            then: Box::new(Serializing { stack, filter, resume: None }),
                         };
                     }
                 }
@@ -378,14 +414,11 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                         let holder = source.clone();
                         let resume_key = key.clone();
                         let this_arg = source.clone();
-                        return NativeStep::Call {
+                        return NativeStep::Repeat {
                             callee: getter,
                             this_arg,
                             args: Vec::new(),
-                            then: Box::new(move |value, heap| {
-                                stack.push(Ser::Prop { holder, key: resume_key, value, stage: 0 });
-                                ser_step(stack, filter, heap)
-                            }),
+                            then: Box::new(Serializing { stack, filter, resume: Some((holder, resume_key)) }),
                         };
                     }
                     let child = holder_get(heap, source, &key);

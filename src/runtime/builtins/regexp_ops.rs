@@ -455,6 +455,7 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
         callee: with,
         this_arg: Value::Undefined,
         count: replacement.matches.len(),
+        held: Some(Rc::new(|_: &Vec<String>, _| {})),
         args: Rc::new(move |heap, _: &Vec<String>, n| {
             let r = &shared;
             let captures = &r.matches[n];

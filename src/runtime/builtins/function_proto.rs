@@ -118,7 +118,7 @@ pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
                     Value::Array(id) => heap.array_elements(id).map(<[Value]>::to_vec).unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                super::native_call::NativeStep::Call { callee, this_arg: this_value, args: list, then: Box::new(|result, _| super::native_call::NativeStep::Done(result)) }
+                super::native_call::NativeStep::call_held(callee, this_value, list, Vec::new(), Box::new(|result, _| super::native_call::NativeStep::Done(result)))
             }),
         );
         return super::native_call::run(step, ctx.heap);

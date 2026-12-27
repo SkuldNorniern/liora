@@ -416,6 +416,13 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         callee: mapper,
         this_arg,
         count,
+        held: {
+            let values = values.clone();
+            Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
+                held.extend(values.iter().cloned());
+                held.extend(out.iter().cloned());
+            }))
+        },
         args: Rc::new(move |_, _: &Vec<Value>, i| vec![shared[i].clone(), int_or_number(i)]),
         step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
             out.push(value);
@@ -974,6 +981,10 @@ pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
         callee,
         this_arg,
         count: target.length,
+        held: Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
+            held.push(Value::Object(id));
+            held.extend(out.iter().cloned());
+        })),
         args: Rc::new(move |heap, _: &Vec<Value>, i| vec![heap.typed_get(view, i), int_or_number(i), Value::Object(id)]),
         step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
             out.push(value);
@@ -992,6 +1003,10 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
         callee,
         this_arg,
         count: target.length,
+        held: Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
+            held.push(Value::Object(id));
+            held.extend(out.iter().cloned());
+        })),
         args: Rc::new(move |heap, _: &Vec<Value>, i| vec![heap.typed_get(view, i), int_or_number(i), Value::Object(id)]),
         step: Rc::new(move |heap, out: &mut Vec<Value>, i, value| {
             if is_truthy(&value) {

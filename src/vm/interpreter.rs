@@ -67,6 +67,17 @@ impl Chains {
         self.0.insert(at, (frame, chain));
     }
 
+    /// Adds what the waiting continuations hold; false when one cannot tell.
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        self.0.iter().flat_map(|(_, chain)| chain).all(|link| {
+            link.catch.is_none()
+                && match &link.then {
+                    Then::Turns(turns) => turns.held(out),
+                    Then::Once(_) => false,
+                }
+        })
+    }
+
     #[inline(always)]
     fn remove(&mut self, frame: usize) -> Option<Vec<Link>> {
         let at = self.place(frame)?;
@@ -349,12 +360,15 @@ impl<'a> RunState<'a> {
     }
 
     /// Every value this run holds, or `None` when some are out of sight: native code waiting for a
-    /// call keeps its own, and compiled code is known by function slots a collection reuses.
+    /// call that does not name its own, and compiled code is known by function slots a collection reuses.
     fn values(&self) -> Option<Vec<Value>> {
-        if !self.native_chains.is_empty() || !self.tiering.is_off() {
+        if !self.tiering.is_off() {
             return None;
         }
         let mut values = self.stack.clone();
+        if !self.native_chains.held(&mut values) {
+            return None;
+        }
         values.extend([&self.pending_new_target, &self.intercepted, &self.pending_throw].into_iter().flatten().cloned());
         for frame in &self.frames {
             values.extend([frame.this_value.clone(), frame.new_target.clone()]);

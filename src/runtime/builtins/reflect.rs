@@ -107,7 +107,7 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     if matches!(getter, Value::Undefined) {
                         return NativeStep::Done(Value::Undefined);
                     }
-                    return NativeStep::Call { callee: getter, this_arg: receiver, args: Vec::new(), then: Box::new(|value, _| NativeStep::Done(value)) };
+                    return NativeStep::call_held(getter, receiver, Vec::new(), Vec::new(), Box::new(|value, _| NativeStep::Done(value)));
                 }
                 if let Some(getter_id) = legacy_regexp_getter_id(&key) {
                     let is_regexp_constructor = matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
@@ -128,7 +128,7 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 if matches!(getter, Value::Undefined) {
                     return NativeStep::Done(Value::Undefined);
                 }
-                return NativeStep::Call { callee: getter, this_arg: receiver, args: Vec::new(), then: Box::new(|value, _| NativeStep::Done(value)) };
+                return NativeStep::call_held(getter, receiver, Vec::new(), Vec::new(), Box::new(|value, _| NativeStep::Done(value)));
             }
             NativeStep::Done(match &target {
                 Value::Array(id) => heap.get_array_prop(*id, &key),
@@ -180,7 +180,7 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
                     Value::Array(id) => heap.array_elements(id).map(<[Value]>::to_vec).unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                super::native_call::NativeStep::Call { callee, this_arg: this_value, args: list, then: Box::new(|result, _| super::native_call::NativeStep::Done(result)) }
+                super::native_call::NativeStep::call_held(callee, this_value, list, Vec::new(), Box::new(|result, _| super::native_call::NativeStep::Done(result)))
             }),
         );
         return super::native_call::run(step, ctx.heap);
@@ -390,7 +390,7 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     if matches!(setter, Value::Undefined) {
                         return NativeStep::Done(Value::Bool(false));
                     }
-                    return NativeStep::Call { callee: setter, this_arg: receiver, args: vec![value], then: Box::new(|_, _| NativeStep::Done(Value::Bool(true))) };
+                    return NativeStep::call_held(setter, receiver, vec![value], Vec::new(), Box::new(|_, _| NativeStep::Done(Value::Bool(true))));
                 }
                 if let Some(setter_id) = legacy_regexp_setter_id(&key) {
                     let is_regexp_constructor = matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == *id);

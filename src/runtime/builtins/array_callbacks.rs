@@ -104,6 +104,15 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
     Ok((receiver, callback, args.get(2).cloned().unwrap_or(Value::Undefined)))
 }
 
+/// What an `Each` over `receiver` holds: the receiver the closures captured, and what `state` adds.
+fn holding<S: 'static>(receiver: &Value, state: impl Fn(&S, &mut Vec<Value>) + 'static) -> Option<Rc<dyn Fn(&S, &mut Vec<Value>)>> {
+    let receiver = receiver.clone();
+    Some(Rc::new(move |s, held| {
+        held.push(receiver.clone());
+        state(s, held);
+    }))
+}
+
 /// `(element, index, receiver)` for the `n`th visited index, read when called.
 fn element_args<S>(receiver: Value, indices: Visited) -> Rc<dyn Fn(&mut Heap, &S, usize) -> Vec<Value>> {
     Rc::new(move |heap, _, n| {
@@ -174,6 +183,7 @@ pub fn for_each(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
             callee,
             this_arg,
             count: indices.len(),
+            held: holding(&receiver, |_: &(), _| {}),
             args: element_args(receiver, indices),
             step: Rc::new(|_, _: &mut (), _, _| true),
             finish: Rc::new(|_, _| Value::Undefined),
@@ -197,6 +207,7 @@ pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinErr
             callee,
             this_arg,
             count: indices.len(),
+            held: holding(&receiver, |out: &Vec<(usize, Value)>, held| held.extend(out.iter().map(|(_, value)| value.clone()))),
             args: element_args(receiver, indices),
             step: Rc::new(move |_, out: &mut Vec<(usize, Value)>, n, value| {
                 out.push((positions.at(n), value));
@@ -230,15 +241,21 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
             return step;
         }
         let source = receiver.clone();
+        let receiver_for_held = receiver.clone();
         let indices = visited(heap, &receiver, length);
         let build = element_args(receiver, indices.clone());
         // The value the callback saw is the one kept.
         let seen = Rc::new(std::cell::RefCell::new(Value::Undefined));
         let kept = seen.clone();
+        let held_seen = seen.clone();
         let each = Each {
             callee,
             this_arg,
             count: indices.len(),
+            held: holding(&receiver_for_held, move |out: &Vec<Value>, held| {
+                held.extend(out.iter().cloned());
+                held.push(held_seen.borrow().clone());
+            }),
             args: Rc::new(move |heap, out: &Vec<Value>, n| {
                 let args = build(heap, out, n);
                 if let Some(value) = args.first() {
@@ -275,6 +292,7 @@ fn short_circuit(args: &[Value], ctx: &mut BuiltinContext, method: &'static str,
             callee,
             this_arg,
             count: indices.len(),
+            held: holding(&receiver, |_: &bool, _| {}),
             args: element_args(receiver, indices),
             step: Rc::new(move |_, stopped: &mut bool, _, value| {
                 *stopped = is_truthy(&value) == stop_on;
@@ -311,6 +329,7 @@ fn find_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, las
             callee,
             this_arg,
             count,
+            held: holding(&source, |_: &Option<usize>, _| {}),
             args: Rc::new(move |heap, _: &Option<usize>, n| {
                 let index = at(n);
                 vec![element(heap, &receiver, index), index_value(index), receiver.clone()]
@@ -380,6 +399,7 @@ fn reduce_with(args: &[Value], ctx: &mut BuiltinContext, method: &'static str, r
             callee,
             this_arg: Value::Undefined,
             count: count - skip,
+            held: holding(&receiver, |accumulator: &Value, held| held.push(accumulator.clone())),
             args: Rc::new(move |heap, accumulator: &Value, n| {
                 let index = at(n + skip);
                 if gone(heap, &receiver, index) {
@@ -417,6 +437,7 @@ pub fn flat_map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
             callee,
             this_arg,
             count: indices.len(),
+            held: holding(&receiver, |out: &Vec<Value>, held| held.extend(out.iter().cloned())),
             args: element_args(receiver, indices),
             step: Rc::new(|heap, out: &mut Vec<Value>, _, value| {
                 match value {
@@ -509,16 +530,33 @@ type Finish = Rc<dyn Fn(&mut Heap, Vec<Value>) -> Value>;
 fn sort_step(mut sort: MergeSort, comparator: Value, finish: Finish, heap: &mut Heap) -> NativeStep {
     match sort.next_pair() {
         None => NativeStep::Done(finish(heap, sort.items)),
-        Some((a, b)) => NativeStep::Call {
+        Some((a, b)) => NativeStep::Repeat {
             callee: comparator.clone(),
             this_arg: Value::Undefined,
             args: vec![a, b],
-            then: Box::new(move |order, heap| {
-                let order = to_number(&order);
-                sort.decide(if order.is_nan() { 0.0 } else { order });
-                sort_step(sort, comparator, finish, heap)
-            }),
+            then: Box::new(Comparing { sort, comparator, finish }),
         },
+    }
+}
+
+struct Comparing {
+    sort: MergeSort,
+    comparator: Value,
+    finish: Finish,
+}
+
+impl native_call::Turns for Comparing {
+    fn turn(self: Box<Self>, order: Value, heap: &mut Heap) -> NativeStep {
+        let Comparing { mut sort, comparator, finish } = *self;
+        let order = to_number(&order);
+        sort.decide(if order.is_nan() { 0.0 } else { order });
+        sort_step(sort, comparator, finish, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend(self.sort.items.iter().chain(&self.sort.scratch).cloned());
+        out.push(self.comparator.clone());
+        true
     }
 }
 
@@ -660,6 +698,13 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
             callee: map_fn,
             this_arg,
             count,
+            held: {
+                let values = values.clone();
+                Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
+                    held.extend(values.iter().cloned());
+                    held.extend(out.iter().cloned());
+                }))
+            },
             args: Rc::new(move |_, _: &Vec<Value>, n| vec![values[n].clone(), index_value(n)]),
             step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
                 out.push(value);
@@ -793,5 +838,39 @@ fn from_iterator_mapped(iterator: Value, map_fn: Value, this_arg: Value, collect
                 catch: Box::new(move |thrown, heap| native_call::close_iterator(on_throw, thrown, heap)),
             }
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::realm::probe::{run, stressed};
+
+    const CHURN: &str = "const churn = () => { let k; for (let i = 0; i < 40; i++) k = [i, { i }]; return k; };";
+
+    fn same(body: &str, expected: &str) {
+        assert_eq!(run(&format!("{CHURN} {body}")).0, expected);
+    }
+
+    #[test]
+    fn callbacks_keep_what_they_hold_across_collections() {
+        same("const out = [{ n: 1 }, { n: 2 }, { n: 3 }].map(x => { churn(); return { v: x.n }; }); return out.map(o => o.v);", "1,2,3");
+        same("const a = [{ n: 1 }, { n: 2 }, { n: 3 }]; return a.filter(x => { x = null; churn(); return true; }).map(o => o.n);", "1,2,3");
+        same("let a = [3, 1, 2].map(n => ({ n })); a.sort((p, q) => { churn(); return p.n - q.n; }); return a.map(o => o.n);", "1,2,3");
+        same("return [1, 2, 3].reduce((acc, n) => { churn(); return { sum: acc.sum + n }; }, { sum: 0 }).sum;", "6");
+        same("return Array.from([1, 2, 3], n => { churn(); return { n }; }).map(o => o.n);", "1,2,3");
+        same("return JSON.stringify(JSON.parse('{\"a\":[1,{\"b\":2}],\"c\":3}', (k, v) => { churn(); return typeof v === 'number' ? v * 2 : v; }));", "{\"a\":[2,{\"b\":4}],\"c\":6}");
+        same("return 'abcabc'.replace(/b/g, m => { churn(); return '[' + m + ']'; });", "a[b]ca[b]c");
+        same("return JSON.stringify({ a: [{ toJSON() { churn(); return { x: 1 }; } }, { get g() { churn(); return [2]; } }], b: { c: 3 } }, (k, v) => { churn(); return v; });", "{\"a\":[{\"x\":1},{\"g\":[2]}],\"b\":{\"c\":3}}");
+        same("return Reflect.apply((a, b) => { churn(); return a + b; }, null, [1, 2]);", "3");
+        same("return [[1, 2], [3]].flatMap(x => { churn(); return x; }).join('');", "123");
+    }
+
+    #[test]
+    fn a_callback_loop_frees_its_garbage() {
+        if stressed() {
+            return;
+        }
+        let made = run("let s = 0; [1].forEach(() => { for (let i = 0; i < 400000; i++) { const k = [i]; k.push({ i }); s += k.length; } }); return s;").1;
+        assert!(made < 200_000, "{made}");
     }
 }
