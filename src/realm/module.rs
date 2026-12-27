@@ -104,10 +104,42 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
         }
     }
 
+    let exported: HashSet<&str> = info.locals.iter().map(|(_, local)| local.as_str()).collect();
+    let mut lexical: HashSet<String> = HashSet::default();
+    let mut ordered: Vec<Statement> = Vec::with_capacity(body.len());
+    for statement in body {
+        let names: Vec<String> = match &statement {
+            Statement::LetDecl(_) | Statement::ConstDecl(_) | Statement::ClassDecl(_) => {
+                declared_names(&statement).into_iter().filter(|name| exported.contains(name.as_str())).collect()
+            }
+            _ => Vec::new(),
+        };
+        ordered.push(statement);
+        for name in names {
+            let marker = ready_marker(&name);
+            let source = format!("{marker} = true;");
+            if let Some(initialized) = crate::frontend::Parser::new(&source).parse().ok().and_then(|script| script.body.into_iter().next()) {
+                ordered.push(initialized);
+            }
+            lexical.insert(name);
+        }
+    }
+    let body = ordered;
     let mut prologue = String::new();
     let mut registered: HashSet<&str> = HashSet::default();
     for (_, local) in &info.locals {
-        if registered.insert(local) {
+        if !registered.insert(local) {
+            continue;
+        }
+        if lexical.contains(local) {
+            let marker = ready_marker(local);
+            prologue.push_str(&format!("var {marker} = false;\n"));
+            prologue.push_str(&format!(
+                "__liora_local({NAMESPACE_PARAMETER}, {}, function () {{ if (!{marker}) throw new ReferenceError({}); return {local}; }});\n",
+                js_string(local),
+                js_string(&format!("{local} is not initialized"))
+            ));
+        } else {
             prologue.push_str(&format!("__liora_local({NAMESPACE_PARAMETER}, {}, function () {{ return {local}; }});\n", js_string(local)));
         }
     }
@@ -128,8 +160,11 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
     };
     block.body.extend(body);
 
-    let mut rewriter = Rewriter { imports, scopes: Vec::new(), function_depth: 0, top_level_await: false };
+    let mut rewriter = Rewriter { imports, scopes: Vec::new(), function_depth: 0, top_level_await: false, async_stack: Vec::new(), plain_depth: 0, error: None };
     rewriter.function_body(&mut function.params, std::rc::Rc::make_mut(&mut function.body));
+    if let Some(error) = rewriter.error.take() {
+        return Err(error);
+    }
     let is_async = rewriter.top_level_await;
     Ok((
         FunctionExprData {
@@ -148,6 +183,11 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
         },
         is_async,
     ))
+}
+
+fn ready_marker(name: &str) -> String {
+    let escaped: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '$' { c.to_string() } else { format!("_{:x}_", c as u32) }).collect();
+    format!("__liora_ready_{escaped}")
 }
 
 pub fn js_string(text: &str) -> String {
@@ -291,6 +331,11 @@ struct Rewriter {
     scopes: Vec<HashSet<String>>,
     function_depth: usize,
     top_level_await: bool,
+    /// Whether each function around the code being read is async.
+    async_stack: Vec<bool>,
+    /// How many functions other than arrows are around the code being read.
+    plain_depth: usize,
+    error: Option<String>,
 }
 
 impl Rewriter {
@@ -324,6 +369,26 @@ impl Rewriter {
         })
     }
 
+    /// An assignment target: a namespace import is a binding nothing can write, which a
+    /// read-only property stands for.
+    fn target(&mut self, target: &mut Expression) {
+        if let Expression::Identifier(identifier) = target
+            && !self.shadowed(&identifier.name)
+            && self.imports.get(&identifier.name).is_some_and(|import| import.name.is_none())
+        {
+            let span = identifier.span;
+            *target = Expression::Member(MemberExpr {
+                id: NodeId(SYNTHETIC),
+                span,
+                object: Box::new(Expression::Identifier(IdentifierExpr { id: NodeId(SYNTHETIC), span, name: "__liora_readonly".into() })),
+                property: MemberProperty::Identifier("binding".into()),
+                optional: false,
+            });
+            return;
+        }
+        self.expression(target);
+    }
+
     fn with_scope(&mut self, names: HashSet<String>, f: impl FnOnce(&mut Self)) {
         self.scopes.push(names);
         f(self);
@@ -348,18 +413,38 @@ impl Rewriter {
         });
     }
 
+    fn enter_function(&mut self, is_async: bool, plain: bool) {
+        self.function_depth += 1;
+        self.async_stack.push(is_async);
+        self.plain_depth += usize::from(plain);
+    }
+
+    fn leave_function(&mut self, plain: bool) {
+        self.function_depth -= 1;
+        self.async_stack.pop();
+        self.plain_depth -= usize::from(plain);
+    }
+
+    fn syntax_error(&mut self, message: &str) {
+        self.error.get_or_insert_with(|| message.to_string());
+    }
+
+    fn await_allowed(&self) -> bool {
+        self.async_stack.last().copied().unwrap_or(true)
+    }
+
     fn function(&mut self, f: &mut FunctionExprData) {
         let mut own = HashSet::default();
         if let (Some(name), false) = (&f.name, f.inferred_name) {
             own.insert(name.clone());
         }
-        self.function_depth += 1;
+        self.enter_function(f.is_async, true);
         self.with_scope(own, |r| {
             let mut params = std::mem::take(&mut f.params);
             r.function_body(&mut params, std::rc::Rc::make_mut(&mut f.body));
             f.params = params;
         });
-        self.function_depth -= 1;
+        self.leave_function(true);
     }
 
     fn params(&mut self, params: &mut [Param]) {
@@ -484,6 +569,8 @@ impl Rewriter {
             Statement::ForOf(f) => {
                 if f.is_await && self.function_depth == 0 {
                     self.top_level_await = true;
+                } else if f.is_await && !self.await_allowed() {
+                    self.syntax_error("for await is only valid in async functions and at the top level of modules");
                 }
                 let names = self.for_left(&mut f.left);
                 self.with_scope(names, |r| {
@@ -502,11 +589,11 @@ impl Rewriter {
             Statement::LetDecl(d) => self.declarators(&mut d.declarations),
             Statement::ConstDecl(d) => self.declarators(&mut d.declarations),
             Statement::FunctionDecl(f) => {
-                self.function_depth += 1;
+                self.enter_function(f.is_async, true);
                 let mut params = std::mem::take(&mut f.params);
                 self.function_body(&mut params, std::rc::Rc::make_mut(&mut f.body));
                 f.params = params;
-                self.function_depth -= 1;
+                self.leave_function(true);
             }
             Statement::ClassDecl(c) => {
                 if let Some(s) = &mut c.superclass {
@@ -567,9 +654,9 @@ impl Rewriter {
             match &mut member.kind {
                 ClassMemberKind::Method(f) | ClassMemberKind::Get(f) | ClassMemberKind::Set(f) => self.function(f),
                 ClassMemberKind::Field(Some(init)) => {
-                    self.function_depth += 1;
+                    self.enter_function(false, true);
                     self.expression(init);
-                    self.function_depth -= 1;
+                    self.leave_function(true);
                 }
                 ClassMemberKind::Field(None) => {}
             }
@@ -591,7 +678,12 @@ impl Rewriter {
                     *expression = replacement;
                 }
             }
-            Expression::Literal(_) | Expression::This(_) | Expression::Target(_) | Expression::Super(_) | Expression::NewTarget(_) => {}
+            Expression::NewTarget(_) => {
+                if self.plain_depth == 0 {
+                    self.syntax_error("new.target is only valid in functions");
+                }
+            }
+            Expression::Literal(_) | Expression::This(_) | Expression::Target(_) | Expression::Super(_) => {}
             Expression::Binary(b) => {
                 self.expression(&mut b.left);
                 self.expression(&mut b.right);
@@ -606,11 +698,11 @@ impl Rewriter {
                 self.args(&mut n.args);
             }
             Expression::Assign(a) => {
-                self.expression(&mut a.left);
+                self.target(&mut a.left);
                 self.expression(&mut a.right);
             }
             Expression::LogicalAssign(a) => {
-                self.expression(&mut a.left);
+                self.target(&mut a.left);
                 self.expression(&mut a.right);
             }
             Expression::Conditional(c) => {
@@ -647,7 +739,7 @@ impl Rewriter {
             }
             Expression::FunctionExpr(f) => self.function(f),
             Expression::ArrowFunction(a) => {
-                self.function_depth += 1;
+                self.enter_function(a.is_async, false);
                 let names: HashSet<String> = param_names(&a.params).into_iter().collect();
                 self.with_scope(names, |r| {
                     let mut params = std::mem::take(&mut a.params);
@@ -662,12 +754,12 @@ impl Rewriter {
                         }
                     }
                 });
-                self.function_depth -= 1;
+                self.leave_function(false);
             }
             Expression::PrefixIncrement(p)
             | Expression::PrefixDecrement(p)
             | Expression::PostfixIncrement(p)
-            | Expression::PostfixDecrement(p) => self.expression(&mut p.argument),
+            | Expression::PostfixDecrement(p) => self.target(&mut p.argument),
             Expression::ClassExpr(c) => {
                 if let Some(s) = &mut c.superclass {
                     self.expression(s);
@@ -683,6 +775,8 @@ impl Rewriter {
             Expression::Await(a) => {
                 if self.function_depth == 0 {
                     self.top_level_await = true;
+                } else if !self.await_allowed() {
+                    self.syntax_error("await is only valid in async functions and at the top level of modules");
                 }
                 self.expression(&mut a.argument);
             }
@@ -711,9 +805,8 @@ pub struct Planned<'a> {
 }
 
 /// The linking script for `order` (dependencies first), with
-/// `__liora_module_fn_N` placeholders for the wrapped modules, and then the
-/// evaluation of `entry`.
-pub fn graph_script(order: &[Planned], entry: &str) -> String {
+/// `__liora_module_fn_N` placeholders for the wrapped modules.
+pub fn graph_script(order: &[Planned]) -> String {
     let mut text = String::from("(function () {\nvar M = __liora_modules;\n");
     for (i, planned) in order.iter().enumerate() {
         let module = planned.module;
@@ -727,7 +820,7 @@ pub fn graph_script(order: &[Planned], entry: &str) -> String {
         let mut args = vec![format!("n{i}")];
         args.extend(deps);
         args.push(format!("meta{i}"));
-        text.push_str(&format!("var g{i} = __liora_module_fn_{i}.call(undefined, {});\ng{i}.next();\n", args.join(", ")));
+        text.push_str(&format!("var g{i} = __liora_module_fn_{i}.call(undefined, {});\nvar f{i} = g{i}.next();\n", args.join(", ")));
     }
     for (i, planned) in order.iter().enumerate() {
         let entries: Vec<String> = planned
@@ -742,13 +835,12 @@ pub fn graph_script(order: &[Planned], entry: &str) -> String {
     for (i, planned) in order.iter().enumerate() {
         let requested: Vec<String> = planned.requests.iter().map(|specifier| target(planned.module, specifier)).collect();
         text.push_str(&format!(
-            "__liora_record({}, g{i}, {}, [{}]);\n",
+            "__liora_record({}, g{i}, {}, [{}], f{i});\n",
             js_string(&planned.module.url),
             planned.is_async,
             requested.join(", ")
         ));
     }
-    text.push_str(&format!("__liora_evaluate({});\n", js_string(entry)));
     text.push_str("})();\n");
     text
 }

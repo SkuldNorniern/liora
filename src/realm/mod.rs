@@ -386,6 +386,12 @@ impl Realm {
         self.link_modules(host, entry, modules)?;
         self.run_script(host, &format!("__liora_evaluate({});", module::js_string(entry)))?;
         self.perform_microtask_checkpoint(host)?;
+        self.check_module(host, entry)
+    }
+
+    /// Fails with the error the module at `entry` evaluated with, if its evaluation has been
+    /// rejected by now. For a host that runs turns of its own after [`Realm::run_modules`].
+    pub fn check_module<H: HostHooks + 'static>(&mut self, host: &H, entry: &str) -> Result<(), DriverError> {
         self.run_script_spliced_at(host, &format!("__liora_failure({});", module::js_string(entry)), 0, |_| Ok(()))
     }
 
@@ -406,6 +412,7 @@ impl Realm {
             text: std::rc::Rc<str>,
             program: crate::frontend::Module,
             requests: Vec<String>,
+            info: module_link::ModuleInfo,
         }
         let mut order: Vec<Parsed> = Vec::new();
         let mut seen = crate::fast_hash::HashSet::default();
@@ -423,17 +430,19 @@ impl Realm {
                 return Err(module_error(format!("module '{url}' was not loaded")));
             };
             let mut parser = crate::frontend::Parser::new_module(&module.source);
-            let program = parser
+            let mut program = parser
                 .parse_module()
                 .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
             let requests = module::requests(&program);
+            check_module_early_errors(&mut program, &module.source)?;
+            let info = module_link::analyze(&program, &requests).map_err(link_error)?;
             for specifier in &requests {
                 match module.resolved.get(specifier) {
                     Some(resolved) => visit(resolved, by_url, linked, seen, order)?,
                     None => return Err(module_error(format!("cannot resolve '{specifier}' from '{url}'"))),
                 }
             }
-            order.push(Parsed { module, text: parser.source_text(), program, requests });
+            order.push(Parsed { module, text: parser.source_text(), program, requests, info });
             Ok(())
         }
         visit(entry, &by_url, &self.modules, &mut seen, &mut order)?;
@@ -441,12 +450,7 @@ impl Realm {
             return Ok(());
         }
 
-        let mut infos = Vec::new();
-        for parsed in order.iter_mut() {
-            check_module_early_errors(&mut parsed.program, &parsed.module.source)?;
-            let info = module_link::analyze(&parsed.program, &parsed.requests).map_err(|message| link_error(message))?;
-            infos.push(info);
-        }
+        let infos: Vec<module_link::ModuleInfo> = order.iter().map(|parsed| parsed.info.clone()).collect();
         let mut known_infos = self.module_infos.clone();
         let mut known_requests = self.module_requests.clone();
         for (parsed, info) in order.iter().zip(&infos) {
@@ -474,16 +478,16 @@ impl Realm {
 
         let mut functions = Vec::new();
         let mut plan = Vec::new();
-        for ((Parsed { module, text, program, requests }, info), namespace) in order.into_iter().zip(&infos).zip(namespaces) {
+        for ((Parsed { module, text, program, requests, .. }, info), namespace) in order.into_iter().zip(&infos).zip(namespaces) {
             // The module's functions carry this text: frames in it name the URL.
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
             self.script_names.push((text, module.url.clone()));
-            let (function, is_async) = module::wrap(program, info).map_err(module_error)?;
+            let (function, is_async) = module::wrap(program, info).map_err(link_error)?;
             functions.push(Some(function));
             plan.push(module::Planned { module, requests, is_async, namespace });
         }
-        let script = module::graph_script(&plan, entry);
+        let script = module::graph_script(&plan);
         self.module_infos = known_infos;
         self.module_requests = known_requests;
         for planned in &plan {
@@ -1849,6 +1853,149 @@ mod tests {
             .collect();
         realm.run_modules(&host, entry, &sources).expect("modules run");
         lines.take()
+    }
+
+    fn graph_error(entry: &str, modules: &[(&str, &str, &[(&str, &str)])]) -> String {
+        let host = Capture(Rc::new(RefCell::new(Vec::new())));
+        let mut realm = Realm::new();
+        let sources: Vec<ModuleSource> = modules
+            .iter()
+            .map(|(url, source, resolved)| ModuleSource {
+                url: url.to_string(),
+                source: source.to_string(),
+                resolved: resolved.iter().map(|(s, u)| (s.to_string(), u.to_string())).collect(),
+            })
+            .collect();
+        realm.run_modules(&host, entry, &sources).expect_err("modules fail").to_string()
+    }
+
+    #[test]
+    fn a_missing_or_ambiguous_import_fails_before_any_module_runs() {
+        let missing = graph_error("m", &[("m", "console.log('ran'); import { nope } from './d';", &[("./d", "d")]), ("d", "export var a = 1;", &[])]);
+        assert!(missing.contains("does not provide an export named 'nope'"), "{missing}");
+        let ambiguous = graph_error(
+            "m",
+            &[
+                ("m", "console.log('ran'); import { x } from './s';", &[("./s", "s")]),
+                ("s", "export * from './a'; export * from './b';", &[("./a", "a"), ("./b", "b")]),
+                ("a", "export var x = 1;", &[]),
+                ("b", "export var x = 2;", &[]),
+            ],
+        );
+        assert!(ambiguous.contains("ambiguous"), "{ambiguous}");
+        let duplicate = graph_error("m", &[("m", "export var a; export { a as b }; export function b() {}", &[])]);
+        assert!(duplicate.contains("duplicate export"), "{duplicate}");
+        let undeclared = graph_error("m", &[("m", "export { nothing };", &[])]);
+        assert!(undeclared.contains("not declared"), "{undeclared}");
+    }
+
+    #[test]
+    fn module_code_rejects_await_outside_async_code_and_new_target_outside_functions() {
+        for source in [
+            "function f() { await 1; }",
+            "async function f() { function g() { await 1; } }",
+            "const f = () => { await 1; };",
+            "const f = async () => { const g = () => await 1; };",
+            "function f() { for await (const x of []) ; }",
+            "new.target;",
+            "const f = () => new.target;",
+        ] {
+            let error = graph_error("m", &[("m", source, &[])]);
+            assert!(error.contains("LIORA-PARSE"), "{source}: {error}");
+        }
+        let lines = run_graph("m", &[("m", "function f() { return new.target; } const g = async () => { await 1; }; await 0; console.log(f(), typeof g);", &[])]);
+        assert_eq!(lines, ["undefined function"]);
+    }
+
+    #[test]
+    fn imported_namespaces_and_bindings_cannot_be_assigned() {
+        let lines = run_graph(
+            "m",
+            &[
+                ("m", "import * as ns from './d'; import { v } from './d'; const t = (f) => { try { f(); return 'ok'; } catch (e) { return e.constructor.name; } }; console.log(t(() => { ns = 1; }), t(() => { v = 1; }), t(() => { ns++; }), t(() => { ns.v = 1; }));", &[("./d", "d")]),
+                ("d", "export var v = 1;", &[]),
+            ],
+        );
+        assert_eq!(lines, ["TypeError TypeError TypeError TypeError"]);
+    }
+
+    #[test]
+    fn the_same_binding_through_two_star_exports_is_not_ambiguous() {
+        let lines = run_graph(
+            "m",
+            &[
+                ("m", "import { x } from './s'; import * as ns from './s'; console.log(x, Object.keys(ns).join());", &[("./s", "s")]),
+                ("s", "export * from './a'; export * from './b';", &[("./a", "a"), ("./b", "b")]),
+                ("a", "export { x } from './c';", &[("./c", "c")]),
+                ("b", "export { x } from './c'; export var y = 1;", &[("./c", "c")]),
+                ("c", "export var x = 7;", &[]),
+            ],
+        );
+        assert_eq!(lines, ["7 x,y"]);
+    }
+
+    #[test]
+    fn namespaces_are_exotic_and_uninitialized_exports_throw() {
+        let lines = run_graph(
+            "m",
+            &[(
+                "m",
+                "import * as self from './m'; export let late = 1; export var early = 2;
+                 const attempt = (f) => { try { f(); return 'ok'; } catch (e) { return e.constructor.name; } };
+                 console.log(Object.getPrototypeOf(self), Object.isExtensible(self), Reflect.ownKeys(self).map(String).join());
+                 console.log(attempt(() => { self.early = 3; }), attempt(() => { delete self.early; }), Reflect.set(self, 'early', 3), Reflect.deleteProperty(self, 'nothing'));
+                 console.log(Reflect.defineProperty(self, 'early', { value: 2 }), Reflect.defineProperty(self, 'early', { value: 9 }), Reflect.defineProperty(self, Symbol('s'), { value: 1 }));
+                 console.log(Object.prototype.toString.call(self), Reflect.getOwnPropertyDescriptor(self, 'early').writable);",
+                &[("./m", "m")],
+            ), ]);
+        assert_eq!(
+            lines,
+            ["null false early,late,Symbol(Symbol.toStringTag)", "TypeError TypeError false true", "true false false", "[object Module] true"]
+        );
+    }
+
+    #[test]
+    fn an_exported_lexical_binding_is_uninitialized_until_its_declaration_ran() {
+        let lines = run_graph(
+            "m",
+            &[
+                ("m", "import { v, c } from './d'; console.log(v, typeof c);", &[("./d", "d")]),
+                ("d", "import * as self from './d'; export let v = 5; export class c {} try { self.later; } catch (e) { console.log(e.constructor.name); } export let later = 1;", &[("./d", "d")]),
+            ],
+        );
+        assert_eq!(lines, ["ReferenceError", "5 function"]);
+    }
+
+    #[test]
+    fn an_async_module_does_not_hold_back_its_sibling() {
+        let lines = run_graph(
+            "m",
+            &[
+                ("m", "import './slow'; import { seen } from './fast'; console.log('main', seen);", &[("./slow", "slow"), ("./fast", "fast")]),
+                ("slow", "globalThis.stage = 'before'; await 0; globalThis.stage = 'after';", &[]),
+                ("fast", "export const seen = globalThis.stage;", &[]),
+            ],
+        );
+        assert_eq!(lines, ["main before"]);
+    }
+
+    #[test]
+    fn a_module_that_threw_rethrows_to_every_importer() {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm
+            .run_script(&host, "globalThis.pending = []; globalThis.__liora_host_import = undefined;")
+            .unwrap();
+        let modules = vec![
+            ModuleSource { url: "m".into(), source: "import './bad'; console.log('unreachable');".into(), resolved: [("./bad".to_string(), "bad".to_string())].into_iter().collect() },
+            ModuleSource { url: "bad".into(), source: "throw new RangeError('boom');".into(), resolved: Default::default() },
+        ];
+        let error = realm.run_modules(&host, "m", &modules).unwrap_err().to_string();
+        assert!(error.contains("RangeError: boom"), "{error}");
+        let again = realm.run_modules(&host, "bad", &modules[1..]).unwrap_err().to_string();
+        assert!(again.contains("RangeError: boom"), "{again}");
+        assert!(lines.take().is_empty());
     }
 
     #[test]

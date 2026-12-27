@@ -74,6 +74,7 @@
   };
 
   hidden('__liora_modules', modules);
+  hidden('__liora_readonly', Object.freeze(Object.create(null)));
   hidden('__liora_declare', function (url) {
     var target = Object.create(null);
     define(target, toStringTag, { value: 'Module' });
@@ -127,11 +128,18 @@
     return cap;
   };
 
-  hidden('__liora_record', function (url, generator, hasAwait, requested) {
+  hidden('__liora_record', function (url, generator, hasAwait, requested, linked) {
+    var ready = !hasAwait;
+    var waitFor = function () {
+      var self = records[url];
+      self.ready = true;
+    };
+    if (hasAwait) linked.then(waitFor, waitFor);
     records[url] = {
       url: url, generator: generator, hasAwait: hasAwait, requested: requested,
       status: 'linked', dfsIndex: 0, ancestorIndex: 0, pendingDeps: 0, asyncOrder: null,
-      parents: [], cycleRoot: null, failed: false, error: undefined, capability: null
+      parents: [], cycleRoot: null, failed: false, error: undefined, capability: null,
+      ready: ready, linked: linked
     };
   });
 
@@ -187,8 +195,8 @@
     m.error = error;
     m.status = 'evaluated';
     m.asyncOrder = 'done';
-    m.parents.forEach(function (parent) { asyncRejected(parent, error); });
     if (m.capability) m.capability.reject(error);
+    m.parents.forEach(function (parent) { asyncRejected(parent, error); });
   };
 
   var inner = function (m, stack, index) {
@@ -251,9 +259,32 @@
     return cap.promise;
   };
 
-  hidden('__liora_evaluate', function (url) { return evaluate(records[url]); });
+  // An async module's body starts only once its generator waits at the end of linking.
+  var unready = function (m, seen, out) {
+    if (seen.indexOf(m) >= 0) return;
+    seen.push(m);
+    if (!m.ready) out.push(m.linked);
+    if (m.status === 'linked') m.requested.forEach(function (url) { unready(records[url], seen, out); });
+  };
+
+  var evaluateLinked = function (m) {
+    var waits = [];
+    unready(m, [], waits);
+    if (waits.length === 0) return evaluate(m);
+    var cap = capability();
+    var remaining = waits.length;
+    var settleWait = function () {
+      remaining--;
+      if (remaining === 0) evaluate(m).then(cap.resolve, cap.reject);
+    };
+    waits.forEach(function (wait) { wait.then(settleWait, settleWait); });
+    return cap.promise;
+  };
+
+  hidden('__liora_evaluate', function (url) { return evaluateLinked(records[url]); });
   hidden('__liora_failure', function (url) {
-    var cap = records[url] && (records[url].cycleRoot || records[url]).capability;
+    var m = records[url];
+    var cap = m && (m.cycleRoot || m).capability;
     if (cap && cap.state === 'rejected') throw cap.reason;
   });
 
@@ -315,7 +346,7 @@
       return;
     }
     var ns = modules[url];
-    evaluate(records[url]).then(function () { cap.resolve(ns); }, function (error) { cap.reject(error); });
+    evaluateLinked(records[url]).then(function () { cap.resolve(ns); }, function (error) { cap.reject(error); });
   };
 
   hidden('__liora_dynamic_import', importer('evaluation'));
