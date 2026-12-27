@@ -22,6 +22,7 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
             let text = text.finish();
             to_number(&Value::String(JsStr::from(text)))
         }
+        Value::BigInt(digits) => digits.to_string().parse().unwrap_or(f64::NAN),
         _ => to_number(value),
     };
     number_to_value(n)
@@ -498,6 +499,13 @@ pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Buil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_of_a_bigint_is_its_value() {
+        let mut heap = Heap::new();
+        assert_eq!(number(&[Value::BigInt("3".into())], &mut heap), Value::Int(3));
+        assert_eq!(number(&[Value::BigInt("-18446744073709551616".into())], &mut heap), Value::Number(-18446744073709551616.0));
+    }
 
     #[test]
     fn number_of_array_uses_string_form() {
