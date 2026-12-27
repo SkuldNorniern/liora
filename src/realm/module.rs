@@ -23,6 +23,24 @@ use crate::frontend::ast::*;
 /// Node ids for synthetic nodes, clear of the parser's and of global code's.
 const SYNTHETIC: u32 = (1 << 31) | (1 << 29);
 
+/// What a module requires, in order: each specifier with its phase once, as the spec lists requests.
+pub fn evaluation_requests(module: &Module) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    let mut push = |specifier: &str, deferred: bool| {
+        if !out.iter().any(|(s, d)| s == specifier && *d == deferred) {
+            out.push((specifier.to_string(), deferred));
+        }
+    };
+    for item in &module.items {
+        match item {
+            ModuleItem::Import(import) => push(&import.specifier, import.phase == ImportPhase::Defer),
+            ModuleItem::Export(ExportDecl::Named { from: Some(from), .. }) | ModuleItem::Export(ExportDecl::All { from, .. }) => push(from, false),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The `type` import attribute each requested specifier carries (empty for none). Only
 /// `json` and `text` are supported.
 pub fn request_kinds(module: &Module) -> Result<HashMap<String, String>, String> {
@@ -97,6 +115,7 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
     let specifiers = requests(&module);
     let dependency = |specifier: &str| dependency_parameter(specifiers.iter().position(|s| s == specifier).unwrap_or(0));
     let mut imports: HashMap<String, ImportTarget> = HashMap::default();
+    let mut deferred_bindings: Vec<(String, String)> = Vec::new();
     let mut body: Vec<Statement> = Vec::new();
     for item in module.items {
         match item {
@@ -107,7 +126,13 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
                     imports.insert(local, ImportTarget { dependency: dep.clone(), name: Some("default".into()) });
                 }
                 if let Some(local) = import.namespace {
-                    imports.insert(local, ImportTarget { dependency: dep.clone(), name: None });
+                    if import.phase == ImportPhase::Defer {
+                        let deferred = format!("__liora_deferred_{}", deferred_bindings.len());
+                        deferred_bindings.push((deferred.clone(), dep.clone()));
+                        imports.insert(local, ImportTarget { dependency: deferred, name: None });
+                    } else {
+                        imports.insert(local, ImportTarget { dependency: dep.clone(), name: None });
+                    }
                 }
                 for (imported, local) in import.named {
                     imports.insert(local, ImportTarget { dependency: dep.clone(), name: Some(imported) });
@@ -152,6 +177,9 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
     }
     let body = ordered;
     let mut prologue = String::new();
+    for (name, dep) in &deferred_bindings {
+        prologue.push_str(&format!("var {name} = __liora_defer({dep});\n"));
+    }
     let mut registered: HashSet<&str> = HashSet::default();
     for (_, local) in &info.locals {
         if !registered.insert(local) {
@@ -828,9 +856,11 @@ pub struct Planned<'a> {
     pub requests: Vec<String>,
     /// The module each request stands for, by identity (see `module_graph::identity`).
     pub dependencies: Vec<String>,
+    /// The requests in evaluation order: the dependency's identity and whether it is deferred.
+    pub order: Vec<(String, bool)>,
     pub is_async: bool,
     /// Namespace entries: export name, defining module, local binding (`None` for a namespace).
-    pub namespace: Vec<(String, String, Option<String>)>,
+    pub namespace: Vec<(String, String, Option<String>, bool)>,
 }
 
 /// The linking script for `order` (dependencies first), with
@@ -844,7 +874,11 @@ pub fn graph_script(order: &[Planned]) -> String {
         text.push_str(&format!("var meta{i} = __liora_make_meta({}, {{ {} }});\n", js_string(&module.url), resolve.join(", ")));
     }
     for (i, planned) in order.iter().enumerate() {
-        let deps: Vec<String> = planned.dependencies.iter().map(|url| format!("M[{}]", js_string(url))).collect();
+        let deps: Vec<String> = planned
+            .dependencies
+            .iter()
+            .map(|url| format!("M[{}]", js_string(url)))
+            .collect();
         let mut args = vec![format!("n{i}")];
         args.extend(deps);
         args.push(format!("meta{i}"));
@@ -854,19 +888,21 @@ pub fn graph_script(order: &[Planned]) -> String {
         let entries: Vec<String> = planned
             .namespace
             .iter()
-            .map(|(name, module, local)| {
-                format!("[{}, {}, {}]", js_string(name), js_string(module), local.as_deref().map_or("null".to_string(), js_string))
+            .map(|(name, module, local, deferred)| {
+                format!("[{}, {}, {}, {deferred}]", js_string(name), js_string(module), local.as_deref().map_or("null".to_string(), js_string))
             })
             .collect();
         text.push_str(&format!("__liora_seal(n{i}, [{}]);\n", entries.join(", ")));
     }
     for (i, planned) in order.iter().enumerate() {
         let requested: Vec<String> = planned.dependencies.iter().map(|url| js_string(url)).collect();
+        let deferred: Vec<String> = planned.order.iter().map(|(url, d)| format!("[{}, {d}]", js_string(url))).collect();
         text.push_str(&format!(
-            "__liora_record({}, g{i}, {}, [{}], f{i});\n",
+            "__liora_record({}, g{i}, {}, [{}], f{i}, [{}]);\n",
             js_string(&planned.module.url),
             planned.is_async,
-            requested.join(", ")
+            requested.join(", "),
+            deferred.join(", ")
         ));
     }
     text.push_str("})();\n");

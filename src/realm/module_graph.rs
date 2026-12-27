@@ -20,6 +20,7 @@ struct Parsed<'a> {
     requests: Vec<String>,
     info: module_link::ModuleInfo,
     dependencies: Vec<String>,
+    order: Vec<(String, bool)>,
     data: Option<(String, String)>,
 }
 
@@ -50,7 +51,21 @@ impl<'a> Walk<'a, '_> {
         let kinds = module::request_kinds(&program).map_err(link_error)?;
         check_module_early_errors(&mut program, &module.source)?;
         let info = module_link::analyze(&program, &requests).map_err(link_error)?;
+        if let Some(import) = program.items.iter().find_map(|item| match item {
+            crate::frontend::ast::ModuleItem::Import(import) if import.phase == crate::frontend::ast::ImportPhase::Source => Some(import),
+            _ => None,
+        }) {
+            return Err(module_error(format!("the module '{}' has no source phase", import.specifier)));
+        }
         let mut dependencies = Vec::new();
+        let order: Vec<(String, bool)> = module::evaluation_requests(&program)
+            .into_iter()
+            .filter_map(|(specifier, deferred)| {
+                let resolved = module.resolved.get(&specifier)?;
+                let kind = kinds.get(&specifier).map_or("", String::as_str);
+                Some((identity(resolved, kind), deferred))
+            })
+            .collect();
         for specifier in &requests {
             let Some(resolved) = module.resolved.get(specifier) else {
                 return Err(module_error(format!("cannot resolve '{specifier}' from '{url}'")));
@@ -66,6 +81,7 @@ impl<'a> Walk<'a, '_> {
             requests,
             info,
             dependencies,
+            order,
             data: None,
         });
         Ok(())
@@ -88,6 +104,7 @@ impl<'a> Walk<'a, '_> {
             requests: Vec::new(),
             info,
             dependencies: Vec::new(),
+            order: Vec::new(),
             data: Some((kind.to_string(), module.source.clone())),
         });
         Ok(())
@@ -133,15 +150,16 @@ impl Realm {
         for parsed in &order {
             graph.check(&parsed.module.url).map_err(link_error)?;
         }
-        let namespaces: Vec<Vec<(String, String, Option<String>)>> = order
+        let namespaces: Vec<Vec<(String, String, Option<String>, bool)>> = order
             .iter()
             .map(|parsed| {
                 graph
                     .namespace(&parsed.module.url)
                     .into_iter()
                     .map(|(name, found)| match found.binding {
-                        module_link::Binding::Name(local) => (name, found.module, Some(local)),
-                        module_link::Binding::Namespace => (name, found.module, None),
+                        module_link::Binding::Name(local) => (name, found.module, Some(local), false),
+                        module_link::Binding::Namespace => (name, found.module, None, false),
+                        module_link::Binding::DeferredNamespace => (name, found.module, None, true),
                     })
                     .collect()
             })
@@ -149,14 +167,14 @@ impl Realm {
 
         let mut functions = Vec::new();
         let mut plan = Vec::new();
-        for (Parsed { module, text, program, requests, info, dependencies, .. }, namespace) in order.into_iter().zip(namespaces) {
+        for (Parsed { module, text, program, requests, info, dependencies, order, .. }, namespace) in order.into_iter().zip(namespaces) {
             // The module's functions carry this text: frames in it name the URL.
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
             self.script_names.push((text, module.url.clone()));
             let (function, is_async) = module::wrap(program, &info).map_err(link_error)?;
             functions.push(Some(function));
-            plan.push(module::Planned { module, requests, dependencies, is_async, namespace });
+            plan.push(module::Planned { module, requests, dependencies, order, is_async, namespace });
         }
         let script = module::graph_script(&plan);
         self.module_infos = known_infos;

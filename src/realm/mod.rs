@@ -1861,6 +1861,62 @@ mod tests {
     }
 
     #[test]
+    fn a_deferred_namespace_evaluates_its_module_on_first_property_access() {
+        let lines = run_graph(
+            "m",
+            &[
+                (
+                    "m",
+                    "import defer * as d from './d'; import * as eager from './d2'; import defer * as again from './d';
+                     console.log('start', d === again, Object.prototype.toString.call(d), Reflect.getPrototypeOf(d), typeof d.then, Symbol.toStringTag in d);
+                     console.log('before', globalThis.log.join());
+                     console.log(d.value, globalThis.log.join());",
+                    &[("./d", "d"), ("./d2", "d2")],
+                ),
+                ("d", "globalThis.log.push('d'); export var value = 5;", &[]),
+                ("d2", "globalThis.log = ['d2'];", &[]),
+            ],
+        );
+        assert_eq!(lines, ["start true [object Deferred Module] null undefined true", "before d2", "5 d2,d"]);
+    }
+
+    #[test]
+    fn a_module_imported_deferred_and_eagerly_runs_where_the_eager_import_stands() {
+        let lines = run_graph(
+            "m",
+            &[
+                ("m", "import defer * as a from './a'; import './b'; import './a'; console.log(globalThis.log.join());", &[("./a", "a"), ("./b", "b")]),
+                ("a", "(globalThis.log ??= []).push('a');", &[]),
+                ("b", "(globalThis.log ??= []).push('b');", &[]),
+            ],
+        );
+        assert_eq!(lines, ["b,a"]);
+    }
+
+    #[test]
+    fn a_deferred_namespace_of_an_async_module_throws_until_it_has_run() {
+        let lines = run_graph(
+            "m",
+            &[
+                (
+                    "m",
+                    "import defer * as d from './d'; console.log(d.value);",
+                    &[("./d", "d")],
+                ),
+                ("d", "await 0; export var value = 'late';", &[]),
+            ],
+        );
+        assert_eq!(lines, ["late"]);
+    }
+
+    #[test]
+    fn a_hashbang_line_is_a_comment_in_a_module_and_exports_cannot_repeat_in_one_declaration() {
+        assert_eq!(run_graph("m", &[("m", "#! interpreter\nconsole.log('ok');", &[])]), ["ok"]);
+        let error = graph_error("m", &[("m", "export var a, a;", &[])]);
+        assert!(error.contains("duplicate export"), "{error}");
+    }
+
+    #[test]
     fn the_same_binding_through_two_star_exports_is_not_ambiguous() {
         let lines = run_graph(
             "m",

@@ -86,7 +86,7 @@
     define(target, toStringTag, { value: 'Module' });
     var state = { locals: Object.create(null), getters: Object.create(null), names: [] };
     var ns = new Proxy(target, namespaceHandler(state));
-    states.set(ns, { target: target, locals: state.locals, getters: state.getters, names: state.names });
+    states.set(ns, { target: target, locals: state.locals, getters: state.getters, names: state.names, url: url, sealed: false });
     modules[url] = ns;
     return ns;
   });
@@ -98,7 +98,9 @@
     entries.forEach(function (entry) {
       var name = entry[0], target = entry[1], local = entry[2];
       var getter;
-      if (local === null) {
+      if (local === null && entry[3]) {
+        getter = function () { return deferNamespace(target); };
+      } else if (local === null) {
         getter = function () { return modules[target]; };
       } else {
         getter = states.get(modules[target]).locals[local];
@@ -108,6 +110,9 @@
       define(state.target, name, { value: undefined, writable: true, enumerable: true, configurable: false });
     });
     preventExtensions(state.target);
+    state.sealed = true;
+    var waiting = deferredTargets[state.url];
+    if (waiting !== undefined) fillDeferred(waiting, state);
   });
 
   hidden('__liora_make_meta', function (url, table) {
@@ -124,6 +129,94 @@
   });
   hidden('__liora_meta', undefined);
 
+
+  var deferredTargets = Object.create(null);
+  var deferredNamespaces = Object.create(null);
+
+  var fillDeferred = function (deferred, state) {
+    state.names.forEach(function (name) {
+      define(deferred.target, name, { value: undefined, writable: true, enumerable: true, configurable: false });
+    });
+    preventExtensions(deferred.target);
+  };
+
+  var readyForSync = function (m, seen) {
+    if (seen.indexOf(m) >= 0) return true;
+    seen.push(m);
+    if (m.status === 'evaluated') return true;
+    if (m.status !== 'linked' || m.hasAwait) return false;
+    return m.requested.every(function (url) { return readyForSync(records[url], seen); });
+  };
+
+  var evaluateSync = function (m) {
+    var root = m.cycleRoot || m;
+    if (m.status !== 'evaluated') {
+      if (!readyForSync(m, [])) throw new TypeError('The deferred module is not ready to be evaluated synchronously');
+      evaluate(m);
+      root = m.cycleRoot || m;
+    }
+    if (root.failed) throw root.error;
+    if (m.failed) throw m.error;
+  };
+
+  var deferredHandler = function (url, state) {
+    var real = modules[url];
+    var symbolLike = function (key) { return typeof key === 'symbol' || key === 'then'; };
+    var ensure = function () { evaluateSync(records[url]); };
+    var tag = { value: 'Deferred Module', writable: false, enumerable: false, configurable: false };
+    return {
+      get: function (target, key) {
+        if (symbolLike(key)) return key === toStringTag ? 'Deferred Module' : undefined;
+        ensure();
+        return reflectGet(real, key);
+      },
+      getOwnPropertyDescriptor: function (target, key) {
+        if (symbolLike(key)) return key === toStringTag ? tag : undefined;
+        ensure();
+        return reflectGetOwn(real, key);
+      },
+      defineProperty: function (target, key, desc) {
+        if (symbolLike(key)) return key === toStringTag && desc.configurable !== true && desc.enumerable !== true && desc.writable !== true && (!('value' in desc) || desc.value === 'Deferred Module') && !('get' in desc) && !('set' in desc);
+        ensure();
+        return reflectDefine(real, key, desc);
+      },
+      has: function (target, key) {
+        if (symbolLike(key)) return key === toStringTag;
+        ensure();
+        return reflectHas(real, key);
+      },
+      deleteProperty: function (target, key) {
+        if (symbolLike(key)) return key !== toStringTag;
+        ensure();
+        return reflectDelete(real, key);
+      },
+      set: function () { return false; },
+      ownKeys: function () {
+        ensure();
+        return reflectOwnKeys(real);
+      },
+      getPrototypeOf: function () { return null; },
+      setPrototypeOf: function (target, proto) { return proto === null; },
+      isExtensible: function () { return false; },
+      preventExtensions: function () { return true; }
+    };
+  };
+
+  var deferNamespace = function (url) {
+    var existing = deferredNamespaces[url];
+    if (existing !== undefined) return existing;
+    var target = Object.create(null);
+    define(target, toStringTag, { value: 'Deferred Module' });
+    var holder = { target: target };
+    var proxy = new Proxy(target, deferredHandler(url));
+    deferredNamespaces[url] = proxy;
+    deferredTargets[url] = holder;
+    var state = states.get(modules[url]);
+    if (state.sealed) fillDeferred(holder, state);
+    return proxy;
+  };
+  hidden('__liora_defer', function (ns) { return deferNamespace(states.get(ns).url); });
+
   var capability = function () {
     var cap = { state: 'pending' };
     cap.promise = new PromiseCtor(function (resolve, reject) {
@@ -134,7 +227,7 @@
     return cap;
   };
 
-  hidden('__liora_record', function (url, generator, hasAwait, requested, linked) {
+  hidden('__liora_record', function (url, generator, hasAwait, requested, linked, deferred) {
     var ready = !hasAwait;
     var waitFor = function () {
       var self = records[url];
@@ -142,7 +235,7 @@
     };
     if (hasAwait) linked.then(waitFor, waitFor);
     records[url] = {
-      url: url, generator: generator, hasAwait: hasAwait, requested: requested,
+      url: url, generator: generator, hasAwait: hasAwait, requested: requested, evalOrder: deferred || [],
       status: 'linked', dfsIndex: 0, ancestorIndex: 0, pendingDeps: 0, asyncOrder: null,
       parents: [], cycleRoot: null, failed: false, error: undefined, capability: null,
       ready: ready, linked: linked
@@ -205,6 +298,17 @@
     m.parents.forEach(function (parent) { asyncRejected(parent, error); });
   };
 
+  var gatherAsync = function (m, seen, out) {
+    if (seen.indexOf(m) >= 0) return;
+    seen.push(m);
+    if (m.status === 'evaluated' || m.status === 'evaluating-async') return;
+    if (m.hasAwait) {
+      out.push(m);
+      return;
+    }
+    m.requested.forEach(function (url) { gatherAsync(records[url], seen, out); });
+  };
+
   var inner = function (m, stack, index) {
     if (m.status === 'evaluating-async' || m.status === 'evaluated') {
       if (!m.failed) return index;
@@ -217,8 +321,18 @@
     m.pendingDeps = 0;
     index++;
     stack.push(m);
-    m.requested.forEach(function (url) {
-      var required = records[url];
+    var dependencies = [];
+    m.evalOrder.forEach(function (entry) {
+      var required = records[entry[0]];
+      if (!entry[1]) {
+        if (dependencies.indexOf(required) < 0) dependencies.push(required);
+        return;
+      }
+      var more = [];
+      gatherAsync(required, [], more);
+      more.forEach(function (extra) { if (dependencies.indexOf(extra) < 0) dependencies.push(extra); });
+    });
+    dependencies.forEach(function (required) {
       index = inner(required, stack, index);
       if (required.status === 'evaluating') {
         m.ancestorIndex = Math.min(m.ancestorIndex, required.ancestorIndex);
@@ -354,6 +468,13 @@
       return;
     }
     var ns = modules[url];
+    if (phase === 'defer') {
+      var waits = [];
+      gatherAsync(records[url], [], waits);
+      var all = waits.map(function (m) { return evaluateLinked(m); });
+      PromiseCtor.all(all).then(function () { cap.resolve(deferNamespace(url)); }, function (error) { cap.reject(error); });
+      return;
+    }
     evaluateLinked(records[url]).then(function () { cap.resolve(ns); }, function (error) { cap.reject(error); });
   };
 
