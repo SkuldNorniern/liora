@@ -69,8 +69,12 @@ pub struct Marks {
     generators: Bits,
     functions: Bits,
     cells: Bits,
-    /// Weak maps reached, whose values live only as long as their keys.
+    /// Weak maps reached and not yet read, whose values live only as long as their keys.
     weak_maps: Vec<usize>,
+    /// Values of weak map entries whose key was not reached yet, by key.
+    waiting: crate::fast_hash::HashMap<(u8, usize), Vec<Value>>,
+    /// The same for keys that are not one slot (bound functions): looked at again each round.
+    waiting_other: Vec<(Value, Value)>,
     /// Code whose constants were looked through, by address.
     chunks: HashSet<*const BytecodeChunk>,
     work: Vec<Value>,
@@ -109,6 +113,34 @@ impl Marks {
             3 => self.dates.has(id),
             4 => self.promises.has(id),
             _ => self.generators.has(id),
+        }
+    }
+
+    /// Which slot a key lives in, when it is only one.
+    fn slot_of(value: &Value) -> Option<(u8, usize)> {
+        Some(match value {
+            Value::Array(id) => (0, *id),
+            Value::Map(id) => (1, *id),
+            Value::Set(id) => (2, *id),
+            Value::Date(id) => (3, *id),
+            Value::Promise(id) => (4, *id),
+            Value::Generator(id) => (5, *id),
+            Value::Object(id) => (6, *id),
+            Value::DynamicFunction(index) => (7, *index),
+            _ => return None,
+        })
+    }
+
+    /// Frees the values that waited for `slot` to be reached.
+    #[inline]
+    fn reached(&mut self, slot: (u8, usize)) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        if let Some(values) = self.waiting.remove(&slot) {
+            for value in &values {
+                self.push(value);
+            }
         }
     }
 
@@ -262,12 +294,28 @@ impl Heap {
 
     /// The values of weak maps whose keys are alive.
     fn mark_weak_values(&self, marks: &mut Marks) {
-        for index in 0..marks.weak_maps.len() {
-            let Some(table) = self.maps.get(marks.weak_maps[index]) else { continue };
+        for map in std::mem::take(&mut marks.weak_maps) {
+            let Some(table) = self.maps.get(map) else { continue };
             for (key, value) in table.iter() {
-                if marks.is_live(key) && !marks.is_live(value) {
-                    marks.push(value);
+                match Marks::slot_of(key) {
+                    Some(slot) => {
+                        if marks.is_live(key) {
+                            marks.push(value);
+                        } else {
+                            marks.waiting.entry(slot).or_default().push(value.clone());
+                        }
+                    }
+                    None if marks.is_live(key) => marks.push(value),
+                    None => marks.waiting_other.push((key.clone(), value.clone())),
                 }
+            }
+        }
+        let other = std::mem::take(&mut marks.waiting_other);
+        for (key, value) in other {
+            if marks.is_live(&key) {
+                marks.push(&value);
+            } else {
+                marks.waiting_other.push((key, value));
             }
         }
     }
@@ -348,6 +396,9 @@ impl Heap {
         if !new {
             return;
         }
+        if let Some(slot) = Marks::slot_of(value) {
+            marks.reached(slot);
+        }
         if let Some(key) = super::subclass::exotic_key(value) {
             for table in [&self.exotic_prototypes, &self.exotic_objects] {
                 if let Some(id) = table.get(&key) {
@@ -422,6 +473,7 @@ impl Heap {
         if !marks.functions.insert(index) {
             return;
         }
+        marks.reached((7, index));
         if let Some(holder) = self.function_object(true, index) {
             marks.push(&Value::Object(holder));
         }
@@ -447,6 +499,7 @@ impl Heap {
         if !marks.objects.insert(id) {
             return;
         }
+        marks.reached((6, id));
         if let Some(object) = self.objects.get(id) {
             object.props.values().for_each(|value| marks.push(value));
             if let Some(prototype) = object.prototype.id() {
@@ -644,5 +697,20 @@ impl Bytes {
         {
             self.total += text.len();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::realm::probe::run;
+
+    const CHAIN: &str = "const n = 300; let keys = [], maps = []; for (let i = 0; i < n; i++) { keys.push({ i }); maps.push(new WeakMap()); } \
+        for (let i = 0; i + 1 < n; i++) maps[i].set(keys[i], { map: maps[i + 1], key: keys[i + 1] }); \
+        let at = { map: maps[0], key: keys[0] }; keys = null; maps = null;";
+
+    #[test]
+    fn a_chain_of_weak_maps_stays_alive_from_its_head() {
+        let body = format!("{CHAIN} for (let i = 0; i < 20000; i++) ({{ a: [i] }}); let c = 0; while (at && at.map) {{ at = at.map.get(at.key); c++; }} return c;");
+        assert_eq!(run(&body).0, "300");
     }
 }
