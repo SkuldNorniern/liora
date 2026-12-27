@@ -1083,7 +1083,7 @@
   var AtomicsObject = Atomics;
   ownKeys(atomicOperations).forEach(function (name) {
     var fn = readModifyWrite(atomicOperations[name]);
-    var named = describe(null, name, function (typedArray, index, value) { return fn(typedArray, index, value); });
+    var named = { [name](typedArray, index, value) { return fn(typedArray, index, value); } }[name];
     define(AtomicsObject, name, named);
   });
   ownKeys(atomicsMethods).forEach(function (name) { define(AtomicsObject, name, atomicsMethods[name]); });
