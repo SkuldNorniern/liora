@@ -40,16 +40,17 @@ pub fn resolve(referrer: &Path, specifier: &str) -> Option<PathBuf> {
 
 /// Every module of the graph under `entry`, read from disk, each once and
 /// keyed by its normalized path.
-pub fn load_graph(entry: &Path, linked: &dyn Fn(&str) -> bool) -> Result<Vec<ModuleSource>, LoadError> {
+pub fn load_graph(entry: &Path, entry_kind: &str, linked: &dyn Fn(&str) -> bool) -> Result<Vec<ModuleSource>, LoadError> {
     let mut out: Vec<ModuleSource> = Vec::new();
-    let mut pending = vec![entry.to_path_buf()];
-    while let Some(path) = pending.pop() {
+    let mut visited: std::collections::HashSet<(String, String)> = Default::default();
+    let mut pending = vec![(entry.to_path_buf(), entry_kind.to_string())];
+    while let Some((path, kind)) = pending.pop() {
         let url = path.to_string_lossy().to_string();
-        if out.iter().any(|m| m.url == url) {
+        if !visited.insert((url.clone(), kind.clone())) {
             continue;
         }
-        if linked(&url) {
-            if path == entry {
+        if linked(&Realm::module_identity(&url, &kind)) {
+            if path == entry && !out.iter().any(|m| m.url == url) {
                 out.push(ModuleSource { url, source: String::new(), resolved: Default::default() });
             }
             continue;
@@ -59,14 +60,24 @@ pub fn load_graph(entry: &Path, linked: &dyn Fn(&str) -> bool) -> Result<Vec<Mod
             Err(_) if path != entry => continue,
             Err(e) => return Err(LoadError::Missing(format!("Cannot find module {url}: {e}"))),
         };
-        let requests = Realm::module_requests(&source).map_err(|e| LoadError::Syntax(e.to_string()))?;
         let mut resolved = crate::fast_hash::HashMap::default();
-        for specifier in requests {
-            let target = resolve(&path, &specifier).ok_or_else(|| LoadError::Missing(format!("Cannot resolve '{specifier}' from {url}")))?;
-            resolved.insert(specifier, target.to_string_lossy().to_string());
-            pending.push(target);
+        if kind.is_empty() {
+            let requests = Realm::module_requests(&source).map_err(|e| LoadError::Syntax(e.to_string()))?;
+            let types = Realm::module_request_types(&source).map_err(|e| LoadError::Syntax(e.to_string()))?;
+            for specifier in requests {
+                let Some(target) = resolve(&path, &specifier) else { continue };
+                resolved.insert(specifier.clone(), target.to_string_lossy().to_string());
+                pending.push((target, types.get(&specifier).cloned().unwrap_or_default()));
+            }
         }
-        out.push(ModuleSource { url, source, resolved });
+        match out.iter_mut().find(|m| m.url == url) {
+            Some(existing) if kind.is_empty() => {
+                existing.source = source;
+                existing.resolved = resolved;
+            }
+            Some(_) => {}
+            None => out.push(ModuleSource { url, source, resolved }),
+        }
     }
     let first = out.iter().position(|m| m.url == entry.to_string_lossy()).unwrap_or(0);
     out.swap(0, first);
@@ -118,7 +129,7 @@ pub fn pump_imports<H: crate::host::HostHooks + 'static>(
             let referrer = if request.referrer.is_empty() { test.to_path_buf() } else { PathBuf::from(&request.referrer) };
             let result = match resolve(&referrer, &request.specifier) {
                 None => Err(format!("Cannot resolve '{}'", request.specifier)),
-                Some(target) => match load_graph(&target, &|url| realm.has_module(url)) {
+                Some(target) => match load_graph(&target, &request.kind, &|url| realm.has_module(url)) {
                     Ok(graph) => Ok(graph),
                     Err(LoadError::Syntax(message)) | Err(LoadError::Missing(message)) => Err(message),
                 },
@@ -135,7 +146,7 @@ pub fn run_module<H: crate::host::HostHooks + 'static>(
     queue: &ImportQueue,
     test: &Path,
 ) -> Result<(), Failure> {
-    let graph = load_graph(test, &|url| realm.has_module(url)).map_err(load_failure)?;
+    let graph = load_graph(test, "", &|url| realm.has_module(url)).map_err(load_failure)?;
     let entry = test.to_string_lossy();
     realm.run_modules(host, &entry, &graph).map_err(Failure::runtime)?;
     pump_imports(realm, host, queue, test)?;
