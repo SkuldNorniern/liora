@@ -93,6 +93,9 @@ pub struct Heap {
     pub(crate) oom_signalled: bool,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     objects: Vec<HeapObject>,
+    /// Slots of objects given back by `release_object` since the last collection, handed out
+    /// before the free ones.
+    released: Vec<usize>,
     host_functions: HashMap<usize, u32>,
     /// `ArrayBuffer` bytes by buffer object id.
     array_buffers: HashMap<usize, buffers::BufferData>,
@@ -254,6 +257,7 @@ impl Default for Heap {
             oom_signalled: false,
             interrupt: None,
             objects: Vec::new(),
+            released: Vec::new(),
             host_functions: HashMap::default(),
             host_accessors: HashMap::default(),
             running: Vec::new(),

@@ -493,6 +493,7 @@ impl Heap {
         };
         // Tables with a walk in progress keep their holes: the walk counts them.
         let (mut walked_maps, mut walked_sets) = (Bits::default(), Bits::default());
+        self.released.clear();
         self.iterators.retain(|id, _| marks.objects.has(*id));
         for walk in self.iterators.values().filter_map(|iterator| iterator.walk.as_ref()) {
             use crate::runtime::builtins::iterator::Walk;

@@ -215,7 +215,38 @@ impl Heap {
         self.charge(Self::OBJECT_BYTES);
         let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype: super::Parent::new(prototype), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
         self.note_proxy_prototype(prototype);
-        place(&mut self.objects, &mut self.free.objects, object)
+        match self.released.pop() {
+            Some(id) => {
+                self.objects[id] = object;
+                id
+            }
+            None => place(&mut self.objects, &mut self.free.objects, object),
+        }
+    }
+
+    /// Whether reading `key` of the object finds nothing, and runs no script to find out.
+    pub(crate) fn lacks_on_chain(&self, object_id: usize, key: &str) -> bool {
+        let mut at = Some(object_id);
+        while let Some(id) = at {
+            let Some(object) = self.objects.get(id) else { return false };
+            if object.proxy || object.host_names || self.object_has_own_property(id, key) {
+                return false;
+            }
+            at = object.prototype.id();
+        }
+        true
+    }
+
+    /// Gives the slot of an object back before the next collection. Only for an object no value
+    /// refers to any more, and which nothing was cached about: it has no properties of its own.
+    pub(crate) fn release_object(&mut self, id: usize) {
+        let Some(object) = self.objects.get_mut(id) else { return };
+        if !object.props.is_empty() || object.proxy || object.host_names {
+            return;
+        }
+        *object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        self.mem_bytes = self.mem_bytes.saturating_sub(Self::OBJECT_BYTES);
+        self.released.push(id);
     }
 
     #[inline]
