@@ -761,6 +761,9 @@ pub enum UnaryOp {
     Typeof,
     Delete,
     Void,
+    /// `ToNumeric(x) + 1` and `- 1`, for the update expressions lowered as assignments; not parsed.
+    Increment,
+    Decrement,
 }
 
 #[derive(Debug, Clone)]

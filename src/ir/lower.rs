@@ -6192,43 +6192,34 @@ fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
 /// `++t` as `t = t - -1`, so captures, globals and properties are read and
 /// written the way assignment does it, and `t` is made a number on the way
 /// (`"1" - -1` is 2). Postfix gives back the number before the update.
+/// Whether an assignment's right side starts from the value the target already holds.
+fn reads_target(right: &Expression) -> bool {
+    match right {
+        Expression::Binary(binary) => matches!(binary.left.as_ref(), Expression::Target(_)),
+        Expression::Unary(unary) => matches!(unary.op, UnaryOp::Increment | UnaryOp::Decrement) && matches!(unary.argument.as_ref(), Expression::Target(_)),
+        _ => false,
+    }
+}
+
 fn compile_update_as_assignment(
     p: &crate::frontend::ast::PostfixExpr,
     inc: bool,
     prefix: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
-    use crate::frontend::ast::{BinaryExpr, LiteralExpr, LiteralValue};
-    let int = |value: i64| {
-        Expression::Literal(LiteralExpr {
-            id: p.id,
-            span: p.span,
-            value: LiteralValue::Int(value),
-            legacy_octal: false,
-        })
+    use crate::frontend::ast::UnaryExpr;
+    let unary = |op: UnaryOp, argument: Expression| {
+        Expression::Unary(UnaryExpr { id: p.id, span: p.span, op, argument: Box::new(argument) })
     };
-    let binary = |op: BinaryOp, left: Expression, right: Expression| {
-        Expression::Binary(BinaryExpr {
-            id: p.id,
-            span: p.span,
-            op,
-            left: Box::new(left),
-            right: Box::new(right),
-        })
-    };
-    let step = if inc { -1 } else { 1 };
-    let updated = binary(BinaryOp::Sub, crate::frontend::parser::held_by(&p.argument, p.id), int(step));
+    let (forward, back) = if inc { (UnaryOp::Increment, UnaryOp::Decrement) } else { (UnaryOp::Decrement, UnaryOp::Increment) };
+    let updated = unary(forward, crate::frontend::parser::held_by(&p.argument, p.id));
     let assign = Expression::Assign(AssignExpr {
         id: p.id,
         span: p.span,
         left: p.argument.clone(),
         right: Box::new(updated),
     });
-    let expression = if prefix {
-        assign
-    } else {
-        binary(BinaryOp::Add, assign, int(step))
-    };
+    let expression = if prefix { assign } else { unary(back, assign) };
     compile_expression(&expression, ctx)
 }
 
@@ -6914,14 +6905,12 @@ fn compile_identifier_assignment_with(
     let merge_block = new_block(ctx, assign_expr.span);
     let descriptor_slot = alloc_slot(ctx);
     let proxy_post_write_slot = alloc_slot(ctx);
-    let likely_compound_assignment = matches!(
-        assign_expr.right.as_ref(),
-        Expression::Binary(binary_expression)
-            if matches!(
-                binary_expression.left.as_ref(),
-                Expression::Identifier(left_identifier) if left_identifier.name == id.name
-            )
-    );
+    let reads_name = |expression: &Expression| matches!(expression, Expression::Identifier(left_identifier) if left_identifier.name == id.name);
+    let likely_compound_assignment = match assign_expr.right.as_ref() {
+        Expression::Binary(binary_expression) => reads_name(binary_expression.left.as_ref()),
+        Expression::Unary(unary) => matches!(unary.op, UnaryOp::Increment | UnaryOp::Decrement) && reads_name(unary.argument.as_ref()),
+        _ => false,
+    };
     let with_slots = ctx.with_object_slots.clone();
     for with_slot in with_slots.iter().rev() {
         let cond_slot = if likely_compound_assignment {
@@ -7940,6 +7929,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 compile_expression(&e.argument, ctx)?;
                 op(ctx, HirOp::Negate { span: e.span });
             }
+            UnaryOp::Increment | UnaryOp::Decrement => {
+                compile_expression(&e.argument, ctx)?;
+                op(ctx, if e.op == UnaryOp::Increment { HirOp::Increment { span: e.span } } else { HirOp::Decrement { span: e.span } });
+            }
             UnaryOp::LogicalNot => {
                 compile_expression(&e.argument, ctx)?;
                 ctx.blocks[ctx.current_block]
@@ -8096,7 +8089,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::Member(m) if scalar_slot(m, ctx).is_some() => {
                 let slot = scalar_slot(m, ctx).unwrap_or_default();
-                if matches!(e.right.as_ref(), Expression::Binary(binary) if matches!(binary.left.as_ref(), Expression::Target(_))) {
+                if reads_target(&e.right) {
                     ctx.target = Some(AssignTarget::Local(slot));
                 }
                 compile_expression(&e.right, ctx)?;
@@ -8105,7 +8098,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::Member(m) => {
                 compile_expression(&m.object, ctx)?;
-                let compound = matches!(e.right.as_ref(), Expression::Binary(binary) if matches!(binary.left.as_ref(), Expression::Target(_)));
+                let compound = reads_target(&e.right);
                 match &m.property {
                     MemberProperty::Identifier(key) => {
                         if compound {
@@ -9647,6 +9640,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn updates_keep_a_bigint_a_bigint_on_any_target() {
+        let out = crate::realm::printed_by(
+            "var g = 1n; g++; var o = { x: 5n }; o.x++; --o.x; var a = [1n]; a[0]++; var f = function () { g--; }; f(); print(g, o.x, a[0], o.x++, o.x);",
+        );
+        assert_eq!(out, ["1n 5n 2n 5n 6n"]);
+    }
+
     use super::*;
     use crate::frontend::Parser;
     use crate::ir::hir_to_bytecode;
