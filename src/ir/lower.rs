@@ -793,6 +793,7 @@ fn compile_init_block(
         inherited_with_slot_count: 0,
         strict,
         super_name: SUPER_NAME.to_string(),
+        scalars: HashMap::default(),
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
@@ -1129,6 +1130,9 @@ struct LowerCtx<'a> {
     strict: bool,
     /// The name under which `super` finds its class's parent (see `class_super_name`).
     super_name: String,
+    /// Object literals replaced by one slot per property: the slot of the binding they were
+    /// bound to, and the slot of each key.
+    scalars: HashMap<u32, Vec<(String, u32)>>,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -2997,6 +3001,7 @@ fn compile_function(
         inherited_with_slot_count: 0,
         strict: function_is_strict,
         super_name: SUPER_NAME.to_string(),
+        scalars: HashMap::default(),
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3311,19 +3316,30 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             } else {
                 None
             };
-            for s in &b.body {
+            let replaceable = if ctx.allow_function_captures && ctx.with_object_slots.is_empty() {
+                super::scalar::replaceable(&b.body)
+            } else {
+                Vec::new()
+            };
+            let mut replaced = Vec::new();
+            for (index, s) in b.body.iter().enumerate() {
                 if let Statement::FunctionDecl(_) = s {
                     continue;
                 }
                 let previous_functions = ctx.functions.take();
                 ctx.functions = taken_functions;
-                hit_return = compile_statement(s, ctx)? || hit_return;
+                let compiled = match replaceable.contains(&index).then(|| super::scalar::declaration(s)).flatten() {
+                    Some((name, literal)) => compile_replaced_object(name, literal, &mut replaced, ctx).map(|()| false),
+                    None => compile_statement(s, ctx),
+                };
                 taken_functions = ctx.functions.take();
                 ctx.functions = previous_functions;
+                hit_return = compiled? || hit_return;
                 if hit_return {
                     break;
                 }
             }
+            finish_replaced_objects(&replaced, ctx)?;
             if let Some(prev) = prev_block_index {
                 ctx.block_func_index = prev;
             }
@@ -3331,6 +3347,52 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             Ok(hit_return)
         }
     }
+}
+
+/// Compiles `let name = { ... }` for an object nothing else sees: each value goes to a slot of
+/// its own, in the order the literal evaluates them.
+fn compile_replaced_object(
+    name: &str,
+    literal: &ObjectLiteralExpr,
+    replaced: &mut Vec<u32>,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
+    let object = ctx.locals.get(name).copied().ok_or_else(|| LowerError::Unsupported(format!("variable '{name}' not in scope"), Some(literal.span)))?;
+    let mut slots = Vec::new();
+    for property in &literal.properties {
+        let ObjectPropertyOrSpread::Property(ObjectProperty { key: ObjectPropertyKey::Static(key), value, .. }) = property else {
+            return Err(LowerError::Unsupported("a replaced object with a computed key".to_string(), Some(literal.span)));
+        };
+        compile_expression(value, ctx)?;
+        let slot = alloc_slot(ctx);
+        op(ctx, HirOp::StoreLocal { id: slot, span: literal.span });
+        slots.push((key.clone(), slot));
+    }
+    ctx.scalars.insert(object, slots);
+    replaced.push(object);
+    Ok(())
+}
+
+/// A replaced object has no value to load: finding one read means the analysis was wrong.
+fn finish_replaced_objects(replaced: &[u32], ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    for object in replaced {
+        ctx.scalars.remove(object);
+        let read = ctx.blocks.iter().flat_map(|block| &block.ops).any(|o| matches!(o, HirOp::LoadLocal { id, .. } if id == object));
+        if read {
+            return Err(LowerError::Unsupported("a replaced object is read as a whole".to_string(), None));
+        }
+    }
+    Ok(())
+}
+
+/// The slot standing for `name.key` when `name` is a replaced object.
+fn scalar_slot(member: &MemberExpr, ctx: &LowerCtx<'_>) -> Option<u32> {
+    if ctx.scalars.is_empty() {
+        return None;
+    }
+    let (object, key) = super::scalar::plain_member(member)?;
+    let slots = ctx.scalars.get(ctx.locals.get(&object.name)?)?;
+    slots.iter().find(|(name, _)| name == key).map(|&(_, slot)| slot)
 }
 
 fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
@@ -5468,6 +5530,7 @@ fn compile_function_expr_to_hir(
         inherited_with_slot_count: 0,
         strict: function_is_strict,
         super_name: super_name.clone().unwrap_or_else(|| SUPER_NAME.to_string()),
+        scalars: HashMap::default(),
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
@@ -5863,6 +5926,8 @@ enum AssignTarget {
     Named(String),
     /// The local slots of the object and the key.
     At { object: u32, key: u32 },
+    /// The local slot standing for a property of a replaced object.
+    Local(u32),
 }
 
 fn load_target(target: &AssignTarget, span: Span, ctx: &mut LowerCtx<'_>) {
@@ -5876,6 +5941,7 @@ fn load_target(target: &AssignTarget, span: Span, ctx: &mut LowerCtx<'_>) {
             op(ctx, HirOp::LoadLocal { id: *key, span });
             op(ctx, HirOp::GetPropDyn { span });
         }
+        AssignTarget::Local(slot) => op(ctx, HirOp::LoadLocal { id: *slot, span }),
     }
 }
 
@@ -8100,6 +8166,15 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 emit_super_store(m, value_slot, ctx, e.span)?;
                 op(ctx, HirOp::LoadLocal { id: value_slot, span: e.span });
             }
+            Expression::Member(m) if scalar_slot(m, ctx).is_some() => {
+                let slot = scalar_slot(m, ctx).unwrap_or_default();
+                if matches!(e.right.as_ref(), Expression::Binary(binary) if matches!(binary.left.as_ref(), Expression::Target(_))) {
+                    ctx.target = Some(AssignTarget::Local(slot));
+                }
+                compile_expression(&e.right, ctx)?;
+                op(ctx, HirOp::Dup { span: e.span });
+                op(ctx, HirOp::StoreLocal { id: slot, span: e.span });
+            }
             Expression::Member(m) => {
                 compile_expression(&m.object, ctx)?;
                 let compound = matches!(e.right.as_ref(), Expression::Binary(binary) if matches!(binary.left.as_ref(), Expression::Target(_)));
@@ -9565,6 +9640,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             emit_member_key(&e.property, ctx, e.span)?;
             emit_this(ctx, e.span)?;
             op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "get"), argc: 3, span: e.span });
+        }
+        Expression::Member(e) if scalar_slot(e, ctx).is_some() => {
+            let slot = scalar_slot(e, ctx).unwrap_or_default();
+            op(ctx, HirOp::LoadLocal { id: slot, span: e.span });
         }
         Expression::Member(e) => {
             compile_chain_object(&e.object, e.optional, chain_end, ctx)?;

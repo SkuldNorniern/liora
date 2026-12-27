@@ -5,6 +5,7 @@ pub mod hir;
 pub mod later;
 pub mod lower;
 pub mod pipeline;
+mod scalar;
 
 pub use bytecode::{BytecodeChunk, ConstEntry, Opcode};
 pub use compile::{CompiledFunction, hir_to_bytecode};
