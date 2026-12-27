@@ -372,14 +372,16 @@ impl Lexer<'_> {
     where
         F: Fn(char) -> bool,
     {
+        let mut after_digit = false;
         while let Some(ch) = self.current_char {
             if is_valid(ch) {
                 lexeme.push(ch);
                 raw_for_span.push(ch);
+                after_digit = true;
                 self.advance();
             } else if ch == '_' {
                 let peek_ok = self.peek().is_some_and(&is_valid);
-                if !peek_ok {
+                if !peek_ok || !after_digit {
                     raw_for_span.push(ch);
                     self.advance();
                     while let Some(c) = self.current_char {
@@ -393,6 +395,7 @@ impl Lexer<'_> {
                     return Some(raw_for_span.clone());
                 }
                 raw_for_span.push(ch);
+                after_digit = false;
                 self.advance();
             } else {
                 break;
@@ -401,213 +404,142 @@ impl Lexer<'_> {
         None
     }
 
+    fn number_error(start: Position, raw: &str, message: &str) -> Token {
+        Token::new(TokenType::Error(Box::new(message.to_string())), raw.to_string(), Span::from_text(start, raw))
+    }
+
+    /// A numeric literal may not run into an identifier or a digit.
+    fn checked_number(&mut self, token: Token) -> Token {
+        if !matches!(token.token_type, TokenType::Number | TokenType::BigInt) {
+            return token;
+        }
+        match self.current_char {
+            Some(ch) if ch.is_ascii_digit() || ch == '\\' || Self::is_identifier_start(ch) || Self::is_identifier_part(ch) => {
+                let start = token.span.start;
+                let mut raw = self.source[start.byte_offset as usize..self.position.byte_offset as usize].to_string();
+                while let Some(ch) = self.current_char.filter(|c| *c == '\\' || Self::is_identifier_part(*c)) {
+                    raw.push(ch);
+                    self.advance();
+                }
+                Self::number_error(start, &raw, "a numeric literal must not be followed by an identifier or a digit")
+            }
+            _ => token,
+        }
+    }
+
     fn scan_number(&mut self) -> Token {
-        let start_pos = self.position;
+        let token = self.scan_number_unchecked();
+        self.checked_number(token)
+    }
+
+    fn scan_number_unchecked(&mut self) -> Token {
+        let start = self.position;
         let mut lexeme = String::new();
-        let mut raw_for_span = String::new();
+        let mut raw = String::new();
+        let mut legacy_octal = false;
 
         if self.current_char == Some('0') {
             lexeme.push('0');
-            raw_for_span.push('0');
+            raw.push('0');
             self.advance();
-
-            if let Some(ch) = self.current_char {
-                match ch {
-                    'x' | 'X' => {
-                        lexeme.push(ch);
-                        raw_for_span.push(ch);
-                        self.advance();
-                        if self
-                            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                                c.is_ascii_hexdigit()
-                            })
-                            .is_some()
-                        {
-                            let span = Span::from_text(start_pos, &raw_for_span);
-                            return Token::new(
-                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                                raw_for_span.clone(),
-                                span,
-                            );
-                        }
+            match self.current_char {
+                Some(prefix @ ('x' | 'X' | 'b' | 'B' | 'o' | 'O')) => {
+                    lexeme.push(prefix);
+                    raw.push(prefix);
+                    self.advance();
+                    let valid = |c: char| match prefix {
+                        'x' | 'X' => c.is_ascii_hexdigit(),
+                        'b' | 'B' => c == '0' || c == '1',
+                        _ => ('0'..='7').contains(&c),
+                    };
+                    if self.consume_digits_with_separators(&mut lexeme, &mut raw, valid).is_some() {
+                        return Self::number_error(start, &raw, "invalid numeric separator");
                     }
-                    'b' | 'B' => {
-                        lexeme.push(ch);
-                        raw_for_span.push(ch);
-                        self.advance();
-                        if self
-                            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                                c == '0' || c == '1'
-                            })
-                            .is_some()
-                        {
-                            let span = Span::from_text(start_pos, &raw_for_span);
-                            return Token::new(
-                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                                raw_for_span.clone(),
-                                span,
-                            );
-                        }
+                    if lexeme.len() == 2 {
+                        return Self::number_error(start, &raw, "a numeric literal needs digits after its prefix");
                     }
-                    'o' | 'O' => {
-                        lexeme.push(ch);
-                        raw_for_span.push(ch);
+                    if self.current_char == Some('n') {
+                        raw.push('n');
                         self.advance();
-                        if self
-                            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                                c.is_ascii_digit() && c < '8'
-                            })
-                            .is_some()
-                        {
-                            let span = Span::from_text(start_pos, &raw_for_span);
-                            return Token::new(
-                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                                raw_for_span.clone(),
-                                span,
-                            );
-                        }
+                        return Token::new(TokenType::BigInt, lexeme, Span::from_text(start, &raw));
                     }
-                    _ => {
-                        if self
-                            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                                c.is_ascii_digit()
-                            })
-                            .is_some()
-                        {
-                            let span = Span::from_text(start_pos, &raw_for_span);
-                            return Token::new(
-                                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                                raw_for_span.clone(),
-                                span,
-                            );
-                        }
+                    return Token::new(TokenType::Number, lexeme, Span::from_text(start, &raw));
+                }
+                Some('_') => {
+                    return Self::number_error(start, &raw, "a numeric separator cannot follow a leading zero");
+                }
+                Some(digit) if digit.is_ascii_digit() => {
+                    while let Some(c) = self.current_char.filter(char::is_ascii_digit) {
+                        lexeme.push(c);
+                        raw.push(c);
+                        self.advance();
+                    }
+                    if self.current_char == Some('_') {
+                        return Self::number_error(start, &raw, "numeric separators are not allowed in legacy literals");
+                    }
+                    legacy_octal = lexeme.bytes().all(|b| b < b'8');
+                    if legacy_octal {
+                        return Token::new(TokenType::Number, lexeme, Span::from_text(start, &raw));
                     }
                 }
+                _ => {}
             }
-        } else if self
-            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| c.is_ascii_digit())
-            .is_some()
-        {
-            let span = Span::from_text(start_pos, &raw_for_span);
-            return Token::new(
-                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                raw_for_span.clone(),
-                span,
-            );
+        } else if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
+            return Self::number_error(start, &raw, "invalid numeric separator");
         }
 
-        if matches!(self.current_char, Some('n') | Some('N')) {
-            raw_for_span.push(self.current_char.unwrap());
+        if self.current_char == Some('n') && !legacy_octal && !(lexeme.len() > 1 && lexeme.starts_with('0')) {
+            raw.push('n');
             self.advance();
-            let span = Span::from_text(start_pos, &raw_for_span);
-            return Token::new(TokenType::BigInt, lexeme, span);
-        }
-
-        // `0x1f.toString()`: only a decimal number has a fraction or an exponent.
-        if matches!(lexeme.as_bytes().get(1), Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O')) {
-            let span = Span::from_text(start_pos, &raw_for_span);
-            return Token::new(TokenType::Number, lexeme, span);
+            return Token::new(TokenType::BigInt, lexeme, Span::from_text(start, &raw));
         }
 
         if self.current_char == Some('.') {
             lexeme.push('.');
-            raw_for_span.push('.');
+            raw.push('.');
             self.advance();
-            if self
-                .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                    c.is_ascii_digit()
-                })
-                .is_some()
-            {
-                let span = Span::from_text(start_pos, &raw_for_span);
-                return Token::new(
-                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                    raw_for_span.clone(),
-                    span,
-                );
+            if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
+                return Self::number_error(start, &raw, "invalid numeric separator");
             }
         }
+        self.scan_exponent(start, lexeme, raw)
+    }
 
-        if let Some(ch) = self.current_char
-            && (ch == 'e' || ch == 'E')
-        {
-            lexeme.push(ch);
-            raw_for_span.push(ch);
+    fn scan_exponent(&mut self, start: Position, mut lexeme: String, mut raw: String) -> Token {
+        if let Some(e @ ('e' | 'E')) = self.current_char {
+            lexeme.push(e);
+            raw.push(e);
             self.advance();
-            if let Some(ch) = self.current_char
-                && (ch == '+' || ch == '-')
-            {
-                lexeme.push(ch);
-                raw_for_span.push(ch);
+            if let Some(sign @ ('+' | '-')) = self.current_char {
+                lexeme.push(sign);
+                raw.push(sign);
                 self.advance();
             }
-            if self
-                .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                    c.is_ascii_digit()
-                })
-                .is_some()
-            {
-                let span = Span::from_text(start_pos, &raw_for_span);
-                return Token::new(
-                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                    raw_for_span.clone(),
-                    span,
-                );
+            let before = lexeme.len();
+            if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
+                return Self::number_error(start, &raw, "invalid numeric separator");
+            }
+            if lexeme.len() == before {
+                return Self::number_error(start, &raw, "an exponent needs digits");
             }
         }
-
-        let span = Span::from_text(start_pos, &raw_for_span);
-        Token::new(TokenType::Number, lexeme, span)
+        Token::new(TokenType::Number, lexeme, Span::from_text(start, &raw))
     }
 
     fn scan_decimal_literal(&mut self) -> Token {
-        let start_pos = self.position;
-        let mut lexeme = String::from("0");
-        let mut raw_for_span = String::from("0");
-        let ch = self.current_char.expect("caller ensures we are at '.'");
-        lexeme.push(ch);
-        raw_for_span.push(ch);
+        let token = self.scan_leading_dot_literal();
+        self.checked_number(token)
+    }
+
+    fn scan_leading_dot_literal(&mut self) -> Token {
+        let start = self.position;
+        let mut lexeme = String::from("0.");
+        let mut raw = String::from(".");
         self.advance();
-        if self
-            .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| c.is_ascii_digit())
-            .is_some()
-        {
-            let span = Span::from_text(start_pos, &raw_for_span);
-            return Token::new(
-                TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                raw_for_span.clone(),
-                span,
-            );
+        if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
+            return Self::number_error(start, &raw, "invalid numeric separator");
         }
-        if let Some(ch) = self.current_char
-            && (ch == 'e' || ch == 'E')
-        {
-            lexeme.push(ch);
-            raw_for_span.push(ch);
-            self.advance();
-            if let Some(ch) = self.current_char
-                && (ch == '+' || ch == '-')
-            {
-                lexeme.push(ch);
-                raw_for_span.push(ch);
-                self.advance();
-            }
-            if self
-                .consume_digits_with_separators(&mut lexeme, &mut raw_for_span, |c| {
-                    c.is_ascii_digit()
-                })
-                .is_some()
-            {
-                let span = Span::from_text(start_pos, &raw_for_span);
-                return Token::new(
-                    TokenType::Error(Box::new("invalid numeric separator".to_string())),
-                    raw_for_span.clone(),
-                    span,
-                );
-            }
-        }
-        let span = Span::from_text(start_pos, &raw_for_span);
-        Token::new(TokenType::Number, lexeme, span)
+        self.scan_exponent(start, lexeme, raw)
     }
 
     fn scan_string(&mut self) -> Token {
@@ -616,8 +548,13 @@ impl Lexer<'_> {
         let mut lexeme = String::new();
         lexeme.push(quote);
         self.advance();
+        let mut problem: Option<&str> = None;
 
-        while let Some(ch) = self.current_char {
+        loop {
+            let Some(ch) = self.current_char else {
+                problem = Some("unterminated string literal");
+                break;
+            };
             if ch == quote {
                 lexeme.push(ch);
                 self.advance();
@@ -625,11 +562,49 @@ impl Lexer<'_> {
             } else if ch == '\\' {
                 lexeme.push(ch);
                 self.advance();
-                if let Some(ch) = self.current_char {
-                    lexeme.push(ch);
-                    self.advance();
+                let Some(esc) = self.current_char else { continue };
+                lexeme.push(esc);
+                self.advance();
+                match esc {
+                    '\r' => {
+                        if self.current_char == Some('\n') {
+                            lexeme.push('\n');
+                            self.advance();
+                        }
+                    }
+                    'x' => {
+                        for _ in 0..2 {
+                            match self.current_char.filter(char::is_ascii_hexdigit) {
+                                Some(h) => {
+                                    lexeme.push(h);
+                                    self.advance();
+                                }
+                                None => {
+                                    problem = problem.or(Some("invalid hexadecimal escape sequence"));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    'u' => {
+                        if self.current_char == Some('{') {
+                            let rest = &self.source[self.position.byte_offset as usize + 1..];
+                            let digits = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
+                            let value = rest.bytes().take(digits).fold(0u32, |v, b| v.saturating_mul(16).saturating_add(char::from(b).to_digit(16).unwrap_or(0)));
+                            if digits == 0 || rest.as_bytes().get(digits) != Some(&b'}') || value > 0x10FFFF {
+                                problem = problem.or(Some("invalid Unicode escape sequence"));
+                            }
+                        } else {
+                            let rest = &self.source.as_bytes()[self.position.byte_offset as usize..];
+                            if rest.len() < 4 || !rest[..4].iter().all(u8::is_ascii_hexdigit) {
+                                problem = problem.or(Some("invalid Unicode escape sequence"));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-            } else if ch == '\n' {
+            } else if matches!(ch, '\n' | '\r') {
+                problem = Some("unterminated string literal");
                 break;
             } else {
                 lexeme.push(ch);
@@ -638,7 +613,10 @@ impl Lexer<'_> {
         }
 
         let span = Span::from_text(start_pos, &lexeme);
-        Token::new(TokenType::String, lexeme, span)
+        match problem {
+            Some(message) => Token::new(TokenType::Error(Box::new(message.to_string())), lexeme, span),
+            None => Token::new(TokenType::String, lexeme, span),
+        }
     }
 
     fn scan_template_literal(&mut self) -> Token {
@@ -726,13 +704,20 @@ impl Lexer<'_> {
         self.advance();
         let mut pattern = String::new();
         let mut in_class = false;
+        let mut closed = false;
         while let Some(ch) = self.current_char {
+            if html_comments::is_line_terminator(ch) {
+                break;
+            }
             if ch == '\\' {
                 pattern.push(ch);
                 self.advance();
-                if let Some(esc) = self.current_char {
-                    pattern.push(esc);
-                    self.advance();
+                match self.current_char {
+                    Some(esc) if !html_comments::is_line_terminator(esc) => {
+                        pattern.push(esc);
+                        self.advance();
+                    }
+                    _ => break,
                 }
             } else if ch == '[' {
                 in_class = true;
@@ -744,11 +729,17 @@ impl Lexer<'_> {
                 self.advance();
             } else if ch == '/' && !in_class {
                 self.advance();
+                closed = true;
                 break;
             } else {
                 pattern.push(ch);
                 self.advance();
             }
+        }
+        if !closed {
+            let lexeme = format!("/{pattern}");
+            let span = Span::from_text(start_pos, &lexeme);
+            return Token::new(TokenType::Error(Box::new("unterminated regular expression literal".to_string())), lexeme, span);
         }
         let mut flags = String::new();
         while let Some(ch) = self.current_char {
@@ -1216,5 +1207,40 @@ mod tests {
 
         assert_eq!(tokens[0].span.start.line, 1);
         assert_eq!(tokens[1].span.start.line, 2);
+    }
+
+    fn parses(source: &str) -> bool {
+        crate::frontend::Parser::new(source).parse().is_ok()
+    }
+
+    #[test]
+    fn malformed_numeric_literals_are_errors() {
+        for source in [
+            "3in []", "0x", "0b", "0o8", "0b2", "1_", "1__0", "0_1", "00_0", "08_1", "1._0", "0x_1", "1e", "1e+", "1e_1",
+            "01n", "1.5n", "1e3n", "1N", "07.5", "0b1_", "3a", "3\\u0061",
+        ] {
+            assert!(!parses(source), "{source}");
+        }
+        for source in ["0n", "0x1_fn", "1_000n", "08.5", "09", "07", "1.", ".5e-3", "0.0_1", "1e1_0", "0b1_0", "0o7_7", "5..toString()", "07.toString()"] {
+            assert!(parses(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn string_literals_check_their_escapes_and_terminators() {
+        for source in ["'\\x1'", "'\\xg0'", "'\\u12'", "'\\u{}'", "'\\u{110000}'", "'\\u{12'", "'abc", "'a\nb'", "'a\rb'"] {
+            assert!(!parses(source), "{source}");
+        }
+        for source in ["'\\x41'", "'\\u{10FFFF}'", "'\\u{0000000041}'", "'a\u{2028}b'", "'a\\\r\nb'", "'a\\\u{2029}b'"] {
+            assert!(parses(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn regular_expression_literals_end_on_their_own_line() {
+        for source in ["/a\nb/", "/a\rb/", "/a\u{2028}b/", "/[\n]/", "/a\\\nb/", "/abc"] {
+            assert!(!parses(source), "{source}");
+        }
+        assert!(parses("/a[/]b/g"));
     }
 }
