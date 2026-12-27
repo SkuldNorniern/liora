@@ -185,7 +185,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
         }
         Value::Function(index) | Value::DynamicFunction(index) => {
             let dynamic = matches!(target, Value::DynamicFunction(_));
-            if key == "length" && heap.function_object(dynamic, *index).is_none_or(|id| !heap.object_has_own_property(id, "length")) {
+            if key == "length" && !heap.function_prop_deleted(dynamic, *index, "length") && heap.function_object(dynamic, *index).is_none_or(|id| !heap.object_has_own_property(id, "length")) {
                 let length = crate::vm::props::resolve_get_prop(target, "length", None, heap);
                 return create_data_descriptor(length, false, false, true, heap);
             }

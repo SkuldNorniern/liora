@@ -295,9 +295,9 @@ pub(crate) fn resolve_get_prop(
             let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(false, *i, key) } else { own };
             if own != Value::Undefined {
                 own
-            } else if key == "length" {
+            } else if key == "length" && !heap.function_prop_deleted(false, *i, key) {
                 heap.static_function_lengths.get(*i).map(|n| Value::Int(*n as i32)).unwrap_or(Value::Int(0))
-            } else if key == "name" {
+            } else if key == "name" && !heap.function_prop_deleted(false, *i, key) {
                 Value::String(JsStr::from(String::new()))
             } else {
                 or_prototype(|| function_prototype_prop(key), "Function", key, heap)
@@ -308,9 +308,9 @@ pub(crate) fn resolve_get_prop(
             let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(true, *dyn_idx, key) } else { own };
             if own != Value::Undefined {
                 own
-            } else if key == "length" {
+            } else if key == "length" && !heap.function_prop_deleted(true, *dyn_idx, key) {
                 heap.dynamic_chunks.get(*dyn_idx).map(|c| Value::Int(c.length as i32)).unwrap_or(Value::Int(0))
-            } else if key == "name" {
+            } else if key == "name" && !heap.function_prop_deleted(true, *dyn_idx, key) {
                 Value::String(JsStr::from(String::new()))
             } else {
                 or_prototype(|| function_prototype_prop(key), "Function", key, heap)

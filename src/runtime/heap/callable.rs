@@ -336,21 +336,44 @@ impl Heap {
         }
     }
 
-    pub fn delete_function_prop(&mut self, function_index: usize, key: &str) {
-        self.touch_prop_key(key);
-        if let Some(id) = self.function_object(false, function_index) {
-            self.delete_prop(id, key);
+    /// A deleted `name` or `length` leaves a marker in the function's property object: reads then
+    /// go on to `Function.prototype`.
+    fn deleted_marker(key: &str) -> Option<&'static str> {
+        match key {
+            "name" => Some("__liora_deleted_name"),
+            "length" => Some("__liora_deleted_length"),
+            _ => None,
         }
     }
 
-    pub fn delete_dynamic_function_prop(&mut self, index: usize, key: &str) {
+    pub fn function_prop_deleted(&self, dynamic: bool, index: usize, key: &str) -> bool {
+        let Some(marker) = Self::deleted_marker(key) else { return false };
+        self.function_object(dynamic, index).is_some_and(|id| self.objects.get(id).is_some_and(|object| object.props.contains_key(marker)))
+    }
+
+    fn delete_function_own(&mut self, dynamic: bool, index: usize, key: &str) -> bool {
         self.touch_prop_key(key);
-        if key == "name" {
-            self.function_object_mut(true, index);
+        let marker = Self::deleted_marker(key);
+        if marker.is_some() {
+            self.function_object_mut(dynamic, index);
         }
-        if let Some(id) = self.function_object(true, index) {
-            self.delete_prop(id, key);
+        let Some(id) = self.function_object(dynamic, index) else { return true };
+        if !self.deletion_allowed(id, key) {
+            return false;
         }
+        self.delete_prop(id, key);
+        if let Some(marker) = marker {
+            self.set_prop(id, marker, Value::Bool(true));
+        }
+        true
+    }
+
+    pub fn delete_function_prop(&mut self, function_index: usize, key: &str) -> bool {
+        self.delete_function_own(false, function_index, key)
+    }
+
+    pub fn delete_dynamic_function_prop(&mut self, index: usize, key: &str) -> bool {
+        self.delete_function_own(true, index, key)
     }
 }
 
@@ -396,5 +419,14 @@ impl Heap {
             return None;
         }
         Some(Value::String(JsStr::from(self.dynamic_chunks.get(index)?.declared_name().unwrap_or_default())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_deleted_name_or_length_is_gone_from_the_function() {
+        let script = "function f(a, b) {}\nprint(delete f.length, f.hasOwnProperty('length'), f.length, Object.getOwnPropertyDescriptor(f, 'length'));\nprint(delete f.name, f.hasOwnProperty('name'), f.name === '');\nObject.defineProperty(f, 'name', { value: 'g', configurable: true });\nprint(f.hasOwnProperty('name'), f.name);";
+        assert_eq!(crate::realm::printed_by(script), ["true false 0 undefined", "true false true", "true g"]);
     }
 }

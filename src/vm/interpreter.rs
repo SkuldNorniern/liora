@@ -2246,16 +2246,13 @@ fn run_frames(
                         heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                         heap.delete_array_prop(*id, &key_str)
                     }
-                    Value::Function(function_index) => {
-                        heap.delete_function_prop(*function_index, &key_str);
-                        true
-                    }
+                    Value::Function(function_index) => heap.delete_function_prop(*function_index, &key_str),
                     Value::DynamicFunction(dynamic_index) => {
-                        heap.delete_dynamic_function_prop(*dynamic_index, &key_str);
-                        if let Some(id) = heap.function_object(true, *dynamic_index) {
+                        let deleted = heap.delete_dynamic_function_prop(*dynamic_index, &key_str);
+                        if deleted && let Some(id) = heap.function_object(true, *dynamic_index) {
                             heap.delete_js_accessor(id, &key_str);
                         }
-                        true
+                        deleted
                     }
                     Value::Builtin(id) => {
                         if key_str == "length" || key_str == "name" {
