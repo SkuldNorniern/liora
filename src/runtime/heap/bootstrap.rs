@@ -977,6 +977,11 @@ impl Heap {
         self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);
+        let typed_id = self.alloc_object();
+        for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer"] {
+            self.set_prop(typed_id, name, Value::Builtin(b("TypedKernel", name)));
+        }
+        self.set_prop(global_id, "liora_typed", Value::Object(typed_id));
 
         self.set_prop(global_id, "NaN", Value::Number(f64::NAN));
         self.set_prop(global_id, "Infinity", Value::Number(f64::INFINITY));

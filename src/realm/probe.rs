@@ -21,6 +21,7 @@ pub(crate) fn run(body: &str) -> (String, usize) {
     let host = Capture(lines.clone());
     let mut realm = Realm::new();
     realm.run_script(&host, "0;").expect("runs");
+    realm.collect(&mut |_| Vec::new());
     let base = realm.collect(&mut |_| Vec::new()).total_objects;
     let source = format!("function f() {{ {body} }} console.log(String(f()));");
     realm.run_script(&host, &source).expect("runs");

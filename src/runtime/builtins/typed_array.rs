@@ -15,11 +15,11 @@ use crate::runtime::{Heap, Value};
 /// `2^53 - 1`, the largest `ToIndex` result.
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
-fn range_error(heap: &mut Heap, message: &str) -> BuiltinError {
+pub(super) fn range_error(heap: &mut Heap, message: &str) -> BuiltinError {
     BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
-fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
+pub(super) fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
     BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
@@ -1021,7 +1021,7 @@ pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
 
 /// Sorts the elements of `view` in place, by the default order or by `comparator`.
 /// Without a comparator: numeric, `NaN` last, `-0` before `+0`; BigInts by value.
-fn sort_default(view: TypedView, length: usize, heap: &mut Heap) {
+pub(super) fn sort_default(view: TypedView, length: usize, heap: &mut Heap) {
     let values = elements(heap, view, length);
     if is_bigint(view.kind) {
         let mut keyed: Vec<i128> = values.iter().map(|v| if let Value::BigInt(s) = v { s.parse::<i128>().unwrap_or(0) } else { 0 }).collect();

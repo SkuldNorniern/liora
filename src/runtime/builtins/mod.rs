@@ -49,6 +49,7 @@ mod stubs;
 mod symbol;
 mod timeout;
 mod typed_array;
+mod typed_kernel;
 
 use crate::runtime::{Heap, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -2275,6 +2276,27 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "Float64Array",
         entry: BuiltinEntry::Throwing(typed_array::float64_array),
     },
+    BuiltinDef { category: "TypedKernel", name: "taKind", entry: BuiltinEntry::Throwing(typed_kernel::ta_kind) },
+    BuiltinDef { category: "TypedKernel", name: "taLength", entry: BuiltinEntry::Throwing(typed_kernel::ta_length) },
+    BuiltinDef { category: "TypedKernel", name: "taOffset", entry: BuiltinEntry::Throwing(typed_kernel::ta_offset) },
+    BuiltinDef { category: "TypedKernel", name: "taBuffer", entry: BuiltinEntry::Throwing(typed_kernel::ta_buffer) },
+    BuiltinDef { category: "TypedKernel", name: "taTracking", entry: BuiltinEntry::Throwing(typed_kernel::ta_tracking) },
+    BuiltinDef { category: "TypedKernel", name: "taNew", entry: BuiltinEntry::Throwing(typed_kernel::ta_new) },
+    BuiltinDef { category: "TypedKernel", name: "taCopy", entry: BuiltinEntry::Throwing(typed_kernel::ta_copy) },
+    BuiltinDef { category: "TypedKernel", name: "taSort", entry: BuiltinEntry::Throwing(typed_kernel::ta_sort) },
+    BuiltinDef { category: "TypedKernel", name: "bufKind", entry: BuiltinEntry::Throwing(typed_kernel::buf_kind) },
+    BuiltinDef { category: "TypedKernel", name: "bufState", entry: BuiltinEntry::Throwing(typed_kernel::buf_state) },
+    BuiltinDef { category: "TypedKernel", name: "bufLength", entry: BuiltinEntry::Throwing(typed_kernel::buf_length) },
+    BuiltinDef { category: "TypedKernel", name: "bufMax", entry: BuiltinEntry::Throwing(typed_kernel::buf_max) },
+    BuiltinDef { category: "TypedKernel", name: "bufNew", entry: BuiltinEntry::Throwing(typed_kernel::buf_new) },
+    BuiltinDef { category: "TypedKernel", name: "bufResize", entry: BuiltinEntry::Throwing(typed_kernel::buf_resize) },
+    BuiltinDef { category: "TypedKernel", name: "bufCopy", entry: BuiltinEntry::Throwing(typed_kernel::buf_copy) },
+    BuiltinDef { category: "TypedKernel", name: "bufTransfer", entry: BuiltinEntry::Throwing(typed_kernel::buf_transfer) },
+    BuiltinDef { category: "TypedKernel", name: "bufFreeze", entry: BuiltinEntry::Throwing(typed_kernel::buf_freeze) },
+    BuiltinDef { category: "TypedKernel", name: "dvNew", entry: BuiltinEntry::Throwing(typed_kernel::dv_new) },
+    BuiltinDef { category: "TypedKernel", name: "dvLength", entry: BuiltinEntry::Throwing(typed_kernel::dv_length) },
+    BuiltinDef { category: "TypedKernel", name: "dvOffset", entry: BuiltinEntry::Throwing(typed_kernel::dv_offset) },
+    BuiltinDef { category: "TypedKernel", name: "dvBuffer", entry: BuiltinEntry::Throwing(typed_kernel::dv_buffer) },
     BuiltinDef { category: "TypedArray", name: "BigInt64Array", entry: BuiltinEntry::Throwing(typed_array::bigint64_array) },
     BuiltinDef { category: "TypedArray", name: "BigUint64Array", entry: BuiltinEntry::Throwing(typed_array::biguint64_array) },
     BuiltinDef { category: "TypedArray", name: "getBigInt64", entry: BuiltinEntry::Throwing(typed_array::get_big_int64) },
