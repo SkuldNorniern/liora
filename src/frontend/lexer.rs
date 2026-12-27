@@ -12,6 +12,7 @@ pub struct Lexer<'a> {
     current_char: Option<char>,
     keywords_trie: &'a Trie,
     prev_token_type: Option<TokenType>,
+    module: bool,
 }
 
 /// The length of a template's substitution: `source` up to the `}` that ends it, past the braces
@@ -92,7 +93,14 @@ impl Lexer<'_> {
             current_char: first_char,
             keywords_trie: Trie::js_trie(),
             prev_token_type: None,
+            module: false,
         }
+    }
+
+    /// Module code has no HTML-like comments.
+    pub(crate) fn in_module(mut self) -> Self {
+        self.module = true;
+        self
     }
 
     /// Starts at a place where a token starts.
@@ -182,7 +190,7 @@ impl Lexer<'_> {
     }
 
     fn scan_html_comment(&mut self) -> bool {
-        self.scan_html_open_comment() || self.scan_html_close_comment()
+        !self.module && (self.scan_html_open_comment() || self.scan_html_close_comment())
     }
 
     /// `IdentifierStartChar`: `$`, `_` or Unicode ID_Start.

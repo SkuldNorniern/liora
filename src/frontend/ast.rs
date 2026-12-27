@@ -15,6 +15,16 @@ pub struct Script {
 pub struct Module {
     pub span: Span,
     pub items: Vec<ModuleItem>,
+    /// The `with { key: "value" }` entries of each `export ... from`, by specifier and in source order.
+    pub export_attributes: Vec<(String, Vec<(String, String)>)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportPhase {
+    #[default]
+    Evaluation,
+    Defer,
+    Source,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +43,8 @@ pub struct ImportDecl {
     pub namespace: Option<String>,
     /// (imported name, local name).
     pub named: Vec<(String, String)>,
+    pub attributes: Vec<(String, String)>,
+    pub phase: ImportPhase,
 }
 
 #[derive(Debug, Clone)]

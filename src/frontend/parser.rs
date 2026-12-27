@@ -169,6 +169,43 @@ fn cook(raw: &str) -> Option<String> {
     Some(out)
 }
 
+/// Whether a string literal's text has a `\uD800`-`\uDFFF` escape that is not half of a pair.
+fn has_lone_surrogate_escape(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let unit = |at: usize| -> Option<u32> {
+        if bytes.get(at) == Some(&b'\\') && bytes.get(at + 1) == Some(&b'u') {
+            u32::from_str_radix(raw.get(at + 2..at + 6)?, 16).ok()
+        } else {
+            None
+        }
+    };
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            match unit(at) {
+                Some(high @ 0xD800..=0xDBFF) => {
+                    if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) {
+                        at += 12;
+                        continue;
+                    }
+                    return true;
+                }
+                Some(0xDC00..=0xDFFF) => return true,
+                Some(_) => {
+                    at += 6;
+                    continue;
+                }
+                None => {
+                    at += 2;
+                    continue;
+                }
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
 fn process_string_escapes(raw: &str) -> String {
     let mut result = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -341,6 +378,7 @@ pub struct Parser {
     function_depth: u32,
     /// Functions deeper than this lose their bodies (see `later`).
     later_from: u32,
+    export_attributes: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// Shorter function bodies are kept: what stands for them would not be smaller.
@@ -358,7 +396,12 @@ fn later_min() -> u32 {
 
 impl Parser {
     pub fn new(source: &str) -> Self {
-        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX)
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, false)
+    }
+
+    /// A parser for module code, which has no HTML-like comments.
+    pub fn new_module(source: &str) -> Self {
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, true)
     }
 
     /// Has the bodies of functions inside more than `depth` others read again when they are called.
@@ -368,8 +411,11 @@ impl Parser {
     }
 
     /// Reads the text between two places of `source`.
-    fn over(source: std::rc::Rc<str>, start: crate::diagnostics::Position, end: u32) -> Self {
+    fn over(source: std::rc::Rc<str>, start: crate::diagnostics::Position, end: u32, module: bool) -> Self {
         let mut lexer = Lexer::from_shared(std::rc::Rc::clone(&source)).starting_at(start);
+        if module {
+            lexer = lexer.in_module();
+        }
         let mut tokens = super::token_list::TokenList::default();
         while let Some(mut token) = lexer.next_in_stream() {
             if token.span.start.byte_offset >= end {
@@ -394,12 +440,13 @@ impl Parser {
             token_pins: 0,
             function_depth: 0,
             later_from: u32::MAX,
+            export_attributes: Vec::new(),
         }
     }
 
     /// Reads a function whose body was dropped; those inside it lose theirs again.
     pub(crate) fn again(source: std::rc::Rc<str>, text: &super::later::LaterText) -> Result<FunctionExprData, ParseError> {
-        let mut parser = Self::over(source, text.at, text.end).later_from(1);
+        let mut parser = Self::over(source, text.at, text.end, false).later_from(1);
         parser.next_id = text.id;
         parser.generator_depth = u32::from(text.in_generator);
         parser.async_depth = u32::from(text.in_async);
@@ -899,7 +946,7 @@ impl Parser {
         }
         self.async_depth -= 1;
         let end_span = self.current().map(|t| t.span).unwrap_or(start_span);
-        Ok(Module { span: start_span.merge(end_span), items })
+        Ok(Module { span: start_span.merge(end_span), items, export_attributes: std::mem::take(&mut self.export_attributes) })
     }
 
     fn is_contextual(&self, word: &str) -> bool {
@@ -932,44 +979,77 @@ impl Parser {
     /// An exported or imported name: an identifier, a keyword or a string.
     fn parse_module_export_name(&mut self) -> Result<String, ParseError> {
         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
+            if let Some(token) = self.current().filter(|t| has_lone_surrogate_escape(&t.lexeme)) {
+                return Err(ParseError {
+                    code: ErrorCode::ParseUnexpectedToken,
+                    message: "a module export name must be well-formed Unicode".to_string(),
+                    span: Some(token.span),
+                });
+            }
             return self.parse_module_specifier();
         }
         Ok(self.expect_property_name()?.lexeme.to_string())
     }
 
-    /// `with { type: "json" }` after a module specifier, which is skipped.
-    fn skip_import_attributes(&mut self) -> Result<(), ParseError> {
-        if self.optional(TokenType::With) || self.is_contextual("assert") {
-            if self.is_contextual("assert") {
-                self.advance();
+    /// `with { type: "json" }` after a module specifier.
+    fn parse_import_attributes(&mut self) -> Result<Vec<(String, String)>, ParseError> {
+        let mut attributes: Vec<(String, String)> = Vec::new();
+        if !self.optional(TokenType::With) {
+            return Ok(attributes);
+        }
+        self.expect(TokenType::LeftBrace)?;
+        while !self.optional(TokenType::RightBrace) {
+            let key = self.parse_module_export_name_or_keyword()?;
+            if attributes.iter().any(|(existing, _)| *existing == key) {
+                return Err(ParseError {
+                    code: ErrorCode::EarlyDuplicateLexical,
+                    message: format!("duplicate import attribute '{key}'"),
+                    span: self.current().map(|t| t.span),
+                });
             }
-            self.expect(TokenType::LeftBrace)?;
-            let mut depth = 1;
-            while depth > 0 {
-                match self.current().map(|t| &t.token_type) {
-                    Some(TokenType::LeftBrace) => depth += 1,
-                    Some(TokenType::RightBrace) => depth -= 1,
-                    Some(TokenType::Eof) | None => break,
-                    _ => {}
-                }
-                self.advance();
+            self.expect(TokenType::Colon)?;
+            let value = self.parse_module_specifier()?;
+            attributes.push((key, value));
+            if !self.optional(TokenType::Comma) {
+                self.expect(TokenType::RightBrace)?;
+                break;
             }
         }
+        Ok(attributes)
+    }
+
+    fn parse_module_export_name_or_keyword(&mut self) -> Result<String, ParseError> {
+        self.parse_module_export_name()
+    }
+
+    fn parse_export_attributes(&mut self, specifier: &str) -> Result<(), ParseError> {
+        let attributes = self.parse_import_attributes()?;
+        self.export_attributes.push((specifier.to_string(), attributes));
         Ok(())
     }
 
     fn parse_import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
         let start = self.expect_span(TokenType::Import)?;
-        let mut decl = ImportDecl { span: start, specifier: String::new(), default: None, namespace: None, named: Vec::new() };
+        let mut decl = ImportDecl { span: start, specifier: String::new(), default: None, namespace: None, named: Vec::new(), attributes: Vec::new(), phase: ImportPhase::Evaluation };
         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::String)) {
             decl.specifier = self.parse_module_specifier()?;
         } else {
+            let lexeme_at = |p: &Self, offset: usize| p.tokens.get(p.pos + offset).map(|t| (t.token_type.clone(), t.lexeme.to_string()));
+            if self.is_contextual("defer") && self.peek() == Some(&TokenType::Multiply) {
+                self.advance();
+                decl.phase = ImportPhase::Defer;
+            } else if self.is_contextual("source")
+                && matches!(lexeme_at(self, 1), Some((TokenType::Identifier, ref name)) if name != "from" || matches!(lexeme_at(self, 2), Some((TokenType::Identifier, ref next)) if next == "from"))
+            {
+                self.advance();
+                decl.phase = ImportPhase::Source;
+            }
             if !matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace) | Some(TokenType::Multiply)) {
                 decl.default = Some(self.expect_binding_identifier()?.0);
-                if !self.optional(TokenType::Comma) {
+                if decl.phase != ImportPhase::Evaluation || !self.optional(TokenType::Comma) {
                     self.expect_contextual("from")?;
                     decl.specifier = self.parse_module_specifier()?;
-                    self.skip_import_attributes()?;
+                    decl.attributes = self.parse_import_attributes()?;
                     self.end_statement()?;
                     return Ok(decl);
                 }
@@ -980,10 +1060,17 @@ impl Parser {
             } else {
                 self.expect(TokenType::LeftBrace)?;
                 while !self.optional(TokenType::RightBrace) {
+                    let imported_string = matches!(self.current().map(|t| &t.token_type), Some(TokenType::String));
                     let imported = self.parse_module_export_name()?;
                     let local = if self.is_contextual("as") {
                         self.advance();
                         self.expect_binding_identifier()?.0
+                    } else if imported_string {
+                        return Err(ParseError {
+                            code: ErrorCode::ParseUnexpectedToken,
+                            message: "an imported string name needs 'as'".to_string(),
+                            span: self.current().map(|t| t.span),
+                        });
                     } else {
                         imported.clone()
                     };
@@ -997,7 +1084,7 @@ impl Parser {
             self.expect_contextual("from")?;
             decl.specifier = self.parse_module_specifier()?;
         }
-        self.skip_import_attributes()?;
+        decl.attributes = self.parse_import_attributes()?;
         self.end_statement()?;
         Ok(decl)
     }
@@ -1016,7 +1103,7 @@ impl Parser {
                 };
                 self.expect_contextual("from")?;
                 let from = self.parse_module_specifier()?;
-                self.skip_import_attributes()?;
+                self.parse_export_attributes(&from)?;
                 self.end_statement()?;
                 Ok(ExportDecl::All { from, alias })
             }
@@ -1040,7 +1127,7 @@ impl Parser {
                 let from = if self.is_contextual("from") {
                     self.advance();
                     let from = self.parse_module_specifier()?;
-                    self.skip_import_attributes()?;
+                    self.parse_export_attributes(&from)?;
                     Some(from)
                 } else {
                     None
@@ -1067,7 +1154,23 @@ impl Parser {
                         Ok(ExportDecl::DefaultDeclaration(self.parse_statement()?))
                     }
                     _ => {
+                        let anonymous_function = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Function))
+                            || (self.current().map(|t| &t.token_type) == Some(&TokenType::Async) && self.peek() == Some(&TokenType::Function));
                         let mut expression = self.parse_expression_no_comma()?;
+                        if anonymous_function && let Expression::FunctionExpr(function) = expression {
+                            let function = FunctionDeclStmt {
+                                id: function.id,
+                                span: function.span,
+                                name: "__liora_default".to_string(),
+                                params: function.params,
+                                body: function.body,
+                                is_generator: function.is_generator,
+                                is_async: function.is_async,
+                                contains_arrow: function.contains_arrow,
+                                source: function.source,
+                            };
+                            return Ok(ExportDecl::DefaultDeclaration(Statement::FunctionDecl(function)));
+                        }
                         name_anonymous_function(&mut expression, "default");
                         self.end_statement()?;
                         Ok(ExportDecl::Default(expression))
@@ -3753,6 +3856,16 @@ impl Parser {
                         self.end_recursion();
                         return self.parse_postfix_continued(new_target);
                     }
+                    if self.current().map(|t| &t.token_type) == Some(&TokenType::Import) {
+                        let after = self.tokens.get(self.pos + 2).map(|t| t.lexeme.as_str());
+                        if self.peek() == Some(&TokenType::LeftParen) || matches!(after, Some("defer" | "source")) {
+                            return Err(ParseError {
+                                code: ErrorCode::ParseUnexpectedToken,
+                                message: "an import call cannot be the callee of new".to_string(),
+                                span: self.current().map(|t| t.span),
+                            });
+                        }
+                    }
                     let mut callee = self.parse_primary()?;
                     loop {
                         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
@@ -4606,29 +4719,50 @@ impl Parser {
                 // the module function); `import(x)` calls the host's loader.
                 let start = token.span;
                 self.advance();
+                let mut callee_name = "__liora_dynamic_import";
+                let mut dotted = false;
+                let mut meta_expression = None;
                 if self.optional(TokenType::Dot) {
                     let meta = self.expect(TokenType::Identifier)?;
-                    if meta.lexeme.as_str() != "meta" {
+                    match meta.lexeme.as_str() {
+                        "meta" => {
+                            let span = Span::new(start.start, meta.span.end);
+                            meta_expression = Some((Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: "__liora_meta".to_string() }), span));
+                        }
+                        "defer" => callee_name = "__liora_import_defer",
+                        "source" => callee_name = "__liora_import_source",
+                        _ => {
+                            return Err(ParseError {
+                                code: ErrorCode::ParseUnexpectedToken,
+                                message: "the only import properties are meta, defer and source".to_string(),
+                                span: Some(meta.span),
+                            });
+                        }
+                    }
+                    dotted = meta_expression.is_none();
+                    if dotted && self.current().map(|t| &t.token_type) != Some(&TokenType::LeftParen) {
                         return Err(ParseError {
                             code: ErrorCode::ParseUnexpectedToken,
-                            message: "the only import property is import.meta".to_string(),
-                            span: Some(meta.span),
+                            message: "a phase import must be called".to_string(),
+                            span: self.current().map(|t| t.span),
                         });
                     }
-                    let span = Span::new(start.start, meta.span.end);
-                    (Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: "__liora_meta".to_string() }), span)
-                } else if self.optional(TokenType::LeftParen) {
+                }
+                if let Some(found) = meta_expression {
+                    found
+                } else if dotted || self.current().map(|t| &t.token_type) == Some(&TokenType::LeftParen) {
+                    self.expect(TokenType::LeftParen)?;
                     let specifier = self.parse_assignment_expression_allow_in()?;
                     // The module's own meta object (`__liora_meta`) resolves the specifier.
                     let meta_id = self.next_id();
                     let mut args = vec![CallArg::Expr(specifier), CallArg::Expr(Expression::Identifier(IdentifierExpr { id: meta_id, span: start, name: "__liora_meta".to_string() }))];
-                    if self.optional(TokenType::Comma) && !matches!(self.peek(), Some(TokenType::RightParen)) {
+                    if self.optional(TokenType::Comma) && self.current().map(|t| &t.token_type) != Some(&TokenType::RightParen) {
                         args.push(CallArg::Expr(self.parse_assignment_expression_allow_in()?));
                         self.optional(TokenType::Comma);
                     }
                     let end = self.expect(TokenType::RightParen)?.span;
                     let span = Span::new(start.start, end.end);
-                    let callee = Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start, name: "__liora_dynamic_import".to_string() });
+                    let callee = Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start, name: callee_name.to_string() });
                     (Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(callee), args, optional: false }), span)
                 } else {
                     return Err(ParseError {
@@ -4654,6 +4788,43 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn module_error(source: &str) -> bool {
+        Parser::new_module(source).parse_module().is_err()
+    }
+
+    #[test]
+    fn import_attributes_and_phases_parse_in_modules() {
+        let mut parser = Parser::new_module("import a from 'x' with { type: 'json', 'k': 'v', };\nimport defer * as ns from 'y';\nimport source s from 'z';\nexport * from 'w' with { type: 'json' };");
+        let module = parser.parse_module().expect("parses");
+        let ModuleItem::Import(first) = &module.items[0] else { panic!() };
+        assert_eq!(first.attributes, [("type".to_string(), "json".to_string()), ("k".to_string(), "v".to_string())]);
+        let ModuleItem::Import(second) = &module.items[1] else { panic!() };
+        assert_eq!(second.phase, ImportPhase::Defer);
+        let ModuleItem::Import(third) = &module.items[2] else { panic!() };
+        assert_eq!((third.phase, third.default.as_deref()), (ImportPhase::Source, Some("s")));
+        assert_eq!(module.export_attributes, [("w".to_string(), vec![("type".to_string(), "json".to_string())])]);
+        assert!(!module_error("import defer from 'x'; import source from 'y'; import source, { a } from 'z';"));
+        assert!(module_error("import a from 'x' with { type: 'json', type: 'text' };"));
+        assert!(module_error("import a from 'x' with { type: 1 };"));
+        assert!(module_error("import defer { a } from 'x';"));
+        assert!(module_error("export { a as '\\uD83D' };"));
+    }
+
+    #[test]
+    fn import_calls_take_a_trailing_comma_and_cannot_be_constructed() {
+        parse_ok("import(a); import(a,); import(a, b); import(a, b,); import.defer(a); import.source(a, b,); new import.meta.x;");
+        for source in ["new import(a)", "new import.defer(a)", "import.defer", "import.source", "import.other(a)", "import()", "import(a, b, c)", "import(...a)"] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn html_comments_are_comments_in_scripts_but_not_in_modules() {
+        parse_ok("x = 1; <!-- a comment\n");
+        assert!(module_error("x = 1; <!-- a comment\n"));
+        assert!(module_error("/**/ --> a comment\n"));
+    }
 
     #[test]
     fn invalid_assignment_targets_are_early_errors() {
