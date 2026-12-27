@@ -388,6 +388,10 @@ pub struct Parser {
     /// Nesting depth of generator function bodies. Yield is only a keyword when > 0.
     generator_depth: u32,
     async_depth: u32,
+    /// One in a module, where `await` is reserved in every function.
+    module_floor: u32,
+    /// Inside a class static block, outside any function of its own.
+    static_block: bool,
     /// Set while reading a `for (...)` head's first expression, where `in`
     /// starts a for-in loop instead of being an operator.
     no_in: bool,
@@ -463,6 +467,8 @@ impl Parser {
             links: 0,
             generator_depth: 0,
             async_depth: 0,
+            module_floor: 0,
+            static_block: false,
             no_in: false,
             paren_matches: None,
             arrow_count: 0,
@@ -482,6 +488,7 @@ impl Parser {
         parser.next_id = text.id;
         parser.generator_depth = u32::from(text.in_generator);
         parser.async_depth = u32::from(text.in_async);
+        parser.module_floor = u32::from(text.in_module);
         if text.kind == LaterKind::Expression {
             return match parser.parse_expression_no_comma()? {
                 Expression::FunctionExpr(function) => Ok(function),
@@ -504,9 +511,8 @@ impl Parser {
         }
         let id = parser.next_id();
         let start = parser.expect_span(TokenType::LeftParen)?;
-        let (params, _) = parser.parse_pinned_params()?;
-        parser.generator_depth += u32::from(text.is_generator);
-        parser.async_depth += u32::from(text.is_async);
+        let (params, _) = parser.parse_function_params(text.is_generator, text.is_async)?;
+        parser.enter_function(text.is_generator, text.is_async);
         let body = parser.function_body()?;
         let body = if text.kind == LaterKind::ClassMethod { parser.class_code_block(body) } else { body };
         Ok(FunctionExprData {
@@ -564,6 +570,7 @@ impl Parser {
             is_async,
             in_generator: self.generator_depth > 0,
             in_async: self.async_depth > 0,
+            in_module: self.module_floor > 0,
             id: id.0,
         };
         std::rc::Rc::new(super::later::drop_body(name, params, body, is_arrow, text))
@@ -805,10 +812,10 @@ impl Parser {
                 });
             }
         };
-        if name == "await" && self.async_depth > 0 {
+        if (name == "await" && (self.async_depth > 0 || self.static_block)) || (name == "arguments" && self.static_block) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
-                message: "await is reserved in async functions".to_string(),
+                message: format!("'{name}' is reserved here"),
                 span: Some(token.span),
             });
         }
@@ -999,6 +1006,7 @@ impl Parser {
     pub fn parse_module(&mut self) -> Result<Module, ParseError> {
         let start_span = self.current().map(|t| t.span).unwrap_or(Span::point(crate::diagnostics::Position::start()));
         self.async_depth += 1;
+        self.module_floor = 1;
         let mut items = Vec::new();
         while !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Eof) | None) {
             let token_type = self.current().map(|t| t.token_type.clone());
@@ -1474,21 +1482,11 @@ impl Parser {
             });
         }
 
-        if is_generator {
-            self.generator_depth += 1;
-        }
-        if is_async {
-            self.async_depth += 1;
-        }
+        let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
-        if is_async {
-            self.async_depth -= 1;
-        }
-        if is_generator {
-            self.generator_depth -= 1;
-        }
+        self.leave_function(depths);
         let span = start_span.merge(body.span());
 
         let body = self.settle_body(body, None, &params, (start_span.start, LaterKind::Expression, id), (is_generator, is_async, false));
@@ -1610,21 +1608,11 @@ impl Parser {
                 span: Some(right_paren.span),
             });
         }
-        if is_generator {
-            self.generator_depth += 1;
-        }
-        if is_async {
-            self.async_depth += 1;
-        }
+        let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
-        if is_async {
-            self.async_depth -= 1;
-        }
-        if is_generator {
-            self.generator_depth -= 1;
-        }
+        self.leave_function(depths);
         let span = start_span.merge(body.span());
         let body = self.settle_body(body, None, &params, (paren.start, LaterKind::Method, first_id), (is_generator, is_async, false));
         Ok(Expression::FunctionExpr(FunctionExprData {
@@ -1688,21 +1676,11 @@ impl Parser {
                 span: Some(right_paren.span),
             });
         }
-        if is_generator {
-            self.generator_depth += 1;
-        }
-        if is_async {
-            self.async_depth += 1;
-        }
+        let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
-        if is_async {
-            self.async_depth -= 1;
-        }
-        if is_generator {
-            self.generator_depth -= 1;
-        }
+        self.leave_function(depths);
         let span = start_span.merge(body.span());
         let body = if at_once {
             std::rc::Rc::new(body)
@@ -1756,7 +1734,6 @@ impl Parser {
             });
         }
         let outer_generator = self.generator_depth > 0;
-        let outer_async = self.async_depth > 0;
         let mut after_dot = false;
         for token in self.tokens.range(start, end) {
             if std::mem::replace(&mut after_dot, token.token_type == TokenType::Dot) {
@@ -1764,8 +1741,6 @@ impl Parser {
             }
             let word = token.lexeme.as_str();
             let forbidden = match word {
-                "arguments" => matches!(token.token_type, TokenType::Identifier),
-                "await" => outer_async || matches!(token.token_type, TokenType::Await),
                 "yield" => outer_generator || matches!(token.token_type, TokenType::Yield),
                 _ => false,
             };
@@ -1843,7 +1818,9 @@ impl Parser {
             if is_static && matches!(self.current().map(|t| &t.token_type), Some(TokenType::LeftBrace)) {
                 let block_start = self.pos;
                 self.token_pins += 1;
+                let outer_static = std::mem::replace(&mut self.static_block, true);
                 let block = self.parse_block();
+                self.static_block = outer_static;
                 self.token_pins -= 1;
                 let block = block?;
                 self.check_static_block(block_start, self.pos, &block)?;
@@ -1934,22 +1911,12 @@ impl Parser {
                 let paren = self.expect_span(TokenType::LeftParen)?;
                 let first_id = NodeId(self.next_id);
                 let (params, _) = self.parse_function_params(method_is_generator, method_is_async)?;
-                if method_is_generator {
-                    self.generator_depth += 1;
-                }
-                if method_is_async {
-                    self.async_depth += 1;
-                }
+                let depths = self.enter_function(method_is_generator, method_is_async);
                 let arrows_before = self.arrow_count;
                 let parsed = self.function_body()?;
                 let body = self.class_code_block(parsed);
                 let contains_arrow = self.arrow_count != arrows_before;
-                if method_is_async {
-                    self.async_depth -= 1;
-                }
-                if method_is_generator {
-                    self.generator_depth -= 1;
-                }
+                self.leave_function(depths);
                 let fe_span = method_source_start.merge(body.span());
                 let fe_id = self.next_id();
                 let is_constructor = !is_static && matches!(&key, ClassMemberKey::Ident(name) if name == "constructor");
@@ -2087,7 +2054,7 @@ impl Parser {
         let name = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
-        ) || (self.async_depth == 0 && self.current().map(|t| &t.token_type) == Some(&TokenType::Await))
+        ) || (self.async_depth == 0 && !self.static_block && self.current().map(|t| &t.token_type) == Some(&TokenType::Await))
         {
             Some(self.advance_take().lexeme.to_string())
         } else if require_name {
@@ -2140,19 +2107,30 @@ impl Parser {
         }))
     }
 
-    /// Tries formal parameters after `(`, restoring speculative parser state
-    /// when this is a grouped expression instead of an arrow function.
-    /// Parameters and their `)`. Their tokens stay readable until the next `advance`.
     /// The parameters of a function whose own kind decides what `yield` and `await` mean in them.
     fn parse_function_params(&mut self, is_generator: bool, is_async: bool) -> Result<(Vec<Param>, Token), ParseError> {
-        self.generator_depth += u32::from(is_generator);
-        self.async_depth += u32::from(is_async);
+        let depths = self.enter_function(is_generator, is_async);
         let params = self.parse_pinned_params();
-        self.generator_depth -= u32::from(is_generator);
-        self.async_depth -= u32::from(is_async);
+        self.leave_function(depths);
         params
     }
 
+    /// Inside a function of its own kind `yield` and `await` mean what that kind says,
+    /// whatever surrounds it, except that a module reserves `await` everywhere.
+    fn enter_function(&mut self, is_generator: bool, is_async: bool) -> (u32, u32, bool) {
+        let outer = (self.generator_depth, self.async_depth, std::mem::take(&mut self.static_block));
+        self.generator_depth = u32::from(is_generator);
+        self.async_depth = self.module_floor + u32::from(is_async);
+        outer
+    }
+
+    fn leave_function(&mut self, (generator, asynchronous, static_block): (u32, u32, bool)) {
+        self.generator_depth = generator;
+        self.async_depth = asynchronous;
+        self.static_block = static_block;
+    }
+
+    /// Parameters and their `)`. Their tokens stay readable until the next `advance`.
     fn parse_pinned_params(&mut self) -> Result<(Vec<Param>, Token), ParseError> {
         self.token_pins += 1;
         let params = self.parse_params().and_then(|params| Ok((params, self.expect(TokenType::RightParen)?)));
@@ -2255,6 +2233,7 @@ impl Parser {
         inner.next_id = self.next_id;
         inner.generator_depth = self.generator_depth;
         inner.async_depth = self.async_depth;
+        inner.module_floor = self.module_floor;
         inner.arrow_count = self.arrow_count;
         let expr = inner.parse_expression()?;
         if inner.current().is_some_and(|t| t.token_type != TokenType::Eof) {
@@ -3269,7 +3248,7 @@ impl Parser {
                     if self.escaped_reserved_word(&key_tok) {
                         return Err(self.reserved_word_error(&key_tok));
                     }
-                    if (key == "yield" && self.generator_depth > 0) || (key == "await" && self.async_depth > 0) {
+                    if (key == "yield" && self.generator_depth > 0) || (key == "await" && (self.async_depth > 0 || self.static_block)) || (key == "arguments" && self.static_block) {
                         return Err(ParseError {
                             code: ErrorCode::ParseUnexpectedToken,
                             message: format!("'{key}' is reserved here"),
@@ -4369,10 +4348,10 @@ impl Parser {
                 if self.escaped_reserved_word(&token) {
                     return Err(self.reserved_word_error(&token));
                 }
-                if self.async_depth > 0 && name == "await" {
+                if (self.async_depth > 0 && name == "await") || (self.static_block && matches!(name.as_str(), "await" | "arguments")) {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
-                        message: "await is reserved in async functions".to_string(),
+                        message: format!("'{name}' is reserved here"),
                         span: Some(span),
                     });
                 }
@@ -4423,6 +4402,13 @@ impl Parser {
                 }
             }
             TokenType::Await => {
+                if self.static_block {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "'await' is reserved in a class static block".to_string(),
+                        span: Some(token.span),
+                    });
+                }
                 if self.async_depth == 0 {
                     let name = token.lexeme.to_string();
                     self.advance();
@@ -4673,7 +4659,7 @@ impl Parser {
                         let is_identifier_key = is_identifier_key
                             || !method_is_async && !method_is_generator && match property_token.token_type {
                                 TokenType::Yield => self.generator_depth == 0,
-                                TokenType::Await => self.async_depth == 0,
+                                TokenType::Await => self.async_depth == 0 && !self.static_block,
                                 TokenType::Async | TokenType::Let => true,
                                 _ => false,
                             };
@@ -4998,6 +4984,25 @@ mod tests {
         for source in [
             "(a || b) ?? c;", "a ?? (b && c);", "(-x) ** 2;", "2 ** -x;", "(function yield() {});", "function f() { new.target; }", "() => { function f() { new.target; } }",
             "({ set a(v = 1) {} });", "({ __proto__: a, __proto__: b } = x);", "({ __proto__: 1, ['__proto__']: 2, __proto__() {} });", "class C { x = new.target; }",
+        ] {
+            assert!(!rejected(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn yield_await_and_arguments_follow_the_function_around_them() {
+        let rejected = |source: &str| Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
+        for source in [
+            "function* g() { var yield; }", "async function f() { var await; }", "class C { static { await; } }", "class C { static { var await; } }",
+            "class C { static { arguments; } }", "class C { static { ({ await }); } }", "class C { static { (class await {}); } }",
+            "function* g() { (a = yield) => 1; }", "async function f() { function g(a = await 1) {} }",
+        ] {
+            assert!(rejected(source), "{source}");
+        }
+        for source in [
+            "function* g() { function h() { var yield = 1; yield = 2; } }", "async function f() { function g() { var await = 1; await = 2; } }",
+            "class C { static { function f() { var await; arguments; } } }", "class C { static { (() => 1); ({ await: 1 }); } }",
+            "function* g() { (function yield() {}); }", "async function f() { (function await() {}); }",
         ] {
             assert!(!rejected(source), "{source}");
         }

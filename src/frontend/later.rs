@@ -37,6 +37,7 @@ pub struct LaterText {
     /// `yield` and `await` are operators around the function.
     pub in_generator: bool,
     pub in_async: bool,
+    pub in_module: bool,
     /// The first node id to give out.
     pub id: u32,
 }
