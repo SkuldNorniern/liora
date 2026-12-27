@@ -643,6 +643,14 @@ fn check_expression(
             }
         }
         Expression::Binary(b) => {
+            if b.op == BinaryOp::In
+                && let Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. }) = &*b.left
+                && is_private_name(name)
+                && !ctx.allow_unknown_private_names
+                && !ctx.private_names.iter().any(|names| names.iter().any(|n| n == name))
+            {
+                error(errors, ErrorCode::EarlyStrictReserved, b.span, format!("private name '{name}' is not declared in an enclosing class"));
+            }
             check_expression(&b.left, scope, ctx, errors);
             check_expression(&b.right, scope, ctx, errors);
         }

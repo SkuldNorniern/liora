@@ -392,6 +392,8 @@ pub struct Parser {
     module_floor: u32,
     /// Inside a class static block, outside any function of its own.
     static_block: bool,
+    /// The next statement is the body of an `if`, loop, `with` or label.
+    substatement: bool,
     /// Set while reading a `for (...)` head's first expression, where `in`
     /// starts a for-in loop instead of being an operator.
     no_in: bool,
@@ -469,6 +471,7 @@ impl Parser {
             async_depth: 0,
             module_floor: 0,
             static_block: false,
+            substatement: false,
             no_in: false,
             paren_matches: None,
             arrow_count: 0,
@@ -801,6 +804,7 @@ impl Parser {
             TokenType::Yield => "yield".to_string(),
             TokenType::Async => "async".to_string(),
             TokenType::Await => "await".to_string(),
+            TokenType::Let => "let".to_string(),
             _ => {
                 return Err(ParseError {
                     code: ErrorCode::ParseUnexpectedToken,
@@ -1311,6 +1315,7 @@ impl Parser {
     }
 
     fn parse_statement_inner(&mut self) -> Result<Statement, ParseError> {
+        let substatement = std::mem::take(&mut self.substatement);
         let token = self
             .current()
             .ok_or_else(|| ParseError {
@@ -1358,7 +1363,12 @@ impl Parser {
             TokenType::Do => self.parse_do_while(),
             TokenType::For => self.parse_for(),
             TokenType::Var => self.parse_var_decl(),
-            TokenType::Let => self.parse_let_decl(),
+            TokenType::Let if self.let_declares(substatement) => self.parse_let_decl(),
+            TokenType::Debugger => {
+                let span = self.expect_span(TokenType::Debugger)?;
+                self.end_statement()?;
+                Ok(Statement::Empty(crate::frontend::ast::EmptyStmt { id: self.next_id(), span }))
+            }
             TokenType::Const => self.parse_const_decl(),
             TokenType::Try => self.parse_try(),
             TokenType::Switch => self.parse_switch(),
@@ -1372,6 +1382,25 @@ impl Parser {
             }
             _ => self.parse_expression_statement(),
         }
+    }
+
+    /// A statement that is the body of another: a `let` there declares nothing unless a `[` follows.
+    fn parse_substatement(&mut self) -> Result<Statement, ParseError> {
+        self.substatement = true;
+        self.parse_statement()
+    }
+
+    /// Whether the `let` here starts a lexical declaration and not the identifier of that name.
+    fn let_declares(&self, substatement: bool) -> bool {
+        let Some(next) = self.tokens.get(self.pos + 1) else {
+            return false;
+        };
+        let begins = matches!(
+            next.token_type,
+            TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async | TokenType::Let | TokenType::LeftBracket | TokenType::LeftBrace
+        );
+        let line_break = self.current().is_some_and(|t| t.span.end.line < next.span.start.line);
+        begins && !(substatement && line_break && next.token_type != TokenType::LeftBracket)
     }
 
     fn parse_labeled_statement(&mut self) -> Result<Statement, ParseError> {
@@ -1409,7 +1438,7 @@ impl Parser {
                 })),
             }))
         } else {
-            Box::new(self.parse_statement()?)
+            Box::new(self.parse_substatement()?)
         };
         let span = start_span.merge(body.span());
         Ok(Statement::Labeled(LabeledStmt {
@@ -1461,8 +1490,7 @@ impl Parser {
         let id = self.next_id();
         let is_generator = self.optional(TokenType::Multiply);
 
-        let name_tok = self.expect(TokenType::Identifier)?;
-        let name = name_tok.lexeme.to_string();
+        let (name, _) = self.expect_binding_identifier()?;
 
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
@@ -2564,10 +2592,10 @@ impl Parser {
         let condition = Box::new(self.parse_expression()?);
         self.expect(TokenType::RightParen)?;
 
-        let then_branch = Box::new(self.parse_statement()?);
+        let then_branch = Box::new(self.parse_substatement()?);
 
         let else_branch = if self.optional(TokenType::Else) {
-            Some(Box::new(self.parse_statement()?))
+            Some(Box::new(self.parse_substatement()?))
         } else {
             None
         };
@@ -2666,7 +2694,7 @@ impl Parser {
             _ => {}
         }
 
-        self.parse_statement()
+        self.parse_substatement()
     }
 
     fn parse_while(&mut self) -> Result<Statement, ParseError> {
@@ -2677,7 +2705,7 @@ impl Parser {
         let condition = Box::new(self.parse_expression()?);
         self.expect(TokenType::RightParen)?;
 
-        let body = Box::new(self.parse_statement()?);
+        let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
 
         Ok(Statement::While(WhileStmt {
@@ -2692,7 +2720,7 @@ impl Parser {
         let start_span = self.expect_span(TokenType::Do)?;
         let id = self.next_id();
 
-        let body = Box::new(self.parse_statement()?);
+        let body = Box::new(self.parse_substatement()?);
 
         self.expect(TokenType::While)?;
         self.expect(TokenType::LeftParen)?;
@@ -2737,8 +2765,8 @@ impl Parser {
             None
         } else if matches!(
             self.current().map(|t| &t.token_type),
-            Some(TokenType::Var) | Some(TokenType::Let) | Some(TokenType::Const)
-        ) {
+            Some(TokenType::Var) | Some(TokenType::Const)
+        ) || (self.current().is_some_and(|t| t.token_type == TokenType::Let) && self.let_declares(false)) {
             let decl_stmt = self.parse_for_in_of_decl()?;
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of(start_span, id, decl_stmt, true, is_await);
@@ -2802,7 +2830,7 @@ impl Parser {
             });
         }
 
-        let body = Box::new(self.parse_statement()?);
+        let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
 
         Ok(Statement::For(ForStmt {
@@ -2968,7 +2996,7 @@ impl Parser {
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
         let right = Box::new(self.parse_expression()?);
         self.expect(TokenType::RightParen)?;
-        let body = Box::new(self.parse_statement()?);
+        let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
         if is_in {
             Ok(Statement::ForIn(crate::frontend::ast::ForInStmt {
@@ -3016,7 +3044,7 @@ impl Parser {
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
         let right = Box::new(self.parse_expression()?);
         self.expect(TokenType::RightParen)?;
-        let body = Box::new(self.parse_statement()?);
+        let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
         if is_in {
             Ok(Statement::ForIn(crate::frontend::ast::ForInStmt {
@@ -3538,7 +3566,17 @@ impl Parser {
         }
 
         let first = self.pos;
-        let mut left = self.parse_unary()?;
+        let mut left = if min_prec <= 9 && !self.no_in && self.private_in_follows() {
+            let name = self.expect_private_name()?;
+            Expression::Literal(LiteralExpr {
+                id: self.next_id(),
+                span: name.span,
+                value: LiteralValue::String(format!("__liora_#{}", name.lexeme)),
+                legacy_octal: false,
+            })
+        } else {
+            self.parse_unary()?
+        };
 
         if min_prec <= 2
             && matches!(
@@ -3733,6 +3771,9 @@ impl Parser {
             if op != BinaryOp::Pow && self.operand_mixes(&right, op, right_first, self.pos) {
                 return Err(self.operand_error(&right));
             }
+            if matches!(right, Expression::ArrowFunction(_)) && !self.parenthesized(right_first, self.pos) {
+                return Err(self.operand_error(&right));
+            }
             let left_span = left.span();
             let right_span = right.span();
             let span = left_span.merge(right_span);
@@ -3771,6 +3812,13 @@ impl Parser {
 
         self.end_recursion();
         Ok(left)
+    }
+
+    /// A private name that is the left side of `in`: `#x in object`.
+    fn private_in_follows(&self) -> bool {
+        self.current().is_some_and(|t| t.token_type == TokenType::Hash)
+            && self.tokens.get(self.pos + 1).is_some_and(|t| t.token_type == TokenType::Identifier || t.token_type.is_keyword())
+            && self.tokens.get(self.pos + 2).is_some_and(|t| t.token_type == TokenType::In)
     }
 
     /// Whether the tokens `first..end` are one parenthesized expression.
@@ -3873,89 +3921,9 @@ impl Parser {
                     (UnaryOp::Void, t.span)
                 }
                 TokenType::New => {
-                    let start_span = t.span;
-                    self.advance();
-                    if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
-                        self.advance();
-                        let target_token = self.expect_property_name()?;
-                        if target_token.lexeme != "target" || self.token_is_escaped(&target_token) {
-                            return Err(ParseError {
-                                code: ErrorCode::ParseUnexpectedTokenInExpr,
-                                message: "expected 'target' after new.".to_string(),
-                                span: Some(target_token.span),
-                            });
-                        }
-                        let span = start_span.merge(target_token.span);
-                        let new_target = Expression::NewTarget(NewTargetExpr {
-                            id: self.next_id(),
-                            span,
-                        });
-                        self.end_recursion();
-                        return self.parse_postfix_continued(new_target);
-                    }
-                    if self.current().map(|t| &t.token_type) == Some(&TokenType::Import) {
-                        let after = self.tokens.get(self.pos + 2).map(|t| t.lexeme.as_str());
-                        if self.peek() == Some(&TokenType::LeftParen) || matches!(after, Some("defer" | "source")) {
-                            return Err(ParseError {
-                                code: ErrorCode::ParseUnexpectedToken,
-                                message: "an import call cannot be the callee of new".to_string(),
-                                span: self.current().map(|t| t.span),
-                            });
-                        }
-                    }
-                    let mut callee = self.parse_primary()?;
-                    loop {
-                        if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
-                            let start_span = callee.span();
-                            self.advance();
-                            let prop_tok = self.expect_property_name()?;
-                            let span = start_span.merge(prop_tok.span);
-                            callee = Expression::Member(MemberExpr {
-                                id: self.next_id(),
-                                span,
-                                object: Box::new(callee),
-                                property: MemberProperty::Identifier(prop_tok.lexeme.to_string()),
-                                optional: false,
-                            });
-                        } else if matches!(
-                            self.current().map(|t| &t.token_type),
-                            Some(TokenType::LeftBracket)
-                        ) {
-                            let start_span = callee.span();
-                            self.advance();
-                            let index = self.parse_expression_allow_in()?;
-                            let end_tok = self.expect(TokenType::RightBracket)?;
-                            let span = start_span.merge(end_tok.span);
-                            callee = Expression::Member(MemberExpr {
-                                id: self.next_id(),
-                                span,
-                                object: Box::new(callee),
-                                property: MemberProperty::Expression(Box::new(index)),
-                                optional: false,
-                            });
-                        } else {
-                            break;
-                        }
-                    }
-                    let (args, span) = if matches!(
-                        self.current().map(|t| &t.token_type),
-                        Some(TokenType::LeftParen)
-                    ) {
-                        self.advance();
-                        let args = self.parse_call_args()?;
-                        let end_tok = self.expect(TokenType::RightParen)?;
-                        (args, callee.span().merge(end_tok.span))
-                    } else {
-                        (Vec::new(), callee.span())
-                    };
-                    let new_expr = Expression::New(NewExpr {
-                        id: self.next_id(),
-                        span,
-                        callee: Box::new(callee),
-                        args,
-                    });
+                    let operand = self.parse_new_operand()?;
                     self.end_recursion();
-                    return self.parse_postfix_continued(new_expr);
+                    return self.parse_postfix_continued(operand);
                 }
                 _ => {
                     self.end_recursion();
@@ -3976,6 +3944,93 @@ impl Parser {
 
         self.end_recursion();
         self.parse_postfix()
+    }
+
+    /// `new` with its callee and arguments, before anything that follows it.
+    fn parse_new_operand(&mut self) -> Result<Expression, ParseError> {
+        self.check_recursion()?;
+        let start_span = self.expect_span(TokenType::New)?;
+        if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
+            self.advance();
+            let target_token = self.expect_property_name()?;
+            if target_token.lexeme != "target" || self.token_is_escaped(&target_token) {
+                return Err(ParseError {
+                    code: ErrorCode::ParseUnexpectedTokenInExpr,
+                    message: "expected 'target' after new.".to_string(),
+                    span: Some(target_token.span),
+                });
+            }
+            let span = start_span.merge(target_token.span);
+            let new_target = Expression::NewTarget(NewTargetExpr {
+                id: self.next_id(),
+                span,
+            });
+            self.end_recursion();
+            return Ok(new_target);
+        }
+        if self.current().map(|t| &t.token_type) == Some(&TokenType::Import) {
+            let after = self.tokens.get(self.pos + 2).map(|t| t.lexeme.as_str());
+            if self.peek() == Some(&TokenType::LeftParen) || matches!(after, Some("defer" | "source")) {
+                return Err(ParseError {
+                    code: ErrorCode::ParseUnexpectedToken,
+                    message: "an import call cannot be the callee of new".to_string(),
+                    span: self.current().map(|t| t.span),
+                });
+            }
+        }
+        let mut callee = if self.current().is_some_and(|t| t.token_type == TokenType::New) { self.parse_new_operand()? } else { self.parse_primary()? };
+        loop {
+            if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
+                let start_span = callee.span();
+                self.advance();
+                let prop_tok = self.expect_property_name()?;
+                let span = start_span.merge(prop_tok.span);
+                callee = Expression::Member(MemberExpr {
+                    id: self.next_id(),
+                    span,
+                    object: Box::new(callee),
+                    property: MemberProperty::Identifier(prop_tok.lexeme.to_string()),
+                    optional: false,
+                });
+            } else if matches!(
+                self.current().map(|t| &t.token_type),
+                Some(TokenType::LeftBracket)
+            ) {
+                let start_span = callee.span();
+                self.advance();
+                let index = self.parse_expression_allow_in()?;
+                let end_tok = self.expect(TokenType::RightBracket)?;
+                let span = start_span.merge(end_tok.span);
+                callee = Expression::Member(MemberExpr {
+                    id: self.next_id(),
+                    span,
+                    object: Box::new(callee),
+                    property: MemberProperty::Expression(Box::new(index)),
+                    optional: false,
+                });
+            } else {
+                break;
+            }
+        }
+        let (args, span) = if matches!(
+            self.current().map(|t| &t.token_type),
+            Some(TokenType::LeftParen)
+        ) {
+            self.advance();
+            let args = self.parse_call_args()?;
+            let end_tok = self.expect(TokenType::RightParen)?;
+            (args, callee.span().merge(end_tok.span))
+        } else {
+            (Vec::new(), callee.span())
+        };
+        let new_expr = Expression::New(NewExpr {
+            id: self.next_id(),
+            span,
+            callee: Box::new(callee),
+            args,
+        });
+        self.end_recursion();
+        Ok(new_expr)
     }
 
     fn parse_postfix(&mut self) -> Result<Expression, ParseError> {
@@ -4434,6 +4489,13 @@ impl Parser {
                         span,
                     )
                 }
+            }
+            TokenType::Let => {
+                self.advance();
+                (
+                    Expression::Identifier(IdentifierExpr { id: self.next_id(), span: token.span, name: "let".to_string() }),
+                    token.span,
+                )
             }
             TokenType::Async => {
                 let start_span = token.span;
@@ -5003,6 +5065,24 @@ mod tests {
             "function* g() { function h() { var yield = 1; yield = 2; } }", "async function f() { function g() { var await = 1; await = 2; } }",
             "class C { static { function f() { var await; arguments; } } }", "class C { static { (() => 1); ({ await: 1 }); } }",
             "function* g() { (function yield() {}); }", "async function f() { (function await() {}); }",
+        ] {
+            assert!(!rejected(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn let_debugger_new_and_private_in_are_read_as_the_grammar_says() {
+        let rejected = |source: &str| Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
+        for source in [
+            "if (1) let x;", "\"use strict\"; var let;", "let let = 1;", "for (let of x);", "class C { #a; m() { #a in () => {}; } }",
+            "class C { m() { #a in x; } }", "class C { #a; m() { 1 + #a in x; } }", "1 + () => {};", "class C { #a; m() { #a; } }",
+        ] {
+            assert!(rejected(source), "{source}");
+        }
+        for source in [
+            "while (false) debugger;", "debugger;", "new new X().y();", "var let = 1; ({ let });", "for (let in {}) {}", "if (false) let\n{}",
+            "class C { #a; m(o) { return #a in o; } }", "class C { #a; m(o) { return 1 + (#a in o); } }", "function await() {} function* yield() {}",
+            "x = 1 + (() => 1);",
         ] {
             assert!(!rejected(source), "{source}");
         }
