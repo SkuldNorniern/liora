@@ -875,6 +875,9 @@ fn check_statement(
                     format!("'{}' may not be used as a label in strict mode", l.label),
                 );
             }
+            if ctx.break_labels.contains(&l.label) {
+                error(errors, ErrorCode::EarlyDuplicateLexical, l.span, format!("label '{}' has already been declared", l.label));
+            }
             let mut new_ctx = ctx.clone();
             new_ctx.break_labels.push(l.label.clone());
             if is_iteration(&l.body) {
@@ -1297,6 +1300,13 @@ mod tests {
     fn check_continue_inside_for_ok() {
         let r = parse_and_check("for (;;) { continue; }");
         assert!(r.is_ok());
+    }
+
+    #[test]
+    fn a_label_cannot_be_declared_inside_itself() {
+        assert!(!parse_and_check("a: { a: 0; }").is_ok());
+        assert!(!parse_and_check("a: b: a: 0;").is_ok());
+        assert!(parse_and_check("a: { 0; } a: { 0; } a: { b: { function f() { a: 0; } } }").is_ok());
     }
 
     #[test]
