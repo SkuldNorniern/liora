@@ -888,6 +888,16 @@ mod tests {
     }
 
     #[test]
+    fn map_and_set_for_each_survive_collections_and_deletes() {
+        same("const m = new Map(); for (let i = 0; i < 10; i++) m.set(i, { i }); const seen = []; \
+            m.forEach((v, k) => { churn(); seen.push(v.i); if (k < 5) { m.delete(k + 1); m.delete(k + 2); } if (k === 3) m.set(20, { i: 20 }); }); return seen;", "0,3,6,7,8,9,20");
+        same("const m = new Map(); for (let i = 0; i < 40; i++) m.set(i, { i }); const seen = []; \
+            m.forEach(v => { if (v.i === 0) for (let k = 1; k <= 30; k++) m.delete(k); churn(); seen.push(v.i); }); return seen.join('.');", "0.31.32.33.34.35.36.37.38.39");
+        same("const s = new Set([1, 2, 3, 4]); const seen = []; \
+            s.forEach(v => { churn(); seen.push(v); if (v === 1) s.delete(2); if (v === 3) s.add(9); }); return seen;", "1,3,4,9");
+    }
+
+    #[test]
     fn a_sorted_temporary_array_is_not_freed_by_its_comparator() {
         let body = "let bad = 0; for (let r = 0; r < 200; r++) { const n = r % 7 + 2; \
             const a = Array.from({ length: n }, (_, i) => n - i).sort((x, y) => { churn(); return x - y; }); \

@@ -78,6 +78,14 @@ impl Chains {
         })
     }
 
+    fn walks(&self, out: &mut Vec<Value>) {
+        for link in self.0.iter().flat_map(|(_, chain)| chain) {
+            if let Then::Turns(turns) = &link.then {
+                turns.walks(out);
+            }
+        }
+    }
+
     #[inline(always)]
     fn remove(&mut self, frame: usize) -> Option<Vec<Link>> {
         let at = self.place(frame)?;
@@ -1586,8 +1594,10 @@ fn run_frames(
             }
             if heap.run_depth == 1 && wants_collection(heap) && let Some(values) = state.values() {
                 heap.running = values;
+                state.native_chains.walks(&mut heap.walked);
                 crate::host::collect_via_host(heap);
                 heap.running = Vec::new();
+                heap.walked = Vec::new();
             }
             if heap.over_hard_limit() {
                 // Past the limit and its slack: stop the run, not catchable.

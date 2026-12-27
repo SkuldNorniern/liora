@@ -114,6 +114,8 @@ pub struct Heap {
     /// Continuation of a builtin that just asked the VM for a call.
     /// The values of the running script while it is stopped for a collection.
     pub(crate) running: Vec<Value>,
+    /// The maps and sets a native `forEach` of the running script walks by position.
+    pub(crate) walked: Vec<Value>,
     /// How many runs of the interpreter are inside each other.
     pub(crate) run_depth: u32,
     /// Whether a proxy may be the prototype of something.
@@ -261,6 +263,7 @@ impl Default for Heap {
             host_functions: HashMap::default(),
             host_accessors: HashMap::default(),
             running: Vec::new(),
+            walked: Vec::new(),
             run_depth: 0,
             proxy_prototypes: false,
             any_proxy: false,

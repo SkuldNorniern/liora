@@ -200,11 +200,33 @@ fn live_step(target: Value, callee: Value, this_arg: Value, position: usize, hea
         Value::Set(_) => vec![key.clone(), key, target.clone()],
         _ => vec![value, key, target.clone()],
     };
-    native_call::NativeStep::Call {
+    native_call::NativeStep::Repeat {
         callee: callee.clone(),
         this_arg: this_arg.clone(),
         args: call_args,
-        then: Box::new(move |_, heap| live_step(target, callee, this_arg, at + 1, heap)),
+        then: Box::new(LiveWalk { target, callee, this_arg, next: at + 1 }),
+    }
+}
+
+struct LiveWalk {
+    target: Value,
+    callee: Value,
+    this_arg: Value,
+    next: usize,
+}
+
+impl native_call::Turns for LiveWalk {
+    fn turn(self: Box<Self>, _: Value, heap: &mut Heap) -> native_call::NativeStep {
+        live_step(self.target, self.callee, self.this_arg, self.next, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend([self.target.clone(), self.callee.clone(), self.this_arg.clone()]);
+        true
+    }
+
+    fn walks(&self, out: &mut Vec<Value>) {
+        out.push(self.target.clone());
     }
 }
 

@@ -59,6 +59,10 @@ pub trait Turns {
     fn held(&self, _out: &mut Vec<Value>) -> bool {
         false
     }
+
+    /// Adds the maps and sets this continuation walks by position, which a collection must not
+    /// compact.
+    fn walks(&self, _out: &mut Vec<Value>) {}
 }
 
 /// A one-shot continuation that names the values its closure captured.
