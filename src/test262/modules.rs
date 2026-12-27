@@ -54,7 +54,11 @@ pub fn load_graph(entry: &Path, linked: &dyn Fn(&str) -> bool) -> Result<Vec<Mod
             }
             continue;
         }
-        let source = std::fs::read_to_string(&path).map_err(|e| LoadError::Missing(format!("Cannot find module {url}: {e}")))?;
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(_) if path != entry => continue,
+            Err(e) => return Err(LoadError::Missing(format!("Cannot find module {url}: {e}"))),
+        };
         let requests = Realm::module_requests(&source).map_err(|e| LoadError::Syntax(e.to_string()))?;
         let mut resolved = crate::fast_hash::HashMap::default();
         for specifier in requests {
@@ -79,7 +83,13 @@ pub struct Failure {
 
 impl Failure {
     pub fn runtime(error: DriverError) -> Failure {
-        let before_evaluation = matches!(error, DriverError::Parse { .. } | DriverError::Diagnostic { .. });
+        let before_evaluation = match &error {
+            DriverError::Parse { .. } => true,
+            DriverError::Diagnostic { diagnostics, .. } => {
+                !diagnostics.is_empty() && diagnostics.iter().all(|d| d.code.starts_with("LIORA-PARSE") || d.code.starts_with("LIORA-EARLY"))
+            }
+            _ => false,
+        };
         Failure { message: error.to_string(), before_evaluation }
     }
 }
@@ -126,6 +136,8 @@ pub fn run_module<H: crate::host::HostHooks + 'static>(
     test: &Path,
 ) -> Result<(), Failure> {
     let graph = load_graph(test, &|url| realm.has_module(url)).map_err(load_failure)?;
-    realm.run_modules(host, &test.to_string_lossy(), &graph).map_err(Failure::runtime)?;
-    pump_imports(realm, host, queue, test)
+    let entry = test.to_string_lossy();
+    realm.run_modules(host, &entry, &graph).map_err(Failure::runtime)?;
+    pump_imports(realm, host, queue, test)?;
+    realm.check_module(host, &entry).map_err(Failure::runtime)
 }

@@ -431,7 +431,12 @@ fn async_outcome(lines: &[String]) -> Result<(), String> {
             return Err(reason.to_string());
         }
     }
-    Err("async test did not call $DONE".to_string())
+    let printed: Vec<&str> = lines.iter().map(String::as_str).take(5).collect();
+    if printed.is_empty() {
+        Err("async test did not call $DONE".to_string())
+    } else {
+        Err(format!("async test did not call $DONE (printed: {})", printed.join(" | ")))
+    }
 }
 
 fn run_one(
