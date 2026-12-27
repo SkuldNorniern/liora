@@ -4516,13 +4516,16 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
         heap.last_throw_stack = Some(format!("{shown}\n{}", trace.join("\n")));
         return;
     };
-    if heap.object_has_own_property(*id, "lineNumber") {
+    let is_error = heap.is_error_object(*id);
+    if is_error && heap.object_has_own_property(*id, "lineNumber") {
         // A rethrow keeps the first throw's position.
         return;
     }
     heap.last_throw_site = Some((line, column, text));
-    heap.set_prop(*id, "lineNumber", Value::Int(line as i32));
-    heap.set_prop(*id, "columnNumber", Value::Int(column as i32));
+    if is_error {
+        define_hidden(heap, *id, "lineNumber", Value::Int(line as i32));
+        define_hidden(heap, *id, "columnNumber", Value::Int(column as i32));
+    }
     let name = heap.get_prop(*id, "name");
     let message = heap.get_prop(*id, "message");
     let head = match (name, message) {
@@ -4534,10 +4537,22 @@ fn annotate_error(heap: &mut Heap, thrown: &Value, chunk: &BytecodeChunk, pc: us
     let trace = if frames.is_empty() { format!("    at {line}:{column}") } else { frames.join("\n") };
     let stack = format!("{head}\n{trace}");
     heap.last_throw_stack = Some(stack.clone());
+    if !is_error {
+        return;
+    }
     // One a builtin made knows no more than its own first line.
     let bare = !heap.object_has_own_property(*id, "stack") || matches!(heap.get_prop(*id, "stack"), Value::String(text) if *text == *head);
     if bare {
-        heap.set_prop(*id, "stack", Value::String(JsStr::from(stack)));
+        define_hidden(heap, *id, "stack", Value::String(JsStr::from(stack)));
+    }
+}
+
+/// Sets a property, which stays out of enumeration unless the object already had it.
+fn define_hidden(heap: &mut Heap, id: usize, key: &str, value: Value) {
+    if heap.object_has_own_property(id, key) {
+        heap.set_prop(id, key, value);
+    } else {
+        heap.define_own_data(id, key, value, crate::runtime::heap::property_map::attr::HIDDEN);
     }
 }
 
@@ -5206,6 +5221,18 @@ impl ConstEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thrown_plain_object_is_left_as_it_was() {
+        let (printed, _) = crate::realm::probe::run("try { throw { n: 1 }; } catch (e) { return JSON.stringify(e) + Object.keys(e); }");
+        assert_eq!(printed, "{\"n\":1}n");
+    }
+
+    #[test]
+    fn an_error_keeps_its_position_out_of_enumeration() {
+        let (printed, _) = crate::realm::probe::run("try { throw new Error('x'); } catch (e) { return Object.keys(e).includes('lineNumber') + Object.keys(e).includes('columnNumber') + typeof e.lineNumber; }");
+        assert_eq!(printed, "0number");
+    }
 
     #[test]
     fn step_limits_cover_initialization_and_all_public_wrappers() {
