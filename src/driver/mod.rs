@@ -378,6 +378,14 @@ pub(crate) fn uncaught(
 pub(crate) const CLASSIC_SCRIPT_LINES_BEFORE: u32 = 2;
 
 pub(crate) fn wrap_classic_script(source: &str) -> String {
+    let hashbang;
+    let source = match source.strip_prefix("#!") {
+        Some(rest) => {
+            hashbang = format!("//{rest}");
+            hashbang.as_str()
+        }
+        None => source,
+    };
     format!(
         "function main() {{
 function __liora_script__() {{

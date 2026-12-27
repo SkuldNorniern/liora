@@ -87,34 +87,43 @@ impl Lexer<'_> {
         let position = Position::start();
         let first_char = source.chars().next();
 
-        Self {
+        let mut lexer = Self {
             source,
             position,
             current_char: first_char,
             keywords_trie: Trie::js_trie(),
             prev_token_type: None,
             module: false,
-        }
+        };
+        lexer.skip_hashbang();
+        lexer
     }
 
     /// Module code has no HTML-like comments.
     pub(crate) fn in_module(mut self) -> Self {
         self.module = true;
+        self
+    }
+
+    /// A hashbang line is a comment, but only as the first thing of the source.
+    fn skip_hashbang(&mut self) {
         if self.source.starts_with("#!") {
             while let Some(ch) = self.current_char {
-                if matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
+                if html_comments::is_line_terminator(ch) {
                     break;
                 }
                 self.advance();
             }
         }
-        self
     }
 
     /// Starts at a place where a token starts.
     pub(crate) fn starting_at(mut self, place: Position) -> Self {
         self.position = place;
         self.current_char = self.char_at(place.byte_offset as usize);
+        if place.byte_offset == 0 {
+            self.skip_hashbang();
+        }
         self
     }
 

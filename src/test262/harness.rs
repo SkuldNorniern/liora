@@ -570,8 +570,9 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
 
     let is_module = meta.as_ref().is_some_and(|m| m.flags.iter().any(|f| f == "module"));
     let absolute = std::fs::canonicalize(&full_path).unwrap_or_else(|_| full_path.clone());
-    let wrapped = if is_module { prelude.clone() } else { wrap_test(body, &prelude) };
-    let early = if is_module { None } else { script_early_error(body, &prelude) };
+    let raw = has_raw_flag(meta.as_ref());
+    let wrapped = if is_module { prelude.clone() } else if raw { source.clone() } else { wrap_test(body, &prelude) };
+    let early = if is_module || raw { None } else { script_early_error(body, &prelude) };
     let outcome = match early {
         Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
         None => run_one(
