@@ -1212,6 +1212,9 @@ fn check_statement(
             switch_ctx.in_switch = true;
             // All cases share one block scope.
             scope.enter_block();
+            if s.cases.iter().filter(|case| case.test.is_none()).count() > 1 {
+                error(errors, ErrorCode::EarlyStrictReserved, s.span, "a switch has one default clause at most");
+            }
             for case in &s.cases {
                 if let Some(test) = &case.test {
                     check_expression(test, scope, &switch_ctx, errors);

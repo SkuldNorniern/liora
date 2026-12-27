@@ -54,7 +54,7 @@ impl Marks {
     }
 
     /// Whether `expr` is a chain that has `?.` in it, not counting what parentheses hide.
-    fn has_optional_link(&self, expr: &Expression) -> bool {
+    pub(super) fn has_optional_link(&self, expr: &Expression) -> bool {
         let mut at = expr;
         loop {
             let next = match at {
@@ -191,6 +191,10 @@ impl Parser {
         self.marks.is_parenthesized(expr)
     }
 
+    pub(super) fn in_optional_chain(&self, expr: &Expression) -> bool {
+        !self.marks.is_parenthesized(expr) && self.marks.has_optional_link(expr)
+    }
+
     pub(super) fn check_simple_target(&self, expr: &Expression, calls_allowed: bool) -> Result<(), ParseError> {
         self.marks.check_simple_target(expr, calls_allowed)
     }
@@ -200,7 +204,7 @@ impl Parser {
     }
 
     fn has_optional_link(&self, expr: &Expression) -> bool {
-        self.marks.has_optional_link(expr)
+        !self.marks.is_parenthesized(expr) && self.marks.has_optional_link(expr)
     }
 
     /// An assignment expression, in which `{ a = 1 }` is read as a pattern if what follows says so.

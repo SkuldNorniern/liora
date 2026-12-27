@@ -2170,6 +2170,7 @@ impl Parser {
         let saved = (self.pos, self.next_id, self.recursion_depth, self.links);
         if let Ok((params, _)) = self.parse_pinned_params()
             && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Arrow))
+            && !self.line_break_before(self.pos)
         {
             return Some(params);
         }
@@ -2241,8 +2242,14 @@ impl Parser {
         async_span: Span,
     ) -> Result<Option<(Expression, Span)>, ParseError> {
         let saved_pos = self.pos;
+        if self.line_break_before(saved_pos) {
+            return Ok(None);
+        }
         self.advance();
-        if let Some(params) = self.try_arrow_params() {
+        self.async_depth += 1;
+        let params = self.try_arrow_params();
+        self.async_depth -= 1;
+        if let Some(params) = params {
             self.advance();
             self.async_depth += 1;
             let result = self.parse_arrow_body(async_span, params, true, false);
@@ -2771,7 +2778,7 @@ impl Parser {
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of(start_span, id, decl_stmt, true, is_await);
             }
-            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of") {
+            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t)) {
                 return self.parse_for_in_of(start_span, id, decl_stmt, false, is_await);
             }
             self.optional(TokenType::Semicolon);
@@ -2783,12 +2790,12 @@ impl Parser {
             self.no_in = false;
             self.cover_ok = false;
             let expr = expr?;
-            let of_follows = self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of");
+            let of_follows = self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t));
             self.finish_cover_head(&expr, matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) || of_follows)?;
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::In)) {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
-            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of") {
+            if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t)) {
                 return self.parse_for_in_of_expr(start_span, id, expr, false, is_await);
             }
             let span = expr.span();
@@ -2994,7 +3001,7 @@ impl Parser {
             }
         };
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
-        let right = Box::new(self.parse_expression()?);
+        let right = Box::new(if is_in { self.parse_expression()? } else { self.parse_assignment_expression_allow_in()? });
         self.expect(TokenType::RightParen)?;
         let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
@@ -3042,7 +3049,7 @@ impl Parser {
             }
         };
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
-        let right = Box::new(self.parse_expression()?);
+        let right = Box::new(if is_in { self.parse_expression()? } else { self.parse_assignment_expression_allow_in()? });
         self.expect(TokenType::RightParen)?;
         let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
@@ -4100,6 +4107,13 @@ impl Parser {
                     .clone();
                 let template_span = template_token.span;
                 let raw = template_token.lexeme.to_string();
+                if self.in_optional_chain(&expr) {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "a template cannot follow an optional chain".to_string(),
+                        span: Some(template_span),
+                    });
+                }
                 self.advance();
                 let args = self.tagged_template_args(&raw, template_span)?;
                 let span = expr.span().merge(template_span);
@@ -4422,6 +4436,9 @@ impl Parser {
                     self.current().map(|t| &t.token_type),
                     Some(TokenType::Arrow)
                 ) {
+                    if self.line_break_before(self.pos) {
+                        return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "no line break before =>".to_string(), span: self.current().map(|t| t.span) });
+                    }
                     self.advance();
                     let (arrow_expr, _) =
                         self.parse_arrow_body(span, vec![Param::Ident(name.clone())], false, false)?;
@@ -4728,6 +4745,13 @@ impl Parser {
                         let shorthand_ends = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Comma | TokenType::RightBrace | TokenType::Assign));
                         if is_identifier_key && shorthand_ends && self.escaped_reserved_word(&property_token) {
                             return Err(self.reserved_word_error(&property_token));
+                        }
+                        if (method_is_generator || method_is_async) && self.current().map(|t| &t.token_type) != Some(&TokenType::LeftParen) {
+                            return Err(ParseError {
+                                code: ErrorCode::ParseUnexpectedToken,
+                                message: "a generator or async property needs a method body".to_string(),
+                                span: self.current().map(|t| t.span),
+                            });
                         }
 
                         let value = if matches!(
@@ -5083,6 +5107,23 @@ mod tests {
             "while (false) debugger;", "debugger;", "new new X().y();", "var let = 1; ({ let });", "for (let in {}) {}", "if (false) let\n{}",
             "class C { #a; m(o) { return #a in o; } }", "class C { #a; m(o) { return 1 + (#a in o); } }", "function await() {} function* yield() {}",
             "x = 1 + (() => 1);",
+        ] {
+            assert!(!rejected(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn arrows_templates_for_of_and_switch_follow_their_grammar() {
+        let rejected = |source: &str| Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
+        for source in [
+            "var f = x\n=> 1;", "var f = ()\n=> 1;", "async\n(x) => 1;", "async (x = await) => 1;", "a?.b`t`;", "a?.[0]`t`;",
+            "for (x of [], []) ;", "for (var x o\\u0066 []) ;", "({ * f });", "switch (1) { default: break; default: break; }",
+        ] {
+            assert!(rejected(source), "{source}");
+        }
+        for source in [
+            "var f = x => 1;", "var f = (\n) => 1;", "async (x) => await x;", "(a?.b)`t`;", "for (x of y) ;", "for (x in y, z) ;", "({ *f() {}, async g() {} });",
+            "switch (1) { default: break; case 1: break; }",
         ] {
             assert!(!rejected(source), "{source}");
         }
