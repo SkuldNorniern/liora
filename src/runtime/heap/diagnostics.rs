@@ -24,34 +24,34 @@ impl Heap {
         self.error_object_ids.contains(&object_id)
     }
 
+    fn constructor_name(&self, object_id: usize) -> Option<String> {
+        let name = match self.get_prop(object_id, "constructor") {
+            Value::Object(id) => self.get_prop(id, "name"),
+            Value::Function(index) => self.get_function_prop(index, "name"),
+            Value::DynamicFunction(index) => self.get_dynamic_function_prop(index, "name"),
+            _ => return None,
+        };
+        match name {
+            Value::String(name) if !name.is_empty() => Some(name.to_string()),
+            _ => None,
+        }
+    }
+
     pub fn format_thrown_value(&self, value: &Value) -> String {
         match value {
             Value::Object(object_id) => {
                 let name = match self.get_prop(*object_id, "name") {
-                    Value::String(name) => name,
-                    _ => String::new().into(),
+                    Value::String(name) => name.to_string(),
+                    _ => String::new(),
                 };
-                let name_string = if name.is_empty() {
-                    if let Value::Object(constructor_id) = self.get_prop(*object_id, "constructor")
-                    {
-                        if let Value::String(constructor_name) =
-                            self.get_prop(constructor_id, "name")
-                        {
-                            if !constructor_name.is_empty() {
-                                constructor_name.to_string()
-                            } else {
-                                String::new().into()
-                            }
-                        } else {
-                            String::new().into()
-                        }
-                    } else if self.is_error_object(*object_id) {
-                        "Error".to_string()
-                    } else {
-                        String::new()
-                    }
+                let name_string = if !name.is_empty() {
+                    name
+                } else if let Some(constructor) = self.constructor_name(*object_id) {
+                    constructor
+                } else if self.is_error_object(*object_id) {
+                    "Error".to_string()
                 } else {
-                    name.to_string()
+                    String::new()
                 };
                 let message_value = self.get_prop(*object_id, "message");
                 let message = match &message_value {
@@ -65,32 +65,14 @@ impl Heap {
                     Value::Undefined | Value::Null => String::new(),
                     _ => message_value.to_string(),
                 };
-                if self.is_error_object(*object_id)
-                    || !name_string.is_empty()
-                    || !message.is_empty()
-                {
+                if self.is_error_object(*object_id) || !name_string.is_empty() || !message.is_empty() {
                     if message.is_empty() {
                         name_string
                     } else {
                         format!("{}: {}", name_string, message)
                     }
                 } else {
-                    let constructor = self.get_prop(*object_id, "constructor");
-                    if let Value::Object(constructor_id) = constructor {
-                        if let Value::String(constructor_name) =
-                            self.get_prop(constructor_id, "name")
-                        {
-                            if !constructor_name.is_empty() {
-                                format!("[object {}]", constructor_name)
-                            } else {
-                                "[object Object]".to_string()
-                            }
-                        } else {
-                            "[object Object]".to_string()
-                        }
-                    } else {
-                        "[object Object]".to_string()
-                    }
+                    "[object Object]".to_string()
                 }
             }
             Value::Undefined => "thrown undefined".to_string(),

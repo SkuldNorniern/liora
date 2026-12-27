@@ -100,31 +100,21 @@ fn resolve_harness_dir(root: &Path) -> Option<std::path::PathBuf> {
     None
 }
 
-fn load_harness_from_dir(root: &Path) -> Option<String> {
+fn load_harness_from_dir(root: &Path) -> Option<Vec<String>> {
     let harness_dir = resolve_harness_dir(root)?;
-    let mut out = String::new();
-    for name in HARNESS_FILES {
-        let path = harness_dir.join(name);
-        let mut content = std::fs::read_to_string(&path).ok()?;
-        if name == &"sta.js" {
-            content = content.replace(
-                "this.message = message || \"\";",
-                "this.name = \"Test262Error\"; this.message = message || \"\";",
-            );
-        }
-        out.push_str(&content);
-        out.push('\n');
-    }
-    Some(out)
+    HARNESS_FILES
+        .iter()
+        .map(|name| std::fs::read_to_string(harness_dir.join(name)).ok())
+        .collect()
 }
 
-fn load_harness(root: Option<&Path>) -> String {
+fn load_harness(root: Option<&Path>) -> Vec<String> {
     if let Some(r) = root
         && let Some(h) = load_harness_from_dir(r)
     {
         return h;
     }
-    MINIMAL_HARNESS.to_string()
+    vec![MINIMAL_HARNESS.to_string()]
 }
 
 fn load_include(root: &Path, name: &str) -> Option<String> {
@@ -139,133 +129,6 @@ fn parse_frontmatter_block(source: &str) -> Option<&str> {
         return None;
     }
     Some(&source[start + 5..end])
-}
-
-fn parse_define_list_item(item: &str) -> Option<String> {
-    let without_comment = item.split('#').next().unwrap_or("").trim();
-    if without_comment.is_empty() {
-        return None;
-    }
-    let value = without_comment.trim_matches('"').trim_matches('\'').trim();
-    if value.is_empty() {
-        return None;
-    }
-    Some(value.to_string())
-}
-
-fn parse_include_defines(source: &str) -> Vec<String> {
-    let Some(frontmatter) = parse_frontmatter_block(source) else {
-        return Vec::new();
-    };
-
-    let mut defines = Vec::new();
-    let mut in_defines = false;
-
-    for line in frontmatter.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if in_defines {
-            if trimmed.starts_with('-') {
-                if let Some(name) = parse_define_list_item(trimmed.trim_start_matches('-').trim()) {
-                    defines.push(name);
-                }
-                continue;
-            }
-            in_defines = false;
-        }
-
-        if trimmed.starts_with("defines:") {
-            let rest = trimmed.trim_start_matches("defines:").trim();
-            if rest.is_empty() {
-                in_defines = true;
-            } else {
-                let list = rest.trim_start_matches('[').trim_end_matches(']').trim();
-                for item in list.split(',') {
-                    if let Some(name) = parse_define_list_item(item) {
-                        defines.push(name);
-                    }
-                }
-            }
-        }
-    }
-
-    defines
-}
-
-fn is_js_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !(first == '$' || first == '_' || first.is_ascii_alphabetic()) {
-        return false;
-    }
-    chars.all(|c| c == '$' || c == '_' || c.is_ascii_alphanumeric())
-}
-
-fn parse_include_function_names(source: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let mut rest = if let Some(rest) = line.strip_prefix("function ") {
-            rest
-        } else {
-            continue;
-        };
-        if let Some(after_star) = rest.strip_prefix('*') {
-            rest = after_star.trim_start();
-        }
-        let end = rest
-            .find(|c: char| !(c == '$' || c == '_' || c.is_ascii_alphanumeric()))
-            .unwrap_or(rest.len());
-        if end == 0 {
-            continue;
-        }
-        let name = &rest[..end];
-        if is_js_identifier(name) && !names.iter().any(|n| n == name) {
-            names.push(name.to_string());
-        }
-    }
-    names
-}
-
-fn append_include_to_prelude(prelude: &mut String, name: &str, content: &str) {
-    prelude.push_str(content);
-    prelude.push('\n');
-    for define in parse_include_defines(content) {
-        if is_js_identifier(&define) {
-            prelude.push_str("if (typeof ");
-            prelude.push_str(&define);
-            prelude.push_str(" !== \"undefined\") { globalThis.");
-            prelude.push_str(&define);
-            prelude.push_str(" = ");
-            prelude.push_str(&define);
-            prelude.push_str("; }\n");
-        }
-    }
-    for function_name in parse_include_function_names(content) {
-        prelude.push_str("globalThis.");
-        prelude.push_str(&function_name);
-        prelude.push_str(" = ");
-        prelude.push_str(&function_name);
-        prelude.push_str(";\n");
-    }
-    if name == "propertyHelper.js" {
-        prelude.push_str("globalThis.__isArray = Array.isArray;\n");
-        prelude.push_str("globalThis.__defineProperty = Object.defineProperty;\n");
-        prelude
-            .push_str("globalThis.__getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;\n");
-        prelude.push_str("globalThis.__getOwnPropertyNames = Object.getOwnPropertyNames;\n");
-        prelude
-            .push_str("globalThis.__join = Function.prototype.call.bind(Array.prototype.join);\n");
-        prelude
-            .push_str("globalThis.__push = Function.prototype.call.bind(Array.prototype.push);\n");
-        prelude.push_str("globalThis.__hasOwnProperty = Function.prototype.call.bind(Object.prototype.hasOwnProperty);\n");
-        prelude.push_str("globalThis.__propertyIsEnumerable = Function.prototype.call.bind(Object.prototype.propertyIsEnumerable);\n");
-        prelude.push_str("globalThis.nonIndexNumericPropertyName = Math.pow(2, 32) - 1;\n");
-    }
 }
 
 fn extract_test_body(source: &str) -> &str {
@@ -301,16 +164,8 @@ fn has_async_flag(meta: Option<&TestMetadata>) -> bool {
         .unwrap_or(false)
 }
 
-fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (String, bool) {
-    let harness = load_harness(root);
-    let mut prelude = String::new();
-    if has_only_strict_flag(meta) {
-        prelude.push_str("\"use strict\";\n");
-    }
-    prelude.push_str(&harness);
-    prelude.push('\n');
-    prelude.push_str("globalThis.assert = assert;\n");
-    prelude.push_str("globalThis.isSameValue = assert._isSameValue;\n");
+fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (Vec<String>, bool) {
+    let mut scripts = load_harness(root);
     let mut includes_ok = true;
     if let (Some(r), Some(m)) = (root, meta) {
         let doneprint_already_included = m
@@ -320,7 +175,7 @@ fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (String, b
         for inc in &m.includes {
             let name = inc.trim().trim_matches('"').trim_matches('\'');
             if let Some(content) = load_include(r, name) {
-                append_include_to_prelude(&mut prelude, name, &content);
+                scripts.push(content);
             } else {
                 includes_ok = false;
             }
@@ -328,25 +183,23 @@ fn build_prelude(root: Option<&Path>, meta: Option<&TestMetadata>) -> (String, b
 
         if has_async_flag(Some(m)) && !doneprint_already_included {
             if let Some(content) = load_include(r, "doneprintHandle.js") {
-                append_include_to_prelude(&mut prelude, "doneprintHandle.js", &content);
+                scripts.push(content);
             } else {
                 includes_ok = false;
             }
         }
     }
 
-    (prelude, includes_ok)
+    (scripts, includes_ok)
 }
 
 /// Early errors of the test as the script it is, before it is wrapped in the
 /// runner's entry function (where e.g. a top-level `return` would be legal).
-fn script_early_error(body: &str, prelude: &str) -> Option<String> {
+fn script_early_error(body: &str) -> Option<String> {
     if body.contains("function main(") {
         return None;
     }
-    let source = format!("{prelude}
-{body}");
-    let script = crate::frontend::Parser::new(&source).parse().ok()?;
+    let script = crate::frontend::Parser::new(body).parse().ok()?;
     crate::frontend::check_early_errors(&script)
         .err()
         .and_then(|errors| errors.first().map(|e| e.to_string()))
@@ -360,10 +213,12 @@ fn early_outcome(message: String, negative: Option<&crate::test262::metadata::Ne
     }
 }
 
-/// The source of a test: the harness and the test body, run as one classic
-/// script, so its declarations are global as in other engines.
-fn wrap_test(body: &str, prelude: &str) -> String {
-    format!("{}{}", prelude, body)
+/// The scripts of a run in order, as INTERPRETING.md has them: each harness
+/// file on its own, then the test, strict only when `strict`.
+fn run_scripts(harness: &[String], body: &str, strict: bool) -> Vec<String> {
+    let mut scripts = harness.to_vec();
+    scripts.push(if strict { format!("\"use strict\";\n{body}") } else { body.to_string() });
+    scripts
 }
 
 const TEST262_TIMEOUT: Duration = Duration::from_secs(10);
@@ -440,14 +295,13 @@ fn async_outcome(lines: &[String]) -> Result<(), String> {
 }
 
 fn run_one(
-    wrapped: &str,
+    scripts: Vec<String>,
     negative: Option<&crate::test262::metadata::NegativeMeta>,
     test262_mode: bool,
     is_async: bool,
     module: Option<&Path>,
     test_path: &Path,
 ) -> RunOutcome {
-    let wrapped = wrapped.to_string();
     let is_module = module.is_some();
     let module = module.map(Path::to_path_buf);
     let test_path = test_path.to_path_buf();
@@ -463,8 +317,9 @@ fn run_one(
                 realm.enable_test262();
             }
             realm.set_interrupt_flag(Some(Arc::clone(&cancel_clone)));
-            let result = realm
-                .run_script(&host, &wrapped)
+            let result = scripts
+                .iter()
+                .try_for_each(|script| realm.run_script(&host, script))
                 .map_err(Failure::runtime)
                 .and_then(|()| match &module {
                     Some(entry) => modules::run_module(&mut realm, &host, &host.imports, entry),
@@ -554,7 +409,7 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
     let body = extract_test_body(&source);
     let use_harness = test262_root.is_some() && !has_raw_flag(meta.as_ref());
 
-    let (prelude, includes_ok) = if use_harness {
+    let (harness, includes_ok) = if use_harness {
         build_prelude(test262_root, meta.as_ref())
     } else {
         (load_harness(None), true)
@@ -571,13 +426,27 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
     let is_module = meta.as_ref().is_some_and(|m| m.flags.iter().any(|f| f == "module"));
     let absolute = std::fs::canonicalize(&full_path).unwrap_or_else(|_| full_path.clone());
     let raw = has_raw_flag(meta.as_ref());
-    let wrapped = if is_module { prelude.clone() } else if raw { source.clone() } else { wrap_test(body, &prelude) };
-    let early = if is_module || raw { None } else { script_early_error(body, &prelude) };
+    let negative = meta.as_ref().and_then(|m| m.negative.as_ref());
+    let only_strict = has_only_strict_flag(meta.as_ref());
+    let first_scripts = if is_module {
+        harness.clone()
+    } else if raw {
+        vec![source.clone()]
+    } else {
+        run_scripts(&harness, body, only_strict)
+    };
+    let early = if is_module || raw {
+        None
+    } else if only_strict {
+        script_early_error(&format!("\"use strict\";\n{body}"))
+    } else {
+        script_early_error(body)
+    };
     let outcome = match early {
-        Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
+        Some(message) => early_outcome(message, negative),
         None => run_one(
-            &wrapped,
-            meta.as_ref().and_then(|m| m.negative.as_ref()),
+            first_scripts,
+            negative,
             test262_root.is_some(),
             is_async,
             is_module.then_some(absolute.as_path()),
@@ -586,25 +455,12 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
     };
 
     if matches!(outcome, RunOutcome::Pass) && needs_strict_rerun(meta.as_ref()) {
-        let (base_prelude, strict_includes_ok) = if use_harness {
-            build_prelude(test262_root, meta.as_ref())
-        } else {
-            (load_harness(None), true)
-        };
-        if use_harness && !strict_includes_ok {
-            return TestResult {
-                path: test_path.to_string_lossy().to_string(),
-                status: TestStatus::HarnessError,
-                message: Some("missing required harness include".to_string()),
-            };
-        }
-        let strict_prelude = format!("\"use strict\";\n{}", base_prelude);
-        let strict_wrapped = wrap_test(body, &strict_prelude);
-        let strict_outcome = match script_early_error(body, &strict_prelude) {
-            Some(message) => early_outcome(message, meta.as_ref().and_then(|m| m.negative.as_ref())),
+        let strict_body = format!("\"use strict\";\n{body}");
+        let strict_outcome = match script_early_error(&strict_body) {
+            Some(message) => early_outcome(message, negative),
             None => run_one(
-                &strict_wrapped,
-                meta.as_ref().and_then(|m| m.negative.as_ref()),
+                run_scripts(&harness, body, true),
+                negative,
                 test262_root.is_some(),
                 is_async,
                 None,
@@ -647,11 +503,14 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_include_function_names;
+    use super::run_scripts;
 
     #[test]
-    fn include_functions_skip_nested_declarations() {
-        let source = "function top(a) {}\nconst o = {\n    m() {\n        function nested() {}\n    }\n};\n";
-        assert_eq!(parse_include_function_names(source), vec!["top".to_string()]);
+    fn only_the_test_is_strict() {
+        let harness = vec!["a".to_string(), "b".to_string()];
+        let sloppy = run_scripts(&harness, "t", false);
+        assert_eq!(sloppy, vec!["a", "b", "t"]);
+        let strict = run_scripts(&harness, "t", true);
+        assert_eq!(strict, vec!["a", "b", "\"use strict\";\nt"]);
     }
 }
