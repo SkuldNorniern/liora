@@ -471,6 +471,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             }
         }
         Some(Value::Builtin(_)) => function_prototype_value(heap),
+        Some(Value::Promise(_)) => collection_prototype(heap, "Promise"),
         _ => Value::Null,
     }
 }
@@ -897,6 +898,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 1, "core-js detects native symbols through getOwnPropertySymbols");
+    }
+
+    #[test]
+    fn a_promise_has_promise_prototype_for_its_prototype() {
+        let result = crate::driver::Driver::run(
+            "function main() { const p = new Promise(function () {}); let r = 0; if (Object.getPrototypeOf(p) === Promise.prototype) r += 1; if (Object.getPrototypeOf(Promise.resolve(1)) === Promise.prototype) r += 2; if (Reflect.getPrototypeOf(p) === Promise.prototype) r += 4; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 7);
     }
 
     #[test]
