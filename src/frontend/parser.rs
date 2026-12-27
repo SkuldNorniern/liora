@@ -728,10 +728,7 @@ impl Parser {
         ];
         token.token_type == TokenType::Identifier
             && RESERVED.contains(&token.lexeme.as_str())
-            && self
-                .source
-                .get(token.span.start.byte_offset as usize..token.span.end.byte_offset as usize)
-                .is_some_and(|text| text.contains('\\'))
+            && self.token_is_escaped(token)
     }
 
     fn reserved_word_error(&self, token: &Token) -> ParseError {
@@ -976,7 +973,13 @@ impl Parser {
     }
 
     fn is_contextual(&self, word: &str) -> bool {
-        self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == word)
+        self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == word && !self.token_is_escaped(t))
+    }
+
+    fn token_is_escaped(&self, token: &Token) -> bool {
+        self.source
+            .get(token.span.start.byte_offset as usize..token.span.end.byte_offset as usize)
+            .is_some_and(|text| text.contains('\\'))
     }
 
     fn expect_contextual(&mut self, word: &str) -> Result<(), ParseError> {
