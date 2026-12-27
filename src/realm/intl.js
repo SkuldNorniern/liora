@@ -120,6 +120,10 @@
     if (r.notation === 'compact') r.compactDisplay = getOption(o, 'compactDisplay', ['short', 'long'], 'short');
     r.signDisplay = getOption(o, 'signDisplay', ['auto', 'never', 'always', 'exceptZero', 'negative'], 'auto');
   }
+  function finiteNumber(big) {
+    var n = Number(big);
+    return isFinite(n) ? n : (n > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE);
+  }
   function formatNumberParts(r, x) {
     x = Number(x);
     var parts = [];
@@ -208,7 +212,7 @@
   define(NumberFormat.prototype, 'format', {
     get: function () {
       var r = this._r;
-      return function (x) { return join(formatNumberParts(r, typeof x === 'bigint' ? Number(x) : x)); };
+      return function (x) { return join(formatNumberParts(r, typeof x === 'bigint' ? finiteNumber(x) : x)); };
     },
     configurable: true,
   });
