@@ -4889,6 +4889,15 @@ mod tests {
     }
 
     #[test]
+    fn a_hashbang_is_a_comment_only_at_the_very_start_and_enum_is_reserved() {
+        assert!(Parser::new("#! x\nvar a = 1;").parse().is_ok());
+        for source in ["\n#! x\n", " #! x\n", "// c\n#! x\n", "\\u0023!x\n", "var enum = 1;", "enum => 1;", "x = enum;"] {
+            let rejected = Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
+            assert!(rejected, "{source}");
+        }
+    }
+
+    #[test]
     fn call_targets_are_early_errors_only_in_strict_code() {
         let strict_error = |source: &str| {
             let script = Parser::new(source).parse().unwrap();

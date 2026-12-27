@@ -2588,6 +2588,7 @@ fn run_frames(
                         );
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
+                    heap.eval_strict = chunk.is_strict;
                     eval_scope_writeback_targets = Some(writeback_targets);
                 }
                 let own_method = (argc >= 1)

@@ -191,6 +191,8 @@ pub struct Heap {
     script_texts: Vec<std::rc::Rc<str>>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
+    /// The code that called that `eval` is strict, so the code it runs is checked as strict.
+    pub(crate) eval_strict: bool,
     /// The next program entry is an indirect eval: its `this` is the global object.
     pub(crate) indirect_eval_this: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
@@ -310,6 +312,7 @@ impl Default for Heap {
             script_names_by_text: HashMap::default(),
             script_texts: Vec::new(),
             direct_eval: false,
+            eval_strict: false,
             indirect_eval_this: false,
             method_builtins: crate::fast_hash::HashSet::default(),
             wrapped_primitives: HashMap::default(),

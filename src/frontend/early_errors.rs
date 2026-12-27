@@ -58,6 +58,8 @@ pub struct CheckOptions {
     /// Eval code inside a class may name the class's private members, which
     /// the checker cannot see.
     pub allow_unknown_private_names: bool,
+    /// The code is strict from the outside, as eval code is when its caller is.
+    pub strict: bool,
 }
 
 pub fn check(script: &Script) -> Result<(), Vec<EarlyError>> {
@@ -105,6 +107,9 @@ fn error(errors: &mut Vec<EarlyError>, code: ErrorCode, span: Span, message: imp
 /// A name bound by a declaration or parameter: strict code reserves `eval`,
 /// `arguments` and the future reserved words.
 fn check_binding_name(name: &str, strict: bool, span: Span, errors: &mut Vec<EarlyError>) {
+    if name == "enum" {
+        error(errors, ErrorCode::EarlyStrictReserved, span, "'enum' is a reserved word");
+    }
     if strict && (is_strict_reserved(name) || STRICT_FUTURE_RESERVED.contains(&name)) {
         error(
             errors,
@@ -593,6 +598,9 @@ fn check_expression(
         }
         Expression::This(_) | Expression::Target(_) => {}
         Expression::Identifier(identifier) => {
+            if identifier.name == "enum" {
+                error(errors, ErrorCode::EarlyStrictReserved, identifier.span, "'enum' is a reserved word");
+            }
             if ctx.strict && STRICT_FUTURE_RESERVED.contains(&identifier.name.as_str()) {
                 error(
                     errors,
@@ -810,7 +818,7 @@ fn check_expression(
 
 fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyError>) {
     let mut scope = Scope::new();
-    let script_strict = script_is_strict(script);
+    let script_strict = options.strict || script_is_strict(script);
     let ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
     for stmt in &script.body {
         check_statement(stmt, &mut scope, &ctx, errors);

@@ -10,10 +10,16 @@ use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
 use crate::fast_hash::HashMap;
 
 pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let direct = std::mem::take(&mut ctx.heap.direct_eval);
+    let strict = std::mem::take(&mut ctx.heap.eval_strict) && direct;
     let code = match args.first() {
         None => return Ok(Value::Undefined),
         Some(Value::String(s)) => s.to_string(),
         Some(v) => return Ok(v.clone()),
+    };
+    let code = match code.strip_prefix("#!") {
+        Some(rest) => format!("//{rest}"),
+        None => code,
     };
     let wrapped = format!("function main() {{\n{}\n}}\n", code);
     let mut script = match Parser::new(&wrapped).parse() {
@@ -24,14 +30,13 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
             ))));
         }
     };
-    if check_with(&script, CheckOptions { allow_unknown_private_names: true }).is_err() {
+    if check_with(&script, CheckOptions { allow_unknown_private_names: true, strict }).is_err() {
         return Err(super::BuiltinError::Throw(Value::String(
             JsStr::from("SyntaxError: Invalid eval code".to_string(),
         ))));
     }
     // An indirect eval's declarations belong to the global object; a direct
     // eval's belong to the calling function (the interpreter sets the flag).
-    let direct = std::mem::take(&mut ctx.heap.direct_eval);
     if !direct
         && let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
         && let Statement::Block(block) = std::rc::Rc::make_mut(&mut main.body)
