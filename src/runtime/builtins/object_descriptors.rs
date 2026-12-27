@@ -369,8 +369,31 @@ impl Descriptor {
 
 /// `ValidateAndApplyPropertyDescriptor` on an ordinary object: defines or
 /// changes `key`, or explains why it may not.
+fn define_typed_element(object_id: usize, view: crate::runtime::heap::buffers::TypedView, index: Option<usize>, key: &str, desc: &Descriptor, heap: &mut Heap) -> Result<(), String> {
+    let refused = || Err(format!("Cannot redefine property: {key}"));
+    let Some(index) = index else { return refused() };
+    if desc.is_accessor() || desc.configurable == Some(false) || desc.enumerable == Some(false) || desc.writable == Some(false) {
+        return refused();
+    }
+    if let Some(value) = &desc.value {
+        let bigint = matches!(view.kind, crate::runtime::heap::buffers::ElementKind::BigInt64 | crate::runtime::heap::buffers::ElementKind::BigUint64);
+        if bigint != matches!(value, Value::BigInt(_)) {
+            return Err("Cannot convert value to the element type".into());
+        }
+        heap.typed_set_value(view, index, value);
+    }
+    let _ = object_id;
+    Ok(())
+}
+
 fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> Result<(), String> {
     let desc = Descriptor::read(descriptor_id, heap);
+    if let Some(view) = heap.typed_view(object_id)
+        && let Some(numeric) = crate::runtime::heap::buffers::numeric_key(key)
+    {
+        let index = heap.typed_element_index(view, numeric);
+        return define_typed_element(object_id, view, index, key, &desc, heap);
+    }
     if desc.is_accessor() && desc.is_data() {
         return Err("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into());
     }
@@ -576,7 +599,7 @@ pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtin
         _ => return Err(type_error(ctx.heap, "Property description must be an object".into())),
     };
     match target {
-        Value::Object(id) if ctx.heap.typed_view(id).is_none() => {
+        Value::Object(id) => {
             let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
             define_own_property(id, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
             Ok(target)

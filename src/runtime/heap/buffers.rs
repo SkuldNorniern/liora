@@ -164,6 +164,10 @@ pub struct BufferData {
     /// `Some` for a resizable buffer: its `maxByteLength`.
     pub max_length: Option<usize>,
     pub detached: bool,
+    /// A `SharedArrayBuffer`: never detached, and growable rather than resizable.
+    pub shared: bool,
+    /// Its bytes can no longer be written.
+    pub immutable: bool,
 }
 
 /// The element count of `view` over `buffer`, or `None` when the view is
@@ -189,10 +193,20 @@ impl Heap {
 
     /// A new `ArrayBuffer` of `bytes`; `max` makes it resizable.
     pub fn alloc_array_buffer_with_max(&mut self, bytes: Vec<u8>, max: Option<usize>) -> usize {
-        let id = self.alloc_object_with_prototype(self.array_buffer_prototype_id);
+        self.alloc_buffer(bytes, max, false, self.array_buffer_prototype_id)
+    }
+
+    pub fn alloc_buffer(&mut self, bytes: Vec<u8>, max: Option<usize>, shared: bool, prototype: Option<usize>) -> usize {
+        let id = self.alloc_object_with_prototype(prototype);
         self.charge(bytes.len());
-        self.array_buffers.insert(id, BufferData { bytes, max_length: max, detached: false });
+        self.array_buffers.insert(id, BufferData { bytes, max_length: max, detached: false, shared, immutable: false });
         id
+    }
+
+    pub fn set_buffer_immutable(&mut self, id: usize) {
+        if let Some(buffer) = self.array_buffers.get_mut(&id) {
+            buffer.immutable = true;
+        }
     }
 
     pub fn array_buffer_bytes(&self, id: usize) -> Option<&[u8]> {
@@ -291,6 +305,9 @@ impl Heap {
 
     fn typed_store(&mut self, view: TypedView, index: usize, encoded: &[u8]) {
         let Some(buffer) = self.array_buffers.get_mut(&view.buffer) else { return };
+        if buffer.immutable {
+            return;
+        }
         match span_length(buffer, &view) {
             Some(length) if index < length => {}
             _ => return,
@@ -327,4 +344,34 @@ pub(crate) fn index_key(key: &str) -> Option<usize> {
         return None;
     }
     key.parse().ok()
+}
+
+/// A key a typed array treats as a number (`CanonicalNumericIndexString`): a valid index
+/// when it is a whole number of an element, otherwise one no element can have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NumericKey {
+    Index(usize),
+    Invalid,
+}
+
+pub(crate) fn numeric_key(key: &str) -> Option<NumericKey> {
+    let first = *key.as_bytes().first()?;
+    if !(first.is_ascii_digit() || matches!(first, b'-' | b'I' | b'N')) {
+        return None;
+    }
+    if let Some(index) = index_key(key) {
+        return Some(NumericKey::Index(index));
+    }
+    let canonical = key == "-0" || crate::runtime::value::number_to_js_string(crate::runtime::builtins::string_to_number(key)) == key;
+    canonical.then_some(NumericKey::Invalid)
+}
+
+impl Heap {
+    /// The element a numeric key names in a typed array that is in bounds, if it does.
+    pub(crate) fn typed_element_index(&self, view: TypedView, key: NumericKey) -> Option<usize> {
+        match key {
+            NumericKey::Index(index) if index < self.typed_length(view) => Some(index),
+            _ => None,
+        }
+    }
 }

@@ -143,6 +143,9 @@ impl Heap {
         if self.js_accessors.is_empty() {
             return None;
         }
+        if !self.typed_views.is_empty() && self.typed_views.contains_key(&object_id) && super::buffers::numeric_key(key).is_some() {
+            return None;
+        }
         let mut current = Some(object_id);
         while let Some(id) = current {
             if let Some(found) = self.js_accessors.get(&id).and_then(|keys| keys.get(key)) {
@@ -200,6 +203,11 @@ impl Heap {
     /// accessor's never include `WRITABLE`.
     pub fn own_property_attrs(&self, object_id: usize, key: &str) -> Option<u8> {
         use super::property_map::attr;
+        if let Some(view) = self.typed_views.get(&object_id)
+            && let Some(numeric) = super::buffers::numeric_key(key)
+        {
+            return self.typed_element_index(*view, numeric).map(|_| attr::WRITABLE | attr::ENUMERABLE | attr::CONFIGURABLE);
+        }
         if self.js_accessors.get(&object_id).is_some_and(|keys| keys.contains_key(key)) {
             return Some(
                 self.accessor_attrs
@@ -294,6 +302,15 @@ impl Heap {
 
     /// The own property keys, data and accessor.
     pub fn own_keys(&self, object_id: usize) -> Vec<String> {
+        if let Some(view) = self.typed_views.get(&object_id) {
+            let mut keys: Vec<String> = (0..self.typed_length(*view)).map(|i| i.to_string()).collect();
+            keys.extend(self.own_keys_of_properties(object_id));
+            return keys;
+        }
+        self.own_keys_of_properties(object_id)
+    }
+
+    fn own_keys_of_properties(&self, object_id: usize) -> Vec<String> {
         let host = self.host_accessors.get(&object_id);
         let accessors = self.js_accessors.get(&object_id);
         let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().map(str::to_string).collect()).unwrap_or_default();
@@ -357,6 +374,11 @@ impl Heap {
     /// Whether an own property may be deleted.
     pub fn deletion_allowed(&self, object_id: usize, key: &str) -> bool {
         use super::property_map::attr;
+        if let Some(view) = self.typed_views.get(&object_id)
+            && let Some(numeric) = super::buffers::numeric_key(key)
+        {
+            return self.typed_element_index(*view, numeric).is_none();
+        }
         self.own_property_attrs(object_id, key).is_none_or(|attrs| attrs & attr::CONFIGURABLE != 0)
     }
 
@@ -437,8 +459,10 @@ impl Heap {
         if !self.typed_views.is_empty()
             && let Some(view) = self.typed_views.get(&object_id)
         {
-            if let Some(index) = super::buffers::index_key(key) {
-                return self.typed_get(*view, index);
+            match super::buffers::numeric_key(key) {
+                Some(super::buffers::NumericKey::Index(index)) => return self.typed_get(*view, index),
+                Some(super::buffers::NumericKey::Invalid) => return Value::Undefined,
+                None => {}
             }
             if key == "length" {
                 return super::buffers::int_or_number(self.typed_length(*view));
@@ -476,9 +500,11 @@ impl Heap {
         self.touch_prop_key(key);
         if !self.typed_views.is_empty()
             && let Some(view) = self.typed_views.get(&object_id).copied()
-            && let Some(index) = super::buffers::index_key(key)
+            && let Some(numeric) = super::buffers::numeric_key(key)
         {
-            self.typed_set_value(view, index, &value);
+            if let super::buffers::NumericKey::Index(index) = numeric {
+                self.typed_set_value(view, index, &value);
+            }
             return;
         }
         let is_new = self.objects.get(object_id).is_some_and(|object| !object.props.contains_key(key));
@@ -519,9 +545,9 @@ impl Heap {
 
     pub fn object_has_own_property(&self, object_id: usize, key: &str) -> bool {
         if let Some(view) = self.typed_views.get(&object_id)
-            && let Some(index) = super::buffers::index_key(key)
+            && let Some(numeric) = super::buffers::numeric_key(key)
         {
-            return index < self.typed_length(*view);
+            return self.typed_element_index(*view, numeric).is_some();
         }
         self.objects
             .get(object_id)
@@ -532,11 +558,10 @@ impl Heap {
     }
 
     pub fn object_has_property(&self, object_id: usize, key: &str) -> bool {
-        if key.as_bytes().first().is_some_and(u8::is_ascii_digit)
-            && let Some(view) = self.typed_views.get(&object_id)
-            && let Ok(index) = key.parse::<usize>()
+        if let Some(view) = self.typed_views.get(&object_id)
+            && let Some(numeric) = super::buffers::numeric_key(key)
         {
-            return index < self.typed_length(*view);
+            return self.typed_element_index(*view, numeric).is_some();
         }
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {

@@ -210,6 +210,12 @@ impl Heap {
     /// Where a store to `key` on `value` looks for a setter.
     #[inline]
     pub fn setter_holder(&self, value: &Value, key: &str) -> Option<usize> {
+        if let Value::Object(id) = value
+            && self.typed_views.contains_key(id)
+            && super::buffers::numeric_key(key).is_some()
+        {
+            return None;
+        }
         let Value::Array(id) = value else { return self.property_holder(value) };
         if key == "length" || key.as_bytes().first().is_some_and(u8::is_ascii_digit) || self.array_has_own_property(*id, key) {
             return None;

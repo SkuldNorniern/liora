@@ -479,8 +479,9 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
         key,
         ctx.heap,
         Box::new(move |key, heap| {
-            let _ = super::object::define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap);
-            NativeStep::Done(Value::Bool(true))
+            let mut inner = BuiltinContext { heap, program: None };
+            let defined = super::object::object_descriptors::define_property_checked(&[target, Value::String(JsStr::from(key)), descriptor], &mut inner);
+            NativeStep::Done(Value::Bool(defined.is_ok()))
         }),
     );
     native_call::run(step, ctx.heap)

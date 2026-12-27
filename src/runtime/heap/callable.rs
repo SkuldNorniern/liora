@@ -389,13 +389,14 @@ impl Heap {
     /// Whether a write to `key` on a function may change it. `name` and `length`
     /// are read-only unless defined writable; any other key is writable.
     pub fn function_prop_writable(&self, dynamic: bool, index: usize, key: &str) -> bool {
-        if key != "name" && key != "length" {
-            return true;
-        }
+        let implicit = key == "name" || key == "length";
         let Some(holder) = self.function_object(dynamic, index) else {
             // Nothing stored yet: the implicit `name`/`length` are read-only.
-            return false;
+            return !implicit;
         };
+        if !implicit && (self.own_property_attrs(holder, key).is_none() || self.own_js_accessor(holder, key).is_some()) {
+            return true;
+        }
         self.own_property_attrs(holder, key)
             .is_some_and(|attrs| attrs & super::property_map::attr::WRITABLE != 0)
     }
