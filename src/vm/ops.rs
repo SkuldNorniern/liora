@@ -75,7 +75,7 @@ pub(crate) fn loose_eq(a: &Value, b: &Value) -> bool {
         (Value::Symbol(x), Value::Symbol(y)) => x == y,
         (Value::Symbol(_), _) | (_, Value::Symbol(_)) => false,
         (Value::BigInt(x), Value::BigInt(y)) => x == y,
-        (Value::BigInt(_), _) | (_, Value::BigInt(_)) => false,
+        (Value::BigInt(x), other) | (other, Value::BigInt(x)) => compare_bigint_with(x, other) == Some(Ordering::Equal),
         // Two objects are equal only when they are the same object.
         _ if is_object_like(a) && is_object_like(b) => strict_eq(a, b),
         _ => {
@@ -307,6 +307,43 @@ pub(crate) fn js_pow(base: f64, exponent: f64) -> f64 {
     base.powf(exponent)
 }
 
+/// How a BigInt compares with a number or a string, by value; `None` when the other is NaN or
+/// not a number in a string.
+fn compare_bigint_with(digits: &str, other: &Value) -> Option<Ordering> {
+    use crate::runtime::bigint::BigInt;
+    let big = BigInt::parse_radix(digits, 10)?;
+    let number = match other {
+        Value::Int(n) => f64::from(*n),
+        Value::Number(n) => *n,
+        Value::String(text) => {
+            let text = text.to_string();
+            let trimmed = text.trim();
+            let parsed = if trimmed.is_empty() { Some(BigInt::zero()) } else { BigInt::parse_radix(trimmed, 10) };
+            return Some(big.cmp_value(&parsed?));
+        }
+        other => builtins::to_number(other),
+    };
+    if number.is_nan() {
+        return None;
+    }
+    if number.is_infinite() {
+        return Some(if number > 0.0 { Ordering::Less } else { Ordering::Greater });
+    }
+    let whole = number.trunc();
+    let order = big.cmp_value(&BigInt::from_f64(whole)?);
+    Some(order.then(if number > whole { Ordering::Less } else if number < whole { Ordering::Greater } else { Ordering::Equal }))
+}
+
+/// A relational operator on a BigInt and a number or string; `test` takes the order of the left
+/// operand to the right one.
+fn relate_mixed(a: &Value, b: &Value, test: fn(Ordering) -> bool) -> Option<bool> {
+    match (a, b) {
+        (Value::BigInt(x), other) => Some(compare_bigint_with(x, other).is_some_and(test)),
+        (other, Value::BigInt(y)) => Some(compare_bigint_with(y, other).is_some_and(|order| test(order.reverse()))),
+        _ => None,
+    }
+}
+
 #[inline(always)]
 pub(crate) fn lt_values(a: &Value, b: &Value) -> Value {
     let result = match (a, b) {
@@ -316,7 +353,7 @@ pub(crate) fn lt_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x < (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => compare_bigint_decimal(x, y).is_lt(),
         (Value::String(x), Value::String(y)) => x < y,
-        _ => builtins::to_number(a) < builtins::to_number(b),
+        _ => relate_mixed(a, b, Ordering::is_lt).unwrap_or_else(|| builtins::to_number(a) < builtins::to_number(b)),
     };
     Value::Bool(result)
 }
@@ -330,7 +367,7 @@ pub(crate) fn lte_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x <= (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => !compare_bigint_decimal(x, y).is_gt(),
         (Value::String(x), Value::String(y)) => x <= y,
-        _ => builtins::to_number(a) <= builtins::to_number(b),
+        _ => relate_mixed(a, b, Ordering::is_le).unwrap_or_else(|| builtins::to_number(a) <= builtins::to_number(b)),
     };
     Value::Bool(result)
 }
@@ -344,7 +381,7 @@ pub(crate) fn gt_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x > (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => compare_bigint_decimal(x, y).is_gt(),
         (Value::String(x), Value::String(y)) => x > y,
-        _ => builtins::to_number(a) > builtins::to_number(b),
+        _ => relate_mixed(a, b, Ordering::is_gt).unwrap_or_else(|| builtins::to_number(a) > builtins::to_number(b)),
     };
     Value::Bool(result)
 }
@@ -358,7 +395,7 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x >= (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => !compare_bigint_decimal(x, y).is_lt(),
         (Value::String(x), Value::String(y)) => x >= y,
-        _ => builtins::to_number(a) >= builtins::to_number(b),
+        _ => relate_mixed(a, b, Ordering::is_ge).unwrap_or_else(|| builtins::to_number(a) >= builtins::to_number(b)),
     };
     Value::Bool(result)
 }
@@ -619,6 +656,21 @@ pub(crate) fn type_name(value: &Value, heap: &Heap) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bigint_compares_with_numbers_and_strings_by_value() {
+        let big = |text: &str| Value::BigInt(text.to_string().into());
+        assert!(loose_eq(&big("2"), &Value::Int(2)));
+        assert!(loose_eq(&Value::Number(2.0), &big("2")));
+        assert!(!loose_eq(&big("2"), &Value::Number(2.5)));
+        assert!(loose_eq(&big("2"), &Value::String("2".into())));
+        assert!(!loose_eq(&big("2"), &Value::Number(f64::NAN)));
+        assert_eq!(lt_values(&big("1"), &Value::Int(2)), Value::Bool(true));
+        assert_eq!(gt_values(&Value::Number(2.5), &big("2")), Value::Bool(true));
+        assert_eq!(lte_values(&big("9007199254740993"), &Value::Number(9007199254740992.0)), Value::Bool(false));
+        assert_eq!(lt_values(&big("5"), &Value::Number(f64::INFINITY)), Value::Bool(true));
+        assert_eq!(gte_values(&big("5"), &Value::Number(f64::NAN)), Value::Bool(false));
+    }
 
     #[test]
     fn loose_eq_uses_js_style_string_number_coercion() {
