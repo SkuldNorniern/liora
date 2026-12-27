@@ -270,9 +270,16 @@ impl Lexer<'_> {
             if ch == '\\' {
                 let before = self.position.byte_offset as usize;
                 if let Some(decoded) = self.consume_identifier_escape() {
+                    let at_start = before == start_byte;
                     let text = owned.get_or_insert_with(|| self.source[start_byte..before].to_string());
                     text.push(decoded);
                     had_escape = true;
+                    let valid = if at_start { Self::is_identifier_start(decoded) } else { Self::is_identifier_part(decoded) };
+                    if !valid {
+                        let end = self.position.byte_offset as usize;
+                        let raw = self.source[start_byte..end].to_string();
+                        return Self::error_token(start_pos, &raw, "an escape in an identifier must name an identifier character");
+                    }
                     continue;
                 }
                 break;
@@ -404,7 +411,7 @@ impl Lexer<'_> {
         None
     }
 
-    fn number_error(start: Position, raw: &str, message: &str) -> Token {
+    fn error_token(start: Position, raw: &str, message: &str) -> Token {
         Token::new(TokenType::Error(Box::new(message.to_string())), raw.to_string(), Span::from_text(start, raw))
     }
 
@@ -421,7 +428,7 @@ impl Lexer<'_> {
                     raw.push(ch);
                     self.advance();
                 }
-                Self::number_error(start, &raw, "a numeric literal must not be followed by an identifier or a digit")
+                Self::error_token(start, &raw, "a numeric literal must not be followed by an identifier or a digit")
             }
             _ => token,
         }
@@ -453,10 +460,10 @@ impl Lexer<'_> {
                         _ => ('0'..='7').contains(&c),
                     };
                     if self.consume_digits_with_separators(&mut lexeme, &mut raw, valid).is_some() {
-                        return Self::number_error(start, &raw, "invalid numeric separator");
+                        return Self::error_token(start, &raw, "invalid numeric separator");
                     }
                     if lexeme.len() == 2 {
-                        return Self::number_error(start, &raw, "a numeric literal needs digits after its prefix");
+                        return Self::error_token(start, &raw, "a numeric literal needs digits after its prefix");
                     }
                     if self.current_char == Some('n') {
                         raw.push('n');
@@ -466,7 +473,7 @@ impl Lexer<'_> {
                     return Token::new(TokenType::Number, lexeme, Span::from_text(start, &raw));
                 }
                 Some('_') => {
-                    return Self::number_error(start, &raw, "a numeric separator cannot follow a leading zero");
+                    return Self::error_token(start, &raw, "a numeric separator cannot follow a leading zero");
                 }
                 Some(digit) if digit.is_ascii_digit() => {
                     while let Some(c) = self.current_char.filter(char::is_ascii_digit) {
@@ -475,7 +482,7 @@ impl Lexer<'_> {
                         self.advance();
                     }
                     if self.current_char == Some('_') {
-                        return Self::number_error(start, &raw, "numeric separators are not allowed in legacy literals");
+                        return Self::error_token(start, &raw, "numeric separators are not allowed in legacy literals");
                     }
                     legacy_octal = lexeme.bytes().all(|b| b < b'8');
                     if legacy_octal {
@@ -485,7 +492,7 @@ impl Lexer<'_> {
                 _ => {}
             }
         } else if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
-            return Self::number_error(start, &raw, "invalid numeric separator");
+            return Self::error_token(start, &raw, "invalid numeric separator");
         }
 
         if self.current_char == Some('n') && !legacy_octal && !(lexeme.len() > 1 && lexeme.starts_with('0')) {
@@ -499,7 +506,7 @@ impl Lexer<'_> {
             raw.push('.');
             self.advance();
             if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
-                return Self::number_error(start, &raw, "invalid numeric separator");
+                return Self::error_token(start, &raw, "invalid numeric separator");
             }
         }
         self.scan_exponent(start, lexeme, raw)
@@ -517,10 +524,10 @@ impl Lexer<'_> {
             }
             let before = lexeme.len();
             if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
-                return Self::number_error(start, &raw, "invalid numeric separator");
+                return Self::error_token(start, &raw, "invalid numeric separator");
             }
             if lexeme.len() == before {
-                return Self::number_error(start, &raw, "an exponent needs digits");
+                return Self::error_token(start, &raw, "an exponent needs digits");
             }
         }
         Token::new(TokenType::Number, lexeme, Span::from_text(start, &raw))
@@ -537,7 +544,7 @@ impl Lexer<'_> {
         let mut raw = String::from(".");
         self.advance();
         if self.consume_digits_with_separators(&mut lexeme, &mut raw, |c| c.is_ascii_digit()).is_some() {
-            return Self::number_error(start, &raw, "invalid numeric separator");
+            return Self::error_token(start, &raw, "invalid numeric separator");
         }
         self.scan_exponent(start, lexeme, raw)
     }

@@ -1014,6 +1014,21 @@ impl Parser {
         self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == word && !self.token_is_escaped(t))
     }
 
+    /// A `#` and the name directly after it.
+    fn expect_private_name(&mut self) -> Result<Token, ParseError> {
+        let hash = self.expect_span(TokenType::Hash)?;
+        let name = self.expect_property_name()?;
+        if name.span.start.byte_offset != hash.end.byte_offset || name.token_type != TokenType::Identifier && !name.token_type.is_keyword() {
+            return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "a private name has no space after '#'".to_string(), span: Some(name.span) });
+        }
+        Ok(name)
+    }
+
+    /// A contextual keyword that is spelled out, which only then is a modifier.
+    fn is_modifier(&self, token: &Token, word: &str) -> bool {
+        token.token_type == TokenType::Identifier && token.lexeme == word && !self.token_is_escaped(token)
+    }
+
     fn token_is_escaped(&self, token: &Token) -> bool {
         self.source
             .get(token.span.start.byte_offset as usize..token.span.end.byte_offset as usize)
@@ -1798,10 +1813,7 @@ impl Parser {
             }
             let member_span_start = self.current().map(|t| t.span).unwrap_or(start_span);
 
-            let is_static = matches!(
-                self.current().map(|t| &t.token_type),
-                Some(TokenType::Identifier)
-            ) && self.current().map(|t| t.lexeme.as_str()) == Some("static")
+            let is_static = self.current().is_some_and(|t| self.is_modifier(t, "static"))
                 && !matches!(
                     self.peek(),
                     Some(TokenType::LeftParen)
@@ -1854,10 +1866,8 @@ impl Parser {
             let method_source_start = self.current().map(|t| t.span).unwrap_or(member_span_start);
             let mut method_is_async = false;
             let mut method_is_generator = false;
-            let async_prefix = (matches!(
-                self.current().map(|t| &t.token_type),
-                Some(TokenType::Async) | Some(TokenType::Identifier)
-            ) && self.current().map(|t| t.lexeme.as_str()) == Some("async"))
+            let async_prefix = self.current().is_some_and(|t| t.token_type == TokenType::Async)
+                && !self.line_break_before(self.pos + 1)
                 && !matches!(
                     self.peek(),
                     Some(TokenType::LeftParen)
@@ -1877,19 +1887,11 @@ impl Parser {
 
             let is_get = !method_is_async
                 && !method_is_generator
-                && matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Identifier)
-                )
-                && self.current().map(|t| t.lexeme.as_str()) == Some("get")
+                && self.current().is_some_and(|t| self.is_modifier(t, "get"))
                 && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
             let is_set = !method_is_async
                 && !method_is_generator
-                && matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Identifier)
-                )
-                && self.current().map(|t| t.lexeme.as_str()) == Some("set")
+                && self.current().is_some_and(|t| self.is_modifier(t, "set"))
                 && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
 
             if is_get || is_set {
@@ -1905,9 +1907,8 @@ impl Parser {
                 self.expect(TokenType::RightBracket)?;
                 ClassMemberKey::Computed(Box::new(expr))
             } else if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
-                self.advance();
                 // Keyed as `#name`, as `obj.#name` accesses it, apart from `name`.
-                let private_name = format!("__liora_#{}", self.expect_property_name()?.lexeme);
+                let private_name = format!("__liora_#{}", self.expect_private_name()?.lexeme);
                 ClassMemberKey::PrivateIdent(private_name)
             } else {
                 let name = self.parse_property_key_name()?;
@@ -2088,7 +2089,13 @@ impl Parser {
             None
         };
         let superclass = if self.optional(TokenType::Extends) {
-            Some(Box::new(self.parse_expression_no_comma()?))
+            let first = self.current().map(|t| t.span.start);
+            let heritage = self.parse_postfix()?;
+            let bare_arrow = matches!(&heritage, Expression::ArrowFunction(arrow) if Some(arrow.span.start) == first);
+            if bare_arrow || matches!(heritage, Expression::PostfixIncrement(_) | Expression::PostfixDecrement(_)) {
+                return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "a class heritage is a left-hand-side expression".to_string(), span: Some(heritage.span()) });
+            }
+            Some(Box::new(heritage))
         } else {
             None
         };
@@ -4021,8 +4028,7 @@ impl Parser {
                 self.advance();
                 let (prop, prop_span) =
                     if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
-                        self.advance();
-                        let private_tok = self.expect_property_name()?;
+                        let private_tok = self.expect_private_name()?;
                         (format!("__liora_#{}", private_tok.lexeme), private_tok.span)
                     } else {
                         let prop_tok = self.expect_property_name()?;
@@ -4473,11 +4479,8 @@ impl Parser {
 
                     let mut method_is_async = false;
                     let mut method_is_generator = false;
-                    let async_prefix = (matches!(
-                        self.current().map(|t| &t.token_type),
-                        Some(TokenType::Async) | Some(TokenType::Identifier)
-                    ) && self.current().map(|t| t.lexeme.as_str())
-                        == Some("async"))
+                    let async_prefix = self.current().is_some_and(|t| t.token_type == TokenType::Async)
+                        && !self.line_break_before(self.pos + 1)
                         && !matches!(
                             self.peek(),
                             Some(TokenType::LeftParen)
@@ -4506,8 +4509,7 @@ impl Parser {
 
                     let is_accessor_prefix = !method_is_async
                         && !method_is_generator
-                        && property_token.token_type == TokenType::Identifier
-                        && (property_token.lexeme == "get" || property_token.lexeme == "set")
+                        && (self.is_modifier(&property_token, "get") || self.is_modifier(&property_token, "set"))
                         && !matches!(
                             self.peek(),
                             Some(TokenType::LeftParen)
@@ -4865,6 +4867,25 @@ mod tests {
             assert!(Parser::new(source).parse().is_err(), "{source}");
         }
         parse_ok("class A { a; b = 1; c\n d = 2\n static e } class B { a = 1; m() {} get\n x() {} }");
+    }
+
+    #[test]
+    fn class_elements_take_unescaped_modifiers_and_adjacent_private_names() {
+        for source in [
+            "class C { # x; }", "class C { #x; m() { this.# x; } }", "class C { \\u0023x; }", "class C { m() { this.\\u0023x; } }",
+            "class C { st\\u0061tic m() {} }", "class C { static g\\u0065t m() {} }", "class C { a\\u0073ync m() {} }",
+            "class C { \\u200D_a; }", "class C extends () => {} {}", "class C extends a++ {}", "class C extends a ? b : c {}",
+            "({ \\u0067et a() {} });", "({ \\u0061sync m() {} });", "({ async\n m() {} });",
+        ] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+        for source in [
+            "class C { #x; m() { this.#x; } }", "class C { static async *m() {} get a() {} set a(v) {} }", "class C { st\\u0061tic() {} }",
+            "class C { async\n m() {} }", "class C extends (() => {}) {}", "class C extends a.b(c) {}", "class C extends class {} {}",
+            "class C { \\u0061 = 1; #\\u0062; }", "var \\u{61}b\\u200D = 1;",
+        ] {
+            assert!(Parser::new(source).parse().is_ok(), "{source}");
+        }
     }
 
     #[test]
