@@ -416,6 +416,7 @@ impl Rewriter {
                         id: NodeId(SYNTHETIC),
                         span,
                         value: LiteralValue::String(exported.clone()),
+                        legacy_octal: false,
                     })))
                 },
                 optional: false,

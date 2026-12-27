@@ -451,7 +451,7 @@ impl Realm {
         }
         // A script that starts with "use strict" is strict throughout, but its
         // directive is spliced away with the wrapper: restate it for the whole.
-        if script_body(&mut script.body).is_some_and(|body| body.first().is_some_and(is_use_strict_directive)) {
+        if script_body(&mut script.body).is_some_and(|body| body.iter().take_while(|s| matches!(s, Statement::Expression(e) if matches!(e.expression.as_ref(), Expression::Literal(LiteralExpr { value: LiteralValue::String(_), .. })))).any(is_use_strict_directive)) {
             let directive = Driver::ast("\"use strict\";")?;
             script.body.splice(0..0, directive.body);
         }

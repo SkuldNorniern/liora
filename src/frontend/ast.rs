@@ -680,6 +680,8 @@ pub struct LiteralExpr {
     pub id: NodeId,
     pub span: Span,
     pub value: LiteralValue,
+    /// A number or string written with a legacy octal form, which strict code forbids.
+    pub legacy_octal: bool,
 }
 
 #[derive(Debug, Clone)]

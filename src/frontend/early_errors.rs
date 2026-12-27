@@ -30,11 +30,11 @@ fn is_written_use_strict(stmt: &Statement) -> bool {
 }
 
 fn script_is_strict(script: &Script) -> bool {
-    script.body.first().is_some_and(is_use_strict)
+    block_is_strict(&script.body)
 }
 
 fn block_is_strict(body: &[Statement]) -> bool {
-    body.first().is_some_and(is_use_strict)
+    body.iter().take_while(|statement| is_string_directive(statement)).any(is_use_strict)
 }
 
 #[derive(Debug, Clone)]
@@ -580,7 +580,12 @@ fn check_expression(
     errors: &mut Vec<EarlyError>,
 ) {
     match expression {
-        Expression::Literal(_) | Expression::This(_) | Expression::Target(_) => {}
+        Expression::Literal(literal) => {
+            if ctx.strict && literal.legacy_octal {
+                error(errors, ErrorCode::EarlyStrictReserved, literal.span, "octal literals and octal escape sequences are not allowed in strict mode");
+            }
+        }
+        Expression::This(_) | Expression::Target(_) => {}
         Expression::Identifier(identifier) => {
             if ctx.strict && STRICT_FUTURE_RESERVED.contains(&identifier.name.as_str()) {
                 error(
@@ -1436,5 +1441,19 @@ mod tests {
             errs.iter()
                 .any(|e| e.message.contains("single-statement context"))
         );
+    }
+
+    #[test]
+    fn legacy_octal_forms_are_errors_in_strict_code_only() {
+        for source in [
+            "'use strict'; 010;", "'use strict'; 08;", "'use strict'; '\\1';", "'use strict'; '\\08';", "'use strict'; '\\8';",
+            "function f() { '\\1'; 'use strict'; }", "function f() { 'use strict'; 09.5; }", "class C { m() { return '\\07'; } }",
+            "function f() { 'use strict'; return () => 010; }",
+        ] {
+            assert!(parse_and_check(source).is_err(), "{source}");
+        }
+        for source in ["010; 08; '\\1'; '\\8'; '\\0'", "'use strict'; '\\0'; 0; 0.5; 0o7", "function f() { return 010; }"] {
+            assert!(parse_and_check(source).is_ok(), "{source}");
+        }
     }
 }

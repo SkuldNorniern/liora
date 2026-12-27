@@ -415,6 +415,7 @@ fn collect_class_body_fes<'a>(
                     id: NodeId(0),
                     span,
                     value: LiteralValue::Null,
+                    legacy_octal: false,
                 })))
             } else {
                 None
@@ -439,6 +440,7 @@ fn collect_class_body_fes<'a>(
                 id: NodeId(0),
                 span,
                 value: crate::frontend::ast::LiteralValue::Null,
+                legacy_octal: false,
             })))
         } else {
             None
@@ -558,7 +560,9 @@ fn is_use_strict_statement(statement: &Statement) -> bool {
 }
 
 fn block_is_strict_body(body: &[Statement]) -> bool {
-    body.first().is_some_and(is_use_strict_statement)
+    body.iter()
+        .take_while(|statement| matches!(statement, Statement::Expression(e) if matches!(e.expression.as_ref(), Expression::Literal(LiteralExpr { value: LiteralValue::String(_), .. }))))
+        .any(is_use_strict_statement)
 }
 
 pub fn script_to_hir(script: &Script) -> Result<Vec<HirFunction>, LowerError> {
@@ -6300,6 +6304,7 @@ fn compile_update_as_assignment(
             id: p.id,
             span: p.span,
             value: LiteralValue::Int(value),
+            legacy_octal: false,
         })
     };
     let binary = |op: BinaryOp, left: Expression, right: Expression| {

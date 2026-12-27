@@ -206,6 +206,24 @@ fn has_lone_surrogate_escape(raw: &str) -> bool {
     false
 }
 
+/// Whether a string literal's text has an octal escape other than `\0`, or `\8` or `\9`.
+fn has_legacy_octal_escape(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            match bytes.get(at + 1) {
+                Some(b'1'..=b'9') => return true,
+                Some(b'0') if bytes.get(at + 2).is_some_and(u8::is_ascii_digit) => return true,
+                _ => at += 2,
+            }
+        } else {
+            at += 1;
+        }
+    }
+    false
+}
+
 fn process_string_escapes(raw: &str) -> String {
     let mut result = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -222,13 +240,16 @@ fn process_string_escapes(raw: &str) -> String {
             Some('b') => result.push('\x08'),
             Some('f') => result.push('\x0C'),
             Some('v') => result.push('\x0B'),
-            Some('0') => {
-                if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                    result.push('\\');
-                    result.push('0');
-                } else {
-                    result.push('\0');
+            Some(first @ '0'..='7') => {
+                let mut value = first.to_digit(8).unwrap_or(0);
+                let more = if first <= '3' { 2 } else { 1 };
+                for _ in 0..more {
+                    match chars.next_if(|c| ('0'..='7').contains(c)) {
+                        Some(digit) => value = value * 8 + digit.to_digit(8).unwrap_or(0),
+                        None => break,
+                    }
                 }
+                result.push(char::from_u32(value).unwrap_or('\0'));
             }
             Some('x') => {
                 let h1 = chars.next();
@@ -295,7 +316,7 @@ fn process_string_escapes(raw: &str) -> String {
                     }
                 }
             }
-            Some('\n') => {}
+            Some('\n' | '\u{2028}' | '\u{2029}') => {}
             Some('\r') => {
                 chars.next_if_eq(&'\n');
             }
@@ -934,7 +955,7 @@ impl Parser {
         let id = self.next_id();
 
         let mut body = Vec::new();
-        while !matches!(self.peek(), Some(TokenType::Eof) | None) {
+        while !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Eof) | None) {
             body.push(self.parse_statement()?);
         }
 
@@ -1730,6 +1751,7 @@ impl Parser {
                         id: crate::frontend::ast::NodeId(u32::MAX),
                         span,
                         value: LiteralValue::String("use strict".to_string()),
+                        legacy_octal: false,
                     })),
                 });
                 block.body.insert(0, directive);
@@ -2201,7 +2223,7 @@ impl Parser {
     }
 
     fn string_literal(&mut self, value: String, span: Span) -> Expression {
-        Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(value) })
+        Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(value), legacy_octal: false })
     }
 
     /// The arguments of a call by a tagged template: its strings, the same array each time the
@@ -2215,14 +2237,14 @@ impl Parser {
             cooked.push(ArrayElement::Expr(match cook(&text) {
                 Some(value) => self.string_literal(value, span),
                 None => {
-                    let zero = Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::Int(0) });
+                    let zero = Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::Int(0), legacy_octal: false });
                     Expression::Unary(UnaryExpr { id: self.next_id(), span, op: UnaryOp::Void, argument: Box::new(zero) })
                 }
             }));
             plain.push(ArrayElement::Expr(self.string_literal(text, span)));
         }
         let strings = |parser: &mut Self, extra: Vec<Expression>| {
-            let place = Expression::Literal(LiteralExpr { id: parser.next_id(), span, value: LiteralValue::Int(place) });
+            let place = Expression::Literal(LiteralExpr { id: parser.next_id(), span, value: LiteralValue::Int(place), legacy_octal: false });
             let callee = Expression::Identifier(IdentifierExpr { id: parser.next_id(), span, name: "__liora_template".to_string() });
             let args = std::iter::once(place).chain(extra).map(CallArg::Expr).collect();
             Expression::Call(CallExpr { id: parser.next_id(), span, callee: Box::new(callee), args, optional: false })
@@ -2257,6 +2279,7 @@ impl Parser {
                 id: self.next_id(),
                 span,
                 value: LiteralValue::String(String::new()),
+                legacy_octal: false,
             }));
         }
 
@@ -2269,7 +2292,7 @@ impl Parser {
         let mut result = if starts_with_text {
             parts.remove(0)
         } else {
-            Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(String::new()) })
+            Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::String(String::new()), legacy_octal: false })
         };
         for part in parts {
             result = Expression::Binary(BinaryExpr {
@@ -4221,11 +4244,13 @@ impl Parser {
                 let span = token.span;
                 self.advance();
                 let val = numeric_literal(&token.lexeme);
+                let legacy = token.lexeme.len() > 1 && token.lexeme.starts_with('0') && token.lexeme.as_bytes()[1].is_ascii_digit();
                 (
                     Expression::Literal(LiteralExpr {
                         id: self.next_id(),
                         span,
                         value: val,
+                        legacy_octal: legacy,
                     }),
                     span,
                 )
@@ -4238,6 +4263,7 @@ impl Parser {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::BigInt(bigint_literal_decimal(&token.lexeme)),
+                        legacy_octal: false,
                     }),
                     span,
                 )
@@ -4251,12 +4277,14 @@ impl Parser {
                     .and_then(|s| s.strip_suffix('"'))
                     .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
                     .unwrap_or(&s);
+                let legacy = has_legacy_octal_escape(raw);
                 let s = process_string_escapes(raw);
                 (
                     Expression::Literal(LiteralExpr {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::String(s),
+                        legacy_octal: legacy,
                     }),
                     span,
                 )
@@ -4269,6 +4297,7 @@ impl Parser {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::True,
+                        legacy_octal: false,
                     }),
                     span,
                 )
@@ -4281,6 +4310,7 @@ impl Parser {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::False,
+                        legacy_octal: false,
                     }),
                     span,
                 )
@@ -4293,6 +4323,7 @@ impl Parser {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::Null,
+                        legacy_octal: false,
                     }),
                     span,
                 )
@@ -4317,6 +4348,7 @@ impl Parser {
                             pattern: pattern.clone(),
                             flags: flags.clone(),
                         },
+                        legacy_octal: false,
                     }),
                     span,
                 )
