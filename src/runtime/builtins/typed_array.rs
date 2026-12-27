@@ -5,10 +5,8 @@
 use super::iterator::{self, IteratorKind, Walk, Yields};
 use crate::runtime::JsStr;
 
-use std::rc::Rc;
-
-use super::native_call::{self, Each, NativeStep};
-use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, name as builtin_name, to_number};
+use super::native_call;
+use super::{BuiltinContext, BuiltinError, error, is_truthy, to_number};
 use crate::runtime::heap::buffers::{DataViewRecord, ElementKind, TypedView, int_or_number};
 use crate::runtime::{Heap, Value};
 
@@ -178,14 +176,27 @@ fn f16_bits_to_f64(bits: u16) -> f64 {
     sign * magnitude
 }
 
+/// The script version of a `DataView` accessor, for a receiver or an argument the native one
+/// cannot take: coercing an object runs script.
+fn data_view_in_script(args: &[Value], write: bool, name: &str, heap: &Heap) -> Option<BuiltinError> {
+    let callee = heap.generic_builtin(&format!("{}{name}", if write { "set" } else { "get" }))?;
+    Some(BuiltinError::Invoke { callee, this_arg: args.first().cloned().unwrap_or(Value::Undefined), args: args.get(1..).unwrap_or(&[]).to_vec(), new_object: None })
+}
+
 /// `DataView.prototype.getFloat16` and `setFloat16`.
 fn data_view_float16(args: &[Value], ctx: &mut BuiltinContext, write: bool) -> Result<Value, BuiltinError> {
     let heap = &mut *ctx.heap;
+    let quiet = matches!(args.first(), Some(Value::Object(id)) if heap.data_view(*id).is_some())
+        && !args.iter().skip(1).take(if write { 2 } else { 1 }).any(native_call::is_object);
+    if !quiet && let Some(script) = data_view_in_script(args, write, "Float16", heap) {
+        return Err(script);
+    }
     let record = data_view_of(args, heap, if write { "setFloat16" } else { "getFloat16" })?;
     let index = to_index(args.get(1).unwrap_or(&Value::Undefined), heap, "DataView index")?;
     let value = match args.get(2) {
         Some(v) if write && matches!(v, Value::Symbol(_)) => return Err(type_error(heap, "Cannot convert a Symbol value to a number")),
         Some(v) if write => Some(to_number(v)),
+        None if write => Some(f64::NAN),
         _ => None,
     };
     let little = args.get(if write { 3 } else { 2 }).is_some_and(is_truthy);
@@ -383,68 +394,6 @@ pub fn abstract_typed_array(_args: &[Value], ctx: &mut BuiltinContext) -> Result
     Err(type_error(ctx.heap, "Abstract class TypedArray not directly constructable"))
 }
 
-/// The element kind of a typed array constructor, read from its call hook.
-fn kind_of_constructor(this: Option<&Value>, heap: &Heap) -> Option<ElementKind> {
-    let Some(Value::Object(id)) = this else { return None };
-    let Value::Builtin(hook) = heap.get_prop(*id, "__call__") else { return None };
-    let name = builtin_name(hook);
-    ElementKind::ALL.iter().copied().find(|kind| kind.name() == name)
-}
-
-/// `%TypedArray%.from(source, mapFn, thisArg)`: `this` is the typed array constructor.
-pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(kind) = kind_of_constructor(args.first(), ctx.heap) else {
-        return Err(type_error(ctx.heap, "%TypedArray%.from called on a non-typed-array constructor"));
-    };
-    let source = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let mapper = args.get(2).cloned().unwrap_or(Value::Undefined);
-    let this_arg = args.get(3).cloned().unwrap_or(Value::Undefined);
-    if !matches!(mapper, Value::Undefined) && !is_callable_value(&mapper, ctx.heap) {
-        return Err(type_error(ctx.heap, "%TypedArray%.from: mapper is not a function"));
-    }
-    let values = Rc::new(source_values(&source, ctx.heap));
-    if matches!(mapper, Value::Undefined) {
-        let mut coerced = Vec::with_capacity(values.len());
-        for value in values.iter() {
-            coerced.push(coerce(kind, value, ctx.heap)?);
-        }
-        return Ok(Value::Object(from_values(kind, &coerced, ctx.heap)));
-    }
-    let count = values.len();
-    let shared = values.clone();
-    let each = Each {
-        callee: mapper,
-        this_arg,
-        count,
-        held: {
-            let values = values.clone();
-            Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
-                held.extend(values.iter().cloned());
-                held.extend(out.iter().cloned());
-            }))
-        },
-        args: Rc::new(move |_, _: &Vec<Value>, i| vec![shared[i].clone(), int_or_number(i)]),
-        step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
-            out.push(value);
-            true
-        }),
-        finish: Rc::new(move |heap, out| Value::Object(from_values(kind, &out, heap))),
-    };
-    native_call::run(each.start(Vec::new(), ctx.heap), ctx.heap)
-}
-
-/// `%TypedArray%.of(...items)`: `this` is the typed array constructor.
-pub fn of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(kind) = kind_of_constructor(args.first(), ctx.heap) else {
-        return Err(type_error(ctx.heap, "%TypedArray%.of called on a non-typed-array constructor"));
-    };
-    let mut values = Vec::with_capacity(args.len().saturating_sub(1));
-    for value in args.iter().skip(1) {
-        values.push(coerce(kind, value, ctx.heap)?);
-    }
-    Ok(Value::Object(from_values(kind, &values, ctx.heap)))
-}
-
 // ---- ArrayBuffer ----------------------------------------------------------
 
 pub fn array_buffer(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -468,7 +417,7 @@ pub fn array_buffer(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
 
 fn this_buffer(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
     match args.first() {
-        Some(Value::Object(id)) if heap.is_array_buffer(*id) => Ok(*id),
+        Some(Value::Object(id)) if heap.array_buffer_data(*id).is_some_and(|data| !data.shared) => Ok(*id),
         _ => Err(type_error(heap, &format!("ArrayBuffer.prototype.{method} called on incompatible receiver"))),
     }
 }
@@ -484,64 +433,6 @@ fn buffer_data(args: &[Value], heap: &mut Heap, method: &str) -> Result<(usize, 
 struct BufferState {
     max_length: Option<usize>,
     detached: bool,
-}
-
-/// `ArrayBuffer.prototype.slice(start, end)`.
-pub fn array_buffer_slice(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let id = this_buffer(args, ctx.heap, "slice")?;
-    if ctx.heap.array_buffer_data(id).is_some_and(|d| d.detached) {
-        return Err(type_error(ctx.heap, "ArrayBuffer.prototype.slice: the buffer is detached"));
-    }
-    let bytes = ctx.heap.array_buffer_bytes(id).map(<[u8]>::to_vec).unwrap_or_default();
-    let start = relative(args.get(1).unwrap_or(&Value::Undefined), bytes.len(), 0);
-    let end = relative(args.get(2).unwrap_or(&Value::Undefined), bytes.len(), bytes.len()).max(start);
-    Ok(Value::Object(ctx.heap.alloc_array_buffer(bytes[start..end].to_vec())))
-}
-
-/// `ArrayBuffer.prototype.resize(newLength)` on a resizable buffer.
-pub fn array_buffer_resize(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let (id, data) = buffer_data(args, ctx.heap, "resize")?;
-    let Some(max) = data.max_length else {
-        return Err(type_error(ctx.heap, "ArrayBuffer.prototype.resize: the buffer is not resizable"));
-    };
-    let length = to_index(args.get(1).unwrap_or(&Value::Undefined), ctx.heap, "array buffer length")?;
-    if data.detached {
-        return Err(type_error(ctx.heap, "ArrayBuffer.prototype.resize: the buffer is detached"));
-    }
-    if length > max {
-        return Err(range_error(ctx.heap, "ArrayBuffer.prototype.resize: length exceeds maxByteLength"));
-    }
-    ctx.heap.resize_array_buffer(id, length);
-    Ok(Value::Undefined)
-}
-
-/// `transfer` and `transferToFixedLength`: a new buffer with the bytes, the old one detached.
-fn transfer(args: &[Value], ctx: &mut BuiltinContext, method: &str, keep_resizable: bool) -> Result<Value, BuiltinError> {
-    let (id, data) = buffer_data(args, ctx.heap, method)?;
-    let length = match args.get(1) {
-        None | Some(Value::Undefined) => ctx.heap.array_buffer_bytes(id).map_or(0, <[u8]>::len),
-        Some(value) => to_index(value, ctx.heap, "array buffer length")?,
-    };
-    if data.detached {
-        return Err(type_error(ctx.heap, &format!("ArrayBuffer.prototype.{method}: the buffer is detached")));
-    }
-    let max = if keep_resizable { data.max_length } else { None };
-    if max.is_some_and(|m| length > m) {
-        return Err(range_error(ctx.heap, "ArrayBuffer.prototype.transfer: length exceeds maxByteLength"));
-    }
-    let mut bytes = ctx.heap.array_buffer_bytes(id).map(<[u8]>::to_vec).unwrap_or_default();
-    bytes.resize(length, 0);
-    let new_id = ctx.heap.alloc_array_buffer_with_max(bytes, max);
-    ctx.heap.detach_array_buffer(id);
-    Ok(Value::Object(new_id))
-}
-
-pub fn array_buffer_transfer(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    transfer(args, ctx, "transfer", true)
-}
-
-pub fn array_buffer_transfer_fixed(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    transfer(args, ctx, "transferToFixedLength", false)
 }
 
 /// The `ArrayBuffer.prototype` accessors.
@@ -626,8 +517,9 @@ fn data_view_access(args: &[Value], ctx: &mut BuiltinContext, kind: ElementKind,
         Some(Value::Object(id)) => heap.data_view(*id),
         _ => None,
     };
-    let Some(record) = record else {
-        return Err(type_error(heap, "DataView method called on incompatible receiver"));
+    let Some(record) = record.filter(|_| !args.iter().skip(1).take(if write { 2 } else { 1 }).any(native_call::is_object)) else {
+        return Err(data_view_in_script(args, write, kind.name().trim_end_matches("Array"), heap)
+            .unwrap_or_else(|| type_error(heap, "DataView method called on incompatible receiver")));
     };
     let index = to_index(args.get(1).unwrap_or(&Value::Undefined), heap, "DataView index")?;
     let value = if write { Some(coerce(kind, args.get(2).unwrap_or(&Value::Undefined), heap)?) } else { None };
@@ -774,179 +666,11 @@ pub fn subarray(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
     Ok(Value::Object(ctx.heap.alloc_typed_view(sub)))
 }
 
-/// `slice(start, end)`: a copy into a new buffer.
-pub fn slice(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "slice")?;
-    let start = relative(args.get(1).unwrap_or(&Value::Undefined), target.length, 0);
-    let end = relative(args.get(2).unwrap_or(&Value::Undefined), target.length, target.length).max(start);
-    let values: Vec<Value> = (start..end).map(|i| ctx.heap.typed_get(target.view, i)).collect();
-    Ok(Value::Object(from_values(target.view.kind, &values, ctx.heap)))
-}
-
-/// `set(source, offset)`: copies values in, as if read before writing.
-pub fn set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "set")?;
-    let offset = to_integer(args.get(2).unwrap_or(&Value::Undefined));
-    if offset < 0.0 {
-        return Err(range_error(ctx.heap, "offset is out of bounds"));
-    }
-    let source = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let values: Vec<Value> = match &source {
-        Value::Object(id) if ctx.heap.typed_view(*id).is_some() => {
-            let Some(src) = ctx.heap.typed_view(*id) else { unreachable!() };
-            let Some(length) = ctx.heap.typed_length_checked(src) else {
-                return Err(type_error(ctx.heap, "%TypedArray%.prototype.set: the source buffer is detached"));
-            };
-            if is_bigint(src.kind) != is_bigint(target.view.kind) {
-                return Err(type_error(ctx.heap, "Cannot mix BigInt and other types, use explicit conversions"));
-            }
-            if offset + length as f64 > target.length as f64 {
-                return Err(range_error(ctx.heap, "offset is out of bounds"));
-            }
-            elements(ctx.heap, src, length)
-        }
-        _ => {
-            let raw = source_values(&source, ctx.heap);
-            if offset + raw.len() as f64 > target.length as f64 {
-                return Err(range_error(ctx.heap, "offset is out of bounds"));
-            }
-            let mut coerced = Vec::with_capacity(raw.len());
-            for value in &raw {
-                coerced.push(coerce(target.view.kind, value, ctx.heap)?);
-            }
-            coerced
-        }
-    };
-    let offset = offset as usize;
-    for (i, value) in values.iter().enumerate() {
-        ctx.heap.typed_set_value(target.view, offset + i, value);
-    }
-    Ok(Value::Undefined)
-}
-
-pub fn fill(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "fill")?;
-    let value = coerce(target.view.kind, args.get(1).unwrap_or(&Value::Undefined), ctx.heap)?;
-    let start = relative(args.get(2).unwrap_or(&Value::Undefined), target.length, 0);
-    let end = relative(args.get(3).unwrap_or(&Value::Undefined), target.length, target.length);
-    for i in start..end {
-        ctx.heap.typed_set_value(target.view, i, &value);
-    }
-    Ok(Value::Object(target.id))
-}
-
-/// Element equality for the search methods: numbers compare numerically, BigInts by value.
-/// `zero` makes `NaN` equal to itself (`includes`).
-fn element_equal(element: &Value, search: &Value, zero: bool) -> bool {
-    match (element, search) {
-        (Value::BigInt(a), Value::BigInt(b)) => a == b,
-        (Value::BigInt(_), _) | (_, Value::BigInt(_)) => false,
-        (a @ (Value::Int(_) | Value::Number(_)), b @ (Value::Int(_) | Value::Number(_))) => {
-            let (x, y) = (to_number(a), to_number(b));
-            x == y || zero && x.is_nan() && y.is_nan()
-        }
-        _ => false,
-    }
-}
-
-fn search(args: &[Value], ctx: &mut BuiltinContext, method: &str, backwards: bool, includes: bool) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, method)?;
-    let len = target.length;
-    if len == 0 {
-        return Ok(if includes { Value::Bool(false) } else { Value::Int(-1) });
-    }
-    let needle = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let view = target.view;
-    // `fromIndex` converts through script when it is an object; the element
-    // reads after that see a detached buffer as `undefined`, as the spec says.
-    let from_arg = if args.len() > 2 { Some(args[2].clone()) } else { None };
-    let finish = move |n: f64, heap: &mut Heap| -> Value {
-        let found = if backwards {
-            let k = if n >= 0.0 { n.min(len as f64 - 1.0) } else { len as f64 + n };
-            if k < 0.0 {
-                None
-            } else {
-                (0..=k as usize).rev().find(|i| element_equal(&heap.typed_get(view, *i), &needle, false))
-            }
-        } else if n == f64::INFINITY {
-            None
-        } else {
-            let k = if n >= 0.0 { n.min(len as f64) as usize } else { (len as f64 + n).max(0.0) as usize };
-            (k..len).find(|i| element_equal(&heap.typed_get(view, *i), &needle, includes))
-        };
-        if includes { Value::Bool(found.is_some()) } else { found.map(int_or_number).unwrap_or(Value::Int(-1)) }
-    };
-    let default_index = if backwards { len as f64 - 1.0 } else { 0.0 };
-    let step = match from_arg {
-        None => NativeStep::Done(finish(default_index, ctx.heap)),
-        Some(value) => native_call::to_primitive(value, native_call::Hint::Number, ctx.heap, Box::new(move |primitive, heap| {
-            let n = to_integer(&primitive);
-            NativeStep::Done(finish(n, heap))
-        })),
-    };
-    native_call::run(step, ctx.heap)
-}
-
-pub fn index_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "indexOf", false, false)
-}
-pub fn last_index_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "lastIndexOf", true, false)
-}
-pub fn includes(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "includes", false, true)
-}
-
-pub fn join(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "join")?;
-    let separator = match args.get(1) {
-        None | Some(Value::Undefined) => ",".to_string(),
-        Some(v) => v.to_string(),
-    };
-    let mut text = crate::runtime::js_str::TextBuilder::default();
-    for (index, value) in elements(ctx.heap, target.view, target.length).iter().enumerate() {
-        if index > 0 {
-            text.push(&separator);
-        }
-        text.push(&value.to_string());
-    }
-    Ok(Value::String(JsStr::from(text.finish())))
-}
-
-pub fn to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    join(&args[..args.len().min(1)], ctx)
-}
-
-pub fn reverse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "reverse")?;
-    let values = elements(ctx.heap, target.view, target.length);
-    for (i, value) in values.iter().rev().enumerate() {
-        ctx.heap.typed_set_value(target.view, i, value);
-    }
-    Ok(Value::Object(target.id))
-}
-
 pub fn at(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = validate(args, ctx.heap, "at")?;
     let n = to_integer(args.get(1).unwrap_or(&Value::Undefined));
     let index = if n < 0.0 { target.length as f64 + n } else { n };
     Ok(if index < 0.0 || index >= target.length as f64 { Value::Undefined } else { ctx.heap.typed_get(target.view, index as usize) })
-}
-
-pub fn copy_within(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "copyWithin")?;
-    let len = target.length;
-    let to = relative(args.get(1).unwrap_or(&Value::Undefined), len, 0);
-    let from = relative(args.get(2).unwrap_or(&Value::Undefined), len, 0);
-    let end = relative(args.get(3).unwrap_or(&Value::Undefined), len, len);
-    let count = end.saturating_sub(from).min(len - to);
-    if count > 0 {
-        let values: Vec<Value> = (from..from + count).map(|i| ctx.heap.typed_get(target.view, i)).collect();
-        for (i, value) in values.iter().enumerate() {
-            ctx.heap.typed_set_value(target.view, to + i, value);
-        }
-    }
-    Ok(Value::Object(target.id))
 }
 
 fn iterate(args: &[Value], ctx: &mut BuiltinContext, method: &str, yields: Yields) -> Result<Value, BuiltinError> {
@@ -962,61 +686,6 @@ pub fn keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
 }
 pub fn entries(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     iterate(args, ctx, "entries", Yields::Entries)
-}
-
-fn callback(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Target, Value, Value), BuiltinError> {
-    let target = validate(args, heap, method)?;
-    let callee = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if !is_callable_value(&callee, heap) {
-        return Err(type_error(heap, &format!("%TypedArray%.prototype.{method}: callback is not a function")));
-    }
-    Ok((target, callee, args.get(2).cloned().unwrap_or(Value::Undefined)))
-}
-
-/// `map`: a typed array of the same kind holding the callback's results.
-pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let (target, callee, this_arg) = callback(args, ctx.heap, "map")?;
-    let (id, view, kind) = (target.id, target.view, target.view.kind);
-    let each = Each {
-        callee,
-        this_arg,
-        count: target.length,
-        held: Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
-            held.push(Value::Object(id));
-            held.extend(out.iter().cloned());
-        })),
-        args: Rc::new(move |heap, _: &Vec<Value>, i| vec![heap.typed_get(view, i), int_or_number(i), Value::Object(id)]),
-        step: Rc::new(|_, out: &mut Vec<Value>, _, value| {
-            out.push(value);
-            true
-        }),
-        finish: Rc::new(move |heap, out| Value::Object(from_values(kind, &out, heap))),
-    };
-    native_call::run(each.start(Vec::new(), ctx.heap), ctx.heap)
-}
-
-/// `filter`: a typed array of the same kind with the kept elements.
-pub fn filter(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let (target, callee, this_arg) = callback(args, ctx.heap, "filter")?;
-    let (id, view, kind) = (target.id, target.view, target.view.kind);
-    let each = Each {
-        callee,
-        this_arg,
-        count: target.length,
-        held: Some(Rc::new(move |out: &Vec<Value>, held: &mut Vec<Value>| {
-            held.push(Value::Object(id));
-            held.extend(out.iter().cloned());
-        })),
-        args: Rc::new(move |heap, _: &Vec<Value>, i| vec![heap.typed_get(view, i), int_or_number(i), Value::Object(id)]),
-        step: Rc::new(move |heap, out: &mut Vec<Value>, i, value| {
-            if is_truthy(&value) {
-                out.push(heap.typed_get(view, i));
-            }
-            true
-        }),
-        finish: Rc::new(move |heap, out| Value::Object(from_values(kind, &out, heap))),
-    };
-    native_call::run(each.start(Vec::new(), ctx.heap), ctx.heap)
 }
 
 /// Sorts the elements of `view` in place, by the default order or by `comparator`.
@@ -1036,76 +705,11 @@ pub(super) fn sort_default(view: TypedView, length: usize, heap: &mut Heap) {
         (true, true) => std::cmp::Ordering::Equal,
         (true, false) => std::cmp::Ordering::Greater,
         (false, true) => std::cmp::Ordering::Less,
-        _ => a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal).then_with(|| (b.is_sign_negative() as u8).cmp(&(a.is_sign_negative() as u8)).reverse()),
+        _ => a.total_cmp(b),
     });
     for (i, n) in numbers.into_iter().enumerate() {
         heap.typed_set_number(view, i, n);
     }
-}
-
-/// Checks the comparator of `sort`/`toSorted`: undefined or callable.
-fn check_comparator(comparator: &Value, heap: &mut Heap) -> Result<(), BuiltinError> {
-    if matches!(comparator, Value::Undefined) || is_callable_value(comparator, heap) {
-        Ok(())
-    } else {
-        Err(type_error(heap, "The comparison function must be either a function or undefined"))
-    }
-}
-
-pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let comparator = args.get(1).cloned().unwrap_or(Value::Undefined);
-    check_comparator(&comparator, ctx.heap)?;
-    let target = validate(args, ctx.heap, "sort")?;
-    if matches!(comparator, Value::Undefined) {
-        sort_default(target.view, target.length, ctx.heap);
-        return Ok(Value::Object(target.id));
-    }
-    super::array_callbacks::sort(args, ctx)
-}
-
-/// `toSorted(comparefn)`: a sorted copy.
-pub fn to_sorted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let comparator = args.get(1).cloned().unwrap_or(Value::Undefined);
-    check_comparator(&comparator, ctx.heap)?;
-    let target = validate(args, ctx.heap, "toSorted")?;
-    let values = elements(ctx.heap, target.view, target.length);
-    let copy = from_values(target.view.kind, &values, ctx.heap);
-    if matches!(comparator, Value::Undefined) {
-        if let Some(view) = ctx.heap.typed_view(copy) {
-            sort_default(view, target.length, ctx.heap);
-        }
-        return Ok(Value::Object(copy));
-    }
-    super::array_callbacks::sort(&[Value::Object(copy), comparator], ctx)?;
-    Ok(Value::Object(copy))
-}
-
-/// `toReversed()`: a reversed copy.
-pub fn to_reversed(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "toReversed")?;
-    let mut values = elements(ctx.heap, target.view, target.length);
-    values.reverse();
-    Ok(Value::Object(from_values(target.view.kind, &values, ctx.heap)))
-}
-
-/// `with(index, value)`: a copy with one element replaced.
-pub fn with(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = validate(args, ctx.heap, "with")?;
-    let len = target.length as f64;
-    let relative_index = to_integer(args.get(1).unwrap_or(&Value::Undefined));
-    let actual = if relative_index >= 0.0 { relative_index } else { len + relative_index };
-    let value = coerce(target.view.kind, args.get(2).unwrap_or(&Value::Undefined), ctx.heap)?;
-    if actual < 0.0 || actual >= len {
-        return Err(range_error(ctx.heap, "Invalid typed array index"));
-    }
-    let mut values = elements(ctx.heap, target.view, target.length);
-    values[actual as usize] = value;
-    Ok(Value::Object(from_values(target.view.kind, &values, ctx.heap)))
-}
-
-/// `toLocaleString()`: the elements' strings joined by commas.
-pub fn to_locale_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    join(&args[..args.len().min(1)], ctx)
 }
 
 #[cfg(test)]
@@ -1169,7 +773,7 @@ mod tests {
         let Value::Object(buffer) = buffer else { panic!() };
         let Value::Object(view) = ctx_call(&mut heap, uint8_array, &[Value::Object(buffer)]) else { panic!() };
         assert_eq!(heap.get_prop(view, "length"), Value::Int(4));
-        ctx_call(&mut heap, array_buffer_resize, &[Value::Object(buffer), Value::Int(9)]);
+        heap.resize_array_buffer(buffer, 9);
         assert_eq!(heap.get_prop(view, "length"), Value::Int(9));
     }
 }

@@ -4,6 +4,8 @@
   'use strict';
   var t = globalThis.liora_typed;
   delete globalThis.liora_typed;
+  var generic = globalThis.liora_generic;
+  delete globalThis.liora_generic;
   var call = Function.prototype.call.bind(Function.prototype.call);
   var defineProperty = Object.defineProperty, getPrototypeOf = Object.getPrototypeOf, setPrototypeOf = Object.setPrototypeOf;
   var getDescriptor = Object.getOwnPropertyDescriptor, ownKeys = Reflect.ownKeys;
@@ -96,6 +98,7 @@
     if (constructor === undefined) return fallback;
     if (!isObject(constructor)) throw new TypeError('constructor is not an object');
     var species = constructor[speciesSymbol];
+    if (species === fallback) return species;
     if (species === undefined || species === null) return fallback;
     if (!isConstructor(species)) throw new TypeError('species is not a constructor');
     return species;
@@ -249,7 +252,7 @@
     get detached() { return detached(thisBuffer(this, false, 'get ArrayBuffer.prototype.detached')); },
     get immutable() { return immutable(thisBuffer(this, false, 'get ArrayBuffer.prototype.immutable')); }
   };
-  ['byteLength', 'maxByteLength', 'resizable', 'detached', 'immutable'].forEach(function (name) {
+  ['immutable'].forEach(function (name) {
     getter(ArrayBufferPrototype, name, name, getDescriptor(bufferGetters, name).get);
   });
   defineProperty(ArrayBufferPrototype, tagSymbol, { value: 'ArrayBuffer', configurable: true });
@@ -323,8 +326,17 @@
     if (length < count) throw new TypeError('typed array is too short');
     return made;
   }
+  var plainSpecies = false;
   function speciesCreate(exemplar, args, writable) {
-    var C = speciesConstructor(exemplar, intrinsicConstructors[t.taKind(exemplar)]);
+    return createWith(exemplar, speciesConstructor(exemplar, intrinsicConstructors[t.taKind(exemplar)]), args, writable);
+  }
+  function createWith(exemplar, C, args, writable) {
+    plainSpecies = false;
+    var kind = t.taKind(exemplar);
+    if (C === intrinsicConstructors[kind] && args.length === 1 && typeof args[0] === 'number') {
+      plainSpecies = true;
+      return t.taNew(kind, undefined, 0, args[0], intrinsicPrototypes[kind]);
+    }
     var made = createFromConstructor(C, args);
     if (isBigIntArray(made) !== isBigIntArray(exemplar)) throw new TypeError('species constructor returned a typed array of another content type');
     if (writable && immutable(t.taBuffer(made))) throw new TypeError('species constructor returned a typed array over an immutable buffer');
@@ -366,7 +378,7 @@
       var length = validate(this), thisArg = arguments[1];
       callbackFor(callbackfn);
       for (var k = 0; k < length; k++) {
-        if (!call(callbackfn, thisArg, this[k], k, this)) return false;
+        if (!(thisArg === undefined ? callbackfn(this[k], k, this) : call(callbackfn, thisArg, this[k], k, this))) return false;
       }
       return true;
     },
@@ -377,18 +389,18 @@
       var start = relative(arguments[1], length), end = relativeEnd(arguments[2], length);
       length = validate(this);
       end = min(end, length);
-      for (var k = start; k < end; k++) this[k] = value;
+      t.taFill(this, value, start, end);
       return this;
     },
     filter(callbackfn) {
-      var length = validate(this), thisArg = arguments[1];
+      validate(this);
+      var thisArg = arguments[1];
       callbackFor(callbackfn);
-      var kept = [], captured = 0;
-      for (var k = 0; k < length; k++) {
-        var value = this[k];
-        if (call(callbackfn, thisArg, value, k, this)) kept[captured++] = value;
-      }
-      var made = speciesCreate(this, [captured], true);
+      var kept = t.taFilter(this, callbackfn, thisArg);
+      var kind = t.taKind(this), C = speciesConstructor(this, intrinsicConstructors[kind]);
+      var captured = t.taKind(kept) >= 0 ? t.taLength(kept) : kept.length;
+      if (C === intrinsicConstructors[kind] && t.taKind(kept) >= 0) return kept;
+      var made = createWith(this, C, [captured], true);
       for (var n = 0; n < captured; n++) store(made, n, kept[n]);
       return made;
     },
@@ -397,7 +409,7 @@
       callbackFor(predicate);
       for (var k = 0; k < length; k++) {
         var value = this[k];
-        if (call(predicate, thisArg, value, k, this)) return value;
+        if ((thisArg === undefined ? predicate(value, k, this) : call(predicate, thisArg, value, k, this))) return value;
       }
       return undefined;
     },
@@ -405,7 +417,7 @@
       var length = validate(this), thisArg = arguments[1];
       callbackFor(predicate);
       for (var k = 0; k < length; k++) {
-        if (call(predicate, thisArg, this[k], k, this)) return k;
+        if ((thisArg === undefined ? predicate(this[k], k, this) : call(predicate, thisArg, this[k], k, this))) return k;
       }
       return -1;
     },
@@ -414,7 +426,7 @@
       callbackFor(predicate);
       for (var k = length - 1; k >= 0; k--) {
         var value = this[k];
-        if (call(predicate, thisArg, value, k, this)) return value;
+        if ((thisArg === undefined ? predicate(value, k, this) : call(predicate, thisArg, value, k, this))) return value;
       }
       return undefined;
     },
@@ -422,7 +434,7 @@
       var length = validate(this), thisArg = arguments[1];
       callbackFor(predicate);
       for (var k = length - 1; k >= 0; k--) {
-        if (call(predicate, thisArg, this[k], k, this)) return k;
+        if ((thisArg === undefined ? predicate(this[k], k, this) : call(predicate, thisArg, this[k], k, this))) return k;
       }
       return -1;
     },
@@ -443,10 +455,7 @@
       var k = n >= 0 ? n : max(length + n, 0);
       var current = max(t.taLength(this), 0);
       if (searchElement === undefined) return k < length && max(k, current) < length;
-      for (var end = min(length, current); k < end; k++) {
-        if (sameValueZero(this[k], searchElement)) return true;
-      }
-      return false;
+      return t.taSearch(this, searchElement, k, min(length, current), 1) >= 0;
     },
     indexOf(searchElement) {
       var length = validate(this);
@@ -455,21 +464,12 @@
       if (n === Infinity) return -1;
       var k = n >= 0 ? n : max(length + n, 0);
       if (searchElement === undefined) return -1;
-      for (var end = min(length, max(t.taLength(this), 0)); k < end; k++) {
-        if (this[k] === searchElement) return k;
-      }
-      return -1;
+      return t.taSearch(this, searchElement, k, min(length, max(t.taLength(this), 0)), 0);
     },
     join(separator) {
       var length = validate(this);
       var sep = separator === undefined ? ',' : `${separator}`;
-      var out = '';
-      for (var k = 0; k < length; k++) {
-        if (k > 0) out += sep;
-        var element = this[k];
-        if (element !== undefined) out += String(element);
-      }
-      return out;
+      return t.taJoin(this, sep, length);
     },
     lastIndexOf(searchElement) {
       var length = validate(this);
@@ -478,27 +478,24 @@
       if (n === -Infinity) return -1;
       var k = n >= 0 ? min(n, length - 1) : length + n;
       if (searchElement === undefined) return -1;
-      for (k = min(k, max(t.taLength(this), 0) - 1); k >= 0; k--) {
-        if (this[k] === searchElement) return k;
-      }
-      return -1;
+      k = min(k, max(t.taLength(this), 0) - 1);
+      return k < 0 ? -1 : t.taSearch(this, searchElement, k, 0, 2);
     },
     map(callbackfn) {
       var length = validate(this), thisArg = arguments[1];
       callbackFor(callbackfn);
-      var made = speciesCreate(this, [length], true), kind = t.taKind(made), big = kind >= FIRST_BIGINT;
-      if (thisArg === undefined) {
-        for (var k = 0; k < length; k++) {
-          var mapped = callbackfn(this[k], k, this);
-          made[k] = big ? toBigInt(mapped) : +mapped;
-        }
+      var kind = t.taKind(this), C = speciesConstructor(this, intrinsicConstructors[kind]);
+      var made, start = 0;
+      if (C === intrinsicConstructors[kind]) {
+        var done = t.taMap(this, callbackfn, thisArg, intrinsicPrototypes[kind]);
+        if (t.taKind(done) >= 0) return done;
+        made = t.taNew(kind, undefined, 0, length, intrinsicPrototypes[kind]);
+        var big = kind >= FIRST_BIGINT;
+        for (; start < done.length; start++) made[start] = big ? toBigInt(done[start]) : +done[start];
       } else {
-        for (var j = 0; j < length; j++) {
-          var result = call(callbackfn, thisArg, this[j], j, this);
-          made[j] = big ? toBigInt(result) : +result;
-        }
+        made = createWith(this, C, [length], true);
       }
-      return made;
+      return mapFrom(this, callbackfn, thisArg, made, start, length);
     },
     reduce(callbackfn) {
       var length = validate(this), k = 0, accumulator;
@@ -520,11 +517,7 @@
     },
     reverse() {
       var length = validateWritable(this);
-      for (var lower = 0, upper = length - 1; lower < upper; lower++, upper--) {
-        var low = this[lower];
-        this[lower] = this[upper];
-        this[upper] = low;
-      }
+      t.taReverse(this);
       return this;
     },
     set(source) {
@@ -572,22 +565,24 @@
       var length = validate(this), thisArg = arguments[1];
       callbackFor(callbackfn);
       for (var k = 0; k < length; k++) {
-        if (call(callbackfn, thisArg, this[k], k, this)) return true;
+        if ((thisArg === undefined ? callbackfn(this[k], k, this) : call(callbackfn, thisArg, this[k], k, this))) return true;
       }
       return false;
     },
     sort(comparefn) {
       if (comparefn !== undefined && !isCallable(comparefn)) throw new TypeError('The comparison function must be either a function or undefined');
       var length = validateWritable(this);
-      var sorted = sortedValues(this, length, comparefn);
-      var current = max(t.taLength(this), 0);
-      for (var j = 0; j < length && j < current; j++) this[j] = sorted[j];
+      if (comparefn === undefined) {
+        t.taSort(this, length);
+        return this;
+      }
+      t.taSortBy(this, comparefn);
       return this;
     },
     subarray(start, end) {
-      var O = this;
-      if (t.taKind(O) < 0) throw new TypeError('this is not a typed array');
-      var buffer = t.taBuffer(O), kind = t.taKind(O);
+      var O = this, kind = t.taKind(O);
+      if (kind < 0) throw new TypeError('this is not a typed array');
+      var buffer = t.taBuffer(O);
       var current = t.taLength(O), sourceLength = current < 0 ? 0 : current;
       var beginIndex = relative(start, sourceLength);
       var beginByteOffset = t.taOffset(O) + beginIndex * SIZES[kind];
@@ -607,6 +602,11 @@
     toReversed() {
       var length = validate(this);
       var made = createSameType(this, length);
+      if (t.taLength(this) === length) {
+        t.taCopy(this, 0, made, 0, length, false);
+        t.taReverse(made);
+        return made;
+      }
       for (var k = 0; k < length; k++) made[k] = this[length - k - 1];
       return made;
     },
@@ -614,8 +614,13 @@
       if (comparefn !== undefined && !isCallable(comparefn)) throw new TypeError('The comparison function must be either a function or undefined');
       var length = validate(this);
       var made = createSameType(this, length);
-      var sorted = sortedValues(this, length, comparefn);
-      for (var j = 0; j < length; j++) made[j] = sorted[j];
+      if (comparefn === undefined) {
+        t.taCopy(this, 0, made, 0, length, false);
+        t.taSort(made, length);
+        return made;
+      }
+      t.taCopy(this, 0, made, 0, length, false);
+      t.taSortBy(made, comparefn);
       return made;
     },
     with(index, value) {
@@ -626,10 +631,23 @@
       var current = t.taLength(this);
       if (!(actual >= 0 && actual < current)) throw new RangeError('Invalid typed array index');
       var made = createSameType(this, length);
+      if (current === length) {
+        t.taCopy(this, 0, made, 0, length, false);
+        made[actual] = numeric;
+        return made;
+      }
       for (var k = 0; k < length; k++) store(made, k, k === actual ? numeric : this[k]);
       return made;
     }
   };
+  function mapFrom(O, callbackfn, thisArg, made, start, length) {
+    var big = t.taKind(made) >= FIRST_BIGINT;
+    for (var k = start; k < length; k++) {
+      var result = call(callbackfn, thisArg, O[k], k, O);
+      made[k] = big ? toBigInt(result) : +result;
+    }
+    return made;
+  }
   function sortedValues(O, length, comparefn) {
     var values = [];
     for (var k = 0; k < length; k++) values[k] = O[k];
@@ -652,8 +670,11 @@
     }
     return 0;
   }
+  generic.subarray = proto.subarray;
+  generic.at = proto.at;
+  generic.speciesGetter = speciesGetter;
   ownKeys(proto).forEach(function (key) {
-    define(TypedArrayPrototype, key, proto[key]);
+    if (key !== 'subarray' && key !== 'at') define(TypedArrayPrototype, key, proto[key]);
   });
   define(TypedArrayPrototype, 'toString', arrayToString);
 
@@ -676,16 +697,6 @@
       return max(t.taLength(this), 0);
     }
   };
-  ['buffer', 'byteLength', 'byteOffset', 'length'].forEach(function (name) {
-    getter(TypedArrayPrototype, name, name, getDescriptor(protoGetters, name).get);
-  });
-
-  var tagGetter = { get [tagSymbol]() {
-    if (!isObject(this)) return undefined;
-    var kind = t.taKind(this);
-    return kind < 0 ? undefined : KINDS[kind] + 'Array';
-  } };
-  getter(TypedArrayPrototype, tagSymbol, '[Symbol.toStringTag]', getDescriptor(tagGetter, tagSymbol).get);
 
   // Constructors
   function allocate(kind, newTarget, length) {
@@ -768,6 +779,7 @@
     frozen(P, 'BYTES_PER_ELEMENT', SIZES[kind]);
     define(globalThis, KINDS[kind] + 'Array', C);
     intrinsicConstructors[kind] = C;
+    generic[KINDS[kind] + 'Array'] = C;
   }
   KINDS.forEach(function (name, kind) { makeConstructor(kind); });
 
@@ -1133,9 +1145,6 @@
       return t.dvOffset(O);
     }
   };
-  ['buffer', 'byteLength', 'byteOffset'].forEach(function (name) {
-    getter(DataViewPrototype, name, name, getDescriptor(viewGetters, name).get);
-  });
   function viewAccess(name, size, big) {
     var natives = dataViewAccess[name];
     var reader = natives[0], writer = natives[1];
@@ -1159,8 +1168,8 @@
         call(writer, O, index, number, little);
       }
     };
-    define(DataViewPrototype, 'get' + name, describe(null, 'get' + name, access.get));
-    define(DataViewPrototype, 'set' + name, describe(null, 'set' + name, access.set));
+    generic['get' + name] = access.get;
+    generic['set' + name] = access.set;
   }
   [['Int8', 1], ['Uint8', 1], ['Int16', 2], ['Uint16', 2], ['Int32', 4], ['Uint32', 4], ['Float16', 2], ['Float32', 4], ['Float64', 8]].forEach(function (entry) {
     viewAccess(entry[0], entry[1], false);

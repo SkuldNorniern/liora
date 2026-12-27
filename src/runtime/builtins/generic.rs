@@ -22,6 +22,10 @@ enum Kind {
     /// A static whose `this` is the constructor to use.
     ArrayStatic,
     PromiseStatic,
+    /// `subarray` of a typed array whose species is the default.
+    Subarray,
+    /// `at` of a typed array.
+    TypedAt,
 }
 
 fn kind_of(index: usize) -> Option<Kind> {
@@ -40,6 +44,8 @@ fn kind_of(index: usize) -> Option<Kind> {
                             | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed" | "forInKeys") => Kind::Object,
                         ("RegExp", "symbol_replace" | "symbol_match" | "symbol_search" | "test" | "toString" | "get_flags") => Kind::RegExp,
                         ("RegExp", "symbol_matchAll" | "symbol_split") => Kind::RegExpSpecies,
+                        ("TypedArray", "subarray") => Kind::Subarray,
+                        ("TypedArray", "at") => Kind::TypedAt,
                         ("Promise", "then" | "catch" | "finally") => Kind::Promise,
                         ("Promise", "resolve_static" | "reject_static" | "all" | "allSettled" | "race" | "any" | "withResolvers") => Kind::PromiseStatic,
                         _ => return None,
@@ -55,6 +61,41 @@ fn kind_of(index: usize) -> Option<Kind> {
 /// Statics that get `this` although they hang off a constructor.
 pub(crate) fn takes_constructor(index: usize) -> bool {
     matches!(kind_of(index), Some(Kind::ArrayStatic | Kind::PromiseStatic))
+}
+
+/// A typed array whose `subarray` call needs no script: number arguments, and the constructor
+/// and `Symbol.species` the specification starts with.
+fn plain_subarray(id: usize, args: &[Value], heap: &Heap) -> bool {
+    let Some(view) = heap.typed_view(id) else { return false };
+    if heap.typed_length_checked(view).is_none() || !args.iter().skip(1).take(2).all(|a| matches!(a, Value::Undefined | Value::Int(_) | Value::Number(_))) {
+        return false;
+    }
+    if heap.get_proto(id) != heap.typed_prototype(view.kind) || heap.object_has_own_property(id, "constructor") || heap.own_js_accessor(id, "constructor").is_some() {
+        return false;
+    }
+    let epochs = heap.species_epochs();
+    if heap.species_baseline.get() == Some(epochs) {
+        return true;
+    }
+    let pristine = typed_species_pristine(heap);
+    if pristine {
+        heap.species_baseline.set(Some(epochs));
+    }
+    pristine
+}
+
+/// Whether every typed array constructor still has its own prototype, `constructor` and the
+/// `Symbol.species` getter of `%TypedArray%`.
+fn typed_species_pristine(heap: &Heap) -> bool {
+    let Some(getter) = heap.generic_builtin("speciesGetter") else { return false };
+    crate::runtime::heap::buffers::ElementKind::ALL.iter().all(|kind| {
+        let Some(constructor) = heap.generic_builtin(kind.name()) else { return false };
+        let Some(holder) = heap.property_holder(&constructor) else { return false };
+        let Value::Object(prototype) = heap.get_prop(holder, "prototype") else { return false };
+        heap.js_accessor(prototype, "constructor").is_none()
+            && heap.get_prop(prototype, "constructor") == constructor
+            && heap.js_accessor(holder, "Symbol.species").is_some_and(|(found, _)| found == getter)
+    })
 }
 
 /// A RegExp with nothing of its own but its state, running the native `exec`.
@@ -133,6 +174,12 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             (*value == Value::Undefined || *value == heap.intrinsic("Array")) && !args.get(1).is_some_and(|items| is_proxy(items, heap))
         }
         (Kind::PromiseStatic, value) => *value == heap.intrinsic("Promise"),
+        (Kind::Subarray, Value::Object(id)) => plain_subarray(*id, args, heap),
+        (Kind::Subarray, _) => false,
+        (Kind::TypedAt, Value::Object(id)) => {
+            heap.typed_view(*id).is_some_and(|view| heap.typed_length_checked(view).is_some()) && matches!(args.get(1), None | Some(Value::Undefined | Value::Int(_) | Value::Number(_)))
+        }
+        (Kind::TypedAt, _) => false,
     };
     let is_static = matches!(kind, Kind::ArrayStatic | Kind::PromiseStatic);
     let name = match (kind, BUILTINS[index].name) {

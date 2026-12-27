@@ -83,6 +83,9 @@ pub struct Heap {
     /// any lookup (prototype changes, function holders, builtin deletes).
     pub(crate) prop_epochs: Vec<u64>,
     pub(crate) prop_epoch_all: u64,
+    /// The epochs of `constructor` and `Symbol.species` when every typed array constructor last
+    /// checked out as the specification has it.
+    pub(crate) species_baseline: std::cell::Cell<Option<[u64; 3]>>,
     /// Property reads cached by the interpreter. Entries are checked against the epochs
     /// above, so one cache serves every interpreter entry on this heap.
     pub(crate) shapes: std::cell::RefCell<crate::runtime::heap::shapes::ShapeCache>,
@@ -255,6 +258,7 @@ impl Default for Heap {
             free: gc::Free::default(),
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
+            species_baseline: std::cell::Cell::new(None),
             shapes: std::cell::RefCell::new(crate::runtime::heap::shapes::ShapeCache::new()),
             chain_epoch: 0,
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
@@ -367,6 +371,12 @@ impl Heap {
     pub(crate) fn touch_prop_hash(&mut self, hash: u64) {
         let bucket = prop_epoch_bucket(hash);
         self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
+    }
+
+    /// The epochs a typed array's constructor and species lookups depend on.
+    pub(crate) fn species_epochs(&self) -> [u64; 3] {
+        let (constructor, all) = self.prop_epochs_for_hash(prop_key_hash("constructor"));
+        [constructor, self.prop_epochs_for_hash(prop_key_hash("Symbol.species")).0, all]
     }
 
     /// Records a write that may change lookups of any key.

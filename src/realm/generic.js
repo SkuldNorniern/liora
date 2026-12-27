@@ -4,7 +4,6 @@
 (function () {
   'use strict';
   var generic = globalThis.liora_generic;
-  delete globalThis.liora_generic;
   var performThen = generic.performThen, isPromise = generic.isPromise;
   var call = Function.prototype.call.bind(Function.prototype.call);
   var construct = Reflect.construct, defineProperty = Object.defineProperty, create = Object.create;

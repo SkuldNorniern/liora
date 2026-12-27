@@ -2284,6 +2284,14 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "TypedKernel", name: "taNew", entry: BuiltinEntry::Throwing(typed_kernel::ta_new) },
     BuiltinDef { category: "TypedKernel", name: "taCopy", entry: BuiltinEntry::Throwing(typed_kernel::ta_copy) },
     BuiltinDef { category: "TypedKernel", name: "taSort", entry: BuiltinEntry::Throwing(typed_kernel::ta_sort) },
+    BuiltinDef { category: "TypedKernel", name: "taSearch", entry: BuiltinEntry::Throwing(typed_kernel::ta_search) },
+    BuiltinDef { category: "TypedKernel", name: "taFill", entry: BuiltinEntry::Throwing(typed_kernel::ta_fill) },
+    BuiltinDef { category: "TypedKernel", name: "taReverse", entry: BuiltinEntry::Throwing(typed_kernel::ta_reverse) },
+    BuiltinDef { category: "TypedKernel", name: "taJoin", entry: BuiltinEntry::Throwing(typed_kernel::ta_join) },
+    BuiltinDef { category: "TypedKernel", name: "taFromList", entry: BuiltinEntry::Throwing(typed_kernel::ta_from_list) },
+    BuiltinDef { category: "TypedKernel", name: "taMap", entry: BuiltinEntry::Throwing(typed_kernel::ta_map) },
+    BuiltinDef { category: "TypedKernel", name: "taFilter", entry: BuiltinEntry::Throwing(typed_kernel::ta_filter) },
+    BuiltinDef { category: "TypedKernel", name: "taSortBy", entry: BuiltinEntry::Throwing(typed_kernel::ta_sort_by) },
     BuiltinDef { category: "TypedKernel", name: "bufKind", entry: BuiltinEntry::Throwing(typed_kernel::buf_kind) },
     BuiltinDef { category: "TypedKernel", name: "bufState", entry: BuiltinEntry::Throwing(typed_kernel::buf_state) },
     BuiltinDef { category: "TypedKernel", name: "bufLength", entry: BuiltinEntry::Throwing(typed_kernel::buf_length) },
@@ -2310,16 +2318,6 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "TypedArray",
-        name: "ArrayBufferSlice",
-        entry: BuiltinEntry::Throwing(typed_array::array_buffer_slice),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "ArrayBufferResize",
-        entry: BuiltinEntry::Throwing(typed_array::array_buffer_resize),
-    },
-    BuiltinDef {
-        category: "TypedArray",
         name: "DataView",
         entry: BuiltinEntry::Throwing(typed_array::data_view),
     },
@@ -2330,58 +2328,8 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "TypedArray",
-        name: "slice",
-        entry: BuiltinEntry::Throwing(typed_array::slice),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "set",
-        entry: BuiltinEntry::Throwing(typed_array::set),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "fill",
-        entry: BuiltinEntry::Throwing(typed_array::fill),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "indexOf",
-        entry: BuiltinEntry::Throwing(typed_array::index_of),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "lastIndexOf",
-        entry: BuiltinEntry::Throwing(typed_array::last_index_of),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "includes",
-        entry: BuiltinEntry::Throwing(typed_array::includes),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "join",
-        entry: BuiltinEntry::Throwing(typed_array::join),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "toString",
-        entry: BuiltinEntry::Throwing(typed_array::to_string),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "reverse",
-        entry: BuiltinEntry::Throwing(typed_array::reverse),
-    },
-    BuiltinDef {
-        category: "TypedArray",
         name: "at",
         entry: BuiltinEntry::Throwing(typed_array::at),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "copyWithin",
-        entry: BuiltinEntry::Throwing(typed_array::copy_within),
     },
     BuiltinDef {
         category: "TypedArray",
@@ -2397,31 +2345,6 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "TypedArray",
         name: "entries",
         entry: BuiltinEntry::Throwing(typed_array::entries),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "map",
-        entry: BuiltinEntry::Throwing(typed_array::map),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "filter",
-        entry: BuiltinEntry::Throwing(typed_array::filter),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "sort",
-        entry: BuiltinEntry::Throwing(typed_array::sort),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "from",
-        entry: BuiltinEntry::Throwing(typed_array::from),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "of",
-        entry: BuiltinEntry::Throwing(typed_array::of),
     },
     BuiltinDef {
         category: "TypedArray",
@@ -2452,36 +2375,6 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "TypedArray",
         name: "ta_to_string_tag",
         entry: BuiltinEntry::Throwing(typed_array::ta_to_string_tag),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "to_sorted",
-        entry: BuiltinEntry::Throwing(typed_array::to_sorted),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "to_reversed",
-        entry: BuiltinEntry::Throwing(typed_array::to_reversed),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "with",
-        entry: BuiltinEntry::Throwing(typed_array::with),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "to_locale_string",
-        entry: BuiltinEntry::Throwing(typed_array::to_locale_string),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "ArrayBufferTransfer",
-        entry: BuiltinEntry::Throwing(typed_array::array_buffer_transfer),
-    },
-    BuiltinDef {
-        category: "TypedArray",
-        name: "ArrayBufferTransferFixed",
-        entry: BuiltinEntry::Throwing(typed_array::array_buffer_transfer_fixed),
     },
     BuiltinDef {
         category: "TypedArray",
@@ -2900,6 +2793,14 @@ pub fn name(id: u16) -> &'static str {
             ("RegExp", "symbol_replace") => "[Symbol.replace]",
             ("RegExp", "symbol_search") => "[Symbol.search]",
             ("RegExp", "symbol_split") => "[Symbol.split]",
+            ("TypedArray", "ta_buffer" | "dv_buffer") => "get buffer",
+            ("TypedArray", "ta_byte_length" | "ab_byte_length" | "dv_byte_length") => "get byteLength",
+            ("TypedArray", "ta_byte_offset" | "dv_byte_offset") => "get byteOffset",
+            ("TypedArray", "ta_length") => "get length",
+            ("TypedArray", "ta_to_string_tag") => "get [Symbol.toStringTag]",
+            ("TypedArray", "ab_max_byte_length") => "get maxByteLength",
+            ("TypedArray", "ab_resizable") => "get resizable",
+            ("TypedArray", "ab_detached") => "get detached",
             ("Promise", "resolve_static") => "resolve",
             ("Promise", "reject_static") => "reject",
             _ => b.name,
@@ -2995,14 +2896,11 @@ pub fn length(id: u16) -> i32 {
             | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
             | "BigUint64Array") => 3,
         ("TypedArray", "TypedArrayAbstract" | "ta_buffer" | "ta_byte_length" | "ta_byte_offset" | "ta_length" | "ta_to_string_tag"
-            | "to_reversed" | "to_locale_string" | "ArrayBufferTransfer" | "ArrayBufferTransferFixed" | "ab_byte_length"
-            | "ab_max_byte_length" | "ab_resizable" | "ab_detached" | "dv_buffer" | "dv_byte_length" | "dv_byte_offset"
-            | "of") => 0,
-        ("TypedArray", "with") => 2,
-        ("TypedArray", "to_sorted" | "from") => 1,
-        ("TypedArray", "ArrayBuffer" | "DataView" | "ArrayBufferResize" | "set" | "isView") => 1,
-        ("TypedArray", "ArrayBufferSlice" | "subarray" | "slice" | "copyWithin") => 2,
-        ("TypedArray", "toString" | "reverse" | "values" | "keys" | "entries") => 0,
+            | "ab_byte_length" | "ab_max_byte_length" | "ab_resizable" | "ab_detached" | "dv_buffer" | "dv_byte_length"
+            | "dv_byte_offset") => 0,
+        ("TypedArray", "ArrayBuffer" | "DataView" | "isView") => 1,
+        ("TypedArray", "subarray") => 2,
+        ("TypedArray", "values" | "keys" | "entries") => 0,
         ("TypedArray", n) if n.starts_with("setBigInt") || n.starts_with("setInt") || n.starts_with("setUint")
             || n.starts_with("setFloat") => 2,
         ("TypedArray", "getFloat16") => 1,

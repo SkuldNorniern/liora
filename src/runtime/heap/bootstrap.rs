@@ -245,8 +245,6 @@ impl Heap {
         self.set_prop(typed_array_ctor_id, "__call__", Value::Builtin(b("TypedArray", "TypedArrayAbstract")));
         self.define_own_data(typed_array_ctor_id, "name", Value::String(JsStr::from("TypedArray".to_string())), super::property_map::attr::CONFIGURABLE);
         self.define_own_data(typed_array_ctor_id, "length", Value::Int(0), super::property_map::attr::CONFIGURABLE);
-        self.set_prop(typed_array_ctor_id, "from", Value::Builtin(b("TypedArray", "from")));
-        self.set_prop(typed_array_ctor_id, "of", Value::Builtin(b("TypedArray", "of")));
 
         let arr_id = self.alloc_object();
         self.set_prop(arr_id, "prototype", Value::Object(arr_proto_id));
@@ -978,7 +976,7 @@ impl Heap {
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);
         let typed_id = self.alloc_object();
-        for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer"] {
+        for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "taSearch", "taMap", "taFilter", "taSortBy", "taFill", "taReverse", "taJoin", "taFromList", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer"] {
             self.set_prop(typed_id, name, Value::Builtin(b("TypedKernel", name)));
         }
         self.set_prop(global_id, "liora_typed", Value::Object(typed_id));
@@ -1329,36 +1327,16 @@ impl Heap {
         if let Some(proto) = typed_proto {
             for (name, method) in [
                 ("subarray", "subarray"),
-                ("slice", "slice"),
-                ("set", "set"),
-                ("fill", "fill"),
-                ("indexOf", "indexOf"),
-                ("lastIndexOf", "lastIndexOf"),
-                ("includes", "includes"),
-                ("join", "join"),
-                ("toString", "toString"),
-                ("reverse", "reverse"),
                 ("at", "at"),
-                ("copyWithin", "copyWithin"),
                 ("values", "values"),
                 ("keys", "keys"),
                 ("entries", "entries"),
                 ("Symbol.iterator", "values"),
-                ("map", "map"),
-                ("filter", "filter"),
-                ("sort", "sort"),
-                ("toReversed", "to_reversed"),
-                ("toSorted", "to_sorted"),
-                ("with", "with"),
-                ("toLocaleString", "to_locale_string"),
             ] {
                 self.set_prop(proto, name, Value::Builtin(b("TypedArray", method)));
             }
             for (name, getter) in [("buffer", "ta_buffer"), ("byteLength", "ta_byte_length"), ("byteOffset", "ta_byte_offset"), ("length", "ta_length"), ("Symbol.toStringTag", "ta_to_string_tag")] {
                 self.define_js_accessor(proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
-            }
-            for name in ["forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex"] {
-                self.set_prop(proto, name, Value::Builtin(b("Array", name)));
             }
         }
         for kind in ElementKind::ALL {
@@ -1376,10 +1354,6 @@ impl Heap {
             self.set_prop(global_id, kind.name(), Value::Object(ctor));
         }
         let buffer_proto = self.alloc_object();
-        self.set_prop(buffer_proto, "slice", Value::Builtin(b("TypedArray", "ArrayBufferSlice")));
-        self.set_prop(buffer_proto, "resize", Value::Builtin(b("TypedArray", "ArrayBufferResize")));
-        self.set_prop(buffer_proto, "transfer", Value::Builtin(b("TypedArray", "ArrayBufferTransfer")));
-        self.set_prop(buffer_proto, "transferToFixedLength", Value::Builtin(b("TypedArray", "ArrayBufferTransferFixed")));
         for (name, getter) in [("byteLength", "ab_byte_length"), ("maxByteLength", "ab_max_byte_length"), ("resizable", "ab_resizable"), ("detached", "ab_detached")] {
             self.define_js_accessor(buffer_proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
         }
