@@ -55,6 +55,26 @@ impl Bits {
     fn len(&self) -> usize {
         self.0.iter().map(|word| word.count_ones() as usize).sum()
     }
+
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(at, &word)| {
+            let mut word = word;
+            std::iter::from_fn(move || {
+                if word == 0 {
+                    return None;
+                }
+                let bit = word.trailing_zeros() as usize;
+                word &= word - 1;
+                Some(at * 64 + bit)
+            })
+        })
+    }
+
+    /// The highest index in the set.
+    fn last(&self) -> Option<usize> {
+        let word = self.0.iter().rposition(|word| *word != 0)?;
+        Some(word * 64 + 63 - self.0[word].leading_zeros() as usize)
+    }
 }
 
 /// The values found alive so far.
@@ -77,7 +97,16 @@ pub struct Marks {
     waiting_other: Vec<(Value, Value)>,
     /// Code whose constants were looked through, by address.
     chunks: HashSet<*const BytecodeChunk>,
-    work: Vec<Value>,
+    work: Vec<Item>,
+    /// What the live objects and arrays take.
+    bytes: Bytes,
+}
+
+/// A reached value waiting to be followed. Objects and arrays are marked when queued.
+enum Item {
+    Object(usize),
+    Array(usize),
+    Other(Value),
 }
 
 impl Marks {
@@ -157,10 +186,20 @@ impl Marks {
             | Value::String(_)
             | Value::Symbol(_)
             | Value::Builtin(_) => {}
-            Value::Object(id) if self.objects.has(*id) => {}
-            Value::Array(id) if self.arrays.has(*id) => {}
+            Value::Object(id) => {
+                if self.objects.insert(*id) {
+                    self.reached((6, *id));
+                    self.work.push(Item::Object(*id));
+                }
+            }
+            Value::Array(id) => {
+                if self.arrays.insert(*id) {
+                    self.reached((0, *id));
+                    self.work.push(Item::Array(*id));
+                }
+            }
             Value::DynamicFunction(index) if self.functions.has(*index) => {}
-            other => self.work.push(other.clone()),
+            other => self.work.push(Item::Other(other.clone())),
         }
     }
 }
@@ -181,6 +220,18 @@ pub(super) struct FreeSlots {
 impl FreeSlots {
     pub(super) fn len(&self) -> usize {
         self.count
+    }
+
+    /// The slots below `limit` as a set.
+    fn bits(&self, limit: usize) -> Bits {
+        let mut bits = Bits(vec![0; limit.div_ceil(64)]);
+        for &(first, count) in &self.runs {
+            let (first, end) = (first as usize, (first as usize + count as usize).min(limit));
+            for index in first..end {
+                bits.0[index / 64] |= 1 << (index % 64);
+            }
+        }
+        bits
     }
 
     /// Adds a slot below all the others.
@@ -264,8 +315,9 @@ impl Heap {
     /// `running`; `HostHooks::collect` is called with them there.
     pub fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
         self.native_then = None;
-        let marks = self.mark(more);
-        let stats = self.sweep(&marks);
+        let mut marks = self.mark(more);
+        let bytes = std::mem::take(&mut marks.bytes);
+        let stats = self.sweep(&marks, bytes);
         super::property_map::prune_key_tables();
         crate::runtime::heap::shapes::prune_names();
         stats
@@ -276,8 +328,12 @@ impl Heap {
         let mut marks = Marks::default();
         self.mark_roots(&mut marks);
         loop {
-            while let Some(value) = marks.work.pop() {
-                self.visit(&value, &mut marks);
+            while let Some(item) = marks.work.pop() {
+                match item {
+                    Item::Object(id) => self.visit_object(id, &mut marks),
+                    Item::Array(id) => self.visit_array(id, &mut marks),
+                    Item::Other(value) => self.visit(&value, &mut marks),
+                }
             }
             self.mark_weak_values(&mut marks);
             if !marks.work.is_empty() {
@@ -373,8 +429,8 @@ impl Heap {
 
     fn visit(&self, value: &Value, marks: &mut Marks) {
         let new = match value {
-            Value::Object(id) => return self.visit_object(*id, marks),
-            Value::Array(id) => marks.arrays.insert(*id),
+            Value::Object(id) => return marks.push(&Value::Object(*id)),
+            Value::Array(id) => return marks.push(&Value::Array(*id)),
             Value::Map(id) => marks.maps.insert(*id),
             Value::Set(id) => marks.sets.insert(*id),
             Value::Date(id) => marks.dates.insert(*id),
@@ -399,22 +455,8 @@ impl Heap {
         if let Some(slot) = Marks::slot_of(value) {
             marks.reached(slot);
         }
-        if let Some(key) = super::subclass::exotic_key(value) {
-            for table in [&self.exotic_prototypes, &self.exotic_objects] {
-                if let Some(id) = table.get(&key) {
-                    marks.push(&Value::Object(*id));
-                }
-            }
-        }
+        self.visit_exotic(value, marks);
         match value {
-            Value::Array(id) => {
-                if let Some(elements) = self.arrays.get(*id) {
-                    elements.iter().for_each(|element| marks.push(element));
-                }
-                if let Some(props) = self.array_props.get(id) {
-                    props.values().for_each(|value| marks.push(value));
-                }
-            }
             Value::Map(id) => match self.maps.get(*id) {
                 Some(table) if table.weak => marks.weak_maps.push(*id),
                 Some(table) => {
@@ -444,6 +486,36 @@ impl Heap {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn visit_exotic(&self, value: &Value, marks: &mut Marks) {
+        if self.exotic_prototypes.is_empty() && self.exotic_objects.is_empty() {
+            return;
+        }
+        if let Some(key) = super::subclass::exotic_key(value) {
+            for table in [&self.exotic_prototypes, &self.exotic_objects] {
+                if let Some(id) = table.get(&key) {
+                    marks.push(&Value::Object(*id));
+                }
+            }
+        }
+    }
+
+    fn visit_array(&self, id: usize, marks: &mut Marks) {
+        self.visit_exotic(&Value::Array(id), marks);
+        if let Some(elements) = self.arrays.get(id) {
+            marks.bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
+            elements.iter().for_each(|element| {
+                marks.bytes.add_text(element);
+                marks.push(element);
+            });
+        }
+        if !self.array_props.is_empty()
+            && let Some(props) = self.array_props.get(&id)
+        {
+            marks.bytes.add(props.len() * Self::PROP_BYTES);
+            props.values().for_each(|value| marks.push(value));
         }
     }
 
@@ -496,16 +568,31 @@ impl Heap {
     }
 
     fn visit_object(&self, id: usize, marks: &mut Marks) {
-        if !marks.objects.insert(id) {
-            return;
-        }
-        marks.reached((6, id));
         if let Some(object) = self.objects.get(id) {
-            object.props.values().for_each(|value| marks.push(value));
+            marks.bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
+            object.props.values().for_each(|value| {
+                marks.bytes.add_text(value);
+                marks.push(value);
+            });
             if let Some(prototype) = object.prototype.id() {
                 marks.push(&Value::Object(prototype));
             }
         }
+        if self.has_object_extras() {
+            self.visit_extras(id, marks);
+        }
+    }
+
+    fn has_object_extras(&self) -> bool {
+        !(self.iterators.is_empty()
+            && self.js_accessors.is_empty()
+            && self.wrapped_primitives.is_empty()
+            && self.array_standins.is_empty()
+            && self.typed_views.is_empty()
+            && self.data_views.is_empty())
+    }
+
+    fn visit_extras(&self, id: usize, marks: &mut Marks) {
         if let Some(walk) = self.iterators.get(&id).and_then(|iterator| iterator.walk.as_ref()) {
             use crate::runtime::builtins::iterator::Walk;
             match walk {
@@ -535,7 +622,7 @@ impl Heap {
     }
 
     /// Empties the slots that were not marked and drops what the side tables keep for them.
-    fn sweep(&mut self, marks: &Marks) -> GcStats {
+    fn sweep(&mut self, marks: &Marks, mut bytes: Bytes) -> GcStats {
         let mut stats = GcStats {
             objects: marks.objects.len(),
             total_objects: self.objects.len() - self.free.objects.len(),
@@ -557,21 +644,15 @@ impl Heap {
             };
         }
 
-        let mut bytes = Bytes::default();
-        self.free.objects = sweep_slots(&mut self.objects, &marks.objects, |object| {
-            bytes.add(Self::OBJECT_BYTES + object.props.len() * Self::PROP_BYTES);
-            object.props.values().for_each(|value| bytes.add_text(value));
+        self.free.objects = sweep_slots(&mut self.objects, &marks.objects, &self.free.objects, |object| {
             object.props.fit();
         }, || super::HeapObject { props: PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false });
-        self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, |elements| {
-            bytes.add(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
-            elements.iter().for_each(|value| bytes.add_text(value));
+        self.free.arrays = sweep_slots(&mut self.arrays, &marks.arrays, &self.free.arrays, |elements| {
             fit(elements);
         }, Vec::new);
         self.array_props.retain(|id, props| {
             let live = marks.arrays.has(*id);
             if live {
-                bytes.add(props.len() * Self::PROP_BYTES);
                 props.fit();
             }
             live
@@ -580,7 +661,8 @@ impl Heap {
             (&mut self.maps, &marks.maps, &walked_maps, &mut self.free.maps),
             (&mut self.sets, &marks.sets, &walked_sets, &mut self.free.sets),
         ] {
-            for id in (0..tables.len()).filter(|id| live.has(*id)) {
+            let count = tables.len();
+            for id in live.iter().take_while(|id| *id < count) {
                 let table = &mut tables[id];
                 if table.weak {
                     table.retain(|key| marks.is_live(key));
@@ -589,17 +671,17 @@ impl Heap {
                     table.compact();
                 }
             }
-            *free = sweep_slots(tables, live, |table| bytes.add(Self::OBJECT_BYTES + table.size() * 2 * Self::ELEMENT_BYTES), Default::default);
+            *free = sweep_slots(tables, live, free, |table| bytes.add(Self::OBJECT_BYTES + table.size() * 2 * Self::ELEMENT_BYTES), Default::default);
         }
-        self.free.dates = sweep_slots(&mut self.dates, &marks.dates, |_| {}, || 0.0);
-        self.free.promises = sweep_slots(&mut self.promises, &marks.promises, |_| bytes.add(Self::PROMISE_BYTES), Default::default);
-        self.free.generators = sweep_slots(&mut self.generator_states, &marks.generators, |state| {
+        self.free.dates = sweep_slots(&mut self.dates, &marks.dates, &self.free.dates, |_| {}, || 0.0);
+        self.free.promises = sweep_slots(&mut self.promises, &marks.promises, &self.free.promises, |_| bytes.add(Self::PROMISE_BYTES), Default::default);
+        self.free.generators = sweep_slots(&mut self.generator_states, &marks.generators, &self.free.generators, |state| {
             bytes.add(Self::GENERATOR_BYTES + (state.locals.len() + state.operand_stack.len()) * Self::ELEMENT_BYTES);
         }, GeneratorState::finished);
         let no_code = std::rc::Rc::new(BytecodeChunk::default());
-        self.free.functions = sweep_slots(&mut self.dynamic_chunks, &marks.functions, |_| bytes.add(Self::OBJECT_BYTES), || std::rc::Rc::clone(&no_code));
-        sweep_slots(&mut self.dynamic_captures, &marks.functions, |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Box::default);
-        self.free.cells = sweep_slots(&mut self.capture_cells, &marks.cells, |_| bytes.add(Self::CAPTURE_CELL_BYTES), || Value::Undefined);
+        self.free.functions = sweep_slots(&mut self.dynamic_chunks, &marks.functions, &self.free.functions, |_| bytes.add(Self::OBJECT_BYTES), || std::rc::Rc::clone(&no_code));
+        sweep_slots(&mut self.dynamic_captures, &marks.functions, &FreeSlots::default(), |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Box::default);
+        self.free.cells = sweep_slots(&mut self.capture_cells, &marks.cells, &self.free.cells, |_| bytes.add(Self::CAPTURE_CELL_BYTES), || Value::Undefined);
 
         let live = |id: &usize| marks.objects.has(*id);
         self.host_functions.retain(|id, _| live(id));
@@ -642,18 +724,21 @@ pub(super) fn fit<T>(elements: &mut Vec<T>) {
 
 /// Replaces the slots not in `live` by `empty` ones and returns them; the table ends after its
 /// last live slot. `keep` sees each live slot.
-fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T) -> FreeSlots {
-    let used = slots.iter().enumerate().rposition(|(index, _)| live.has(index)).map_or(0, |last| last + 1);
+fn sweep_slots<T>(slots: &mut Vec<T>, live: &Bits, old: &FreeSlots, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T) -> FreeSlots {
+    let used = live.last().map_or(0, |last| last + 1).min(slots.len());
     slots.truncate(used);
     if slots.capacity() > used + used / 2 + 4096 {
         slots.shrink_to(used + used / 8);
     }
+    let was_free = old.bits(used);
     let mut free = FreeSlots::default();
     for (index, slot) in slots.iter_mut().enumerate().rev() {
         if live.has(index) {
             keep(slot);
         } else {
-            *slot = empty();
+            if !was_free.has(index) {
+                *slot = empty();
+            }
             free.add_below(index);
         }
     }
