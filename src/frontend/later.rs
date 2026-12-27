@@ -356,6 +356,9 @@ impl<'a> Walk<'a> {
             Expression::NewTarget(_) => self.uses(NEW_TARGET_NAME),
             Expression::Identifier(e) => self.uses(&e.name),
             Expression::Binary(e) => {
+                if matches!(&*e.left, Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. }) if name.starts_with("__liora_#")) {
+                    self.tied = true;
+                }
                 self.expression(&e.left);
                 self.expression(&e.right);
             }

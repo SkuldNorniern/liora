@@ -394,6 +394,8 @@ pub struct Parser {
     static_block: bool,
     /// The next statement is the body of an `if`, loop, `with` or label.
     substatement: bool,
+    /// The function read next was read before, as a declaration: its name needs no second look.
+    reread: bool,
     /// Set while reading a `for (...)` head's first expression, where `in`
     /// starts a for-in loop instead of being an operator.
     no_in: bool,
@@ -472,6 +474,7 @@ impl Parser {
             module_floor: 0,
             static_block: false,
             substatement: false,
+            reread: false,
             no_in: false,
             paren_matches: None,
             arrow_count: 0,
@@ -493,6 +496,7 @@ impl Parser {
         parser.async_depth = u32::from(text.in_async);
         parser.module_floor = u32::from(text.in_module);
         if text.kind == LaterKind::Expression {
+            parser.reread = true;
             return match parser.parse_expression_no_comma()? {
                 Expression::FunctionExpr(function) => Ok(function),
                 Expression::ArrowFunction(arrow) => Ok(FunctionExprData {
@@ -1670,6 +1674,7 @@ impl Parser {
         &mut self,
         is_async: bool,
     ) -> Result<crate::frontend::ast::FunctionExprData, ParseError> {
+        let reread = std::mem::take(&mut self.reread);
         let at_once = self.called_at_once(self.pos - usize::from(is_async));
         let start_span = self.function_start(is_async)?;
         let id = self.next_id();
@@ -1680,7 +1685,7 @@ impl Parser {
         ) {
             let token = self.advance_take();
             let word = token.lexeme.to_string();
-            if self.escaped_reserved_word(&token) || (word == "yield" && is_generator) || (word == "await" && is_async) {
+            if self.escaped_reserved_word(&token) || (!reread && ((word == "yield" && is_generator) || (word == "await" && is_async))) {
                 return Err(self.reserved_word_error(&token));
             }
             Some(word)
