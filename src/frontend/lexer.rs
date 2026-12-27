@@ -100,6 +100,14 @@ impl Lexer<'_> {
     /// Module code has no HTML-like comments.
     pub(crate) fn in_module(mut self) -> Self {
         self.module = true;
+        if self.source.starts_with("#!") {
+            while let Some(ch) = self.current_char {
+                if matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
+                    break;
+                }
+                self.advance();
+            }
+        }
         self
     }
 

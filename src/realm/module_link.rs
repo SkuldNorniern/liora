@@ -8,6 +8,7 @@ use crate::frontend::ast::*;
 pub enum Binding {
     Name(String),
     Namespace,
+    DeferredNamespace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub struct ModuleInfo {
     /// (request, imported name; `None` for a namespace)
     pub imports: Vec<(usize, Option<String>)>,
     pub hoisted_default: bool,
+    /// Exported names that stand for an `import defer * as` binding.
+    pub deferred_names: Vec<String>,
 }
 
 fn pattern_names(declarations: &[VarDeclarator]) -> Vec<String> {
@@ -80,6 +83,7 @@ pub fn analyze(module: &Module, requested: &[String]) -> Result<ModuleInfo, Stri
         Ok(())
     };
     let mut pending_named: Vec<(String, String)> = Vec::new();
+    let mut deferred_locals: Vec<String> = Vec::new();
     for item in &module.items {
         match item {
             ModuleItem::Statement(statement) => {
@@ -97,14 +101,14 @@ pub fn analyze(module: &Module, requested: &[String]) -> Result<ModuleInfo, Stri
                     info.imports.push((request, name));
                     Ok(())
                 };
-                if import.phase == ImportPhase::Source {
-                    return Err(syntax(format!("the module '{}' has no source phase", import.specifier)));
-                }
                 if let Some(local) = &import.default {
                     bind(local, Some("default".into()))?;
                 }
                 if let Some(local) = &import.namespace {
                     bind(local, None)?;
+                    if import.phase == ImportPhase::Defer {
+                        deferred_locals.push(local.clone());
+                    }
                 }
                 for (name, local) in &import.named {
                     bind(local, Some(name.clone()))?;
@@ -114,13 +118,14 @@ pub fn analyze(module: &Module, requested: &[String]) -> Result<ModuleInfo, Stri
                 lexical_declaration_names(statement, &mut lexical);
                 var_names(statement, &mut vars);
                 let mut names = Vec::new();
-                lexical_declaration_names(statement, &mut names);
-                var_names(statement, &mut names);
                 if let Statement::VarDecl(d) = statement {
                     names.extend(pattern_names(&d.declarations));
+                } else {
+                    lexical_declaration_names(statement, &mut names);
+                    var_names(statement, &mut names);
+                    names.sort();
+                    names.dedup();
                 }
-                names.sort();
-                names.dedup();
                 for name in names {
                     add_export(&mut exported_names, &name)?;
                     info.locals.push((name.clone(), name));
@@ -171,6 +176,9 @@ pub fn analyze(module: &Module, requested: &[String]) -> Result<ModuleInfo, Stri
     }
     for (local, exported) in pending_named {
         if let Some((request, name)) = imported.get(&local) {
+            if name.is_none() && deferred_locals.contains(&local) {
+                info.deferred_names.push(exported.clone());
+            }
             info.indirect.push((exported, *request, name.clone()));
         } else if lexical.contains(&local) || vars.contains(&local) {
             info.locals.push((exported, local));
@@ -207,6 +215,7 @@ impl Graph<'_> {
                 return Resolution::NotFound;
             };
             return match imported {
+                None if info.deferred_names.iter().any(|n| n == name) => Resolution::Found(Resolved { module: target.to_string(), binding: Binding::DeferredNamespace }),
                 None => Resolution::Found(Resolved { module: target.to_string(), binding: Binding::Namespace }),
                 Some(imported) => self.resolve_export(target, imported, set),
             };
