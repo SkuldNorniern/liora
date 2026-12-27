@@ -812,6 +812,13 @@ impl Parser {
                 span: Some(token.span),
             });
         }
+        if name == "yield" && self.generator_depth > 0 {
+            return Err(ParseError {
+                code: ErrorCode::ParseUnexpectedToken,
+                message: "yield is reserved in generator functions".to_string(),
+                span: Some(token.span),
+            });
+        }
         let span = token.span;
         self.advance();
         Ok((name, span))
@@ -1451,7 +1458,7 @@ impl Parser {
 
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
-        let (params, right_paren) = self.parse_pinned_params()?;
+        let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1588,7 +1595,7 @@ impl Parser {
         let paren = self.expect_span(TokenType::LeftParen)?;
         let first_id = NodeId(self.next_id);
         let params_start_index = self.pos;
-        let (params, right_paren) = self.parse_pinned_params()?;
+        let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1653,15 +1660,20 @@ impl Parser {
         let is_generator = self.optional(TokenType::Multiply);
         let name = if matches!(
             self.current().map(|t| &t.token_type),
-            Some(TokenType::Identifier)
+            Some(TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async)
         ) {
-            Some(self.expect(TokenType::Identifier)?.lexeme.to_string())
+            let token = self.advance_take();
+            let word = token.lexeme.to_string();
+            if self.escaped_reserved_word(&token) || (word == "yield" && is_generator) || (word == "await" && is_async) {
+                return Err(self.reserved_word_error(&token));
+            }
+            Some(word)
         } else {
             None
         };
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
-        let (params, right_paren) = self.parse_pinned_params()?;
+        let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1921,8 +1933,7 @@ impl Parser {
             ) {
                 let paren = self.expect_span(TokenType::LeftParen)?;
                 let first_id = NodeId(self.next_id);
-                let params = self.parse_params()?;
-                self.expect(TokenType::RightParen)?;
+                let (params, _) = self.parse_function_params(method_is_generator, method_is_async)?;
                 if method_is_generator {
                     self.generator_depth += 1;
                 }
@@ -2132,6 +2143,16 @@ impl Parser {
     /// Tries formal parameters after `(`, restoring speculative parser state
     /// when this is a grouped expression instead of an arrow function.
     /// Parameters and their `)`. Their tokens stay readable until the next `advance`.
+    /// The parameters of a function whose own kind decides what `yield` and `await` mean in them.
+    fn parse_function_params(&mut self, is_generator: bool, is_async: bool) -> Result<(Vec<Param>, Token), ParseError> {
+        self.generator_depth += u32::from(is_generator);
+        self.async_depth += u32::from(is_async);
+        let params = self.parse_pinned_params();
+        self.generator_depth -= u32::from(is_generator);
+        self.async_depth -= u32::from(is_async);
+        params
+    }
+
     fn parse_pinned_params(&mut self) -> Result<(Vec<Param>, Token), ParseError> {
         self.token_pins += 1;
         let params = self.parse_params().and_then(|params| Ok((params, self.expect(TokenType::RightParen)?)));
@@ -3245,6 +3266,16 @@ impl Parser {
                             span: Some(key_tok.span),
                         });
                     }
+                    if self.escaped_reserved_word(&key_tok) {
+                        return Err(self.reserved_word_error(&key_tok));
+                    }
+                    if (key == "yield" && self.generator_depth > 0) || (key == "await" && self.async_depth > 0) {
+                        return Err(ParseError {
+                            code: ErrorCode::ParseUnexpectedToken,
+                            message: format!("'{key}' is reserved here"),
+                            span: Some(key_tok.span),
+                        });
+                    }
                     let default_init = if self.optional(TokenType::Assign) {
                         let mut default_expr = self.parse_assignment_expression_allow_in()?;
                         name_anonymous_function(&mut default_expr, &key);
@@ -3527,6 +3558,7 @@ impl Parser {
             return result;
         }
 
+        let first = self.pos;
         let mut left = self.parse_unary()?;
 
         if min_prec <= 2
@@ -3713,8 +3745,15 @@ impl Parser {
             } else {
                 prec + 1
             };
+            if self.operand_mixes(&left, op, first, self.pos) {
+                return Err(self.operand_error(&left));
+            }
             self.advance();
+            let right_first = self.pos;
             let right = self.parse_expression_prec(next_min)?;
+            if op != BinaryOp::Pow && self.operand_mixes(&right, op, right_first, self.pos) {
+                return Err(self.operand_error(&right));
+            }
             let left_span = left.span();
             let right_span = right.span();
             let span = left_span.merge(right_span);
@@ -3753,6 +3792,47 @@ impl Parser {
 
         self.end_recursion();
         Ok(left)
+    }
+
+    /// Whether the tokens `first..end` are one parenthesized expression.
+    fn parenthesized(&self, first: usize, end: usize) -> bool {
+        if end == 0 || end <= first + 1 || self.tokens.get(first).map(|t| &t.token_type) != Some(&TokenType::LeftParen) {
+            return false;
+        }
+        let mut depth = 0usize;
+        for index in first..end {
+            match self.tokens.get(index).map(|t| &t.token_type) {
+                Some(TokenType::LeftParen) => depth += 1,
+                Some(TokenType::RightParen) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return index + 1 == end;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// An operand that its operator cannot take unparenthesized: `??` beside `||` or `&&`,
+    /// and a unary operator's operand as the base of `**`.
+    fn operand_mixes(&self, operand: &Expression, op: BinaryOp, first: usize, end: usize) -> bool {
+        let bad = match (op, operand) {
+            (BinaryOp::NullishCoalescing, Expression::Binary(b)) => matches!(b.op, BinaryOp::LogicalOr | BinaryOp::LogicalAnd),
+            (BinaryOp::LogicalOr | BinaryOp::LogicalAnd, Expression::Binary(b)) => b.op == BinaryOp::NullishCoalescing,
+            (BinaryOp::Pow, Expression::Unary(_)) => true,
+            _ => false,
+        };
+        bad && !self.parenthesized(first, end)
+    }
+
+    fn operand_error(&self, operand: &Expression) -> ParseError {
+        ParseError {
+            code: ErrorCode::ParseUnexpectedToken,
+            message: "this operand needs parentheses beside this operator".to_string(),
+            span: Some(operand.span()),
+        }
     }
 
     fn parse_unary(&mut self) -> Result<Expression, ParseError> {
@@ -3819,7 +3899,7 @@ impl Parser {
                     if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
                         self.advance();
                         let target_token = self.expect_property_name()?;
-                        if target_token.lexeme != "target" {
+                        if target_token.lexeme != "target" || self.token_is_escaped(&target_token) {
                             return Err(ParseError {
                                 code: ErrorCode::ParseUnexpectedTokenInExpr,
                                 message: "expected 'target' after new.".to_string(),
@@ -4293,6 +4373,13 @@ impl Parser {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
                         message: "await is reserved in async functions".to_string(),
+                        span: Some(span),
+                    });
+                }
+                if self.generator_depth > 0 && name == "yield" {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "yield is reserved in generator functions".to_string(),
                         span: Some(span),
                     });
                 }
@@ -4894,6 +4981,25 @@ mod tests {
         for source in ["\n#! x\n", " #! x\n", "// c\n#! x\n", "\\u0023!x\n", "var enum = 1;", "enum => 1;", "x = enum;"] {
             let rejected = Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
             assert!(rejected, "{source}");
+        }
+    }
+
+    #[test]
+    fn operators_and_function_forms_reject_what_the_grammar_forbids() {
+        let rejected = |source: &str| Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
+        for source in [
+            "a ?? b || c;", "a || b ?? c;", "a && b ?? c;", "-x ** 2;", "typeof x ** 2;", "\"use strict\"; eval ||= 1;", "\"use strict\"; arguments ??= 1;",
+            "({ bre\\u0061k }) => 0;", "if (1) l: function f() {}", "new.target;", "function f() { new.\\u0074arget; }", "function* g() { var yield; }",
+            "(function* (yield) {});", "(function* yield() {});", "function* g(a = yield) {}", "({ m(a, a) {} });", "({ get a(v) {} });",
+            "({ set a() {} });", "({ __proto__: 1, __proto__: 2 });", "class C { get a(v) {} }", "class C { set a() {} }",
+        ] {
+            assert!(rejected(source), "{source}");
+        }
+        for source in [
+            "(a || b) ?? c;", "a ?? (b && c);", "(-x) ** 2;", "2 ** -x;", "(function yield() {});", "function f() { new.target; }", "() => { function f() { new.target; } }",
+            "({ set a(v = 1) {} });", "({ __proto__: a, __proto__: b } = x);", "({ __proto__: 1, ['__proto__']: 2, __proto__() {} });", "class C { x = new.target; }",
+        ] {
+            assert!(!rejected(source), "{source}");
         }
     }
 

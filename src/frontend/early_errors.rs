@@ -150,6 +150,9 @@ struct CheckContext {
     in_params: bool,
     generator: bool,
     is_async: bool,
+    new_target: bool,
+    /// Checking the left side of an assignment, where an object literal is a pattern.
+    in_pattern: bool,
 }
 
 impl CheckContext {
@@ -170,6 +173,8 @@ impl CheckContext {
             in_params: false,
             generator: false,
             is_async: false,
+            new_target: false,
+            in_pattern: false,
         }
     }
 }
@@ -263,6 +268,13 @@ fn is_forbidden_single_statement_declaration(
         Statement::Labeled(l) => {
             is_forbidden_single_statement_declaration(&l.body, allow_function_declaration)
         }
+        _ => false,
+    }
+}
+
+fn is_labelled_function(statement: &Statement) -> bool {
+    match statement {
+        Statement::Labeled(l) => matches!(&*l.body, Statement::FunctionDecl(_)) || is_labelled_function(&l.body),
         _ => false,
     }
 }
@@ -389,6 +401,15 @@ fn check_class(
         }
         match &member.kind {
             ClassMemberKind::Method(func) | ClassMemberKind::Get(func) | ClassMemberKind::Set(func) => {
+                let wanted = match &member.kind {
+                    ClassMemberKind::Get(_) => Some(0),
+                    ClassMemberKind::Set(_) => Some(1),
+                    _ => None,
+                };
+                let rest = func.params.iter().any(|p| p.is_rest());
+                if wanted.is_some_and(|n| func.params.len() != n) || (wanted == Some(1) && rest) {
+                    error(errors, ErrorCode::EarlyStrictReserved, func.span, "wrong number of parameters for an accessor");
+                }
                 check_function(
                     FunctionInfo {
                         span: func.span,
@@ -416,6 +437,7 @@ fn check_class(
                 field_ctx.allow_super = true;
                 field_ctx.allow_super_call = false;
                 field_ctx.in_function = true;
+                field_ctx.new_target = true;
                 field_ctx.generator = false;
                 field_ctx.is_async = false;
                 field_ctx.in_params = false;
@@ -447,7 +469,7 @@ pub(super) fn clashes(params: &[Param], body: &Statement) -> Box<[String]> {
 
 /// The early errors of a function's body, apart from those its parameters or its place cause.
 pub(super) fn check_body(body: &Statement, strict: bool) -> Vec<EarlyError> {
-    let ctx = CheckContext { in_function: true, ..CheckContext::outermost(strict, false) };
+    let ctx = CheckContext { in_function: true, new_target: true, ..CheckContext::outermost(strict, false) };
     let mut errors = Vec::new();
     if let Statement::Block(block) = body {
         let mut scope = Scope::new();
@@ -531,6 +553,8 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         in_params: true,
         generator: if info.is_arrow { ctx.generator } else { info.is_generator },
         is_async: info.is_async || (info.is_arrow && ctx.is_async),
+        new_target: info.is_arrow && ctx.new_target || !info.is_arrow,
+        in_pattern: false,
     };
     scope.enter_function();
     for param in info.params {
@@ -664,7 +688,13 @@ fn check_expression(
             {
                 check_assigned_names(&pattern, a.span, ctx, errors);
             }
-            check_expression(&a.left, scope, ctx, errors);
+            let pattern = matches!(&*a.left, Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_));
+            if pattern {
+                let inside = CheckContext { in_pattern: true, ..ctx.clone() };
+                check_expression(&a.left, scope, &inside, errors);
+            } else {
+                check_expression(&a.left, scope, ctx, errors);
+            }
             check_expression(&a.right, scope, ctx, errors);
         }
         Expression::Conditional(c) => {
@@ -673,6 +703,7 @@ fn check_expression(
             check_expression(&c.else_expr, scope, ctx, errors);
         }
         Expression::ObjectLiteral(object_literal) => {
+            let mut protos = 0;
             for property_or_spread in &object_literal.properties {
                 match property_or_spread {
                     ObjectPropertyOrSpread::Spread(expr) => {
@@ -683,6 +714,27 @@ fn check_expression(
                             check_expression(expr, scope, ctx, errors);
                         }
                         check_expression(&property.value, scope, ctx, errors);
+                        if let Expression::FunctionExpr(function) = &property.value {
+                            let wanted = match property.kind {
+                                ObjectPropertyKind::Get => Some(0),
+                                ObjectPropertyKind::Set => Some(1),
+                                ObjectPropertyKind::Data => None,
+                            };
+                            let rest = function.params.iter().any(|p| matches!(p, Param::RestPattern(_) | Param::Rest(_)));
+                            if wanted.is_some_and(|n| function.params.len() != n) || (property.kind == ObjectPropertyKind::Set && rest) {
+                                error(errors, ErrorCode::EarlyStrictReserved, function.span, "wrong number of parameters for an accessor");
+                            }
+                        }
+                        let named_proto = matches!(&property.key, ObjectPropertyKey::Static(k) if k == "__proto__")
+                            && property.kind == ObjectPropertyKind::Data
+                            && !matches!(&property.value, Expression::FunctionExpr(f) if f.is_method)
+                            && !matches!(&property.value, Expression::Identifier(i) if i.name == "__proto__");
+                        if named_proto {
+                            protos += 1;
+                            if protos == 2 && !ctx.in_pattern {
+                                error(errors, ErrorCode::EarlyStrictReserved, object_literal.span, "duplicate __proto__ property");
+                            }
+                        }
                     }
                 }
             }
@@ -726,7 +778,7 @@ fn check_expression(
                 params: &function.params,
                 body: FunctionBody::Block(&function.body),
                 is_arrow: false,
-                unique_params: false,
+                unique_params: function.is_method,
                 is_generator: function.is_generator,
                 is_async: function.is_async,
                 allow_super: function.is_method,
@@ -795,6 +847,12 @@ fn check_expression(
         ),
         Expression::LogicalAssign(logical_assign) => {
             check_call_target_strict(&logical_assign.left, ctx.strict, errors);
+            if ctx.strict
+                && let Expression::Identifier(identifier) = &*logical_assign.left
+                && is_strict_reserved(&identifier.name)
+            {
+                error(errors, ErrorCode::EarlyStrictReserved, identifier.span, format!("'{}' may not be assigned in strict mode", identifier.name));
+            }
             check_expression(&logical_assign.left, scope, ctx, errors);
             check_expression(&logical_assign.right, scope, ctx, errors);
         }
@@ -806,7 +864,11 @@ fn check_expression(
                 check_expression(argument, scope, ctx, errors);
             }
         }
-        Expression::NewTarget(_) => {}
+        Expression::NewTarget(target) => {
+            if !ctx.new_target {
+                error(errors, ErrorCode::EarlyReturnOutsideFunction, target.span, "new.target is only allowed in functions");
+            }
+        }
         Expression::Await(await_expression) => {
             if ctx.in_params && ctx.is_async {
                 error(errors, ErrorCode::EarlyStrictReserved, await_expression.span, "await is not allowed in async function parameters");
@@ -1078,6 +1140,9 @@ fn check_statement(
         Statement::If(i) => {
             check_expression(&i.condition, scope, ctx, errors);
             check_single_statement_context(&i.then_branch, !ctx.strict, errors);
+            if is_labelled_function(&i.then_branch) || i.else_branch.as_deref().is_some_and(is_labelled_function) {
+                error(errors, ErrorCode::EarlyStrictReserved, i.span, "a labelled function cannot be the body of an if statement");
+            }
             check_substatement(&i.then_branch, scope, ctx, errors);
             if let Some(else_b) = &i.else_branch {
                 check_single_statement_context(else_b, !ctx.strict, errors);
