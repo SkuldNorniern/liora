@@ -1,0 +1,335 @@
+(function () {
+  var define = Object.defineProperty;
+  var PromiseCtor = Promise;
+  var reflectOwnKeys = Reflect.ownKeys;
+  var reflectGetOwn = Reflect.getOwnPropertyDescriptor;
+  var reflectDefine = Reflect.defineProperty;
+  var reflectDelete = Reflect.deleteProperty;
+  var reflectHas = Reflect.has;
+  var reflectGet = Reflect.get;
+  var preventExtensions = Object.preventExtensions;
+  var objectIs = Object.is;
+  var toStringTag = Symbol.toStringTag;
+  var records = Object.create(null);
+  var modules = Object.create(null);
+  var states = new WeakMap();
+  var tables = new WeakMap();
+  var pending = Object.create(null);
+  var nextRequest = 1;
+  var asyncCounter = 0;
+  var hidden = function (name, value) {
+    define(globalThis, name, { value: value, writable: true, configurable: true });
+  };
+
+  var isObject = function (value) {
+    return (typeof value === 'object' && value !== null) || typeof value === 'function';
+  };
+
+  var namespaceHandler = function (state) {
+    var exported = function (key) {
+      return typeof key === 'string' && key in state.getters;
+    };
+    var descriptor = function (key) {
+      return { value: state.getters[key](), writable: true, enumerable: true, configurable: false };
+    };
+    var tag = { value: 'Module', writable: false, enumerable: false, configurable: false };
+    return {
+      get: function (target, key) {
+        if (typeof key === 'symbol') return key === toStringTag ? 'Module' : undefined;
+        return key in state.getters ? state.getters[key]() : undefined;
+      },
+      getOwnPropertyDescriptor: function (target, key) {
+        if (typeof key === 'symbol') return key === toStringTag ? tag : undefined;
+        return exported(key) ? descriptor(key) : undefined;
+      },
+      defineProperty: function (target, key, desc) {
+        var current;
+        if (typeof key === 'symbol') {
+          if (key !== toStringTag) return false;
+          current = tag;
+        } else {
+          if (!exported(key)) return false;
+          current = descriptor(key);
+        }
+        if (desc.configurable === true) return false;
+        if ('enumerable' in desc && desc.enumerable !== current.enumerable) return false;
+        if ('get' in desc || 'set' in desc) return false;
+        if ('writable' in desc && desc.writable !== current.writable) return false;
+        if ('value' in desc) return objectIs(desc.value, current.value);
+        return true;
+      },
+      has: function (target, key) {
+        return typeof key === 'symbol' ? key === toStringTag : key in state.getters;
+      },
+      deleteProperty: function (target, key) {
+        return typeof key === 'symbol' ? key !== toStringTag : !(key in state.getters);
+      },
+      set: function () { return false; },
+      ownKeys: function () { return state.names.concat([toStringTag]); },
+      getPrototypeOf: function () { return null; },
+      setPrototypeOf: function (target, proto) { return proto === null; },
+      isExtensible: function () { return false; },
+      preventExtensions: function () { return true; }
+    };
+  };
+
+  hidden('__liora_modules', modules);
+  hidden('__liora_declare', function (url) {
+    var target = Object.create(null);
+    define(target, toStringTag, { value: 'Module' });
+    var state = { locals: Object.create(null), getters: Object.create(null), names: [] };
+    var ns = new Proxy(target, namespaceHandler(state));
+    states.set(ns, { target: target, locals: state.locals, getters: state.getters, names: state.names });
+    modules[url] = ns;
+    return ns;
+  });
+  hidden('__liora_local', function (ns, name, getter) {
+    states.get(ns).locals[name] = getter;
+  });
+  hidden('__liora_seal', function (ns, entries) {
+    var state = states.get(ns);
+    entries.forEach(function (entry) {
+      var name = entry[0], target = entry[1], local = entry[2];
+      var getter;
+      if (local === null) {
+        getter = function () { return modules[target]; };
+      } else {
+        getter = states.get(modules[target]).locals[local];
+      }
+      state.getters[name] = getter;
+      state.names.push(name);
+      define(state.target, name, { value: undefined, writable: true, enumerable: true, configurable: false });
+    });
+    preventExtensions(state.target);
+  });
+
+  hidden('__liora_make_meta', function (url, table) {
+    var meta = Object.create(null);
+    meta.url = url;
+    meta.resolve = { resolve: function (specifier) {
+      var key = String(specifier);
+      if (Object.prototype.hasOwnProperty.call(table, key)) return table[key];
+      if (typeof URL === 'function' && (/^\.{0,2}\//.test(key) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(key))) return new URL(key, url).href;
+      throw new TypeError("Failed to resolve module specifier '" + key + "'");
+    } }.resolve;
+    tables.set(meta, table);
+    return meta;
+  });
+  hidden('__liora_meta', undefined);
+
+  var capability = function () {
+    var cap = { state: 'pending' };
+    cap.promise = new PromiseCtor(function (resolve, reject) {
+      cap.resolve = function (value) { cap.state = 'fulfilled'; resolve(value); };
+      cap.reject = function (reason) { cap.state = 'rejected'; cap.reason = reason; reject(reason); };
+    });
+    cap.promise.then(undefined, function () {});
+    return cap;
+  };
+
+  hidden('__liora_record', function (url, generator, hasAwait, requested) {
+    records[url] = {
+      url: url, generator: generator, hasAwait: hasAwait, requested: requested,
+      status: 'linked', dfsIndex: 0, ancestorIndex: 0, pendingDeps: 0, asyncOrder: null,
+      parents: [], cycleRoot: null, failed: false, error: undefined, capability: null
+    };
+  });
+
+  var execute = function (m) {
+    m.generator.next();
+  };
+
+  var executeAsync = function (m) {
+    m.generator.next().then(function () { asyncFulfilled(m); }, function (error) { asyncRejected(m, error); });
+  };
+
+  var gather = function (m, list) {
+    m.parents.forEach(function (parent) {
+      if (list.indexOf(parent) < 0 && !parent.cycleRoot.failed) {
+        parent.pendingDeps--;
+        if (parent.pendingDeps === 0) {
+          list.push(parent);
+          if (!parent.hasAwait) gather(parent, list);
+        }
+      }
+    });
+  };
+
+  var asyncFulfilled = function (m) {
+    if (m.status === 'evaluated') return;
+    m.asyncOrder = 'done';
+    m.status = 'evaluated';
+    if (m.capability) m.capability.resolve(undefined);
+    var list = [];
+    gather(m, list);
+    list.sort(function (a, b) { return a.asyncOrder - b.asyncOrder; });
+    list.forEach(function (next) {
+      if (next.status === 'evaluated') return;
+      if (next.hasAwait) {
+        executeAsync(next);
+        return;
+      }
+      try {
+        execute(next);
+      } catch (error) {
+        asyncRejected(next, error);
+        return;
+      }
+      next.status = 'evaluated';
+      next.asyncOrder = 'done';
+      if (next.capability) next.capability.resolve(undefined);
+    });
+  };
+
+  var asyncRejected = function (m, error) {
+    if (m.status === 'evaluated') return;
+    m.failed = true;
+    m.error = error;
+    m.status = 'evaluated';
+    m.asyncOrder = 'done';
+    m.parents.forEach(function (parent) { asyncRejected(parent, error); });
+    if (m.capability) m.capability.reject(error);
+  };
+
+  var inner = function (m, stack, index) {
+    if (m.status === 'evaluating-async' || m.status === 'evaluated') {
+      if (!m.failed) return index;
+      throw m.error;
+    }
+    if (m.status === 'evaluating') return index;
+    m.status = 'evaluating';
+    m.dfsIndex = index;
+    m.ancestorIndex = index;
+    m.pendingDeps = 0;
+    index++;
+    stack.push(m);
+    m.requested.forEach(function (url) {
+      var required = records[url];
+      index = inner(required, stack, index);
+      if (required.status === 'evaluating') {
+        m.ancestorIndex = Math.min(m.ancestorIndex, required.ancestorIndex);
+      } else {
+        required = required.cycleRoot || required;
+        if (required.failed) throw required.error;
+      }
+      if (typeof required.asyncOrder === 'number') {
+        m.pendingDeps++;
+        required.parents.push(m);
+      }
+    });
+    if (m.pendingDeps > 0 || m.hasAwait) {
+      m.asyncOrder = ++asyncCounter;
+      if (m.pendingDeps === 0) executeAsync(m);
+    } else {
+      execute(m);
+    }
+    if (m.ancestorIndex === m.dfsIndex) {
+      var done = false;
+      while (!done) {
+        var popped = stack.pop();
+        popped.status = typeof popped.asyncOrder === 'number' ? 'evaluating-async' : 'evaluated';
+        popped.cycleRoot = m;
+        done = popped === m;
+      }
+    }
+    return index;
+  };
+
+  var evaluate = function (m) {
+    if (m.status === 'evaluating-async' || m.status === 'evaluated') m = m.cycleRoot || m;
+    if (m.capability) return m.capability.promise;
+    var cap = m.capability = capability();
+    var stack = [];
+    try {
+      inner(m, stack, 0);
+    } catch (error) {
+      stack.forEach(function (s) { s.status = 'evaluated'; s.failed = true; s.error = error; });
+      cap.reject(error);
+      return cap.promise;
+    }
+    if (typeof m.asyncOrder !== 'number') cap.resolve(undefined);
+    return cap.promise;
+  };
+
+  hidden('__liora_evaluate', function (url) { return evaluate(records[url]); });
+  hidden('__liora_failure', function (url) {
+    var cap = records[url] && (records[url].cycleRoot || records[url]).capability;
+    if (cap && cap.state === 'rejected') throw cap.reason;
+  });
+
+  var attributesOf = function (options) {
+    if (options === undefined) return undefined;
+    if (!isObject(options)) throw new TypeError('The second argument of import() must be an object');
+    var attributes = options.with;
+    if (attributes === undefined) return undefined;
+    if (!isObject(attributes)) throw new TypeError("The 'with' option of import() must be an object");
+    var entries = [];
+    reflectOwnKeys(attributes).forEach(function (key) {
+      if (typeof key !== 'string') return;
+      var desc = reflectGetOwn(attributes, key);
+      if (desc !== undefined && desc.enumerable) entries.push([key, attributes[key]]);
+    });
+    entries.forEach(function (entry) {
+      if (typeof entry[1] !== 'string') throw new TypeError('Import attribute values must be strings');
+    });
+    return entries;
+  };
+
+  var importer = function (phase) {
+    return function (specifier, meta, options) {
+      var cap = capability();
+      try {
+        var key = `${specifier}`;
+        var attributes = arguments.length > 2 ? attributesOf(options) : undefined;
+        var type = '';
+        if (attributes !== undefined) {
+          attributes.forEach(function (entry) {
+            if (entry[0] !== 'type') throw new SyntaxError("Unsupported import attribute '" + entry[0] + "'");
+            type = entry[1];
+          });
+        }
+        var referrer = meta && meta.url ? meta.url : '';
+        var table = meta && tables.get(meta);
+        var url = table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+        var linked = type === '' ? records[url] : undefined;
+        if (linked !== undefined) {
+          settle(cap, url, phase);
+          return cap.promise;
+        }
+        var id = nextRequest++;
+        pending[id] = { cap: cap, phase: phase };
+        if (!__liora_host_import(key, referrer, id, type)) {
+          delete pending[id];
+          cap.reject(new TypeError('Cannot find module ' + key));
+        }
+      } catch (error) {
+        cap.reject(error);
+      }
+      return cap.promise;
+    };
+  };
+
+  var settle = function (cap, url, phase) {
+    if (phase === 'source') {
+      cap.reject(new SyntaxError('The module has no source phase'));
+      return;
+    }
+    var ns = modules[url];
+    evaluate(records[url]).then(function () { cap.resolve(ns); }, function (error) { cap.reject(error); });
+  };
+
+  hidden('__liora_dynamic_import', importer('evaluation'));
+  hidden('__liora_import_defer', importer('defer'));
+  hidden('__liora_import_source', importer('source'));
+  hidden('__liora_settle', function (id, url, kind, message) {
+    var entry = pending[id];
+    if (entry === undefined) return;
+    delete pending[id];
+    if (kind !== undefined) {
+      var ErrorType = kind === 'SyntaxError' ? SyntaxError : TypeError;
+      entry.cap.reject(new ErrorType(String(message)));
+      return;
+    }
+    settle(entry.cap, url, entry.phase);
+  });
+})();

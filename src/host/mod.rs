@@ -40,6 +40,12 @@ pub trait HostHooks {
     fn import_module(&self, _specifier: &str, _referrer: &str, _request: ImportRequestId) -> bool {
         false
     }
+    /// `import(specifier, { with: { type } })`: as [`HostHooks::import_module`], told the `type`
+    /// import attribute (empty when there is none). A host that does not know attributes
+    /// loads the module as it does without.
+    fn import_module_typed(&self, specifier: &str, referrer: &str, request: ImportRequestId, _type_attribute: &str) -> bool {
+        self.import_module(specifier, referrer, request)
+    }
     /// What `key` is on an object of [`Heap::ask_host_for_names`] that has no such property.
     fn named(&self, _object: usize, _key: &str, _heap: &mut Heap) -> Option<Value> {
         None
@@ -161,7 +167,7 @@ pub(crate) fn call_via_host(binding: u32, this: &Value, args: &[Value], heap: &m
                     Some(Value::Number(n)) => *n as u32,
                     _ => 0,
                 };
-                Ok(Value::Bool(host.import_module(&text(0), &text(1), ImportRequestId(id))))
+                Ok(Value::Bool(host.import_module_typed(&text(0), &text(1), ImportRequestId(id), &text(3))))
             }
             Some(ptr) => {
                 // SAFETY: with_host keeps the host alive throughout this call;

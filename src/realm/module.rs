@@ -58,20 +58,20 @@ pub const NAMESPACE_PARAMETER: &str = "__liora_ns";
 /// The module's `import.meta` object, passed after the dependencies.
 pub const META_PARAMETER: &str = "__liora_meta";
 
+pub const DEFAULT_BINDING: &str = "__liora_default";
+
+pub(super) fn hoisted_names_of(statement: &Statement, out: &mut HashSet<String>) {
+    hoisted_names(statement, out);
+}
+
 /// The module as a generator function expression, given the order of its
 /// dependency parameters (`requests` order). Also reports whether it uses
 /// top-level `await`.
-pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
+pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(FunctionExprData, bool), String> {
     let specifiers = requests(&module);
     let dependency = |specifier: &str| dependency_parameter(specifiers.iter().position(|s| s == specifier).unwrap_or(0));
     let mut imports: HashMap<String, ImportTarget> = HashMap::default();
-    // (exported name, getter expression) and `export *` sources.
-    let mut exports: Vec<(String, String)> = Vec::new();
-    let mut stars: Vec<String> = Vec::new();
     let mut body: Vec<Statement> = Vec::new();
-    let export = |exports: &mut Vec<(String, String)>, exported: &str, getter: &str| {
-        exports.push((exported.to_string(), getter.to_string()));
-    };
     for item in module.items {
         match item {
             ModuleItem::Statement(statement) => body.push(statement),
@@ -87,62 +87,32 @@ pub fn wrap(module: Module) -> Result<(FunctionExprData, bool), String> {
                     imports.insert(local, ImportTarget { dependency: dep.clone(), name: Some(imported) });
                 }
             }
-            ModuleItem::Export(ExportDecl::Declaration(statement)) => {
-                for name in declared_names(&statement) {
-                    export(&mut exports, &name, &name);
-                }
-                body.push(statement);
-            }
-            ModuleItem::Export(ExportDecl::DefaultDeclaration(statement)) => {
-                if let Some(name) = declared_names(&statement).first() {
-                    export(&mut exports, "default", name);
-                }
-                body.push(statement);
-            }
+            ModuleItem::Export(ExportDecl::Declaration(statement)) | ModuleItem::Export(ExportDecl::DefaultDeclaration(statement)) => body.push(statement),
             ModuleItem::Export(ExportDecl::Default(expression)) => {
-                export(&mut exports, "default", "__liora_default");
                 body.push(Statement::LetDecl(LetDeclStmt {
                     id: NodeId(SYNTHETIC),
                     span: expression.span(),
                     declarations: vec![VarDeclarator {
                         id: NodeId(SYNTHETIC + 1),
                         span: expression.span(),
-                        binding: Binding::Ident("__liora_default".into()),
+                        binding: Binding::Ident(DEFAULT_BINDING.into()),
                         init: Some(Box::new(expression)),
                     }],
                 }));
             }
-            ModuleItem::Export(ExportDecl::Named { specifiers: names, from: None }) => {
-                for (local, exported) in names {
-                    if !is_identifier(&local) {
-                        return Err(format!("cannot export the string name '{local}' without 'from'"));
-                    }
-                    export(&mut exports, &exported, &local);
-                }
-            }
-            ModuleItem::Export(ExportDecl::Named { specifiers: names, from: Some(from) }) => {
-                let dep = dependency(&from);
-                for (imported, exported) in names {
-                    export(&mut exports, &exported, &member_source(&dep, &imported));
-                }
-            }
-            ModuleItem::Export(ExportDecl::All { from, alias: Some(alias) }) => {
-                export(&mut exports, &alias, &dependency(&from));
-            }
-            ModuleItem::Export(ExportDecl::All { from, alias: None }) => {
-                stars.push(dependency(&from));
-            }
+            ModuleItem::Export(_) => {}
         }
     }
 
-    // A namespace lists its exports in code unit order.
-    exports.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
     let mut prologue = String::new();
-    for (exported, getter) in &exports {
-        prologue.push_str(&format!("__liora_export({NAMESPACE_PARAMETER}, {}, function () {{ return {getter}; }});\n", js_string(exported)));
+    let mut registered: HashSet<&str> = HashSet::default();
+    for (_, local) in &info.locals {
+        if registered.insert(local) {
+            prologue.push_str(&format!("__liora_local({NAMESPACE_PARAMETER}, {}, function () {{ return {local}; }});\n", js_string(local)));
+        }
     }
-    for star in &stars {
-        prologue.push_str(&format!("__liora_export_star({NAMESPACE_PARAMETER}, {star});\n"));
+    if info.locals.iter().any(|(exported, local)| exported == "default" && local == DEFAULT_BINDING) && info.hoisted_default {
+        prologue.push_str(&format!("Object.defineProperty({DEFAULT_BINDING}, \"name\", {{ value: \"default\" }});\n"));
     }
     let parameters: Vec<String> = std::iter::once(NAMESPACE_PARAMETER.to_string())
         .chain((0..specifiers.len()).map(dependency_parameter))
@@ -721,74 +691,7 @@ impl Rewriter {
 }
 
 /// Defines the helpers module code calls, once per realm.
-pub const HELPERS: &str = r#"
-(function () {
-  var define = Object.defineProperty;
-  define(globalThis, '__liora_modules', { value: Object.create(null), writable: true, configurable: true });
-  define(globalThis, '__liora_module_namespace', { value: function () {
-    var ns = Object.create(null);
-    define(ns, Symbol.toStringTag, { value: 'Module' });
-    return ns;
-  }, writable: true, configurable: true });
-  define(globalThis, '__liora_export', { value: function (ns, name, get) {
-    define(ns, name, { get: get, enumerable: true, configurable: true });
-  }, writable: true, configurable: true });
-  define(globalThis, '__liora_export_star', { value: function (ns, from) {
-    Object.keys(from).forEach(function (key) {
-      if (key !== 'default' && !Object.prototype.hasOwnProperty.call(ns, key)) {
-        define(ns, key, { get: function () { return from[key]; }, enumerable: true, configurable: true });
-      }
-    });
-  }, writable: true, configurable: true });
-  // Each module's `import.meta`, with what its specifiers resolved to.
-  var tables = new WeakMap();
-  define(globalThis, '__liora_make_meta', { value: function (url, table) {
-    var meta = Object.create(null);
-    meta.url = url;
-    meta.resolve = { resolve(specifier) {
-      var key = String(specifier);
-      if (Object.prototype.hasOwnProperty.call(table, key)) return table[key];
-      if (typeof URL === 'function' && (/^\.{0,2}\//.test(key) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(key))) return new URL(key, url).href;
-      throw new TypeError("Failed to resolve module specifier '" + key + "'");
-    } }.resolve;
-    tables.set(meta, table);
-    return meta;
-  }, writable: true, configurable: true });
-  define(globalThis, '__liora_meta', { value: undefined, writable: true, configurable: true });
-  define(globalThis, '__liora_done', { value: Object.create(null), writable: true, configurable: true });
-  define(globalThis, '__liora_pending', { value: Object.create(null), writable: true, configurable: true });
-  define(globalThis, '__liora_next_request', { value: 1, writable: true, configurable: true });
-  define(globalThis, '__liora_dynamic_import', { value: function (specifier, meta) {
-    var key = String(specifier);
-    var referrer = meta && meta.url ? meta.url : '';
-    var table = meta && tables.get(meta);
-    var url = table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
-    var ns = globalThis.__liora_modules[url];
-    if (ns) {
-      // The namespace is delivered once the module (and any top-level await) has run.
-      var done = globalThis.__liora_done[url];
-      return done === undefined ? Promise.resolve(ns) : Promise.resolve(done).then(function () { return ns; });
-    }
-    // Not linked: the host loads it and completes the request later.
-    var id = globalThis.__liora_next_request++;
-    return new Promise(function (resolve, reject) {
-      globalThis.__liora_pending[id] = { resolve: resolve, reject: reject };
-      if (!__liora_host_import(key, referrer, id)) {
-        delete globalThis.__liora_pending[id];
-        reject(new TypeError('Cannot find module ' + key));
-      }
-    });
-  }, writable: true, configurable: true });
-  define(globalThis, '__liora_settle', { value: function (id, url, failure) {
-    var entry = globalThis.__liora_pending[id];
-    if (entry === undefined) return;
-    delete globalThis.__liora_pending[id];
-    if (failure !== undefined) { entry.reject(new TypeError(String(failure))); return; }
-    var ns = globalThis.__liora_modules[url];
-    Promise.resolve(globalThis.__liora_done[url]).then(function () { entry.resolve(ns); }, function (e) { entry.reject(e); });
-  }, writable: true, configurable: true });
-})();
-"#;
+pub const HELPERS: &str = include_str!("module_runtime.js");
 
 /// One module of a graph to run: its URL, source and how each of its
 /// specifiers resolved.
@@ -798,45 +701,54 @@ pub struct ModuleSource {
     pub resolved: HashMap<String, String>,
 }
 
-/// The linking-and-evaluation script for `order` (dependencies first),
-/// with `__liora_module_fn_N` placeholders for the wrapped modules.
-pub fn graph_script(order: &[(&ModuleSource, Vec<String>, bool)]) -> String {
+/// A module of the graph being linked.
+pub struct Planned<'a> {
+    pub module: &'a ModuleSource,
+    pub requests: Vec<String>,
+    pub is_async: bool,
+    /// Namespace entries: export name, defining module, local binding (`None` for a namespace).
+    pub namespace: Vec<(String, String, Option<String>)>,
+}
+
+/// The linking script for `order` (dependencies first), with
+/// `__liora_module_fn_N` placeholders for the wrapped modules, and then the
+/// evaluation of `entry`.
+pub fn graph_script(order: &[Planned], entry: &str) -> String {
     let mut text = String::from("(function () {\nvar M = __liora_modules;\n");
-    for (i, (module, _, _)) in order.iter().enumerate() {
-        text.push_str(&format!("var n{i} = M[{}] = __liora_module_namespace();\n", js_string(&module.url)));
+    for (i, planned) in order.iter().enumerate() {
+        let module = planned.module;
+        text.push_str(&format!("var n{i} = __liora_declare({});\n", js_string(&module.url)));
         let resolve: Vec<String> = module.resolved.iter().map(|(spec, url)| format!("{}: {}", js_string(spec), js_string(url))).collect();
         text.push_str(&format!("var meta{i} = __liora_make_meta({}, {{ {} }});\n", js_string(&module.url), resolve.join(", ")));
     }
-    for (i, (module, requests, _)) in order.iter().enumerate() {
-        let deps: Vec<String> = requests
-            .iter()
-            .map(|specifier| format!("M[{}]", js_string(module.resolved.get(specifier).map(String::as_str).unwrap_or(specifier))))
-            .collect();
+    let target = |module: &ModuleSource, specifier: &String| js_string(module.resolved.get(specifier).map(String::as_str).unwrap_or(specifier));
+    for (i, planned) in order.iter().enumerate() {
+        let deps: Vec<String> = planned.requests.iter().map(|specifier| format!("M[{}]", target(planned.module, specifier))).collect();
         let mut args = vec![format!("n{i}")];
         args.extend(deps);
         args.push(format!("meta{i}"));
-        // Module code runs with `this` undefined.
         text.push_str(&format!("var g{i} = __liora_module_fn_{i}.call(undefined, {});\ng{i}.next();\n", args.join(", ")));
     }
-    let any_async = order.iter().any(|(_, _, is_async)| *is_async);
-    if any_async {
-        text.push_str("return (async function () {\n");
-        for (i, (_, _, is_async)) in order.iter().enumerate() {
-            // The module's completion promise, which `import()` waits on.
-            let url = js_string(&order[i].0.url);
-            text.push_str(&if *is_async {
-                format!("await (__liora_done[{url}] = g{i}.next());\n")
-            } else {
-                format!("__liora_done[{url}] = Promise.resolve(g{i}.next());\n")
-            });
-        }
-        text.push_str("})();\n");
-    } else {
-        for i in 0..order.len() {
-            let url = js_string(&order[i].0.url);
-            text.push_str(&format!("__liora_done[{url}] = Promise.resolve(g{i}.next());\n"));
-        }
+    for (i, planned) in order.iter().enumerate() {
+        let entries: Vec<String> = planned
+            .namespace
+            .iter()
+            .map(|(name, module, local)| {
+                format!("[{}, {}, {}]", js_string(name), js_string(module), local.as_deref().map_or("null".to_string(), js_string))
+            })
+            .collect();
+        text.push_str(&format!("__liora_seal(n{i}, [{}]);\n", entries.join(", ")));
     }
+    for (i, planned) in order.iter().enumerate() {
+        let requested: Vec<String> = planned.requests.iter().map(|specifier| target(planned.module, specifier)).collect();
+        text.push_str(&format!(
+            "__liora_record({}, g{i}, {}, [{}]);\n",
+            js_string(&planned.module.url),
+            planned.is_async,
+            requested.join(", ")
+        ));
+    }
+    text.push_str(&format!("__liora_evaluate({});\n", js_string(entry)));
     text.push_str("})();\n");
     text
 }

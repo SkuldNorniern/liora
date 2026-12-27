@@ -9,6 +9,7 @@ use crate::runtime::JsStr;
 
 pub(crate) mod global_code;
 pub mod module;
+mod module_link;
 #[cfg(test)]
 pub(crate) mod probe;
 
@@ -34,6 +35,8 @@ pub struct Realm {
     program: Program,
     /// URLs of the modules already linked in this realm.
     modules: crate::fast_hash::HashSet<String>,
+    module_infos: crate::fast_hash::HashMap<String, module_link::ModuleInfo>,
+    module_requests: crate::fast_hash::HashMap<String, Vec<String>>,
     /// Whether the module helpers (`import()`, `import.meta` support) are installed.
     helpers_installed: bool,
     /// `Intl` is installed before the realm's first script.
@@ -105,6 +108,8 @@ impl Realm {
             nested: None,
         },
             modules: crate::fast_hash::HashSet::default(),
+            module_infos: crate::fast_hash::HashMap::default(),
+            module_requests: crate::fast_hash::HashMap::default(),
             helpers_installed: false,
             intl_installed: false,
             native: false,
@@ -257,27 +262,26 @@ impl Realm {
         match result {
             Ok(modules) => {
                 let Some(entry) = modules.first().map(|m| m.url.clone()) else {
-                    return self.settle_import(host, id, None, Some("module has no source".to_string()));
+                    return self.settle_import(host, id, None, Some(("TypeError", "module has no source".to_string())));
                 };
-                match self.run_modules(host, &entry, &modules) {
+                match self.link_modules(host, &entry, &modules) {
                     Ok(()) => self.settle_import(host, id, Some(&entry), None),
-                    Err(error) => self.settle_import(host, id, None, Some(error.to_string())),
+                    Err(error) => {
+                        let kind = if matches!(error, DriverError::Parse { .. } | DriverError::Diagnostic { .. }) { "SyntaxError" } else { "TypeError" };
+                        self.settle_import(host, id, None, Some((kind, error.to_string())))
+                    }
                 }
             }
-            Err(message) => self.settle_import(host, id, None, Some(message)),
+            Err(message) => self.settle_import(host, id, None, Some(("TypeError", message))),
         }
     }
 
-    fn settle_import<H: HostHooks + 'static>(
-        &mut self,
-        host: &H,
-        id: u32,
-        url: Option<&str>,
-        failure: Option<String>,
-    ) -> Result<(), DriverError> {
+    fn settle_import<H: HostHooks + 'static>(&mut self, host: &H, id: u32, url: Option<&str>, failure: Option<(&str, String)>) -> Result<(), DriverError> {
         let url = url.map_or("undefined".to_string(), module::js_string);
-        let failure = failure.map_or("undefined".to_string(), |text| module::js_string(&crate::diagnostics::without_colors(&text)));
-        self.run_script(host, &format!("__liora_settle({id}, {url}, {failure});"))
+        let (kind, message) = failure.map_or(("undefined".to_string(), "undefined".to_string()), |(kind, text)| {
+            (module::js_string(kind), module::js_string(&crate::diagnostics::without_colors(&text)))
+        });
+        self.run_script(host, &format!("__liora_settle({id}, {url}, {kind}, {message});"))
     }
 
     /// Installs the module helpers (`import()` and its bookkeeping) once per realm.
@@ -353,7 +357,7 @@ impl Realm {
     /// The specifiers the module `source` imports statically, so the embedder can fetch them
     /// before [`Realm::run_modules`]. What `import()` names is asked for when it runs.
     pub fn module_requests(source: &str) -> Result<Vec<String>, DriverError> {
-        let mut parser = crate::frontend::Parser::new(source);
+        let mut parser = crate::frontend::Parser::new_module(source);
         let parsed = parser
             .parse_module()
             .map_err(|error| DriverError::Parse { error, source: Some(source.to_string()) })?;
@@ -374,6 +378,20 @@ impl Realm {
     /// holds every module of the graph not yet in this realm, with each
     /// specifier's resolved URL. Dependencies run first, each module once.
     pub fn run_modules<H: HostHooks + 'static>(
+        &mut self,
+        host: &H,
+        entry: &str,
+        modules: &[ModuleSource],
+    ) -> Result<(), DriverError> {
+        self.link_modules(host, entry, modules)?;
+        self.run_script(host, &format!("__liora_evaluate({});", module::js_string(entry)))?;
+        self.perform_microtask_checkpoint(host)?;
+        self.run_script_spliced_at(host, &format!("__liora_failure({});", module::js_string(entry)), 0, |_| Ok(()))
+    }
+
+    /// Parses, checks and links the modules of the graph rooted at `entry`
+    /// that this realm has not linked yet, without evaluating any.
+    fn link_modules<H: HostHooks + 'static>(
         &mut self,
         host: &H,
         entry: &str,
@@ -404,7 +422,7 @@ impl Realm {
             let Some(module) = by_url.get(url) else {
                 return Err(module_error(format!("module '{url}' was not loaded")));
             };
-            let mut parser = crate::frontend::Parser::new(&module.source);
+            let mut parser = crate::frontend::Parser::new_module(&module.source);
             let program = parser
                 .parse_module()
                 .map_err(|error| DriverError::Parse { error, source: Some(module.source.clone()) })?;
@@ -423,27 +441,58 @@ impl Realm {
             return Ok(());
         }
 
+        let mut infos = Vec::new();
+        for parsed in order.iter_mut() {
+            check_module_early_errors(&mut parsed.program, &parsed.module.source)?;
+            let info = module_link::analyze(&parsed.program, &parsed.requests).map_err(|message| link_error(message))?;
+            infos.push(info);
+        }
+        let mut known_infos = self.module_infos.clone();
+        let mut known_requests = self.module_requests.clone();
+        for (parsed, info) in order.iter().zip(&infos) {
+            let urls = parsed.requests.iter().map(|specifier| parsed.module.resolved.get(specifier).cloned().unwrap_or_default()).collect();
+            known_requests.insert(parsed.module.url.clone(), urls);
+            known_infos.insert(parsed.module.url.clone(), info.clone());
+        }
+        let graph = module_link::Graph { infos: &known_infos, resolved: &known_requests };
+        for parsed in &order {
+            graph.check(&parsed.module.url).map_err(link_error)?;
+        }
+        let namespaces: Vec<Vec<(String, String, Option<String>)>> = order
+            .iter()
+            .map(|parsed| {
+                graph
+                    .namespace(&parsed.module.url)
+                    .into_iter()
+                    .map(|(name, found)| match found.binding {
+                        module_link::Binding::Name(local) => (name, found.module, Some(local)),
+                        module_link::Binding::Namespace => (name, found.module, None),
+                    })
+                    .collect()
+            })
+            .collect();
+
         let mut functions = Vec::new();
         let mut plan = Vec::new();
-        for Parsed { module, text, mut program, requests } in order {
+        for ((Parsed { module, text, program, requests }, info), namespace) in order.into_iter().zip(&infos).zip(namespaces) {
             // The module's functions carry this text: frames in it name the URL.
             let key = std::rc::Rc::as_ptr(&text) as *const u8 as usize;
             self.heap.script_names_by_text.insert(key, (module.url.clone(), 0));
             self.script_names.push((text, module.url.clone()));
-            check_module_early_errors(&mut program, &module.source)?;
-            let (function, is_async) = module::wrap(program).map_err(module_error)?;
+            let (function, is_async) = module::wrap(program, info).map_err(module_error)?;
             functions.push(Some(function));
-            plan.push((module, requests, is_async));
+            plan.push(module::Planned { module, requests, is_async, namespace });
         }
-        let script = module::graph_script(&plan);
-        for (module, _, _) in &plan {
-            self.modules.insert(module.url.clone());
+        let script = module::graph_script(&plan, entry);
+        self.module_infos = known_infos;
+        self.module_requests = known_requests;
+        for planned in &plan {
+            self.modules.insert(planned.module.url.clone());
         }
         self.run_script_spliced_at(host, &script, 0, |body| {
             module::splice(body, &mut functions);
             Ok(())
-        })?;
-        self.perform_microtask_checkpoint(host)
+        })
     }
 
     fn run_script_spliced<H: HostHooks + 'static>(
@@ -602,6 +651,13 @@ fn script_body(body: &mut [Statement]) -> Option<&mut Vec<Statement>> {
     match std::rc::Rc::make_mut(&mut inner.body) {
         Statement::Block(block) => Some(&mut block.body),
         _ => None,
+    }
+}
+
+fn link_error(message: String) -> DriverError {
+    DriverError::Parse {
+        error: crate::frontend::ParseError { code: crate::diagnostics::ErrorCode::ParseUnexpectedToken, message, span: None },
+        source: None,
     }
 }
 
