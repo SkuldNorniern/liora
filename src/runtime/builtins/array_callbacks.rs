@@ -525,16 +525,57 @@ impl MergeSort {
     }
 }
 
-type Finish = Rc<dyn Fn(&mut Heap, Vec<Value>) -> Value>;
+/// What a finished sort does with the sorted values.
+enum Finish {
+    /// Writes them back into the array or array-like that was sorted.
+    InPlace { target: Value, present: Visited },
+    /// Makes a new array of them.
+    Copy,
+}
 
-fn sort_step(mut sort: MergeSort, comparator: Value, finish: Finish, heap: &mut Heap) -> NativeStep {
+impl Finish {
+    fn run(self, heap: &mut Heap, sorted: Vec<Value>) -> Value {
+        match self {
+            Finish::Copy => new_array(heap, sorted),
+            Finish::InPlace { target, present } => {
+                match &target {
+                    Value::Array(id) => heap.array_splice(*id, sorted),
+                    Value::Object(id) => {
+                        // Sorted values fill the lowest indices; the rest are deleted.
+                        let filled = sorted.len();
+                        for (index, value) in sorted.into_iter().enumerate() {
+                            heap.set_prop(*id, &index.to_string(), value);
+                        }
+                        for index in present.iter().filter(|index| *index >= filled) {
+                            heap.delete_prop(*id, &index.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+                target
+            }
+        }
+    }
+
+    fn held(&self, out: &mut Vec<Value>) {
+        if let Finish::InPlace { target, .. } = self {
+            out.push(target.clone());
+        }
+    }
+}
+
+fn sort_step(mut sort: MergeSort, comparator: Value, undefined: usize, finish: Finish, heap: &mut Heap) -> NativeStep {
     match sort.next_pair() {
-        None => NativeStep::Done(finish(heap, sort.items)),
+        None => {
+            let mut sorted = sort.items;
+            sorted.extend(std::iter::repeat_n(Value::Undefined, undefined));
+            NativeStep::Done(finish.run(heap, sorted))
+        }
         Some((a, b)) => NativeStep::Repeat {
             callee: comparator.clone(),
             this_arg: Value::Undefined,
             args: vec![a, b],
-            then: Box::new(Comparing { sort, comparator, finish }),
+            then: Box::new(Comparing { sort, comparator, undefined, finish }),
         },
     }
 }
@@ -542,20 +583,22 @@ fn sort_step(mut sort: MergeSort, comparator: Value, finish: Finish, heap: &mut 
 struct Comparing {
     sort: MergeSort,
     comparator: Value,
+    undefined: usize,
     finish: Finish,
 }
 
 impl native_call::Turns for Comparing {
     fn turn(self: Box<Self>, order: Value, heap: &mut Heap) -> NativeStep {
-        let Comparing { mut sort, comparator, finish } = *self;
+        let Comparing { mut sort, comparator, undefined, finish } = *self;
         let order = to_number(&order);
         sort.decide(if order.is_nan() { 0.0 } else { order });
-        sort_step(sort, comparator, finish, heap)
+        sort_step(sort, comparator, undefined, finish, heap)
     }
 
     fn held(&self, out: &mut Vec<Value>) -> bool {
         out.extend(self.sort.items.iter().chain(&self.sort.scratch).cloned());
         out.push(self.comparator.clone());
+        self.finish.held(out);
         true
     }
 }
@@ -564,11 +607,7 @@ impl native_call::Turns for Comparing {
 fn sort_values(values: Vec<Value>, comparator: Value, finish: Finish, heap: &mut Heap) -> NativeStep {
     let undefined = values.iter().filter(|v| matches!(v, Value::Undefined)).count();
     let defined: Vec<Value> = values.into_iter().filter(|v| !matches!(v, Value::Undefined)).collect();
-    let finish_all: Finish = Rc::new(move |heap, mut sorted| {
-        sorted.extend(std::iter::repeat_n(Value::Undefined, undefined));
-        finish(heap, sorted)
-    });
-    sort_step(MergeSort::new(defined), comparator, finish_all, heap)
+    sort_step(MergeSort::new(defined), comparator, undefined, finish, heap)
 }
 
 fn comparator(args: &[Value], heap: &mut Heap, method: &str) -> Result<Option<Value>, BuiltinError> {
@@ -594,24 +633,7 @@ pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
     let present = visited(ctx.heap, &receiver, receiver_length(ctx.heap, &receiver));
     let values = snapshot(ctx.heap, &receiver);
-    let target = receiver.clone();
-    let finish: Finish = Rc::new(move |heap, sorted| {
-        match &target {
-            Value::Array(id) => heap.array_splice(*id, sorted),
-            Value::Object(id) => {
-                // Sorted values fill the lowest indices; the rest are deleted.
-                let filled = sorted.len();
-                for (index, value) in sorted.into_iter().enumerate() {
-                    heap.set_prop(*id, &index.to_string(), value);
-                }
-                for index in present.iter().filter(|index| *index >= filled) {
-                    heap.delete_prop(*id, &index.to_string());
-                }
-            }
-            _ => {}
-        }
-        target.clone()
-    });
+    let finish = Finish::InPlace { target: receiver, present };
     let step = sort_values(values, compare, finish, ctx.heap);
     native_call::run(step, ctx.heap)
 }
@@ -621,7 +643,7 @@ pub fn to_sorted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         return Ok(super::array::to_sorted(args, ctx.heap));
     };
     let values = snapshot(ctx.heap, &args.first().cloned().unwrap_or(Value::Undefined));
-    let step = sort_values(values, compare, Rc::new(new_array), ctx.heap);
+    let step = sort_values(values, compare, Finish::Copy, ctx.heap);
     native_call::run(step, ctx.heap)
 }
 
@@ -863,6 +885,15 @@ mod tests {
         same("return JSON.stringify({ a: [{ toJSON() { churn(); return { x: 1 }; } }, { get g() { churn(); return [2]; } }], b: { c: 3 } }, (k, v) => { churn(); return v; });", "{\"a\":[{\"x\":1},{\"g\":[2]}],\"b\":{\"c\":3}}");
         same("return Reflect.apply((a, b) => { churn(); return a + b; }, null, [1, 2]);", "3");
         same("return [[1, 2], [3]].flatMap(x => { churn(); return x; }).join('');", "123");
+    }
+
+    #[test]
+    fn a_sorted_temporary_array_is_not_freed_by_its_comparator() {
+        let body = "let bad = 0; for (let r = 0; r < 200; r++) { const n = r % 7 + 2; \
+            const a = Array.from({ length: n }, (_, i) => n - i).sort((x, y) => { churn(); return x - y; }); \
+            const z = []; for (let i = 0; i < 60; i++) z.push([i, 'z']); \
+            if (a.length !== n || a[0] !== 1 || new Set([a, ...z]).size !== 61) bad++; } return bad;";
+        same(body, "0");
     }
 
     #[test]
