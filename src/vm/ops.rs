@@ -200,6 +200,17 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
 
 #[inline(always)]
 pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
+        (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
+        (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 + y),
+        (Value::Number(x), Value::Int(y)) => Value::Number(x + *y as f64),
+        _ => add_other(a, b),
+    }
+}
+
+#[inline(never)]
+fn add_other(a: &Value, b: &Value) -> Value {
     if let Some(v) = bigint_binary("+", a, b) {
         return v;
     }
@@ -207,11 +218,8 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
         (Value::String(x), Value::String(y) | Value::BigInt(y)) => Value::String(x.append(y)),
         (Value::String(x), y) => Value::String(x.append_str(&y.to_string())),
         (Value::BigInt(x), Value::String(y)) => Value::String(x.append(y)),
-        (x, Value::String(y)) => Value::String(JsStr::from(x.to_string()).append(y)),
-        (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
-        (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
-        (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 + y),
-        (Value::Number(x), Value::Int(y)) => Value::Number(x + *y as f64),
+        (x, Value::String(y)) if y.has_lone() => Value::String(JsStr::from(x.to_string()).append(y)),
+        (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
         _ => Value::Number(builtins::to_number(a) + builtins::to_number(b)),
     }
 }
