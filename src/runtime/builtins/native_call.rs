@@ -904,4 +904,39 @@ mod tests {
         let result = with_numbers_at(&[Value::Undefined, symbol], &[1], false, first, &mut heap);
         assert!(matches!(result, Err(BuiltinError::Throw(_))));
     }
+
+    use crate::realm::probe::{run, stressed};
+
+    const CHURN: &str = "const churn = () => { let k; for (let i = 0; i < 40; i++) k = [i, { i }]; return k; };";
+    const GARBAGE: &str = "let k; for (let i = 0; i < 300000; i++) { k = [i]; k.push({ i }); s += k.length; }";
+
+    fn same(body: &str, expected: &str) {
+        assert_eq!(run(&format!("{CHURN} {body}")).0, expected);
+    }
+
+    #[test]
+    fn values_a_continuation_holds_survive_collections() {
+        same("const v = (n) => ((b) => ({ valueOf() { churn(); return b.n; } }))({ n }); return [v(1) + v(2), v(3) < v(4), v(5) * v(6)];", "3,true,30");
+        same("const it = { [Symbol.iterator]() { let i = 0; return { next() { churn(); return i < 4 ? { done: false, value: { v: i++ } } : { done: true }; } }; } }; const all = [...it]; return [all.map(o => o.v), new Set(all).size];", "0,1,2,3,4");
+        same("const l = { size: 2, has() { churn(); return true; }, keys() { churn(); return [{ k: 1 }, { k: 2 }].values(); } }; return [...new Set([{ k: 0 }]).union(l)].map(o => o.k);", "0,1,2");
+        same("return [{ t: 1 }, eval('churn(); 2'), { t: 3 }].map(x => x.t ?? x);", "1,2,3");
+        same("return [1, 2, 3].values().map(x => { churn(); return { x }; }).filter(o => o.x > 1).toArray().map(o => o.x);", "2,3");
+        same("return Object.entries({ get a() { churn(); return { n: 1 }; }, b: 2 }).map(([k, v]) => k + JSON.stringify(v));", "a{\"n\":1},b2");
+    }
+
+    #[test]
+    fn callbacks_run_by_continuations_free_their_garbage() {
+        if stressed() {
+            return;
+        }
+        for body in [
+            format!("const o = {{ valueOf() {{ {GARBAGE} return 1; }} }}; return +o + s;"),
+            format!("const it = {{ [Symbol.iterator]() {{ return {{ next() {{ {GARBAGE} return {{ done: true }}; }} }}; }} }}; [...it]; return s;"),
+            format!("return eval('{GARBAGE}') ?? s;"),
+            format!("new Set([1]).union({{ size: 1, has() {{ return true; }}, keys() {{ {GARBAGE} return [2].values(); }} }}); return s;"),
+        ] {
+            let made = run(&format!("let s = 0; {body}")).1;
+            assert!(made < 200_000, "{made} left by {body}");
+        }
+    }
 }
