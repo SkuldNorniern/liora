@@ -243,6 +243,13 @@ fn is_object_result(value: &Value) -> bool {
     )
 }
 
+/// The getter behind `newTarget.prototype`, when it is an accessor.
+fn prototype_getter(new_target: &Value, heap: &crate::runtime::Heap) -> Option<Value> {
+    let holder = heap.property_holder(new_target)?;
+    let (getter, _) = heap.js_accessor(holder, "prototype")?;
+    (!matches!(getter, Value::Undefined)).then_some(getter)
+}
+
 pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let a = args;
     let first = a.first().ok_or_else(|| {
@@ -334,7 +341,25 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                     match outcome {
                         Ok(result) => {
                             let use_result = is_object_result(&result);
-                            Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
+                            let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
+                            match prototype_getter(&new_target, ctx.heap) {
+                                Some(getter) if super::temporal::owns(builtin_id) => {
+                                    let step = NativeStep::call_held(
+                                        getter,
+                                        new_target.clone(),
+                                        Vec::new(),
+                                        vec![made.clone()],
+                                        Box::new(move |read, heap| {
+                                            if let (Value::Object(prototype), Value::Object(id)) = (&read, &made) {
+                                                heap.set_prototype(*id, Some(*prototype));
+                                            }
+                                            NativeStep::Done(made)
+                                        }),
+                                    );
+                                    native_call::run(step, ctx.heap)
+                                }
+                                _ => Ok(made),
+                            }
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
                         Err(invoke @ BuiltinError::Invoke { .. }) => Err(invoke),
