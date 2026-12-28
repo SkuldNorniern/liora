@@ -24,6 +24,7 @@ mod function_proto;
 pub(crate) mod generic;
 pub(crate) mod generator;
 mod group_by;
+mod object_from_entries;
 mod host;
 mod html_comments;
 pub mod internal;
@@ -810,7 +811,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "fromEntries",
-        entry: BuiltinEntry::Normal(object::from_entries),
+        entry: BuiltinEntry::Throwing(object_from_entries::from_entries),
     },
     BuiltinDef {
         category: "Object",

@@ -112,41 +112,6 @@ pub fn require_object_coercible(
     Ok(value)
 }
 
-pub fn from_entries(args: &[Value], heap: &mut Heap) -> Value {
-    let iterable = match args.first() {
-        Some(v) => v,
-        None => return Value::Object(heap.alloc_object()),
-    };
-    let obj_id = heap.alloc_object();
-    let entries: Vec<(Value, Value)> = match iterable {
-        Value::Array(arr_id) => heap
-            .array_elements(*arr_id)
-            .map(|elems| {
-                elems
-                    .iter()
-                    .filter_map(|e| {
-                        if let Value::Array(pair_id) = e {
-                            let pair = heap.array_elements(*pair_id).map(|v| v.to_vec());
-                            let pair = pair.unwrap_or_default();
-                            let key = pair.first().cloned().unwrap_or(Value::Undefined);
-                            let val = pair.get(1).cloned().unwrap_or(Value::Undefined);
-                            Some((key, val))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
-    for (key, val) in entries {
-        let k = to_prop_key_with_heap(&key, heap);
-        heap.set_prop(obj_id, &k, val);
-    }
-    Value::Object(obj_id)
-}
-
 /// `Object(value)` / `new Object(value)`: objects are returned as they are,
 /// primitives are wrapped, and `undefined` or `null` give a new object.
 pub fn to_object(args: &[Value], heap: &mut Heap) -> Value {
@@ -883,27 +848,6 @@ mod tests {
         let re = heap.alloc_regexp();
         heap.set_prop(re, "__regexp_pattern", Value::String(JsStr::from("x".to_string())));
         assert_eq!(to_string(&[Value::Object(re)], &mut heap), Value::String(JsStr::from("[object RegExp]".to_string())));
-    }
-
-    #[test]
-    fn from_entries_basic() {
-        let mut heap = Heap::new();
-        let entries_id = heap.alloc_array();
-        let pair1 = heap.alloc_array();
-        heap.array_push(pair1, Value::String(JsStr::from("a".to_string())));
-        heap.array_push(pair1, Value::Int(1));
-        let pair2 = heap.alloc_array();
-        heap.array_push(pair2, Value::String(JsStr::from("b".to_string())));
-        heap.array_push(pair2, Value::Int(2));
-        heap.array_push(entries_id, Value::Array(pair1));
-        heap.array_push(entries_id, Value::Array(pair2));
-        let result = from_entries(&[Value::Array(entries_id)], &mut heap);
-        if let Value::Object(obj_id) = result {
-            assert_eq!(heap.get_prop(obj_id, "a"), Value::Int(1));
-            assert_eq!(heap.get_prop(obj_id, "b"), Value::Int(2));
-        } else {
-            panic!("expected Object");
-        }
     }
 
     #[test]

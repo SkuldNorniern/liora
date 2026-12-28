@@ -18,6 +18,7 @@ pub enum Throw {
     Type(Cow<'static, str>),
     Range(Cow<'static, str>),
     Syntax(Cow<'static, str>),
+    Thrown(Value),
 }
 
 pub fn range<T>(message: &'static str) -> R<T> {
@@ -34,6 +35,7 @@ impl Throw {
             Throw::Type(message) => error::type_error(&[Value::String(JsStr::from(message.as_ref()))], heap),
             Throw::Range(message) => error::range_error(&[Value::String(JsStr::from(message.as_ref()))], heap),
             Throw::Syntax(message) => error::syntax_error(&[Value::String(JsStr::from(message.as_ref()))], heap),
+            Throw::Thrown(value) => value,
         }
     }
 }
@@ -42,6 +44,9 @@ struct Shared {
     heap: Cell<*mut Heap>,
     request: RefCell<Option<(Value, Value, Vec<Value>)>>,
     reply: RefCell<Option<Value>>,
+    catching: Cell<bool>,
+    guard: Cell<bool>,
+    failure: RefCell<Option<Value>>,
     roots: RefCell<Vec<Value>>,
 }
 
@@ -68,6 +73,36 @@ impl Cx {
         }
     }
 
+    /// A call whose throw comes back as the error, for code that has to clean up after it.
+    pub async fn try_call(&self, callee: Value, this: Value, args: Vec<Value>) -> Result<Value, Value> {
+        self.0.catching.set(true);
+        let reply = self.call(callee, this, args).await;
+        self.0.catching.set(false);
+        match self.0.failure.borrow_mut().take() {
+            Some(thrown) => {
+                self.keep(&thrown);
+                Err(thrown)
+            }
+            None => Ok(reply),
+        }
+    }
+
+    /// Runs `body` with every call it makes returning its throw as an error, so the caller can
+    /// clean up before passing it on.
+    pub async fn guarded<T>(&self, body: impl Future<Output = R<T>>) -> R<T> {
+        self.0.guard.set(true);
+        let result = body.await;
+        self.0.guard.set(false);
+        result
+    }
+
+    pub async fn call_r(&self, callee: Value, this: Value, args: Vec<Value>) -> R<Value> {
+        if self.0.guard.get() {
+            return self.try_call(callee, this, args).await.map_err(Throw::Thrown);
+        }
+        Ok(self.call(callee, this, args).await)
+    }
+
     pub async fn call(&self, callee: Value, this: Value, args: Vec<Value>) -> Value {
         self.keep(&callee);
         self.keep(&this);
@@ -81,12 +116,16 @@ impl Cx {
 
     /// `Get(object, key)`: getters, proxies and inherited accessors run.
     pub async fn get(&self, object: &Value, key: &str) -> Value {
+        self.get_r(object, key).await.unwrap_or(Value::Undefined)
+    }
+
+    pub async fn get_r(&self, object: &Value, key: &str) -> R<Value> {
         if let Value::Object(id) = object {
             let heap = self.heap();
             if !heap.is_proxy_object(*id) && heap.js_accessor(*id, key).is_none() && heap.inherited_proxy(*id, key).is_none() {
                 let value = heap.get_prop(*id, key);
                 self.keep(&value);
-                return value;
+                return Ok(value);
             }
         }
         let reflect = self.heap().intrinsic("Reflect");
@@ -95,14 +134,15 @@ impl Cx {
             _ => Value::Undefined,
         };
         let key = self.heap().property_key_value(key);
-        self.call(get, Value::Undefined, vec![object.clone(), key]).await
+        let value = self.call_r(get, Value::Undefined, vec![object.clone(), key]).await?;
+        Ok(value)
     }
 
     pub async fn to_primitive(&self, value: Value, prefer_string: Option<bool>) -> R<Value> {
         if value.is_primitive() {
             return Ok(value);
         }
-        let exotic = self.get(&value, "Symbol.toPrimitive").await;
+        let exotic = self.get_r(&value, "Symbol.toPrimitive").await?;
         if !matches!(exotic, Value::Undefined | Value::Null) {
             if !crate::runtime::builtins::is_callable_value(&exotic, self.heap()) {
                 return type_error("Symbol.toPrimitive is not a function");
@@ -112,7 +152,7 @@ impl Cx {
                 Some(false) => "number",
                 None => "default",
             };
-            let result = self.call(exotic, value, vec![Value::String(JsStr::from(hint))]).await;
+            let result = self.call_r(exotic, value, vec![Value::String(JsStr::from(hint))]).await?;
             if !result.is_primitive() {
                 return type_error("Cannot convert object to primitive value");
             }
@@ -120,9 +160,9 @@ impl Cx {
         }
         let order = if prefer_string == Some(false) { ["valueOf", "toString"] } else { ["toString", "valueOf"] };
         for name in order {
-            let method = self.get(&value, name).await;
+            let method = self.get_r(&value, name).await?;
             if crate::runtime::builtins::is_callable_value(&method, self.heap()) {
-                let result = self.call(method, value.clone(), Vec::new()).await;
+                let result = self.call_r(method, value.clone(), Vec::new()).await?;
                 if result.is_primitive() {
                     return Ok(result);
                 }
@@ -218,6 +258,16 @@ impl Turns for Running {
         out.extend(self.shared.roots.borrow().iter().cloned());
         true
     }
+
+    fn catches(&self) -> bool {
+        self.shared.catching.get()
+    }
+
+    fn caught(self: Box<Self>, thrown: Value, heap: &mut Heap) -> NativeStep {
+        *self.shared.failure.borrow_mut() = Some(thrown);
+        *self.shared.reply.borrow_mut() = Some(Value::Undefined);
+        self.step(heap)
+    }
 }
 
 /// Runs `make` with the arguments; it finishes at once unless it needs script.
@@ -226,6 +276,9 @@ pub fn drive(args: &[Value], ctx: &mut BuiltinContext, make: fn(Cx, Vec<Value>) 
         heap: Cell::new(ctx.heap),
         request: RefCell::new(None),
         reply: RefCell::new(None),
+        catching: Cell::new(false),
+        guard: Cell::new(false),
+        failure: RefCell::new(None),
         roots: RefCell::new(args.iter().filter(|value| is_heap_value(value)).cloned().collect()),
     });
     let running = Box::new(Running { task: make(Cx(shared.clone()), args.to_vec()), shared });

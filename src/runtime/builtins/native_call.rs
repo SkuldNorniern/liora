@@ -637,11 +637,9 @@ impl Items {
     }
 }
 
-/// Walks any iterable (`for...of` semantics): arrays, strings, Maps, Sets
-/// and typed arrays directly; other objects through `[Symbol.iterator]()`
-/// and `next()`, which may be script.
-pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> NativeStep {
-    let direct: Option<Vec<Value>> = match &iterable {
+/// The values of an array, string, Map, Set or typed array, read without script.
+pub fn direct_values(iterable: &Value, heap: &mut Heap) -> Option<Vec<Value>> {
+    match iterable {
         Value::Array(id) if heap.array_attrs_is_empty() || !heap.array_has_accessors(*id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
         Value::String(text) => Some(text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()),
         Value::Set(id) => Some(heap.set_values(*id)),
@@ -661,7 +659,14 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
             .typed_view(*id)
             .map(|view| (0..view.length).map(|i| heap.typed_get(view, i)).collect()),
         _ => None,
-    };
+    }
+}
+
+/// Walks any iterable (`for...of` semantics): arrays, strings, Maps, Sets
+/// and typed arrays directly; other objects through `[Symbol.iterator]()`
+/// and `next()`, which may be script.
+pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> NativeStep {
+    let direct = direct_values(&iterable, heap);
     if let Some(values) = direct {
         for value in values {
             if let Err(thrown) = (items.each)(heap, &mut items.state, value) {
