@@ -44,32 +44,35 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     }
     // Reading the method may run a getter.
     let asked = target.clone();
-    let ask = move |method: Value, heap: &mut crate::runtime::Heap| {
-        if !matches!(method, Value::Undefined | Value::Null) {
-            if !is_callable_value(&method, heap) {
-                return NativeStep::Throw(super::error::type_error(&[Value::String("Symbol.hasInstance is not callable".into())], heap));
-            }
-            return NativeStep::Call { callee: method, this_arg: target, args: vec![value], then: Box::new(|answer, _| NativeStep::Done(answer)) };
-        }
-        if is_proxy_object(&value, heap) {
-            let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
-            let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, heap);
-            return on_chain(value, prototype);
-        }
-        NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap)))
-    };
-    let abrupt = std::rc::Rc::new(|_: &mut crate::runtime::Heap, thrown: Value| NativeStep::Throw(thrown));
-    let step = native_call::get_step(asked, "Symbol.hasInstance", ctx.heap, Box::new(ask), abrupt);
+    let step = native_call::get_with(asked, "Symbol.hasInstance", ctx.heap, vec![value, target], has_instance, |_, thrown, _| NativeStep::Throw(thrown));
     native_call::run(step, ctx.heap)
+}
+
+fn has_instance(state: Vec<Value>, method: Value, heap: &mut crate::runtime::Heap) -> NativeStep {
+    let [value, target] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("instanceof holds two values"));
+    if !matches!(method, Value::Undefined | Value::Null) {
+        if !is_callable_value(&method, heap) {
+            return NativeStep::Throw(super::error::type_error(&[Value::String("Symbol.hasInstance is not callable".into())], heap));
+        }
+        return NativeStep::call_with(method, target, vec![value], Vec::new(), |_, answer, _| NativeStep::Done(answer));
+    }
+    if is_proxy_object(&value, heap) {
+        let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
+        let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, heap);
+        return on_chain(value, prototype);
+    }
+    NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap)))
 }
 
 /// Whether `prototype` is on the chain of the proxy `value`, whose traps may run script.
 pub(super) fn on_chain(value: Value, prototype: Value) -> NativeStep {
-    NativeStep::Call {
-        callee: Value::Builtin(super::resolve("Object", "getPrototypeOf").unwrap_or_default()),
-        this_arg: Value::Undefined,
-        args: vec![value],
-        then: Box::new(move |parent, heap| {
+    NativeStep::call_with(
+        Value::Builtin(super::resolve("Object", "getPrototypeOf").unwrap_or_default()),
+        Value::Undefined,
+        vec![value],
+        vec![prototype],
+        |state, parent, heap| {
+            let prototype = state.into_iter().next().unwrap_or(Value::Undefined);
             if matches!(parent, Value::Null | Value::Undefined) {
                 NativeStep::Done(Value::Bool(false))
             } else if super::object::same_value(&parent, &prototype) {
@@ -79,6 +82,6 @@ pub(super) fn on_chain(value: Value, prototype: Value) -> NativeStep {
             } else {
                 NativeStep::Done(super::object::is_prototype_of(&[prototype, parent], heap))
             }
-        }),
-    }
+        },
+    )
 }
