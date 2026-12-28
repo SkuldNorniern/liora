@@ -112,6 +112,7 @@ impl CollectedFn<'_> {
             CollectedFn::Owned(fe) => Cow::Borrowed(fe),
             CollectedFn::Member { function, .. } => function.to_fe(),
             CollectedFn::Decl(f) => Cow::Owned(FunctionExprData {
+                class_ctor: false,
                 id: f.id,
                 source: f.source.clone(),
                 span: f.span,
@@ -126,6 +127,7 @@ impl CollectedFn<'_> {
                 contains_arrow: f.contains_arrow,
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
+                class_ctor: false,
                 id: af.id,
                 source: af.source.clone(),
                 span: af.span,
@@ -3298,7 +3300,7 @@ fn compile_function(
         ctx.locals.insert(name.clone(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
+    if f.name != "__liora_script__" && !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
     }
@@ -3319,11 +3321,15 @@ fn compile_function(
     bind_new_target_for_arrows(&mut ctx, span, f.contains_arrow);
     let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
-    for hoisted_var_name in hoisted_var_names.names {
-        ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
-    }
     ctx.global_code = f.name == "__liora_script__";
-    declare_block_functions(&f.body, &param_names, &mut ctx);
+    // Closures in the parameters do not see what the body declares.
+    let body_after_parameters = !has_simple_parameter_list;
+    if !body_after_parameters {
+        for hoisted_var_name in &hoisted_var_names.names {
+            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+        }
+        declare_block_functions(&f.body, &param_names, &mut ctx);
+    }
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
@@ -3331,6 +3337,12 @@ fn compile_function(
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
+    if body_after_parameters {
+        for hoisted_var_name in &hoisted_var_names.names {
+            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+        }
+        declare_block_functions(&f.body, &param_names, &mut ctx);
+    }
     if f.is_generator && !has_simple_parameter_list {
         ctx.blocks[ctx.current_block].ops.push(HirOp::MakeGenerator { span });
     }
@@ -5789,6 +5801,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
     if ce.superclass.is_some() {
         // Default constructor with super: constructor(...args) { super(...args); }
         FunctionExprData {
+            class_ctor: true,
             id: synthetic_id,
             source: None,
             span,
@@ -5822,6 +5835,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
         }
     } else {
         FunctionExprData {
+            class_ctor: true,
             id: synthetic_id,
             source: None,
             span,
@@ -5892,7 +5906,7 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             ctx.strict,
             Some(own_index),
             static_home,
-            Some(ctx.super_name.clone()),
+            (fe.is_arrow || fe.is_method || fe.class_ctor).then(|| ctx.super_name.clone()),
         )?;
         let nested_captures: Vec<String> = hir
             .captured_names
@@ -6037,10 +6051,13 @@ fn compile_function_expr_to_hir(
     bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow);
     let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
-    for hoisted_var_name in hoisted_var_names.names {
-        ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
+    let body_after_parameters = !has_simple_parameter_list;
+    if !body_after_parameters {
+        for hoisted_var_name in &hoisted_var_names.names {
+            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+        }
+        declare_block_functions(&fe.body, &param_names, &mut ctx);
     }
-    declare_block_functions(&fe.body, &param_names, &mut ctx);
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
@@ -6060,6 +6077,12 @@ fn compile_function_expr_to_hir(
         ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
     }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
+    if body_after_parameters {
+        for hoisted_var_name in &hoisted_var_names.names {
+            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+        }
+        declare_block_functions(&fe.body, &param_names, &mut ctx);
+    }
     if fe.is_generator && !has_simple_parameter_list {
         ctx.blocks[ctx.current_block].ops.push(HirOp::MakeGenerator { span });
     }
@@ -6177,6 +6200,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
     let span = af.span;
     ctx.next_is_arrow = true;
     let as_fe = FunctionExprData {
+        class_ctor: false,
         id: af.id,
         source: af.source.clone(),
         span,
@@ -6613,8 +6637,12 @@ fn set_term(ctx: &mut LowerCtx<'_>, t: HirTerminator) {
 }
 
 /// Whether a variable of this code or of a function around it has this name.
+fn captures_outer(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    ctx.allow_function_captures && ctx.outer_binding_names.contains(name) && (ctx.is_arrow || name != "arguments")
+}
+
 fn is_bound(name: &str, ctx: &LowerCtx<'_>) -> bool {
-    ctx.locals.contains_key(name) || (ctx.allow_function_captures && ctx.outer_binding_names.contains(name))
+    ctx.locals.contains_key(name) || (captures_outer(name, ctx))
 }
 
 /// Whether `name` is one the engine's own globals have here.
@@ -6633,9 +6661,7 @@ fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
     e.name != "undefined"
         && !ctx.locals.contains_key(&e.name)
         && !is_global_name(&e.name, ctx)
-        && !(ctx.allow_function_captures
-            && ctx
-                .outer_binding_names.contains(&e.name))
+        && !captures_outer(&e.name, ctx)
         && !get_func_index(ctx).contains_key(&e.name)
 }
 
@@ -6695,7 +6721,7 @@ fn compile_identifier_default(
             },
         );
         guard_read(&e.name, slot, e.span, ctx);
-    } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&e.name) {
+    } else if captures_outer(&e.name, ctx) {
         // An enclosing function's binding wins over the built-in names list.
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
             compile_load_captured(slot, e.span, ctx);
@@ -6714,10 +6740,7 @@ fn compile_identifier_default(
                 span: e.span,
             },
         );
-    } else if ctx.allow_function_captures
-        && ctx
-            .outer_binding_names.contains(&e.name)
-    {
+    } else if captures_outer(&e.name, ctx) {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
             compile_load_captured(slot, e.span, ctx);
         } else {
@@ -7164,7 +7187,7 @@ fn store_identifier_from_slot_default(
         guard_write(&id.name, slot, span, ctx);
         op(ctx, HirOp::LoadLocal { id: value_slot, span });
         op(ctx, HirOp::StoreLocal { id: slot, span });
-    } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&id.name) {
+    } else if captures_outer(&id.name, ctx) {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
             guard_write(&id.name, slot, span, ctx);
             op(ctx, HirOp::LoadLocal { id: value_slot, span });

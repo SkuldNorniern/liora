@@ -222,6 +222,7 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
     let is_async = rewriter.top_level_await;
     Ok((
         FunctionExprData {
+            class_ctor: false,
             id: function.id,
             source: None,
             span: function.span,

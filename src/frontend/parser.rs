@@ -505,6 +505,7 @@ impl Parser {
             return match parser.parse_expression_no_comma()? {
                 Expression::FunctionExpr(function) => Ok(function),
                 Expression::ArrowFunction(arrow) => Ok(FunctionExprData {
+                    class_ctor: false,
                     id: arrow.id,
                     span: arrow.span,
                     name: None,
@@ -528,6 +529,7 @@ impl Parser {
         let body = parser.function_body()?;
         let body = if text.kind == LaterKind::ClassMethod { parser.class_code_block(body) } else { body };
         Ok(FunctionExprData {
+            class_ctor: false,
             id,
             span: start.merge(body.span()),
             name: None,
@@ -1655,6 +1657,7 @@ impl Parser {
         let span = start_span.merge(body.span());
         let body = self.settle_body(body, None, &params, (paren.start, LaterKind::Method, first_id), (is_generator, is_async, false));
         Ok(Expression::FunctionExpr(FunctionExprData {
+            class_ctor: false,
             id: self.next_id(),
             span,
             name: method_name,
@@ -1728,6 +1731,7 @@ impl Parser {
             self.settle_body(body, name.as_deref(), &params, (start_span.start, LaterKind::Expression, id), (is_generator, is_async, false))
         };
         Ok(crate::frontend::ast::FunctionExprData {
+            class_ctor: false,
             id,
             span,
             name,
@@ -2011,6 +2015,7 @@ impl Parser {
                     self.settle_body(body, None, &params, (paren.start, LaterKind::ClassMethod, first_id), (method_is_generator, method_is_async, false))
                 };
                 let fe = FunctionExprData {
+                    class_ctor: is_constructor,
                     id: fe_id,
                     span: fe_span,
                     name: None,

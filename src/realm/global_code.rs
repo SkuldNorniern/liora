@@ -140,6 +140,7 @@ impl GlobalCode {
         let span = function.span;
         let name = function.name.clone();
         let value = Expression::FunctionExpr(FunctionExprData {
+            class_ctor: false,
             id: function.id,
             source: function.source,
             span,

@@ -559,6 +559,8 @@ pub struct FunctionExprData {
     pub is_arrow: bool,
     /// A method, getter or setter: it cannot be constructed.
     pub is_method: bool,
+    /// A class constructor, which has a home object for `super`.
+    pub class_ctor: bool,
     /// The text of the source file this function came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
 }
