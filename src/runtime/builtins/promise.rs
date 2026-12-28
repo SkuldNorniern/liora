@@ -395,12 +395,13 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
             if let Some(generator) = reaction.resume {
                 // An `await` resumes its async function: with the value, or by throwing.
                 let name = if reaction.kind == ReactionKind::Fulfill { "asyncResume" } else { "asyncThrow" };
-                return NativeStep::Call {
-                    callee: Value::BoundBuiltin(b(name), false, Box::new(Value::Generator(generator))),
-                    this_arg: Value::Undefined,
-                    args: vec![argument],
-                    then: Box::new(move |_, heap| run_jobs(heap, done)),
-                };
+                return NativeStep::call_with(
+                    Value::BoundBuiltin(b(name), false, Box::new(Value::Generator(generator))),
+                    Value::Undefined,
+                    vec![argument],
+                    vec![done],
+                    next_job,
+                );
             }
             let capability = reaction.capability;
             if matches!(reaction.handler, Value::Undefined) {
@@ -413,41 +414,17 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 }
                 return run_jobs(heap, done);
             }
-            let after = done.clone();
-            NativeStep::Try {
-                callee: reaction.handler,
-                this_arg: Value::Undefined,
-                args: vec![argument],
-                then: Box::new(move |value, heap| {
-                    if let Some(capability) = capability {
-                        heap.resolve_promise(capability, value);
-                    }
-                    run_jobs(heap, done)
-                }),
-                catch: Box::new(move |thrown, heap| {
-                    if let Some(capability) = capability {
-                        heap.reject_promise(capability, thrown);
-                    }
-                    run_jobs(heap, after)
-                }),
-            }
+            NativeStep::try_with(
+                reaction.handler,
+                Value::Undefined,
+                vec![argument],
+                vec![done, capability.map_or(Value::Undefined, Value::Promise)],
+                reaction_done,
+                reaction_threw,
+            )
         }
         Job::Callback { callback } => {
-            let after = done.clone();
-            NativeStep::Try {
-                callee: callback,
-                this_arg: Value::Undefined,
-                args: Vec::new(),
-                then: Box::new(move |_, heap| run_jobs(heap, done)),
-                catch: Box::new(move |thrown, heap| {
-                    // A throwing microtask is reported; the others still run.
-                    let message = format!("Uncaught {}", heap.format_thrown_value(&thrown));
-                    if !crate::host::print_via_host(&[&message]) {
-                        eprintln!("{message}");
-                    }
-                    run_jobs(heap, after)
-                }),
-            }
+            NativeStep::try_with(callback, Value::Undefined, Vec::new(), vec![done], next_job, callback_threw)
         }
         Job::ResolveThenable { promise, thenable, then } => {
             let (resolve, reject) = resolving_functions(heap, promise);
@@ -458,26 +435,50 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 heap.subscribe(source, fulfilled, rejected);
                 return run_jobs(heap, done);
             }
-            let after = done.clone();
-            let reject_on_throw = reject.clone();
-            NativeStep::Try {
-                callee: then,
-                this_arg: thenable,
-                args: vec![resolve, reject],
-                then: Box::new(move |_, heap| run_jobs(heap, done)),
-                catch: Box::new(move |thrown, heap| {
-                    let packed = match &reject_on_throw {
-                        Value::BoundBuiltin(_, _, bound) => unpack(heap, Some(bound)),
-                        _ => Vec::new(),
-                    };
-                    if let Some(promise) = spend(heap, &packed) {
-                        heap.settle(promise, PromiseState::Rejected(thrown));
-                    }
-                    run_jobs(heap, after)
-                }),
-            }
+            NativeStep::try_with(then, thenable, vec![resolve, reject.clone()], vec![done, reject], next_job, thenable_threw)
         }
     }
+}
+
+fn next_job(state: Vec<Value>, _: Value, heap: &mut Heap) -> NativeStep {
+    run_jobs(heap, state.into_iter().next().unwrap_or(Value::Undefined))
+}
+
+fn reaction_done(state: Vec<Value>, value: Value, heap: &mut Heap) -> NativeStep {
+    let [done, capability] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("a reaction holds two values"));
+    if let Value::Promise(capability) = capability {
+        heap.resolve_promise(capability, value);
+    }
+    run_jobs(heap, done)
+}
+
+fn reaction_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    let [done, capability] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("a reaction holds two values"));
+    if let Value::Promise(capability) = capability {
+        heap.reject_promise(capability, thrown);
+    }
+    run_jobs(heap, done)
+}
+
+fn callback_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    // A throwing microtask is reported; the others still run.
+    let message = format!("Uncaught {}", heap.format_thrown_value(&thrown));
+    if !crate::host::print_via_host(&[&message]) {
+        eprintln!("{message}");
+    }
+    next_job(state, thrown, heap)
+}
+
+fn thenable_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    let [done, reject] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("a thenable job holds two values"));
+    let packed = match &reject {
+        Value::BoundBuiltin(_, _, bound) => unpack(heap, Some(bound)),
+        _ => Vec::new(),
+    };
+    if let Some(promise) = spend(heap, &packed) {
+        heap.settle(promise, PromiseState::Rejected(thrown));
+    }
+    run_jobs(heap, done)
 }
 
 fn awaiting(args: &[Value], throwing: bool) -> Result<Value, BuiltinError> {
