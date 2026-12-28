@@ -549,6 +549,26 @@ impl Heap {
         None
     }
 
+    /// Whether `length` or an index is an accessor on the object or along its prototype chain.
+    pub(crate) fn chain_has_index_accessor(&self, object_id: usize) -> bool {
+        if self.js_accessors.is_empty() {
+            return false;
+        }
+        let mut current = Some(object_id);
+        let mut steps = 0usize;
+        while let Some(id) = current {
+            if self.js_accessors.get(&id).is_some_and(|keys| keys.keys().any(|key| key == "length" || key.as_bytes().first().is_some_and(u8::is_ascii_digit))) {
+                return true;
+            }
+            steps += 1;
+            if steps > self.objects.len() {
+                return true;
+            }
+            current = self.objects.get(id).and_then(|object| object.prototype.id());
+        }
+        false
+    }
+
     /// False when no accessor named `key` was ever defined on any object.
     #[inline]
     pub(crate) fn may_have_accessor_named(&self, key: &str) -> bool {

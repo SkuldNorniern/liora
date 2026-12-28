@@ -100,6 +100,10 @@ fn parts(args: &[Value], heap: &mut Heap, method: &str) -> Result<(Value, Value,
             heap,
         )));
     }
+    let receiver = match receiver {
+        Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_) | Value::Symbol(_) | Value::BigInt(_) => Value::Object(heap.wrap_primitive(receiver)),
+        object => object,
+    };
     let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
     Ok((receiver, callback, args.get(2).cloned().unwrap_or(Value::Undefined)))
 }

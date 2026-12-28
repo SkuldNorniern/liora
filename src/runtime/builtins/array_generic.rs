@@ -45,6 +45,14 @@ fn kind_of(index: usize) -> Option<Kind> {
         .flatten()
 }
 
+/// The callback methods, which walk the receiver itself so a callback sees it as its third argument.
+fn walks_in_place(index: usize) -> bool {
+    matches!(
+        BUILTINS[index].name,
+        "map" | "forEach" | "filter" | "reduce" | "reduceRight" | "some" | "every" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flatMap"
+    ) && BUILTINS[index].category == "Array"
+}
+
 /// Reads `object.length` and its elements through the property protocol: an accessor
 /// (a getter found along the prototype chain) is called, other properties are read
 /// directly. `then` receives the elements in order.
@@ -110,6 +118,13 @@ fn read_elements(object: usize, length: usize, mut index: usize, mut values: Vec
 /// Runs builtin `index` on an array-like receiver, when it is one of the
 /// generic array methods; `None` otherwise.
 pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Option<Result<Value, BuiltinError>> {
+    if matches!(args.first(), Some(Value::Undefined | Value::Null))
+        && BUILTINS[index].category == "Array"
+        && matches!(BUILTINS[index].name, "indexOf" | "lastIndexOf" | "includes" | "join" | "sort" | "reverse" | "toSorted" | "toReversed" | "at" | "slice" | "splice" | "fill" | "copyWithin" | "push" | "pop" | "shift" | "unshift" | "concat" | "flat" | "with" | "toSpliced" | "toLocaleString" | "toString")
+    {
+        let message = format!("Array.prototype.{} called on null or undefined", BUILTINS[index].name);
+        return Some(Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message))], ctx.heap))));
+    }
     if let Some(Value::String(text)) = args.first() {
         // Strings are read-only array-likes: only the reading methods apply.
         // indexOf, lastIndexOf and includes stay on the string path: method
@@ -118,6 +133,11 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
             return None;
         }
         let heap: &mut Heap = ctx.heap;
+        if walks_in_place(index) {
+            let mut call_args = args.to_vec();
+            call_args[0] = Value::Object(heap.wrap_primitive(args[0].clone()));
+            return Some(BUILTINS[index].entry.call(&call_args, ctx));
+        }
         let temp = heap.alloc_array();
         heap.array_splice(temp, text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect());
         let mut call_args = args.to_vec();
@@ -127,6 +147,9 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
     let Some(Value::Object(object)) = args.first() else { return None };
     let kind = kind_of(index)?;
     let object = *object;
+    if walks_in_place(index) && !ctx.heap.chain_has_index_accessor(object) {
+        return None;
+    }
     Some(run(index, object, kind, args, ctx))
 }
 
@@ -181,4 +204,29 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     heap.set_prop(object, "length", i32::try_from(after.len()).map(Value::Int).unwrap_or(Value::Number(after.len() as f64)));
     // Methods that return their receiver return the array-like itself.
     Ok(if result == Value::Array(temp) { Value::Object(object) } else { result })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_index_accessor_on_the_chain_is_found() {
+        let mut heap = Heap::new();
+        let parent = heap.alloc_object();
+        let child = heap.alloc_object_with_prototype(Some(parent));
+        assert!(!heap.chain_has_index_accessor(child));
+        heap.define_js_accessor(parent, "name", Some(Value::Int(1)), None);
+        assert!(!heap.chain_has_index_accessor(child));
+        heap.define_js_accessor(parent, "0", Some(Value::Int(1)), None);
+        assert!(heap.chain_has_index_accessor(child));
+    }
+
+    #[test]
+    fn a_callback_method_is_read_in_place() {
+        let id = BUILTINS.iter().position(|def| def.category == "Array" && def.name == "map").unwrap();
+        assert!(walks_in_place(id));
+        let id = BUILTINS.iter().position(|def| def.category == "Array" && def.name == "slice").unwrap();
+        assert!(!walks_in_place(id));
+    }
 }
