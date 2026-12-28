@@ -5625,6 +5625,8 @@ enum ProxyRoute {
     Forward(Value),
     /// The proxy was revoked.
     Revoked,
+    /// The handler's trap is neither undefined, null nor callable.
+    BadTrap,
 }
 
 /// How a proxy operation finished in the interpreter loop.
@@ -5645,8 +5647,10 @@ fn proxy_route(heap: &Heap, proxy_id: usize, trap: &str) -> ProxyRoute {
             let callee = heap.get_prop(handler_id, trap);
             if builtins::is_callable_value(&callee, heap) {
                 ProxyRoute::Trap { callee, this_arg: handler, target }
-            } else {
+            } else if matches!(callee, Value::Undefined | Value::Null) {
                 ProxyRoute::Forward(target)
+            } else {
+                ProxyRoute::BadTrap
             }
         }
         _ => ProxyRoute::Forward(target),
@@ -5694,8 +5698,8 @@ fn proxy_operation_checked(
         return Ok(ProxyOutcome::NotProxy);
     }
     match proxy_route(heap, *proxy_id, trap) {
-        ProxyRoute::Revoked => {
-            let message = format!("Cannot perform '{trap}' on a proxy that has been revoked");
+        route @ (ProxyRoute::Revoked | ProxyRoute::BadTrap) => {
+            let message = if matches!(route, ProxyRoute::BadTrap) { format!("proxy handler's {trap} trap is not a function") } else { format!("Cannot perform '{trap}' on a proxy that has been revoked") };
             let thrown = create_native_error(heap, "TypeError", message);
             Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
                 Some(completion) => ProxyOutcome::Finished(completion),
@@ -5941,12 +5945,9 @@ fn proxy_construct(
     }
     let args_array = Value::Array(array);
     match proxy_route(heap, proxy_id, "construct") {
-        ProxyRoute::Revoked => {
-            let thrown = create_native_error(
-                heap,
-                "TypeError",
-                "Cannot perform 'construct' on a proxy that has been revoked".to_string(),
-            );
+        route @ (ProxyRoute::Revoked | ProxyRoute::BadTrap) => {
+            let message = if matches!(route, ProxyRoute::BadTrap) { "proxy handler's construct trap is not a function" } else { "Cannot perform 'construct' on a proxy that has been revoked" };
+            let thrown = create_native_error(heap, "TypeError", message.to_string());
             Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
                 Some(completion) => ProxyOutcome::Finished(completion),
                 None => ProxyOutcome::Handled,

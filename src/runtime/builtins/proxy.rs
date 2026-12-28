@@ -31,6 +31,16 @@ fn proxy_parts(target: &Value, heap: &Heap) -> Option<(Value, Value)> {
     Some((proxy_target, proxy_handler))
 }
 
+/// `GetMethod(handler, name)`: no trap for undefined or null, a TypeError for anything else that is not callable.
+pub(crate) fn get_trap(heap: &mut Heap, handler: usize, name: &str) -> Result<Option<Value>, BuiltinError> {
+    let trap = heap.get_prop(handler, name);
+    match trap {
+        Value::Undefined | Value::Null => Ok(None),
+        trap if super::is_callable_value(&trap, heap) => Ok(Some(trap)),
+        _ => Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("proxy handler's {name} trap is not a function")))], heap))),
+    }
+}
+
 pub(crate) fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
     match target {
         Value::Object(id) => heap.object_has_property(*id, key),
@@ -92,6 +102,18 @@ pub(crate) fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut H
         }
         _ => false,
     }
+}
+
+pub fn create_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    validate_arguments(args, ctx.heap)?;
+    Ok(create(args, ctx.heap))
+}
+
+fn validate_arguments(args: &[Value], heap: &mut Heap) -> Result<(), BuiltinError> {
+    if args.iter().take(2).all(native_call::is_object) && args.len() >= 2 {
+        return Ok(());
+    }
+    Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot create proxy with a non-object as target or handler".to_string()))], heap)))
 }
 
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
@@ -158,10 +180,7 @@ pub fn get_own_property_descriptor(
     if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
         && let Value::Object(handler_object_id) = proxy_handler.clone()
     {
-        let trap = ctx
-            .heap
-            .get_prop(handler_object_id, "getOwnPropertyDescriptor");
-        if is_callable(&trap) {
+        if let Some(trap) = get_trap(ctx.heap, handler_object_id, "getOwnPropertyDescriptor")? {
             return Err(BuiltinError::Invoke {
                 callee: trap,
                 this_arg: proxy_handler,
@@ -184,8 +203,7 @@ pub fn define_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     if let Some((proxy_target, proxy_handler)) = proxy_parts(&target, ctx.heap)
         && let Value::Object(handler_object_id) = proxy_handler.clone()
     {
-        let trap = ctx.heap.get_prop(handler_object_id, "defineProperty");
-        if is_callable(&trap) {
+        if let Some(trap) = get_trap(ctx.heap, handler_object_id, "defineProperty")? {
             return Err(BuiltinError::Invoke {
                 callee: trap,
                 this_arg: proxy_handler,
@@ -228,6 +246,7 @@ fn ensure_live(target: &Value, ctx: &mut BuiltinContext, operation: &str) -> Res
 
 /// `Proxy.revocable(target, handler)`: `{ proxy, revoke }`.
 pub fn revocable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    validate_arguments(args, ctx.heap)?;
     let proxy = create(args, ctx.heap);
     let Value::Object(proxy_id) = proxy else {
         return Ok(Value::Undefined);
@@ -264,8 +283,7 @@ pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
     let this_arg = args.get(1).cloned().unwrap_or(Value::Undefined);
     let call_args: Vec<Value> = args.iter().skip(2).cloned().collect();
     if let Value::Object(handler_id) = proxy_handler.clone() {
-        let trap = ctx.heap.get_prop(handler_id, "apply");
-        if is_callable(&trap) {
+        if let Some(trap) = get_trap(ctx.heap, handler_id, "apply")? {
             let array = ctx.heap.alloc_array();
             for value in &call_args {
                 ctx.heap.array_push(array, value.clone());
@@ -287,12 +305,24 @@ pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
 }
 
 /// Runs an object operation on `args[0]`, routing through the proxy trap `trap`
-/// when `args[0]` is a proxy: the trap gets the target and the other arguments;
-/// without a trap the operation runs on the target.
+/// when `args[0]` is a proxy: the trap gets the target and the other arguments and its answer is
+/// checked against the target; without a trap the operation runs on the target.
 pub(crate) fn trapped_call(
     args: &[Value],
     ctx: &mut BuiltinContext,
     trap: &str,
+    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
+) -> Result<Value, BuiltinError> {
+    trapped(args, ctx, trap, None, operation)
+}
+
+type Finish = fn(Value, &Value, &str, &mut Heap) -> native_call::NativeStep;
+
+fn trapped(
+    args: &[Value],
+    ctx: &mut BuiltinContext,
+    trap: &str,
+    finish: Option<(Finish, Value)>,
     operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
 ) -> Result<Value, BuiltinError> {
     let Some(Value::Object(proxy_id)) = args.first() else {
@@ -309,28 +339,34 @@ pub(crate) fn trapped_call(
             Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)))
         }
         Some(handler @ Value::Object(handler_id)) => {
-            let callee = ctx.heap.get_prop(handler_id, trap);
-            if is_callable(&callee) {
+            if let Some(callee) = get_trap(ctx.heap, handler_id, trap)? {
                 let mut trap_args = vec![target];
                 trap_args.extend(args[1..].iter().cloned());
-                return Err(BuiltinError::Invoke { callee, this_arg: handler, args: trap_args, new_object: None });
+                let trap_name = trap.to_string();
+                let step = native_call::NativeStep::Call {
+                    callee,
+                    this_arg: handler,
+                    args: trap_args.clone(),
+                    then: Box::new(move |result, heap| match super::proxy_invariants::check(&trap_name, &trap_args, result, heap) {
+                        native_call::NativeStep::Done(answer) => match finish {
+                            Some((finish, outer)) => finish(answer, &outer, &trap_name, heap),
+                            None => native_call::NativeStep::Done(answer),
+                        },
+                        other => other,
+                    }),
+                };
+                return native_call::run(step, ctx.heap);
             }
-            forward_to_target(args, target, ctx, trap, operation)
+            let mut forwarded = args.to_vec();
+            forwarded[0] = target;
+            trapped(&forwarded, ctx, trap, finish, operation)
         }
-        _ => forward_to_target(args, target, ctx, trap, operation),
+        _ => {
+            let mut forwarded = args.to_vec();
+            forwarded[0] = target;
+            trapped(&forwarded, ctx, trap, finish, operation)
+        }
     }
-}
-
-fn forward_to_target(
-    args: &[Value],
-    target: Value,
-    ctx: &mut BuiltinContext,
-    trap: &str,
-    operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
-) -> Result<Value, BuiltinError> {
-    let mut forwarded = args.to_vec();
-    forwarded[0] = target;
-    trapped_call(&forwarded, ctx, trap, operation)
 }
 
 /// `Object.keys` / `Object.getOwnPropertyNames` / `Reflect.ownKeys` on a proxy.
@@ -371,29 +407,22 @@ fn trapped_status(
     outcome: Outcome,
     operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
 ) -> Result<Value, BuiltinError> {
-    let result = trapped_call(args, ctx, trap, operation);
-    let Err(BuiltinError::Invoke { callee, this_arg, args: trap_args, new_object }) = result else {
-        return result;
-    };
     let proxy = args.first().cloned().unwrap_or(Value::Undefined);
-    let step = native_call::NativeStep::Call {
-        callee,
-        this_arg,
-        args: trap_args,
-        then: Box::new(move |result, heap| {
-            let succeeded = crate::vm::ops::is_truthy(&result);
-            match outcome {
-                Outcome::Boolean => native_call::NativeStep::Done(Value::Bool(succeeded)),
-                Outcome::ObjectOrThrow if succeeded => native_call::NativeStep::Done(proxy),
-                Outcome::ObjectOrThrow => native_call::NativeStep::Throw(super::error::type_error(
-                    &[Value::String(JsStr::from(format!("'{trap}' on proxy: trap returned falsish")))],
-                    heap,
-                )),
+    let finish: Finish = match outcome {
+        Outcome::Boolean => |answer, _, _, _| native_call::NativeStep::Done(answer),
+        Outcome::ObjectOrThrow => |answer, proxy, trap, heap| {
+            if is_truthy_value(&answer) {
+                native_call::NativeStep::Done(proxy.clone())
+            } else {
+                native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("'{trap}' on proxy: trap returned falsish")))], heap))
             }
-        }),
+        },
     };
-    let _ = new_object;
-    native_call::run(step, ctx.heap)
+    trapped(args, ctx, trap, Some((finish, proxy)), operation)
+}
+
+fn is_truthy_value(value: &Value) -> bool {
+    crate::vm::ops::is_truthy(value)
 }
 
 pub(crate) fn reflect_prevent_extensions_trapped(

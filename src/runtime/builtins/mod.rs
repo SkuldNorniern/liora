@@ -38,6 +38,7 @@ mod object;
 mod property_descriptor;
 pub(crate) mod promise;
 pub(crate) mod proxy;
+mod proxy_invariants;
 mod weakref;
 pub mod wasm_native;
 mod reflect;
@@ -1306,7 +1307,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Proxy",
         name: "create",
-        entry: BuiltinEntry::Normal(proxy::create),
+        entry: BuiltinEntry::Throwing(proxy::create_checked),
     },
     BuiltinDef {
         category: "Proxy",
