@@ -373,7 +373,7 @@ pub struct JsonStringifyError {
 }
 
 /// Writes `v`; `false`, with nothing written, for what JSON leaves out.
-fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextBuilder) -> Result<bool, JsonStringifyError> {
+fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &mut TextBuilder) -> Result<bool, JsonStringifyError> {
     if seen.len() > DEEPEST {
         refuse_depth();
         return Ok(false);
@@ -386,7 +386,7 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextB
         Value::Number(_) => out.push("null"),
         Value::String(s) => write_quoted(s, out),
         Value::Object(id) => {
-            if !seen.insert(*id) {
+            if !seen.insert((false, *id)) {
                 return Err(JsonStringifyError { circular: true });
             }
             out.push("{");
@@ -408,10 +408,10 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextB
                 }
             }
             out.push("}");
-            seen.remove(id);
+            seen.remove(&(false, *id));
         }
         Value::Array(id) => {
-            if !seen.insert(*id) {
+            if !seen.insert((true, *id)) {
                 return Err(JsonStringifyError { circular: true });
             }
             out.push("[");
@@ -427,7 +427,7 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<usize>, out: &mut TextB
                 }
             }
             out.push("]");
-            seen.remove(id);
+            seen.remove(&(true, *id));
         }
         _ => return Ok(false),
     }
@@ -486,6 +486,23 @@ mod tests {
         let heap = Heap::new();
         assert_eq!(json_stringify(&Value::Number(1e21), &heap).unwrap().as_deref(), Some("1e+21"));
         assert_eq!(json_stringify(&Value::Number(-0.0), &heap).unwrap().as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn json_stringify_tells_object_from_array_with_same_index() {
+        let mut heap = Heap::new();
+        let mut object = heap.alloc_object();
+        let mut array = heap.alloc_array();
+        while object != array {
+            if object < array {
+                object = heap.alloc_object();
+            } else {
+                array = heap.alloc_array();
+            }
+        }
+        heap.array_push(array, Value::Int(1));
+        heap.set_prop(object, "n", Value::Array(array));
+        assert_eq!(json_stringify(&Value::Object(object), &heap).unwrap().as_deref(), Some(r#"{"n":[1]}"#));
     }
 
     #[test]
