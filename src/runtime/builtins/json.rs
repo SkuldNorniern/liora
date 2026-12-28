@@ -1,4 +1,5 @@
 use crate::runtime::JsStr;
+use crate::runtime::js_str::TextBuilder;
 use std::rc::Rc;
 
 use super::native_call::{self, NativeStep};
@@ -7,11 +8,7 @@ use crate::runtime::{Heap, Value};
 
 pub fn parse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     // The text is ToString(argument): JSON.parse(null) parses "null".
-    let s = match args.first() {
-        Some(Value::String(s)) => s.to_string(),
-        Some(other) => other.to_string(),
-        None => "undefined".to_string(),
-    };
+    let s = args.first().map_or_else(|| "undefined".into(), Value::text);
     let value = match crate::runtime::json_parse(&s, ctx.heap) {
         Ok(v) => v,
         Err(e) => {
@@ -71,7 +68,7 @@ fn walk_step(mut stack: Vec<Walk>, reviver: Value, root: Value, heap: &mut Heap)
                 let value = holder_get(heap, &holder, &key);
                 let callee = reviver.clone();
                 let this_arg = holder.clone();
-                let args = vec![Value::String(JsStr::from(key.clone())), value];
+                let args = vec![Value::String(JsStr::from_carrier(&key)), value];
                 return NativeStep::Repeat { callee, this_arg, args, then: Box::new(Reviving { stack, holder, key, reviver, root }) };
             }
         }
@@ -142,7 +139,7 @@ struct Filter {
     replacer: Option<Value>,
     allow: Option<Vec<String>>,
     /// The indentation unit from the `space` argument; empty for compact text.
-    gap: String,
+    gap: JsStr,
 }
 
 /// One item of the serialization walk. A `Prop` is a value waiting to be
@@ -169,17 +166,17 @@ pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         Some(replacer) if is_callable_value(replacer, ctx.heap) => Filter {
             replacer: Some(replacer.clone()),
             allow: None,
-            gap: String::new(),
+            gap: JsStr::default(),
         },
         Some(Value::Array(id)) => Filter {
             replacer: None,
             allow: Some(property_list(ctx.heap, *id)),
-            gap: String::new(),
+            gap: JsStr::default(),
         },
         _ => Filter {
             replacer: None,
             allow: None,
-            gap: String::new(),
+            gap: JsStr::default(),
         },
     };
     let root_id = ctx.heap.alloc_object();
@@ -200,35 +197,35 @@ pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
 
 /// The indentation unit a `space` argument asks for: a number of spaces
 /// (at most 10) or the first 10 characters of a string.
-fn gap_from_space(space: Option<&Value>) -> String {
+fn gap_from_space(space: Option<&Value>) -> JsStr {
     match space {
-        Some(Value::Int(n)) if *n >= 1 => " ".repeat((*n).min(10) as usize),
-        Some(Value::Number(n)) if *n >= 1.0 => " ".repeat((n.floor() as usize).min(10)),
-        Some(Value::String(s)) => s.chars().take(10).collect(),
-        _ => String::new(),
+        Some(Value::Int(n)) if *n >= 1 => JsStr::from(" ".repeat((*n).min(10) as usize)),
+        Some(Value::Number(n)) if *n >= 1.0 => JsStr::from(" ".repeat((n.floor() as usize).min(10))),
+        Some(Value::String(s)) => s.slice_units(0, 10),
+        _ => JsStr::default(),
     }
 }
 
 /// Re-lays compact JSON text with one member or element per line, each
 /// indented by `gap` per level. Only structural characters outside strings
 /// are rewritten.
-fn indent_json(compact: &str, gap: &str) -> String {
+fn indent_json(compact: &str, gap: &JsStr) -> JsStr {
     let chars: Vec<char> = compact.chars().collect();
-    let mut out = String::new();
+    let mut out = TextBuilder::default();
     let mut depth = 0usize;
     let mut in_string = false;
     let mut escaped = false;
-    let newline = |out: &mut String, depth: usize| {
-        out.push('\n');
+    let newline = |out: &mut TextBuilder, depth: usize| {
+        out.push('\n'.encode_utf8(&mut [0; 4]));
         for _ in 0..depth {
-            out.push_str(gap);
+            out.push_js(gap);
         }
     };
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         if in_string {
-            out.push(c);
+            out.push(c.encode_utf8(&mut [0; 4]));
             if escaped {
                 escaped = false;
             } else if c == '\\' {
@@ -242,13 +239,13 @@ fn indent_json(compact: &str, gap: &str) -> String {
         match c {
             '"' => {
                 in_string = true;
-                out.push(c);
+                out.push(c.encode_utf8(&mut [0; 4]));
             }
             '{' | '[' => {
                 let close = if c == '{' { '}' } else { ']' };
-                out.push(c);
+                out.push(c.encode_utf8(&mut [0; 4]));
                 if chars.get(i + 1) == Some(&close) {
-                    out.push(close);
+                    out.push(close.encode_utf8(&mut [0; 4]));
                     i += 2;
                     continue;
                 }
@@ -258,18 +255,18 @@ fn indent_json(compact: &str, gap: &str) -> String {
             '}' | ']' => {
                 depth = depth.saturating_sub(1);
                 newline(&mut out, depth);
-                out.push(c);
+                out.push(c.encode_utf8(&mut [0; 4]));
             }
             ',' => {
-                out.push(',');
+                out.push(','.encode_utf8(&mut [0; 4]));
                 newline(&mut out, depth);
             }
-            ':' => out.push_str(": "),
-            _ => out.push(c),
+            ':' => out.push(": "),
+            _ => out.push(c.encode_utf8(&mut [0; 4])),
         }
         i += 1;
     }
-    out
+    out.finish_js()
 }
 
 /// The names an array replacer lists: strings and numbers, each once.
@@ -277,7 +274,7 @@ fn property_list(heap: &Heap, array_id: usize) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for value in heap.array_elements(array_id).unwrap_or(&[]) {
         let name = match value {
-            Value::String(s) => s.to_string(),
+            Value::String(s) => s.carrier().into_owned(),
             Value::Int(n) => n.to_string().into(),
             Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
             _ => continue,
@@ -344,7 +341,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                         && let Some(callee) = heap.generic_builtin("jsonCopy")
                     {
                         let this_arg = value.clone();
-                        let args = vec![Value::String(JsStr::from(key.clone()))];
+                        let args = vec![Value::String(JsStr::from_carrier(&key))];
                         return NativeStep::Repeat {
                             callee,
                             this_arg,
@@ -355,7 +352,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     let to_json = to_json_method(heap, value);
                     if is_callable_value(&to_json, heap) {
                         let this_arg = value.clone();
-                        let args = vec![Value::String(JsStr::from(key.clone()))];
+                        let args = vec![Value::String(JsStr::from_carrier(&key))];
                         return NativeStep::Repeat {
                             callee: to_json,
                             this_arg,
@@ -368,7 +365,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     *stage = 2;
                     if let Some(replacer) = filter.replacer.clone() {
                         let this_arg = holder.clone();
-                        let args = vec![Value::String(JsStr::from(key.clone())), value.clone()];
+                        let args = vec![Value::String(JsStr::from_carrier(&key)), value.clone()];
                         return NativeStep::Repeat {
                             callee: replacer,
                             this_arg,
@@ -462,10 +459,10 @@ fn complete(stack: &mut [Ser], result: Option<Value>, heap: &mut Heap) -> Option
 }
 
 /// The text of the finished root, or undefined when it serializes to nothing.
-fn finish(root: Option<Value>, heap: &mut Heap, gap: &str) -> NativeStep {
+fn finish(root: Option<Value>, heap: &mut Heap, gap: &JsStr) -> NativeStep {
     let text = match root {
         Some(value) => match crate::runtime::json_stringify(&value, heap) {
-            Ok(Some(s)) => Value::String(if gap.is_empty() { s.into() } else { indent_json(&s, gap).into() }),
+            Ok(Some(s)) => Value::String(if gap.is_empty() { s.into() } else { indent_json(&s, gap) }),
             _ => Value::Undefined,
         },
         None => Value::Undefined,

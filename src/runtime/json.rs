@@ -8,7 +8,7 @@ pub struct JsonParseError {
     pub offset: usize,
 }
 
-fn skip_ws(s: &str, i: &mut usize) {
+fn skip_ws(s: &JsStr, i: &mut usize) {
     let bytes = s.as_bytes();
     while *i < bytes.len() {
         let b = bytes[*i];
@@ -42,7 +42,7 @@ fn parse_u16_escape(bytes: &[u8], offset: usize) -> Option<u16> {
     Some((b0 << 12) | (b1 << 8) | (b2 << 4) | b3)
 }
 
-fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
+fn parse_string(s: &JsStr, i: &mut usize) -> Result<JsStr, JsonParseError> {
     let bytes = s.as_bytes();
     if *i >= bytes.len() || bytes[*i] != b'"' {
         return Err(JsonParseError {
@@ -51,12 +51,18 @@ fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
         });
     }
     *i += 1;
-    let mut out = String::new();
+    let mut out = TextBuilder::default();
     while *i < bytes.len() {
+        let run = bytes[*i..].iter().position(|&b| b == b'"' || b == b'\\' || b < 0x20).unwrap_or(bytes.len() - *i);
+        if run > 0 {
+            out.push_range(s, *i, *i + run);
+            *i += run;
+            continue;
+        }
         let b = bytes[*i];
         if b == b'"' {
             *i += 1;
-            return Ok(out);
+            return Ok(out.finish_js());
         }
         if b == b'\\' {
             *i += 1;
@@ -69,14 +75,14 @@ fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
             let c = bytes[*i];
             *i += 1;
             match c {
-                b'"' => out.push('"'),
-                b'\\' => out.push('\\'),
-                b'/' => out.push('/'),
-                b'b' => out.push('\u{0008}'),
-                b'f' => out.push('\u{000C}'),
-                b'n' => out.push('\n'),
-                b'r' => out.push('\r'),
-                b't' => out.push('\t'),
+                b'"' => out.push("\""),
+                b'\\' => out.push("\\"),
+                b'/' => out.push("/"),
+                b'b' => out.push("\u{0008}"),
+                b'f' => out.push("\u{000C}"),
+                b'n' => out.push("\n"),
+                b'r' => out.push("\r"),
+                b't' => out.push("\t"),
                 b'u' => {
                     if *i + 4 > bytes.len() {
                         return Err(JsonParseError {
@@ -89,51 +95,7 @@ fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
                         offset: *i,
                     })?;
                     *i += 4;
-
-                    if (0xD800..=0xDBFF).contains(&code_unit) {
-                        if *i + 6 > bytes.len() || bytes[*i] != b'\\' || bytes[*i + 1] != b'u' {
-                            return Err(JsonParseError {
-                                message: "invalid unicode surrogate pair".to_string(),
-                                offset: *i,
-                            });
-                        }
-                        *i += 2;
-                        let low_code_unit =
-                            parse_u16_escape(bytes, *i).ok_or_else(|| JsonParseError {
-                                message: "invalid unicode escape".to_string(),
-                                offset: *i,
-                            })?;
-                        *i += 4;
-                        if !(0xDC00..=0xDFFF).contains(&low_code_unit) {
-                            return Err(JsonParseError {
-                                message: "invalid unicode surrogate pair".to_string(),
-                                offset: *i - 4,
-                            });
-                        }
-                        let code_point = 0x10000u32
-                            + (((code_unit as u32 - 0xD800) << 10)
-                                | (low_code_unit as u32 - 0xDC00));
-                        if let Some(ch) = char::from_u32(code_point) {
-                            out.push(ch);
-                        } else {
-                            return Err(JsonParseError {
-                                message: "invalid unicode code point".to_string(),
-                                offset: *i - 10,
-                            });
-                        }
-                    } else if (0xDC00..=0xDFFF).contains(&code_unit) {
-                        return Err(JsonParseError {
-                            message: "invalid unicode code point".to_string(),
-                            offset: *i - 4,
-                        });
-                    } else if let Some(ch) = char::from_u32(code_unit as u32) {
-                        out.push(ch);
-                    } else {
-                        return Err(JsonParseError {
-                            message: "invalid unicode code point".to_string(),
-                            offset: *i - 4,
-                        });
-                    }
+                    out.push_unit(code_unit);
                 }
                 _ => {
                     return Err(JsonParseError {
@@ -143,17 +105,10 @@ fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
                 }
             }
         } else {
-            let Some(ch) = s[*i..].chars().next() else {
-                break;
-            };
-            if ch <= '\u{001F}' {
-                return Err(JsonParseError {
-                    message: "unescaped control character".to_string(),
-                    offset: *i,
-                });
-            }
-            out.push(ch);
-            *i += ch.len_utf8();
+            return Err(JsonParseError {
+                message: "unescaped control character".to_string(),
+                offset: *i,
+            });
         }
     }
     Err(JsonParseError {
@@ -162,7 +117,7 @@ fn parse_string(s: &str, i: &mut usize) -> Result<String, JsonParseError> {
     })
 }
 
-fn parse_number(s: &str, i: &mut usize) -> Result<Value, JsonParseError> {
+fn parse_number(s: &JsStr, i: &mut usize) -> Result<Value, JsonParseError> {
     let start = *i;
     let bytes = s.as_bytes();
     if *i >= bytes.len() {
@@ -222,7 +177,7 @@ fn parse_number(s: &str, i: &mut usize) -> Result<Value, JsonParseError> {
             *i += 1;
         }
     }
-    let slice = &s[start..*i];
+    let slice = &s.as_str()[start..*i];
     let n: f64 = slice.parse().map_err(|_| JsonParseError {
         message: "invalid number".to_string(),
         offset: start,
@@ -241,7 +196,7 @@ fn fail<T>(message: &str, offset: usize) -> Result<T, JsonParseError> {
 }
 
 /// Parses the value at `i`, which is inside `depth` others.
-fn parse_value(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+fn parse_value(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
     skip_ws(s, i);
     let rest = &s.as_bytes()[*i..];
     let word = |text: &str, value: Value, i: &mut usize| {
@@ -266,12 +221,12 @@ fn parse_value(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<
 }
 
 #[inline(never)]
-fn parse_text(s: &str, i: &mut usize) -> Result<Value, JsonParseError> {
-    parse_string(s, i).map(|text| Value::String(JsStr::from(text)))
+fn parse_text(s: &JsStr, i: &mut usize) -> Result<Value, JsonParseError> {
+    parse_string(s, i).map(Value::String)
 }
 
 /// Whether the container goes on after one of its members, or `close` ends it.
-fn goes_on(s: &str, i: &mut usize, close: u8) -> Result<bool, JsonParseError> {
+fn goes_on(s: &JsStr, i: &mut usize, close: u8) -> Result<bool, JsonParseError> {
     skip_ws(s, i);
     let more = match s.as_bytes().get(*i) {
         Some(b',') => true,
@@ -284,7 +239,7 @@ fn goes_on(s: &str, i: &mut usize, close: u8) -> Result<bool, JsonParseError> {
 }
 
 /// Whether the container just opened is closed right away.
-fn is_empty(s: &str, i: &mut usize, close: u8) -> bool {
+fn is_empty(s: &JsStr, i: &mut usize, close: u8) -> bool {
     *i += 1;
     skip_ws(s, i);
     let empty = s.as_bytes().get(*i) == Some(&close);
@@ -293,7 +248,7 @@ fn is_empty(s: &str, i: &mut usize, close: u8) -> bool {
 }
 
 #[inline(never)]
-fn parse_member(s: &str, i: &mut usize, depth: usize, object: usize, heap: &mut Heap) -> Result<(), JsonParseError> {
+fn parse_member(s: &JsStr, i: &mut usize, depth: usize, object: usize, heap: &mut Heap) -> Result<(), JsonParseError> {
     skip_ws(s, i);
     let key = parse_string(s, i)?;
     skip_ws(s, i);
@@ -302,11 +257,11 @@ fn parse_member(s: &str, i: &mut usize, depth: usize, object: usize, heap: &mut 
     }
     *i += 1;
     let value = parse_value(s, i, depth + 1, heap)?;
-    heap.set_prop(object, &key, value);
+    heap.set_prop(object, &key.carrier(), value);
     Ok(())
 }
 
-fn parse_object(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+fn parse_object(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
     let object = heap.alloc_object();
     if !is_empty(s, i, b'}') {
         loop {
@@ -319,7 +274,7 @@ fn parse_object(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result
     Ok(Value::Object(object))
 }
 
-fn parse_array(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
+fn parse_array(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
     let array = heap.alloc_array();
     if !is_empty(s, i, b']') {
         loop {
@@ -333,7 +288,7 @@ fn parse_array(s: &str, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<
     Ok(Value::Array(array))
 }
 
-pub fn json_parse(s: &str, heap: &mut Heap) -> Result<Value, JsonParseError> {
+pub fn json_parse(s: &JsStr, heap: &mut Heap) -> Result<Value, JsonParseError> {
     let mut i = 0;
     let val = parse_value(s, &mut i, 0, heap)?;
     skip_ws(s, &mut i);
@@ -346,10 +301,16 @@ pub fn json_parse(s: &str, heap: &mut Heap) -> Result<Value, JsonParseError> {
     Ok(val)
 }
 
-fn write_quoted(s: &str, out: &mut TextBuilder) {
+fn write_quoted(text: &JsStr, out: &mut TextBuilder) {
+    let s = text.as_str();
     out.push("\"");
-    let mut plain = 0;
-    for (at, byte) in s.bytes().enumerate().filter(|(_, byte)| *byte < b' ' || matches!(byte, b'"' | b'\\')) {
+    let lone = text.lone_list();
+    let (mut plain, mut next) = (0, 0);
+    for (at, byte) in s.bytes().enumerate() {
+        let is_lone = byte == 0xEF && lone.get(next).is_some_and(|entry| entry.0 as usize == at);
+        if at < plain || !(byte < b' ' || matches!(byte, b'"' | b'\\') || is_lone) {
+            continue;
+        }
         out.push(&s[plain..at]);
         plain = at + 1;
         match byte {
@@ -360,6 +321,11 @@ fn write_quoted(s: &str, out: &mut TextBuilder) {
             b'\n' => out.push("\\n"),
             b'\r' => out.push("\\r"),
             b'\t' => out.push("\\t"),
+            0xEF => {
+                out.push(&format!("\\u{:04x}", lone[next].1));
+                next += 1;
+                plain = at + 3;
+            }
             _ => out.push(&format!("\\u{byte:04x}")),
         }
     }
@@ -399,7 +365,7 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &m
                 if !first {
                     out.push(",");
                 }
-                write_quoted(&key, out);
+                write_quoted(&JsStr::from_carrier(&key), out);
                 out.push(":");
                 if let Ok(true) = write_json(&heap.get_prop(*id, &key), heap, seen, out) {
                     first = false;
@@ -446,14 +412,14 @@ mod tests {
     #[test]
     fn json_parse_number() {
         let mut heap = Heap::new();
-        let v = json_parse("42", &mut heap).expect("parse");
+        let v = json_parse(&JsStr::from("42"), &mut heap).expect("parse");
         assert!(matches!(v, Value::Int(42)));
     }
 
     #[test]
     fn json_parse_object() {
         let mut heap = Heap::new();
-        let v = json_parse(r#"{"a":1,"b":2}"#, &mut heap).expect("parse");
+        let v = json_parse(&JsStr::from(r#"{"a":1,"b":2}"#), &mut heap).expect("parse");
         let id = v.as_object_id().expect("object");
         assert_eq!(heap.get_prop(id, "a").to_i64(), 1);
         assert_eq!(heap.get_prop(id, "b").to_i64(), 2);
@@ -462,7 +428,7 @@ mod tests {
     #[test]
     fn json_parse_object_with_utf8_string() {
         let mut heap = Heap::new();
-        let value = json_parse(r#"{"text":"h\u00e9llo ☕"}"#, &mut heap).expect("parse");
+        let value = json_parse(&JsStr::from(r#"{"text":"h\u00e9llo ☕"}"#), &mut heap).expect("parse");
         let object_id = value.as_object_id().expect("object");
         assert_eq!(
             heap.get_prop(object_id, "text"),
@@ -473,7 +439,7 @@ mod tests {
     #[test]
     fn json_parse_surrogate_pair() {
         let mut heap = Heap::new();
-        let value = json_parse(r#"{"emoji":"\ud83d\ude00"}"#, &mut heap).expect("parse");
+        let value = json_parse(&JsStr::from(r#"{"emoji":"\ud83d\ude00"}"#), &mut heap).expect("parse");
         let object_id = value.as_object_id().expect("object");
         assert_eq!(
             heap.get_prop(object_id, "emoji"),
