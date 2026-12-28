@@ -623,6 +623,8 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
                 "Arguments"
             } else if matches!(heap.get_prop(*id, "__regexp_pattern"), Value::String(_)) {
                 "RegExp"
+            } else if matches!(heap.get_prop(*id, "__call__"), Value::Builtin(_)) {
+                "Function"
             } else {
                 "Object"
             }
