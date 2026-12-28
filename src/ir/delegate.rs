@@ -321,3 +321,42 @@ fn read_done_and_value(ctx: &mut LowerCtx<'_>, result: u32, done: u32, value: u3
     op(ctx, HirOp::GetProp { key: "value".to_string(), span });
     op(ctx, HirOp::StoreLocal { id: value, span });
 }
+
+#[cfg(test)]
+mod tests {
+    fn printed(script: &str) -> Vec<String> {
+        crate::realm::printed_by(script)
+    }
+
+    #[test]
+    fn return_runs_the_inner_finally_and_comes_back_as_the_result() {
+        let out = printed(
+            "var log = []; function* inner() { try { yield 1; yield 2; } finally { log.push('fin'); } } function* outer() { return yield* inner(); } var g = outer(); g.next(); print(JSON.stringify(g.return(7)), log.pop());",
+        );
+        assert_eq!(out, ["{\"value\":7,\"done\":true} fin"]);
+    }
+
+    #[test]
+    fn sync_delegation_passes_the_inner_result_object_on() {
+        let out = printed(
+            "var raw = { done: false, value: 5 }; var it = { [Symbol.iterator]() { return { next() { return raw; } }; } }; function* d() { yield* it; } print(d().next() === raw);",
+        );
+        assert_eq!(out, ["true"]);
+    }
+
+    #[test]
+    fn iterator_methods_behind_getters_are_called() {
+        let out = printed(
+            "var o = { get [Symbol.iterator]() { return function* () { yield 9; }; } }; print([...(function* () { yield* o; })()].join());",
+        );
+        assert_eq!(out, ["9"]);
+    }
+
+    #[test]
+    fn async_delegation_awaits_values_of_sync_iterators() {
+        let out = printed(
+            "var it = { [Symbol.iterator]() { return { next() { return { value: Promise.resolve(1), done: false }; } }; } }; async function* g() { yield* it; } g().next().then(function (r) { print(typeof r.value); });",
+        );
+        assert_eq!(out, ["number"]);
+    }
+}

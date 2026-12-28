@@ -8973,6 +8973,50 @@ use delegate::compile_yield_delegate;
 
 #[cfg(test)]
 mod tests {
+    fn printed(script: &str) -> Vec<String> {
+        crate::realm::printed_by(script)
+    }
+
+    #[test]
+    fn computed_class_keys_run_once_in_order() {
+        let out = printed(
+            "var log = []; function k(n) { log.push(n); return n; } class A { [k('a')]() {} static [k('b')] = k('c'); [k('d')] = 1; } new A(); new A(); print(log.join());",
+        );
+        assert_eq!(out, ["a,b,d,c"]);
+    }
+
+    #[test]
+    fn private_names_are_checked_on_access() {
+        let out = printed(
+            "class P { #x = 1; static read(o) { try { return o.#x; } catch (e) { return e instanceof TypeError; } } } print(P.read(new P()), P.read({}));",
+        );
+        assert_eq!(out, ["1 true"]);
+    }
+
+    #[test]
+    fn array_patterns_close_their_iterator() {
+        let out = printed(
+            "var closed = 0; var it = { [Symbol.iterator]() { return { next() { return { done: false, value: 1 }; }, return() { closed++; return {}; } }; } }; var [a] = it; print(closed);",
+        );
+        assert_eq!(out, ["1"]);
+    }
+
+    #[test]
+    fn classes_check_their_heritage_and_derived_returns() {
+        let out = printed(
+            "class D extends class {} { constructor() { super(); return 1; } } try { new D(); } catch (e) { print(e instanceof TypeError); } try { class E extends (() => {}) {} } catch (e) { print(e instanceof TypeError); }",
+        );
+        assert_eq!(out, ["true", "true"]);
+    }
+
+    #[test]
+    fn parameter_closures_do_not_see_body_variables() {
+        let out = printed(
+            "var x = 'outer', probe; (function (a = probe = function () { return x; }) { var x = 'inner'; })(); print(probe());",
+        );
+        assert_eq!(out, ["outer"]);
+    }
+
     #[test]
     fn updates_keep_a_bigint_a_bigint_on_any_target() {
         let out = crate::realm::printed_by(
