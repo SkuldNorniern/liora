@@ -677,11 +677,12 @@ pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
     let value = args.first().cloned();
     match value {
         Some(value) if super::native_call::needs_to_primitive(&value, ctx.heap) => {
-            let step = super::native_call::to_primitive(
+            let step = super::native_call::to_primitive_with(
                 value,
                 super::native_call::Hint::String,
                 ctx.heap,
-                Box::new(|primitive, heap| super::native_call::NativeStep::Done(string(&[primitive], heap))),
+                Vec::new(),
+                |_, primitive, heap| super::native_call::NativeStep::Done(string(&[primitive], heap)),
             );
             super::native_call::run(step, ctx.heap)
         }

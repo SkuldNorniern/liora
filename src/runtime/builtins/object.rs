@@ -193,7 +193,7 @@ fn values_or_entries(args: &[Value], ctx: &mut super::BuiltinContext, entries: b
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     if let Value::Object(id) = target {
         let keys = std::rc::Rc::new(visible_object_keys(ctx.heap, id));
-        let step = gather_step(keys, target, 0, Vec::new(), entries, ctx.heap);
+        let step = gather_step(Box::new(Gather { keys, target, index: 0, out: Vec::new(), entries, key: String::new() }), ctx.heap);
         return super::native_call::run(step, ctx.heap);
     }
     let arr_id = ctx.heap.alloc_array();
@@ -213,53 +213,61 @@ fn entry_pair(heap: &mut Heap, key: String, value: Value) -> Value {
     Value::Array(pair_id)
 }
 
-/// Continues the gather from `index`: returns a call for each accessor's
-/// getter, resuming after it, and the finished array once every key is read.
-fn gather_step(
+/// `Object.values` and `Object.entries` on their way: a getter's call is waited for here.
+struct Gather {
     keys: std::rc::Rc<Vec<String>>,
     target: Value,
     index: usize,
-    mut out: Vec<Value>,
+    out: Vec<Value>,
     entries: bool,
-    heap: &mut Heap,
-) -> super::native_call::NativeStep {
+    /// The key whose getter is running.
+    key: String,
+}
+
+impl super::native_call::Turns for Gather {
+    fn turn(mut self: Box<Self>, value: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+        let key = std::mem::take(&mut self.key);
+        let item = if self.entries { entry_pair(heap, key, value) } else { value };
+        self.out.push(item);
+        gather_step(self, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.push(self.target.clone());
+        out.extend(self.out.iter().cloned());
+        true
+    }
+}
+
+/// Continues the gather: returns a call for each accessor's getter, resuming after it, and the
+/// finished array once every key is read.
+fn gather_step(mut gather: Box<Gather>, heap: &mut Heap) -> super::native_call::NativeStep {
     use super::native_call::NativeStep;
-    let Value::Object(id) = target else {
+    let Value::Object(id) = gather.target else {
         return NativeStep::Done(Value::Array(heap.alloc_array()));
     };
-    let mut i = index;
-    while i < keys.len() {
-        let key = keys[i].clone();
+    while gather.index < gather.keys.len() {
+        let key = gather.keys[gather.index].clone();
+        gather.index += 1;
         if !object_own_property_is_enumerable(id, &key, heap) {
-            i += 1;
             continue;
         }
         if let Some((getter, _)) = heap.own_js_accessor(id, &key) {
             if matches!(getter, Value::Undefined) {
-                let item = if entries { entry_pair(heap, key, Value::Undefined) } else { Value::Undefined };
-                out.push(item);
-                i += 1;
+                let item = if gather.entries { entry_pair(heap, key, Value::Undefined) } else { Value::Undefined };
+                gather.out.push(item);
                 continue;
             }
-            let next = i + 1;
-            return NativeStep::Call {
-                callee: getter,
-                this_arg: target.clone(),
-                args: Vec::new(),
-                then: Box::new(move |value, heap| {
-                    let item = if entries { entry_pair(heap, key, value) } else { value };
-                    out.push(item);
-                    gather_step(keys, target, next, out, entries, heap)
-                }),
-            };
+            gather.key = key;
+            let this_arg = gather.target.clone();
+            return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: gather };
         }
         let value = heap.get_prop(id, &key);
-        let item = if entries { entry_pair(heap, key, value) } else { value };
-        out.push(item);
-        i += 1;
+        let item = if gather.entries { entry_pair(heap, key, value) } else { value };
+        gather.out.push(item);
     }
     let arr_id = heap.alloc_array();
-    for item in out {
+    for item in gather.out {
         heap.array_push(arr_id, item);
     }
     NativeStep::Done(Value::Array(arr_id))
@@ -364,72 +372,86 @@ pub fn assign(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, 
             }
         }
     }
-    let step = assign_step(target, std::rc::Rc::new(pairs), 0, ctx.heap);
+    let step = assign_step(Box::new(Assign { target, pairs: std::rc::Rc::new(pairs), index: 0, key: String::new(), reading: true }), ctx.heap);
     super::native_call::run(step, ctx.heap)
 }
 
-fn assign_step(
+/// `Object.assign` on its way: a getter's call or a setter's call is waited for here.
+struct Assign {
     target: Value,
     pairs: std::rc::Rc<Vec<(Value, String, Option<Value>)>>,
     index: usize,
-    heap: &mut Heap,
-) -> super::native_call::NativeStep {
+    /// The key whose getter is running.
+    key: String,
+    /// Whether the call waited for is a getter (else a setter).
+    reading: bool,
+}
+
+impl super::native_call::Turns for Assign {
+    fn turn(mut self: Box<Self>, value: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+        if !self.reading {
+            return assign_step(self, heap);
+        }
+        let key = std::mem::take(&mut self.key);
+        self.stored(&key, value, heap)
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.push(self.target.clone());
+        for (source, _, read) in self.pairs.iter() {
+            out.push(source.clone());
+            out.extend(read.iter().cloned());
+        }
+        true
+    }
+}
+
+impl Assign {
+    /// Writes `value` to the target, or asks for the call of the setter that does.
+    fn stored(mut self: Box<Self>, key: &str, value: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+        use super::native_call::NativeStep;
+        match strict_store(&self.target, key, value, heap) {
+            Stored::Done => assign_step(self, heap),
+            Stored::Refused(message) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
+            Stored::Setter(setter, value) => {
+                self.reading = false;
+                let receiver = self.target.clone();
+                NativeStep::Repeat { callee: setter, this_arg: receiver, args: vec![value], then: self }
+            }
+        }
+    }
+}
+
+fn assign_step(mut walk: Box<Assign>, heap: &mut Heap) -> super::native_call::NativeStep {
     use super::native_call::NativeStep;
-    let mut i = index;
-    while i < pairs.len() {
-        let (src, key, pre_read) = &pairs[i];
-        i += 1;
+    while walk.index < walk.pairs.len() {
+        let pairs = walk.pairs.clone();
+        let (src, key, pre_read) = &pairs[walk.index];
+        walk.index += 1;
         let value = match pre_read {
             Some(value) => value.clone(),
             None => {
                 let Value::Object(src_id) = src else { continue };
                 let src_id = *src_id;
                 if let Some(getter) = heap.accessor_getter(src_id, key).filter(|g| !matches!(g, Value::Undefined)) {
-                    let key = key.clone();
-                    return NativeStep::Call {
-                        callee: getter,
-                        this_arg: Value::Object(src_id),
-                        args: Vec::new(),
-                        then: Box::new(move |value, heap| assigned(target, pairs, i, key, value, heap)),
-                    };
+                    walk.key = key.clone();
+                    walk.reading = true;
+                    return NativeStep::Repeat { callee: getter, this_arg: Value::Object(src_id), args: Vec::new(), then: walk };
                 }
                 heap.get_prop(src_id, key)
             }
         };
-        match strict_store(&target, key, value, heap) {
+        match strict_store(&walk.target, key, value, heap) {
             Stored::Done => {}
             Stored::Refused(message) => return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
             Stored::Setter(setter, value) => {
-                let receiver = target.clone();
-                return NativeStep::Call {
-                    callee: setter,
-                    this_arg: receiver,
-                    args: vec![value],
-                    then: Box::new(move |_, heap| assign_step(target, pairs, i, heap)),
-                };
+                walk.reading = false;
+                let receiver = walk.target.clone();
+                return NativeStep::Repeat { callee: setter, this_arg: receiver, args: vec![value], then: walk };
             }
         }
     }
-    NativeStep::Done(target)
-}
-
-fn assigned(
-    target: Value,
-    pairs: std::rc::Rc<Vec<(Value, String, Option<Value>)>>,
-    next: usize,
-    key: String,
-    value: Value,
-    heap: &mut Heap,
-) -> super::native_call::NativeStep {
-    use super::native_call::NativeStep;
-    match strict_store(&target, &key, value, heap) {
-        Stored::Done => assign_step(target, pairs, next, heap),
-        Stored::Refused(message) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
-        Stored::Setter(setter, value) => {
-            let receiver = target.clone();
-            NativeStep::Call { callee: setter, this_arg: receiver, args: vec![value], then: Box::new(move |_, heap| assign_step(target, pairs, next, heap)) }
-        }
-    }
+    NativeStep::Done(walk.target)
 }
 
 pub fn has_own_property(args: &[Value], heap: &mut Heap) -> Value {
@@ -588,18 +610,18 @@ pub fn to_string_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<V
     if matches!(this, Value::Undefined | Value::Null | Value::String(_) | Value::Int(_) | Value::Number(_) | Value::Bool(_)) {
         return Ok(to_string(args, ctx.heap));
     }
-    let receiver = this.clone();
-    let step = native_call::get_step(
-        this,
+    let step = native_call::get_with(
+        this.clone(),
         "Symbol.toStringTag",
         ctx.heap,
-        Box::new(move |tag, heap| {
+        vec![this],
+        |state, tag, heap| {
             NativeStep::Done(match tag {
                 Value::String(tag) => Value::String(JsStr::from(format!("[object {tag}]"))),
-                _ => to_string(&[receiver], heap),
+                _ => to_string(&state, heap),
             })
-        }),
-        std::rc::Rc::new(|_, thrown| NativeStep::Throw(thrown)),
+        },
+        |_, thrown, _| NativeStep::Throw(thrown),
     );
     native_call::run(step, ctx.heap)
 }

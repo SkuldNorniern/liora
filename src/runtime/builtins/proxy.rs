@@ -194,18 +194,13 @@ pub(crate) fn construct(proxy_id: usize, args: Vec<Value>, new_target: Value, ct
     let Some(trap) = trap else {
         return super::reflect::reflect_construct(&[target, list, new_target], ctx);
     };
-    let step = native_call::NativeStep::Call {
-        callee: trap,
-        this_arg: Value::Object(handler_id),
-        args: vec![target, list, new_target],
-        then: Box::new(|result, heap| {
-            if native_call::is_object(&result) {
-                native_call::NativeStep::Done(result)
-            } else {
-                native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("'construct' on proxy: trap returned non-object"))], heap))
-            }
-        }),
-    };
+    let step = native_call::NativeStep::call_with(trap, Value::Object(handler_id), vec![target, list, new_target], Vec::new(), |_, result, heap| {
+        if native_call::is_object(&result) {
+            native_call::NativeStep::Done(result)
+        } else {
+            native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("'construct' on proxy: trap returned non-object"))], heap))
+        }
+    });
     native_call::run(step, ctx.heap)
 }
 
@@ -420,6 +415,31 @@ pub(crate) fn trapped_call(
 
 type Finish = fn(Value, &Value, &str, &mut Heap) -> native_call::NativeStep;
 
+/// A trap call that waits for its answer to be checked against the target.
+struct Trapped {
+    name: String,
+    args: Vec<Value>,
+    finish: Option<(Finish, Value)>,
+}
+
+impl native_call::Turns for Trapped {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> native_call::NativeStep {
+        match super::proxy_invariants::check(&self.name, &self.args, result, heap) {
+            native_call::NativeStep::Done(answer) => match self.finish {
+                Some((finish, outer)) => finish(answer, &outer, &self.name, heap),
+                None => native_call::NativeStep::Done(answer),
+            },
+            other => other,
+        }
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend(self.args.iter().cloned());
+        out.extend(self.finish.iter().map(|(_, outer)| outer.clone()));
+        true
+    }
+}
+
 fn trapped(
     args: &[Value],
     ctx: &mut BuiltinContext,
@@ -444,18 +464,11 @@ fn trapped(
         {
             let mut trap_args = vec![target];
             trap_args.extend(args[1..].iter().cloned());
-            let trap_name = trap.to_string();
-            let step = native_call::NativeStep::Call {
+            let step = native_call::NativeStep::Repeat {
                 callee,
                 this_arg: handler,
                 args: trap_args.clone(),
-                then: Box::new(move |result, heap| match super::proxy_invariants::check(&trap_name, &trap_args, result, heap) {
-                    native_call::NativeStep::Done(answer) => match finish {
-                        Some((finish, outer)) => finish(answer, &outer, &trap_name, heap),
-                        None => native_call::NativeStep::Done(answer),
-                    },
-                    other => other,
-                }),
+                then: Box::new(Trapped { name: trap.to_string(), args: trap_args, finish }),
             };
             return native_call::run(step, ctx.heap);
         }

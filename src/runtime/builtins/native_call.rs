@@ -384,10 +384,16 @@ pub fn to_primitive_with(value: Value, hint: Hint, heap: &mut Heap, state: Vec<V
     to_primitive_after(value, hint, heap, After::Fixed(state, then))
 }
 
+/// `to_primitive` that goes on as the continuation `then`, which says what it holds.
+pub fn to_primitive_then(value: Value, hint: Hint, heap: &mut Heap, then: Box<dyn Turns>) -> NativeStep {
+    to_primitive_after(value, hint, heap, After::Turns(then))
+}
+
 /// What a conversion does with the primitive.
 enum After {
     Closure(ThenValue),
     Fixed(Vec<Value>, Resume),
+    Turns(Box<dyn Turns>),
 }
 
 impl After {
@@ -395,6 +401,7 @@ impl After {
         match self {
             Self::Closure(then) => then(primitive, heap),
             Self::Fixed(state, then) => then(state, primitive, heap),
+            Self::Turns(then) => then.turn(primitive, heap),
         }
     }
 }
@@ -424,6 +431,7 @@ impl Turns for Conversion {
                 out.extend(state.iter().cloned());
                 true
             }
+            After::Turns(turns) => turns.held(out),
             After::Closure(_) => false,
         }
     }
@@ -502,35 +510,62 @@ pub fn with_numbers_at(args: &[Value], positions: &'static [usize], length_first
     run(numbers_from(args.to_vec(), positions, 0, builtin, heap), heap)
 }
 
-fn numbers_from(mut args: Vec<Value>, positions: &'static [usize], from: usize, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
+/// Arguments being converted for a builtin, one after the other.
+struct Converting {
+    args: Vec<Value>,
+    index: usize,
+    kind: Argument,
+    builtin: fn(&[Value], &mut Heap) -> Value,
+}
+
+enum Argument {
+    Each(Hint),
+    Numbers { positions: &'static [usize], slot: usize },
+}
+
+impl Turns for Converting {
+    fn turn(mut self: Box<Self>, primitive: Value, heap: &mut Heap) -> NativeStep {
+        match self.kind {
+            Argument::Each(hint) => {
+                self.args[self.index] = primitive;
+                convert_from(self.args, self.index + 1, hint, self.builtin, heap)
+            }
+            Argument::Numbers { positions, slot } => {
+                if matches!(primitive, Value::Symbol(_) | Value::BigInt(_)) {
+                    return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol or BigInt value to a number".to_string()))], heap));
+                }
+                self.args[self.index] = primitive;
+                numbers_from(self.args, positions, slot + 1, self.builtin, heap)
+            }
+        }
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend(self.args.iter().cloned());
+        true
+    }
+}
+
+fn numbers_from(args: Vec<Value>, positions: &'static [usize], from: usize, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
     let Some(slot) = (from..positions.len()).find(|&slot| positions[slot] < args.len() && (is_object(&args[positions[slot]]) || matches!(args[positions[slot]], Value::Symbol(_) | Value::BigInt(_)))) else {
         return NativeStep::Done(builtin(&args, heap));
     };
     let index = positions[slot];
     let value = args[index].clone();
-    let after = move |primitive: Value, heap: &mut Heap| {
-        if matches!(primitive, Value::Symbol(_) | Value::BigInt(_)) {
-            return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol or BigInt value to a number".to_string()))], heap));
-        }
-        args[index] = primitive;
-        numbers_from(args, positions, slot + 1, builtin, heap)
-    };
+    let converting = Box::new(Converting { args, index, kind: Argument::Numbers { positions, slot }, builtin });
     if is_object(&value) {
-        to_primitive(value, Hint::Number, heap, Box::new(after))
+        to_primitive_then(value, Hint::Number, heap, converting)
     } else {
-        after(value, heap)
+        converting.turn(value, heap)
     }
 }
 
-fn convert_from(mut args: Vec<Value>, from: usize, hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
+fn convert_from(args: Vec<Value>, from: usize, hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
     let Some(index) = (from..args.len()).find(|&i| needs_to_primitive(&args[i], heap)) else {
         return NativeStep::Done(builtin(&args, heap));
     };
     let value = args[index].clone();
-    to_primitive(value, hint, heap, Box::new(move |primitive, heap| {
-        args[index] = primitive;
-        convert_from(args, index + 1, hint, builtin, heap)
-    }))
+    to_primitive_then(value, hint, heap, Box::new(Converting { args, index, kind: Argument::Each(hint), builtin }))
 }
 
 fn property(value: &Value, key: &str, heap: &mut Heap) -> Value {
