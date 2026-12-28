@@ -630,6 +630,7 @@ impl Heap {
             "__call__",
             Value::Builtin(b("Type", "Error")),
         );
+        self.define_own_data(aggregate_err_id, "length", Value::Int(2), super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "AggregateError", Value::Object(aggregate_err_id));
 
         let error_proto_id = self.alloc_object();
@@ -1410,8 +1411,25 @@ impl Heap {
         }
     }
 
+    /// Built-in constructors are objects with a call slot; their `length` is an own, configurable property.
+    fn give_constructors_length(&mut self) {
+        let missing: Vec<(usize, u16)> = (0..self.objects.len())
+            .filter_map(|id| match self.get_prop(id, "__call__") {
+                Value::Builtin(call) if self.own_property_attrs(id, "length").is_none() && self.own_property_attrs(id, "prototype").is_some() => Some((id, call)),
+                _ => None,
+            })
+            .collect();
+        for (id, call) in missing {
+            self.define_own_data(id, "length", Value::Int(builtins::length(call)), super::property_map::attr::CONFIGURABLE);
+        }
+    }
+
     pub(super) fn classify_builtins(&mut self) {
         self.hide_builtin_methods();
+        if let Some(&Value::Object(proto)) = self.get_prop(self.global_object_id, "Function").as_object_id().map(|f| self.get_prop(f, "prototype")).as_ref() {
+            self.set_own_property_attrs(proto, "Symbol.hasInstance", 0);
+        }
+        self.give_constructors_length();
         use crate::fast_hash::HashSet;
         let global = self.global_object_id;
         let mut namespaces: HashSet<usize> = HashSet::default();
