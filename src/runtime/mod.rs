@@ -2,6 +2,7 @@ pub mod bigint;
 pub mod builtins;
 pub mod heap;
 pub mod json;
+pub mod regex;
 mod state;
 pub mod value;
 pub mod js_str;
