@@ -2487,127 +2487,6 @@ fn emit_array_close(s: ArrayPatSlots, span: Span, ctx: &mut LowerCtx<'_>) {
 /// inner result's `value`. A resumption with `throw` is forwarded to the inner
 /// iterator's `throw` method (the handler below). The expression's value is the
 /// inner result's `value` once that result is done.
-fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
-    let is_async = ctx.async_generator;
-    let iter = alloc_slot(ctx);
-    let received = alloc_slot(ctx);
-    let mode = alloc_slot(ctx);
-    let exc_val = alloc_slot(ctx);
-    let result = alloc_slot(ctx);
-    let done = alloc_slot(ctx);
-    let mode_cond = alloc_slot(ctx);
-    let exc_slot = alloc_slot(ctx);
-    let throw_fn = alloc_slot(ctx);
-    let yielded = alloc_slot(ctx);
-
-    let get_iterator = if is_async { "getAsyncIterator" } else { "getIterator" };
-    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", get_iterator), argc: 1, span });
-    op(ctx, HirOp::StoreLocal { id: iter, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
-    op(ctx, HirOp::StoreLocal { id: received, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(0), span });
-    op(ctx, HirOp::StoreLocal { id: mode, span });
-
-    let loop_head = new_block(ctx, span);
-    let throw_block = new_block(ctx, span);
-    let next_block = new_block(ctx, span);
-    let check = new_block(ctx, span);
-    let value_block = new_block(ctx, span);
-    let yield_block = new_block(ctx, span);
-    let handler = new_block(ctx, span);
-    let done_block = new_block(ctx, span);
-    let after = new_block(ctx, span);
-
-    set_term(ctx, HirTerminator::Jump { target: loop_head });
-    ctx.current_block = loop_head as usize;
-    op(ctx, HirOp::LoadLocal { id: mode, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(1), span });
-    op(ctx, HirOp::StrictEq { span });
-    op(ctx, HirOp::StoreLocal { id: mode_cond, span });
-    set_term(ctx, HirTerminator::Branch { cond: mode_cond, then_block: throw_block, else_block: next_block });
-
-    ctx.current_block = throw_block as usize;
-    op(ctx, HirOp::LoadLocal { id: iter, span });
-    op(ctx, HirOp::GetProp { key: "throw".to_string(), span });
-    op(ctx, HirOp::StoreLocal { id: throw_fn, span });
-    let call_throw = new_block(ctx, span);
-    let missing = new_block(ctx, span);
-    set_term(ctx, HirTerminator::BranchNullish { cond: throw_fn, then_block: missing, else_block: call_throw });
-
-    ctx.current_block = missing as usize;
-    op(ctx, HirOp::LoadConst { value: HirConst::String("The iterator does not provide a 'throw' method".to_string()), span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Error", "TypeError"), argc: 1, span });
-    set_term(ctx, HirTerminator::Throw { span });
-
-    ctx.current_block = call_throw as usize;
-    op(ctx, HirOp::LoadLocal { id: iter, span });
-    op(ctx, HirOp::LoadLocal { id: throw_fn, span });
-    op(ctx, HirOp::LoadLocal { id: exc_val, span });
-    op(ctx, HirOp::CallMethod { argc: 1, span });
-    if is_async {
-        op(ctx, HirOp::Await { span });
-    }
-    op(ctx, HirOp::StoreLocal { id: result, span });
-    set_term(ctx, HirTerminator::Jump { target: check });
-
-    ctx.current_block = next_block as usize;
-    op(ctx, HirOp::LoadLocal { id: iter, span });
-    op(ctx, HirOp::Dup { span });
-    op(ctx, HirOp::GetProp { key: "next".to_string(), span });
-    op(ctx, HirOp::LoadLocal { id: received, span });
-    op(ctx, HirOp::CallMethod { argc: 1, span });
-    if is_async {
-        op(ctx, HirOp::Await { span });
-    }
-    op(ctx, HirOp::StoreLocal { id: result, span });
-    set_term(ctx, HirTerminator::Jump { target: check });
-
-    ctx.current_block = check as usize;
-    op(ctx, HirOp::LoadLocal { id: result, span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "checkResult"), argc: 1, span });
-    op(ctx, HirOp::StoreLocal { id: result, span });
-    op(ctx, HirOp::LoadLocal { id: result, span });
-    op(ctx, HirOp::GetProp { key: "done".to_string(), span });
-    op(ctx, HirOp::StoreLocal { id: done, span });
-    set_term(ctx, HirTerminator::Branch { cond: done, then_block: done_block, else_block: value_block });
-
-    // Reading `value` is not guarded: its errors leave the yield*.
-    ctx.current_block = value_block as usize;
-    op(ctx, HirOp::LoadLocal { id: result, span });
-    op(ctx, HirOp::GetProp { key: "value".to_string(), span });
-    op(ctx, HirOp::StoreLocal { id: yielded, span });
-    set_term(ctx, HirTerminator::Jump { target: yield_block });
-
-    // Only the yield is guarded: a throw resumed there goes to `handler`.
-    ctx.current_block = yield_block as usize;
-    op(ctx, HirOp::LoadLocal { id: yielded, span });
-    op(ctx, HirOp::Yield { span });
-    op(ctx, HirOp::StoreLocal { id: received, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(0), span });
-    op(ctx, HirOp::StoreLocal { id: mode, span });
-    set_term(ctx, HirTerminator::Jump { target: loop_head });
-    ctx.exception_regions.push(ExceptionRegion {
-        try_entry_block: yield_block,
-        handler_block: handler,
-        catch_slot: exc_slot,
-        is_finally: false,
-    });
-
-    ctx.current_block = handler as usize;
-    op(ctx, HirOp::LoadLocal { id: exc_slot, span });
-    op(ctx, HirOp::StoreLocal { id: exc_val, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(1), span });
-    op(ctx, HirOp::StoreLocal { id: mode, span });
-    set_term(ctx, HirTerminator::Jump { target: loop_head });
-
-    ctx.current_block = done_block as usize;
-    op(ctx, HirOp::LoadLocal { id: result, span });
-    op(ctx, HirOp::GetProp { key: "value".to_string(), span });
-    set_term(ctx, HirTerminator::Jump { target: after });
-
-    ctx.current_block = after as usize;
-}
-
 /// After a `yield` (its resumed value on the stack): a resumption by `return`
 /// returns that value from here, through any `finally` blocks around it.
 fn compile_resume_return_check(span: Span, ctx: &mut LowerCtx<'_>) {
@@ -9075,6 +8954,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
     }
     Ok(())
 }
+
+#[path = "delegate.rs"]
+mod delegate;
+use delegate::compile_yield_delegate;
 
 #[cfg(test)]
 mod tests {

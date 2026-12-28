@@ -615,6 +615,10 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         Value::Map(id) => Ok(make(IteratorKind::Map, Walk::Map(id), Yields::Entries, ctx.heap)),
         Value::Set(id) => Ok(make(IteratorKind::Set, Walk::Set(id), Yields::Values, ctx.heap)),
         Value::Object(obj_id) => {
+            if let Some(getter) = native_call::getter_of(&val, "Symbol.iterator", ctx.heap) {
+                let step = NativeStep::try_with(getter, val.clone(), Vec::new(), vec![val], iterator_from_method, thrown);
+                return native_call::run(step, ctx.heap);
+            }
             let iterator_method = ctx.heap.get_prop(obj_id, "Symbol.iterator");
             if !matches!(iterator_method, Value::Undefined | Value::Null) {
                 if !super::is_callable_value(&iterator_method, ctx.heap) {
@@ -632,6 +636,63 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         }
         other => Err(not_iterable(ctx.heap, args, format!("{} is not iterable", other.type_name_for_error()))),
     }
+}
+
+fn thrown(_: Vec<Value>, error: Value, _: &mut Heap) -> NativeStep {
+    NativeStep::Throw(error)
+}
+
+/// What an object's `Symbol.iterator` getter gave: the method that makes the iterator.
+fn iterator_from_method(state: Vec<Value>, method: Value, heap: &mut Heap) -> NativeStep {
+    let object = state.into_iter().next().unwrap_or(Value::Undefined);
+    if matches!(method, Value::Undefined | Value::Null) {
+        return match crate::vm::props::resolve_get_prop(&object, "next", None, heap) {
+            next if is_callable_value(&next, heap) => NativeStep::Done(object),
+            _ => NativeStep::Throw(type_error_text(heap, "object is not iterable")),
+        };
+    }
+    if !is_callable_value(&method, heap) {
+        return NativeStep::Throw(type_error_text(heap, "object is not iterable"));
+    }
+    NativeStep::call_with(method, object, Vec::new(), Vec::new(), iterator_checked)
+}
+
+/// `GetIterator(value, async)` for `yield*`, as the iterator and whether it is a
+/// sync one whose results the caller has to await itself.
+pub fn get_async_delegate(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(value, Value::Undefined | Value::Null) {
+        return Err(not_iterable(ctx.heap, args, "object is not iterable".to_string()));
+    }
+    let step = native_call::get_with(value.clone(), "Symbol.asyncIterator", ctx.heap, vec![value], after_async_method, thrown);
+    native_call::run(step, ctx.heap)
+}
+
+fn after_async_method(state: Vec<Value>, method: Value, heap: &mut Heap) -> NativeStep {
+    let value = state.into_iter().next().unwrap_or(Value::Undefined);
+    if matches!(method, Value::Undefined | Value::Null) {
+        return native_call::get_with(value.clone(), "Symbol.iterator", heap, vec![value], after_sync_method, thrown);
+    }
+    if !is_callable_value(&method, heap) {
+        return NativeStep::Throw(type_error_text(heap, "Symbol.asyncIterator is not a function"));
+    }
+    NativeStep::call_with(method, value, Vec::new(), vec![Value::Bool(false)], delegate_made)
+}
+
+fn after_sync_method(state: Vec<Value>, method: Value, heap: &mut Heap) -> NativeStep {
+    let value = state.into_iter().next().unwrap_or(Value::Undefined);
+    if !is_callable_value(&method, heap) {
+        return NativeStep::Throw(type_error_text(heap, "object is not iterable"));
+    }
+    NativeStep::call_with(method, value, Vec::new(), vec![Value::Bool(true)], delegate_made)
+}
+
+fn delegate_made(state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeStep {
+    if !matches!(iterator, Value::Object(_) | Value::Generator(_)) {
+        return NativeStep::Throw(type_error_text(heap, "Result of the iterator method is not an object"));
+    }
+    let sync = state.into_iter().next().unwrap_or(Value::Bool(false));
+    NativeStep::Done(Value::Array(heap.alloc_array_of(vec![iterator, sync])))
 }
 
 /// `GetIterator` for a `for-of` loop. The iterator that comes straight from a built-in array,
