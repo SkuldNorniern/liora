@@ -488,6 +488,10 @@ pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
             });
             super::native_call::run(step, ctx.heap)
         }
+        Some(Value::Symbol(_)) if wrapper.is_some() => {
+            let message = Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()));
+            Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)))
+        }
         _ => Ok(string(args, ctx.heap)),
     }
 }

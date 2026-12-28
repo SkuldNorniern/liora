@@ -2974,7 +2974,7 @@ pub fn length(id: u16) -> i32 {
         ("Date", "setHours" | "setUTCHours") => 4,
         ("Date", n) if n.starts_with("get") => 0,
         ("Date", _) => 1,
-        ("Symbol", "create") => 0,
+        ("Symbol", "create" | "species") => 0,
         ("Symbol", "toString" | "valueOf") => 0,
         ("Symbol", _) => 1,
         ("$262", "evalScript" | "detachArrayBuffer") => 1,
@@ -2987,7 +2987,6 @@ pub fn length(id: u16) -> i32 {
         ("BigInt", _) => 0,
         ("Iterator", "toArray" | "constructor" | "prototypeIterator" | "prototypeDispose"
             | "prototypeToStringTagGet" | "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => 0,
-        ("Symbol", "species") => 0,
         ("Iterator", _) => 1,
         ("Reflect", "set" | "apply" | "defineProperty") => 3,
         ("Reflect", "get" | "construct" | "getOwnPropertyDescriptor" | "has" | "deleteProperty"
