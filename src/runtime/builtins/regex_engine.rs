@@ -692,18 +692,19 @@ fn item_matches(item: &ClassItem, c: char) -> bool {
 #[derive(Clone, Debug)]
 enum Inst {
     Char(char),
-    Any,
-    Class(usize),
-    Start,
-    End,
+    /// The folded form of a character matched without regard to case.
+    Folded(char),
+    Any { dot_all: bool },
+    Class { index: usize, ignore_case: bool },
+    Start { multiline: bool },
+    End { multiline: bool },
     WordBoundary(bool),
     /// Try `.0` first, `.1` on backtrack.
     Split(usize, usize),
     Jmp(usize),
     Save(usize),
-    Backref(usize),
-    /// A reference to a name shared by groups in different alternatives: the one that took part.
-    BackrefOf(Box<[usize]>),
+    /// A reference to groups, several when alternatives share a name: the one that took part.
+    Backref { groups: (u32, u32), ignore_case: bool },
     /// Lookaround whose body is `[pc + 1, end)`, ending in `Match`.
     Look { behind: bool, negate: bool, end: usize },
     /// Remember the position for an empty-iteration check.
@@ -712,8 +713,6 @@ enum Inst {
     Progress(usize),
     /// Reset the captures `[from, to)` at the start of an iteration.
     ClearCaptures(usize, usize),
-    /// From here on, match with these flags.
-    Flags(Flags),
     /// Start a counted loop: its counter is zero.
     Reset(usize),
     /// Head of a counted loop with its body at `pc + 1`: enter it again or leave to `exit`.
@@ -727,6 +726,7 @@ enum Inst {
 
 struct Compiler {
     flags: Flags,
+    shared: Vec<usize>,
     program: Vec<Inst>,
     classes: Vec<Class>,
     registers: usize,
@@ -760,20 +760,20 @@ impl Compiler {
         match node {
             Node::Empty => {}
             Node::Char(c) => {
-                self.emit(Inst::Char(*c))?;
+                self.emit(if self.flags.ignore_case { Inst::Folded(fold(*c)) } else { Inst::Char(*c) })?;
             }
             Node::Any => {
-                self.emit(Inst::Any)?;
+                self.emit(Inst::Any { dot_all: self.flags.dot_all })?;
             }
             Node::Class(class) => {
                 self.classes.push(class.clone());
-                self.emit(Inst::Class(self.classes.len() - 1))?;
+                self.emit(Inst::Class { index: self.classes.len() - 1, ignore_case: self.flags.ignore_case })?;
             }
             Node::Start => {
-                self.emit(Inst::Start)?;
+                self.emit(Inst::Start { multiline: self.flags.multiline })?;
             }
             Node::End => {
-                self.emit(Inst::End)?;
+                self.emit(Inst::End { multiline: self.flags.multiline })?;
             }
             Node::WordBoundary(yes) => {
                 self.emit(Inst::WordBoundary(*yes))?;
@@ -794,18 +794,16 @@ impl Compiler {
                 self.program[at] = Inst::Look { behind: *behind, negate: *negate, end };
             }
             Node::Backref(index) => {
-                self.emit(Inst::Backref(*index))?;
+                self.shared.push(*index);
+                self.backref(self.shared.len() - 1)?;
             }
             Node::NamedBackref(name) => {
-                let mut indices: Vec<usize> = names.iter().filter(|(n, _)| n == name).map(|(_, i)| *i).collect();
-                match indices.len() {
-                    0 => return Err(syntax("Invalid named capture referenced")),
-                    1 => self.emit(Inst::Backref(indices[0]))?,
-                    _ => {
-                        indices.shrink_to_fit();
-                        self.emit(Inst::BackrefOf(indices.into_boxed_slice()))?
-                    }
-                };
+                let from = self.shared.len();
+                self.shared.extend(names.iter().filter(|(n, _)| n == name).map(|(_, i)| *i));
+                if self.shared.len() == from {
+                    return Err(syntax("Invalid named capture referenced"));
+                }
+                self.backref(from)?;
             }
             Node::Concat(nodes) => {
                 for node in nodes {
@@ -832,10 +830,9 @@ impl Compiler {
             }
             Node::Scoped(scoped, inner) => {
                 let outer = std::mem::replace(&mut self.flags, *scoped);
-                self.emit(Inst::Flags(*scoped))?;
-                self.compile(inner, names)?;
-                self.emit(Inst::Flags(outer))?;
+                let compiled = self.compile(inner, names);
                 self.flags = outer;
+                compiled?;
             }
             Node::Repeat { node, min, max, greedy } => self.repeat(node, *min, *max, *greedy, names)?,
         }
@@ -847,6 +844,12 @@ impl Compiler {
             self.emit(Inst::ClearCaptures(captures.0 * 2, captures.1 * 2))?;
         }
         self.compile(node, names)
+    }
+
+    /// A reference to the groups listed in `shared` from `from` on.
+    fn backref(&mut self, from: usize) -> Result<usize, String> {
+        let groups = (from as u32, self.shared.len() as u32);
+        self.emit(Inst::Backref { groups, ignore_case: self.flags.ignore_case })
     }
 
     fn counted(&mut self, node: &Node, captures: (usize, usize), min: u32, max: Option<u32>, greedy: bool, names: &[(String, usize)]) -> Result<(), String> {
@@ -904,20 +907,21 @@ impl Compiler {
     }
 }
 
-/// Every character a match can begin with, or `None` when a match may begin with anything or
+/// Every character a match can begin with, and whether it is a folded one, or `None` when a match may begin with anything or
 /// with nothing.
-fn starting_chars(program: &[Inst]) -> Option<Box<[char]>> {
+fn starting_chars(program: &[Inst]) -> Option<Box<[(char, bool)]>> {
     let mut seen = vec![false; program.len()];
     let mut pending = vec![0];
-    let mut chars: Vec<char> = Vec::new();
+    let mut chars: Vec<(char, bool)> = Vec::new();
     while let Some(pc) = pending.pop() {
         if std::mem::replace(&mut seen[pc], true) {
             continue;
         }
         match &program[pc] {
-            Inst::Char(c) => {
-                if !chars.contains(c) {
-                    chars.push(*c);
+            inst @ (Inst::Char(c) | Inst::Folded(c)) => {
+                let start = (*c, matches!(inst, Inst::Folded(_)));
+                if !chars.contains(&start) {
+                    chars.push(start);
                 }
                 if chars.len() > 8 {
                     return None;
@@ -944,7 +948,9 @@ pub struct Regex {
     pub names: Vec<(String, usize)>,
     pub flags: Flags,
     /// The characters a match can start with, when few and known.
-    starts: Option<Box<[char]>>,
+    starts: Option<Box<[(char, bool)]>>,
+    /// The groups that back references name.
+    shared: Vec<usize>,
 }
 
 /// Capture spans of one match: index 0 is the whole match.
@@ -954,7 +960,6 @@ enum Undo {
     Branch { pc: usize, pos: usize },
     Slot { slot: usize, old: Option<usize> },
     Register { register: usize, old: usize },
-    Flags(Flags),
 }
 
 struct Run<'a> {
@@ -962,7 +967,6 @@ struct Run<'a> {
     text: &'a [char],
     slots: Vec<Option<usize>>,
     registers: Vec<usize>,
-    flags: Flags,
     steps: u64,
 }
 
@@ -972,8 +976,17 @@ impl Run<'_> {
         self.slots[slot] = value;
     }
 
-    fn char_eq(&self, a: char, b: char) -> bool {
-        a == b || self.flags.ignore_case && fold(a) == fold(b)
+    /// Where the text at `pos` stops repeating what the group captured, or `None` when it differs.
+    fn backref(&self, (from, to): (u32, u32), ignore_case: bool, pos: usize) -> Option<usize> {
+        let taken = self.regex.shared[from as usize..to as usize].iter().find_map(|index| match (self.slots[index * 2], self.slots[index * 2 + 1]) {
+            (Some(start), Some(end)) if start <= end => Some(&self.text[start..end]),
+            _ => None,
+        });
+        let Some(taken) = taken else { return Some(pos) };
+        let end = pos + taken.len();
+        let here = self.text.get(pos..end)?;
+        let same = if ignore_case { taken.iter().zip(here).all(|(a, b)| a == b || fold(*a) == fold(*b)) } else { taken == here };
+        same.then_some(end)
     }
 
     fn word_at(&self, pos: usize) -> bool {
@@ -984,7 +997,6 @@ impl Run<'_> {
     /// counts (lookbehind bodies). Returns the end of the match.
     fn run(&mut self, mut pc: usize, mut pos: usize, end_at: Option<usize>) -> Option<usize> {
         let mut undo: Vec<Undo> = Vec::new();
-        let mut flags = self.flags;
         loop {
             self.steps += 1;
             if self.steps > STEP_LIMIT {
@@ -992,7 +1004,7 @@ impl Run<'_> {
             }
             let ok = match &self.regex.program[pc] {
                 Inst::Char(c) => {
-                    if pos < self.text.len() && self.char_eq(self.text[pos], *c) {
+                    if pos < self.text.len() && self.text[pos] == *c {
                         pos += 1;
                         pc += 1;
                         true
@@ -1000,8 +1012,8 @@ impl Run<'_> {
                         false
                     }
                 }
-                Inst::Any => {
-                    if pos < self.text.len() && (flags.dot_all || !is_line_terminator(self.text[pos])) {
+                Inst::Folded(c) => {
+                    if pos < self.text.len() && fold(self.text[pos]) == *c {
                         pos += 1;
                         pc += 1;
                         true
@@ -1009,8 +1021,8 @@ impl Run<'_> {
                         false
                     }
                 }
-                Inst::Class(index) => {
-                    if pos < self.text.len() && self.regex.classes[*index].matches(self.text[pos], flags.ignore_case) {
+                Inst::Any { dot_all } => {
+                    if pos < self.text.len() && (*dot_all || !is_line_terminator(self.text[pos])) {
                         pos += 1;
                         pc += 1;
                         true
@@ -1018,13 +1030,22 @@ impl Run<'_> {
                         false
                     }
                 }
-                Inst::Start => {
-                    let ok = pos == 0 || flags.multiline && is_line_terminator(self.text[pos - 1]);
+                Inst::Class { index, ignore_case } => {
+                    if pos < self.text.len() && self.regex.classes[*index].matches(self.text[pos], *ignore_case) {
+                        pos += 1;
+                        pc += 1;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Inst::Start { multiline } => {
+                    let ok = pos == 0 || *multiline && is_line_terminator(self.text[pos - 1]);
                     pc += 1;
                     ok
                 }
-                Inst::End => {
-                    let ok = pos == self.text.len() || flags.multiline && is_line_terminator(self.text[pos]);
+                Inst::End { multiline } => {
+                    let ok = pos == self.text.len() || *multiline && is_line_terminator(self.text[pos]);
                     pc += 1;
                     ok
                 }
@@ -1058,35 +1079,14 @@ impl Run<'_> {
                     pc += 1;
                     true
                 }
-                Inst::Backref(_) | Inst::BackrefOf(_) => {
-                    let index = match &self.regex.program[pc] {
-                        Inst::BackrefOf(list) => list.iter().copied().find(|i| self.slots[i * 2].is_some() && self.slots[i * 2 + 1].is_some()).unwrap_or(list[0]),
-                        Inst::Backref(index) => *index,
-                        _ => 0,
-                    };
-                    let span = match (self.slots[index * 2], self.slots[index * 2 + 1]) {
-                        (Some(start), Some(end)) if start <= end => Some((start, end)),
-                        _ => None,
-                    };
-                    match span {
-                        None => {
-                            pc += 1;
-                            true
-                        }
-                        Some((start, end)) => {
-                            let length = end - start;
-                            if pos + length <= self.text.len()
-                                && (0..length).all(|i| self.char_eq(self.text[start + i], self.text[pos + i]))
-                            {
-                                pos += length;
-                                pc += 1;
-                                true
-                            } else {
-                                false
-                            }
-                        }
+                Inst::Backref { groups, ignore_case } => match self.backref(*groups, *ignore_case, pos) {
+                    Some(end) => {
+                        pos = end;
+                        pc += 1;
+                        true
                     }
-                }
+                    None => false,
+                },
                 Inst::Look { behind, negate, end } => {
                     let (behind, negate, end) = (*behind, *negate, *end);
                     let saved = self.slots.clone();
@@ -1117,13 +1117,6 @@ impl Run<'_> {
                     let register = *register;
                     undo.push(Undo::Register { register, old: self.registers[register] });
                     self.registers[register] = pos;
-                    pc += 1;
-                    true
-                }
-                Inst::Flags(next) => {
-                    undo.push(Undo::Flags(flags));
-                    flags = *next;
-                    self.flags = flags;
                     pc += 1;
                     true
                 }
@@ -1188,10 +1181,6 @@ impl Run<'_> {
                     None => return None,
                     Some(Undo::Slot { slot, old }) => self.slots[slot] = old,
                     Some(Undo::Register { register, old }) => self.registers[register] = old,
-                    Some(Undo::Flags(old)) => {
-                        flags = old;
-                        self.flags = old;
-                    }
                     Some(Undo::Branch { pc: next, pos: at }) => {
                         pc = next;
                         pos = at;
@@ -1214,12 +1203,13 @@ impl Regex {
         if parser.pos < chars.len() {
             return Err(syntax(if chars[parser.pos] == ')' { "Unmatched ')'" } else { "unexpected character" }));
         }
-        let mut compiler = Compiler { flags, program: Vec::new(), classes: Vec::new(), registers: 0 };
+        let mut compiler = Compiler { flags, shared: Vec::new(), program: Vec::new(), classes: Vec::new(), registers: 0 };
         compiler.compile(&tree, &parser.names)?;
         compiler.emit(Inst::Match)?;
         let starts = starting_chars(&compiler.program);
         Ok(Self {
             starts,
+            shared: compiler.shared,
             program: compiler.program,
             classes: compiler.classes,
             registers: compiler.registers,
@@ -1241,24 +1231,23 @@ impl Regex {
     }
 
     fn find(&self, text: &[char], start: usize, sticky: bool) -> Option<Captures> {
-        let mut run = Run { regex: self, text, slots: vec![None; (self.groups + 1) * 2], registers: vec![usize::MAX; self.registers], flags: self.flags, steps: 0 };
+        let mut run = Run { regex: self, text, slots: vec![None; (self.groups + 1) * 2], registers: vec![usize::MAX; self.registers], steps: 0 };
         let last = if sticky { start } else { text.len() };
         let first = self.program.iter().find(|inst| !matches!(inst, Inst::Save(_)));
         let first_class = match first {
-            Some(Inst::Class(index)) => Some(&self.classes[*index]),
+            Some(Inst::Class { index, ignore_case }) => Some((&self.classes[*index], *ignore_case)),
             _ => None,
         };
         let mut at = start;
         while at <= last && at <= text.len() {
             if let Some(starts) = &self.starts {
-                let ignore_case = self.flags.ignore_case;
-                if !text.get(at).is_some_and(|c| starts.iter().any(|s| s == c || ignore_case && fold(*s) == fold(*c))) {
+                if !text.get(at).is_some_and(|c| starts.iter().any(|(start, folded)| if *folded { *start == fold(*c) } else { start == c })) {
                     at += 1;
                     continue;
                 }
             }
-            if let Some(class) = first_class
-                && !text.get(at).is_some_and(|c| class.matches(*c, self.flags.ignore_case))
+            if let Some((class, ignore_case)) = first_class
+                && !text.get(at).is_some_and(|c| class.matches(*c, ignore_case))
             {
                 at += 1;
                 continue;
@@ -1305,7 +1294,6 @@ pub fn compile(pattern: &str, flags: &str) -> Result<Rc<Regex>, String> {
     Ok(regex)
 }
 
-/// Expands a replacement template (`$&`, `$1`, `$<name>`, `` $` ``, `$'`, `$$`).
 /// The group a name stands for: of those sharing it, the one that took part.
 pub(crate) fn named_index(names: &[(String, usize)], name: &str, captures: &Captures) -> Option<usize> {
     let mut sharing = names.iter().filter(|(n, _)| n == name).map(|(_, i)| *i);
@@ -1324,6 +1312,7 @@ pub(crate) fn named_groups<'a>(names: &'a [(String, usize)], captures: &Captures
     out
 }
 
+/// Expands a replacement template (`$&`, `$1`, `$<name>`, `` $` ``, `$'`, `$$`).
 pub fn expand_replacement(template: &str, text: &[char], captures: &Captures, names: &[(String, usize)]) -> String {
     let template: Vec<char> = template.chars().collect();
     let (start, end) = captures[0].unwrap_or((0, 0));
@@ -1411,6 +1400,10 @@ mod tests {
         assert_eq!(whole("(?i:a)b", "", "AB"), None);
         assert_eq!(whole("(?-i:a)b", "i", "aB").as_deref(), Some("aB"));
         assert_eq!(whole("(?-i:a)b", "i", "AB"), None);
+        assert_eq!(whole("(?i:b|c)d", "", "xBd").as_deref(), Some("Bd"));
+        assert_eq!(whole("(?-i:b|c)d", "i", "BdcD").as_deref(), Some("cD"));
+        assert_eq!(whole("(a)(?i:\\1)\\1", "", "aAa").as_deref(), Some("aAa"));
+        assert_eq!(whole("(a)(?i:\\1)\\1", "", "aAA"), None);
         assert_eq!(whole("(?s:.)", "", "\n").as_deref(), Some("\n"));
         assert_eq!(whole("(?-s:.)", "s", "\n"), None);
     }
