@@ -205,8 +205,13 @@ impl Registry {
 
     #[cfg(windows)]
     fn host(&mut self, name: &str) -> Option<u32> {
-        crate::runtime::zone::offset_ms(name, 0.0)?;
-        Some(self.add(name, None, Data::Host))
+        let (id, target) = crate::runtime::zone::spelling(name)?;
+        crate::runtime::zone::offset_ms(id, 0.0)?;
+        let primary = match target {
+            Some(target) => Some(self.lookup(target)?),
+            None => None,
+        };
+        Some(self.add(id, primary, Data::Host))
     }
 
     #[cfg(not(windows))]
@@ -248,7 +253,7 @@ fn host_transition(id: &str, from: i64, forward: bool) -> Option<i64> {
                     outside = middle;
                 }
             }
-            return Some(if forward { outside } else { inside + 1 });
+            return Some(if forward { outside } else { inside });
         }
         near = far;
     }
@@ -315,7 +320,7 @@ impl TimeZone {
         let found = with_entry(*index, |entry| match &entry.data {
             Data::Fixed(_) => None,
             Data::Rules(rules) => rules.previous_transition(ceiling),
-            Data::Host => host_transition(&entry.id, ceiling, false),
+            Data::Host => host_transition(&entry.id, ceiling - 1, false),
         })?;
         Some(i128::from(found) * NS_PER_SECOND)
     }
@@ -425,6 +430,7 @@ mod tests {
         let spring = 1_710_054_000 * NS_PER_SECOND;
         assert_eq!(zone.next_transition(spring - 1), Some(spring));
         assert_eq!(zone.previous_transition(spring + 1), Some(spring));
+        assert_eq!(zone.previous_transition(spring), Some(1_699_164_000 * NS_PER_SECOND));
         let wall = |days: i128, seconds: i128| (days * 86_400 + seconds) * NS_PER_SECOND;
         assert!(zone.possible_instants(wall(19_792, 2 * 3600 + 1800)).is_empty());
         assert_eq!(zone.possible_instants(wall(19_792, 3600)), vec![wall(19_792, 3600 + 5 * 3600)]);

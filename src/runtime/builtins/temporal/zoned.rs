@@ -342,6 +342,8 @@ mod tests {
         assert_eq!(date_time_for(&zone, start), (Date { year: 2018, month: 11, day: 4 }, time(1, 0)));
     }
 
+    // Windows itself knows no offsets from before standard time.
+    #[cfg(not(windows))]
     #[test]
     fn historical_offsets_keep_their_seconds() {
         let Some(zone) = new_york() else { return };

@@ -40,6 +40,14 @@ pub fn offset_ms(name: &str, t: f64) -> Option<f64> {
     if name.eq_ignore_ascii_case("UTC") { Some(0.0) } else { system::offset_ms(Some(name), t) }
 }
 
+/// A zone's name as the time zone database spells it, and the name it links to when it is an old one.
+#[cfg(windows)]
+pub fn spelling(name: &str) -> Option<(&'static str, Option<&'static str>)> {
+    const OLD: [(&str, &str); 3] = [("Asia/Calcutta", "Asia/Kolkata"), ("Europe/Kiev", "Europe/Kyiv"), ("America/Buenos_Aires", "America/Argentina/Buenos_Aires")];
+    let known = system::NAMES.iter().find(|(_, iana)| iana.eq_ignore_ascii_case(name))?.1;
+    Some((known, OLD.iter().find(|(old, _)| *old == known).map(|(_, new)| *new)))
+}
+
 #[cfg(windows)]
 mod system {
     #[repr(C)]
@@ -104,7 +112,7 @@ mod system {
     }
 
     /// Windows names of common zones; the first IANA name of a Windows zone is the one reported.
-    const NAMES: &[(&str, &str)] = &[
+    pub const NAMES: &[(&str, &str)] = &[
         ("Korea Standard Time", "Asia/Seoul"),
         ("Tokyo Standard Time", "Asia/Tokyo"),
         ("China Standard Time", "Asia/Shanghai"),
