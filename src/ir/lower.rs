@@ -406,7 +406,7 @@ fn collect_class_body_fes<'a>(
             },
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
-        let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: body.clone() }, span);
+        let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: keyed_body(class_id, body) }, span);
         out.push((default_ctor.id, in_class(false, CollectedFn::Owned(default_ctor))));
     }
     // The constructor the pre-scan registers must be the one compile_class_expr
@@ -425,7 +425,7 @@ fn collect_class_body_fes<'a>(
         } else {
             None
         },
-        body: body.clone(),
+        body: keyed_body(class_id, body),
     };
     for member in &body.members {
         if let ClassMemberKind::Method(fe) = &member.kind
@@ -5088,6 +5088,13 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         false
     };
 
+    let has_keys = ce.body.members.iter().any(|member| matches!(member.key, ClassMemberKey::Computed(_)));
+    if has_keys {
+        ctx.locals.push_scope();
+    }
+    let keyed = evaluate_computed_keys(ce, ctx)?;
+    let ce = &keyed;
+
     // Find the constructor method if present.
     let constructor_member = ce.body.members.iter().find(|m| {
         matches!(&m.key, ClassMemberKey::Ident(name) if name == "constructor") && !m.is_static
@@ -5564,6 +5571,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1 + static_methods.len() as u32, span });
     op(ctx, HirOp::Pop { span });
 
+    if has_keys {
+        ctx.locals.pop_scope();
+    }
     if super_scope {
         ctx.locals.pop_scope();
     }
@@ -5575,6 +5585,47 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     Ok(())
 }
 
+
+/// Evaluates each computed member key once, in order, and returns the class with those keys
+/// replaced by reads of the results, which the constructor captures for its fields.
+fn evaluate_computed_keys(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<ClassExprData, LowerError> {
+    let mut keyed = ce.clone();
+    keyed.body = keyed_body(ce.id, &ce.body);
+    for (member, original) in keyed.body.members.iter().zip(&ce.body.members) {
+        let (ClassMemberKey::Computed(key), ClassMemberKey::Computed(expression)) = (&member.key, &original.key) else { continue };
+        let Expression::Identifier(read) = key.as_ref() else { continue };
+        let span = member.span;
+        // ToPropertyKey converts the key above a base object that it checks first.
+        op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span });
+        compile_expression(expression, ctx)?;
+        op(ctx, HirOp::ToPropertyKey { span });
+        op(ctx, HirOp::Swap { span });
+        op(ctx, HirOp::Pop { span });
+        let slot = alloc_slot(ctx);
+        if ctx.allow_function_captures {
+            ctx.locals.bind_scoped(&read.name, slot);
+        } else {
+            ctx.locals.bind_plain(&read.name, slot);
+        }
+        renew_bindings(&[slot], span, ctx);
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+    }
+    Ok(keyed)
+}
+
+/// The members with each computed key replaced by a read of a variable of this class.
+fn keyed_body(class: NodeId, body: &ClassBody) -> ClassBody {
+    let mut keyed = body.clone();
+    for (index, member) in keyed.members.iter_mut().enumerate() {
+        if matches!(member.key, ClassMemberKey::Computed(_)) {
+            let name = format!("{COMPUTED_KEY_PREFIX}{}_{index}", class.0);
+            member.key = ClassMemberKey::Computed(Box::new(Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span: member.span, name })));
+        }
+    }
+    keyed
+}
+
+const COMPUTED_KEY_PREFIX: &str = "__liora_key_";
 
 /// Marks the block that carries a constructor's instance fields to its `super(...)`.
 const FIELD_INITS: NodeId = NodeId(u32::MAX - 1);
