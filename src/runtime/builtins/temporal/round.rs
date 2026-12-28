@@ -5,6 +5,8 @@ use super::arith::{Duration, Time, Unit};
 use super::calendar::Calendar;
 use super::cx::{R, range};
 use super::iso::{self, Date, DateUnit, NS_PER_DAY, Overflow};
+use super::zone::TimeZone;
+use super::zoned::{self, Disambiguation};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -146,11 +148,15 @@ pub struct Origin {
     pub date: Date,
     pub time: Time,
     pub calendar: Calendar,
+    pub zone: Option<TimeZone>,
 }
 
 impl Origin {
-    fn epoch_ns(&self, date: Date, time: Time) -> i128 {
-        i128::from(date.epoch_days()) * NS_PER_DAY + time.as_ns()
+    fn epoch_ns(&self, date: Date, time: Time) -> R<i128> {
+        match &self.zone {
+            Some(zone) => zoned::epoch_ns_for(zone, date, time, Disambiguation::Compatible),
+            None => Ok(i128::from(date.epoch_days()) * NS_PER_DAY + time.as_ns()),
+        }
     }
 }
 
@@ -199,13 +205,13 @@ fn nudge_to_calendar_unit(sign: i64, duration: Internal, dest_ns: i128, origin: 
         _ => truncate(days),
     };
     let (mut start, mut end) = window(r1);
-    let mut start_ns = origin.epoch_ns(add_internal(origin, start)?, origin.time);
-    let mut end_ns = origin.epoch_ns(add_internal(origin, end)?, origin.time);
+    let mut start_ns = origin.epoch_ns(add_internal(origin, start)?, origin.time)?;
+    let mut end_ns = origin.epoch_ns(add_internal(origin, end)?, origin.time)?;
     if i128::from(sign) * (dest_ns - end_ns) > 0 {
         r1 += step;
         (start, end) = window(r1);
-        start_ns = origin.epoch_ns(add_internal(origin, start)?, origin.time);
-        end_ns = origin.epoch_ns(add_internal(origin, end)?, origin.time);
+        start_ns = origin.epoch_ns(add_internal(origin, start)?, origin.time)?;
+        end_ns = origin.epoch_ns(add_internal(origin, end)?, origin.time)?;
     }
     let (numerator, denominator) = (dest_ns - start_ns, end_ns - start_ns);
     if denominator == 0 || numerator.signum() * denominator.signum() < 0 || numerator.abs() > denominator.abs() {
@@ -239,6 +245,28 @@ fn nudge_to_day_or_time(duration: Internal, dest_ns: i128, largest: Unit, increm
     }
 }
 
+fn nudge_to_zoned_time(sign: i64, duration: Internal, origin: &Origin, increment: i128, unit: Unit, mode: Mode) -> R<Nudged> {
+    let start = add_internal(origin, duration.date)?;
+    let end = iso::from_epoch_days(start.epoch_days() + sign);
+    let start_ns = origin.epoch_ns(start, origin.time)?;
+    let end_ns = origin.epoch_ns(end, origin.time)?;
+    let day_span = end_ns - start_ns;
+    if day_span.signum() != i128::from(sign) {
+        return range("the day has no length in this time zone");
+    }
+    let length = unit.ns() * increment;
+    let rounded = round_to_increment(duration.time, length, mode);
+    let beyond = rounded - day_span;
+    let (time, nudged_ns, delta) = if beyond.signum() != -i128::from(sign) {
+        let again = round_to_increment(beyond, length, mode);
+        (again, end_ns + again, sign)
+    } else {
+        (rounded, start_ns + rounded, 0)
+    };
+    let [years, months, weeks, days] = duration.date;
+    Ok(Nudged { duration: Internal { date: [years, months, weeks, days + delta], time }, epoch_ns: nudged_ns, expanded: delta != 0, total: 0.0 })
+}
+
 fn bubble(mut duration: Internal, nudged_ns: i128, origin: &Origin, largest: Unit, smallest: Unit) -> R<Internal> {
     if smallest == Unit::Year {
         return Ok(duration);
@@ -257,7 +285,7 @@ fn bubble(mut duration: Internal, nudged_ns: i128, origin: &Origin, largest: Uni
                 _ => [years, months, weeks, days + sign],
             };
             let end = add_internal(origin, end_duration)?;
-            let end_ns = origin.epoch_ns(end, origin.time);
+            let end_ns = origin.epoch_ns(end, origin.time)?;
             if i128::from(sign) * (nudged_ns - end_ns) >= 0 {
                 duration = Internal { date: end_duration, time: 0 };
             } else {
@@ -270,8 +298,11 @@ fn bubble(mut duration: Internal, nudged_ns: i128, origin: &Origin, largest: Uni
 
 /// `RoundRelativeDuration` with no time zone: `dest_ns` is where the duration ends, counted from `origin`.
 pub fn round_relative_duration(duration: Internal, dest_ns: i128, origin: &Origin, largest: Unit, increment: i128, smallest: Unit, mode: Mode) -> R<(Internal, f64)> {
-    let nudged = if smallest.is_calendar() {
-        nudge_to_calendar_unit(if duration.sign() < 0 { -1 } else { 1 }, duration, dest_ns, origin, increment, smallest, mode)?
+    let sign = if duration.sign() < 0 { -1 } else { 1 };
+    let nudged = if smallest.is_calendar() || (origin.zone.is_some() && smallest == Unit::Day) {
+        nudge_to_calendar_unit(sign, duration, dest_ns, origin, increment, smallest, mode)?
+    } else if origin.zone.is_some() {
+        nudge_to_zoned_time(sign, duration, origin, increment, smallest, mode)?
     } else {
         nudge_to_day_or_time(duration, dest_ns, largest, increment, smallest, mode)
     };
@@ -340,14 +371,14 @@ pub fn difference_with_rounding(d1: Date, t1: Time, d2: Date, t2: Time, calendar
         return Ok(difference);
     }
     let dest = i128::from(d2.epoch_days()) * NS_PER_DAY + t2.as_ns();
-    let origin = Origin { date: d1, time: t1, calendar };
+    let origin = Origin { date: d1, time: t1, calendar, zone: None };
     Ok(round_relative_duration(difference, dest, &origin, largest, increment, smallest, mode)?.0)
 }
 
 /// `TotalRelativeDuration`: the count of `unit` in `duration`, ending at `dest_ns` from the origin.
 pub fn total_relative_duration(duration: Internal, dest_ns: i128, origin: &Origin, unit: Unit) -> R<f64> {
-    if unit.is_calendar() {
-        if duration.sign() == 0 {
+    if unit.is_calendar() || (origin.zone.is_some() && unit == Unit::Day) {
+        if duration.sign() == 0 && origin.zone.is_none() {
             return Ok(0.0);
         }
         let sign = if duration.sign() < 0 { -1 } else { 1 };
@@ -381,7 +412,7 @@ mod tests {
 
     #[test]
     fn a_window_that_ends_before_the_destination_moves_on() {
-        let origin = Origin { date: Date { year: 2020, month: 2, day: 29 }, time: crate::runtime::builtins::temporal::arith::MIDNIGHT, calendar: Calendar::Iso8601 };
+        let origin = Origin { date: Date { year: 2020, month: 2, day: 29 }, time: crate::runtime::builtins::temporal::arith::MIDNIGHT, calendar: Calendar::Iso8601, zone: None };
         let dest = i128::from(Date { year: 2021, month: 2, day: 28 }.epoch_days()) * NS_PER_DAY + 3_600_000_000_000;
         let internal = Internal { date: [1, 0, 0, 0], time: 3_600_000_000_000 };
         let total = total_relative_duration(internal, dest, &origin, Unit::Year).ok().unwrap();

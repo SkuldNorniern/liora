@@ -2,12 +2,14 @@
 use super::arith::{Duration, MIDNIGHT, Unit};
 use super::calendar::{Calendar, Fields, Kind};
 use super::coerce::{self, is_object, to_calendar_identifier, to_temporal_date, to_temporal_time};
-use super::cx::{Cx, R, Throw, range, type_error};
+use super::cx::{Cx, R, range, type_error};
 use super::duration::to_temporal_duration;
 use super::format::{calendar_annotation, date_text};
 use super::iso::{Date, DateUnit, NS_PER_DAY, Overflow, datetime_within_limits};
 use super::options::{Group, Opts, ShowCalendar, difference_settings, narrow, to_integer_with_truncation};
 use super::zone::to_time_zone_identifier;
+use super::zoned;
+use super::zoned_date_time::create_zoned;
 use super::round::{Internal, Origin, round_relative_duration};
 use super::{Def, PLAIN_DATE, PLAIN_DATE_TIME, PLAIN_MONTH_DAY, PLAIN_YEAR_MONTH, Record, create, def, initialize, this_record};
 use crate::runtime::builtins::number_to_value;
@@ -216,7 +218,7 @@ async fn difference(cx: &Cx, args: &[Value], since: bool) -> R<Value> {
     let (years, months, weeks, days) = calendar.date_until(date, other, largest);
     let mut internal = Internal { date: [years, months, weeks, days], time: 0 };
     if settings.smallest != Unit::Day || settings.increment != 1 {
-        let origin = Origin { date, time: MIDNIGHT, calendar };
+        let origin = Origin { date, time: MIDNIGHT, calendar, zone: None };
         let dest = i128::from(other.epoch_days()) * NS_PER_DAY;
         internal = round_relative_duration(internal, dest, &origin, settings.largest, settings.increment, settings.smallest, settings.mode)?.0;
     }
@@ -254,24 +256,29 @@ async fn to_plain_date_time(cx: Cx, args: Vec<Value>) -> R<Value> {
 }
 
 async fn to_zoned_date_time(cx: Cx, args: Vec<Value>) -> R<Value> {
-    this_date(cx.heap(), &args)?;
+    let (date, calendar) = this_date(cx.heap(), &args)?;
     let item = arg(&args, 1);
     let mut plain_time = Value::Undefined;
-    if is_object(&item) {
+    let zone = if is_object(&item) {
         let zone = cx.get(&item, "timeZone").await;
         if matches!(zone, Value::Undefined) {
-            to_time_zone_identifier(&item)?;
+            to_time_zone_identifier(cx.heap(), &item)?
         } else {
-            to_time_zone_identifier(&zone)?;
+            let zone = to_time_zone_identifier(cx.heap(), &zone)?;
             plain_time = cx.get(&item, "plainTime").await;
+            zone
         }
     } else {
-        to_time_zone_identifier(&item)?;
-    }
-    if !matches!(plain_time, Value::Undefined) {
-        to_temporal_time(&cx, plain_time, Value::Undefined).await?;
-    }
-    Err(Throw::Range("ZonedDateTime is not supported yet".into()))
+        to_time_zone_identifier(cx.heap(), &item)?
+    };
+    let ns = match plain_time {
+        Value::Undefined => zoned::start_of_day(&zone, date)?,
+        time => {
+            let time = to_temporal_time(&cx, time, Value::Undefined).await?;
+            zoned::epoch_ns_for(&zone, date, time, zoned::Disambiguation::Compatible)?
+        }
+    };
+    create_zoned(cx.heap(), ns, zone, calendar)
 }
 
 pub fn date_string(date: Date, calendar: Calendar, show: ShowCalendar) -> String {

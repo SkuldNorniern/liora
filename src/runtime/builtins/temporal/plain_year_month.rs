@@ -210,7 +210,7 @@ async fn difference(cx: &Cx, args: &[Value], since: bool) -> R<Value> {
     let (years, months, _, days) = calendar.date_until(this_date, other_date, largest);
     let mut internal = Internal { date: [years, months, 0, days], time: 0 };
     if settings.smallest != Unit::Month || settings.increment != 1 {
-        let origin = Origin { date: this_date, time: MIDNIGHT, calendar };
+        let origin = Origin { date: this_date, time: MIDNIGHT, calendar, zone: None };
         let dest = i128::from(other_date.epoch_days()) * NS_PER_DAY;
         internal = round_relative_duration(internal, dest, &origin, settings.largest, settings.increment, settings.smallest, settings.mode)?.0;
     }

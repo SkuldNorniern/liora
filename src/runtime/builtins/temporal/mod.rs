@@ -24,7 +24,10 @@ mod plain_month_day;
 mod plain_time;
 mod plain_year_month;
 mod round;
+pub(crate) mod tzif;
 pub(crate) mod zone;
+mod zoned;
+mod zoned_date_time;
 
 use arith::{Duration, Time};
 use calendar::Calendar;
@@ -37,6 +40,7 @@ pub const PLAIN_DATE: usize = 3;
 pub const PLAIN_DATE_TIME: usize = 4;
 pub const PLAIN_YEAR_MONTH: usize = 5;
 pub const PLAIN_MONTH_DAY: usize = 6;
+pub const ZONED_DATE_TIME: usize = 7;
 const TYPES: usize = 8;
 
 const NAMES: [&str; TYPES] = ["Duration", "Instant", "PlainTime", "PlainDate", "PlainDateTime", "PlainYearMonth", "PlainMonthDay", "ZonedDateTime"];
@@ -50,6 +54,7 @@ pub enum Record {
     DateTime(Date, Time, Calendar),
     YearMonth(Date, Calendar),
     MonthDay(Date, Calendar),
+    Zoned(i128, zone::TimeZone, Calendar),
 }
 
 #[derive(Default, Debug)]
@@ -131,7 +136,7 @@ macro_rules! def {
 pub(crate) use def;
 
 fn tables() -> [&'static [Def]; TYPES] {
-    [duration::DEFS, instant::DEFS, plain_time::DEFS, plain_date::DEFS, plain_date_time::DEFS, plain_year_month::DEFS, plain_month_day::DEFS, &[]]
+    [duration::DEFS, instant::DEFS, plain_time::DEFS, plain_date::DEFS, plain_date_time::DEFS, plain_year_month::DEFS, plain_month_day::DEFS, zoned_date_time::DEFS]
 }
 
 fn offsets() -> [usize; TYPES + 1] {
@@ -252,7 +257,7 @@ pub fn realize(heap: &mut Heap) {
 /// The record behind `this`, of the type `ty`.
 pub fn this_record(heap: &Heap, args: &[Value], ty: usize) -> cx::R<Record> {
     let expected = |record: &Record| match (record, ty) {
-        (Record::Duration(_), DURATION) | (Record::Instant(_), INSTANT) | (Record::Time(_), PLAIN_TIME) | (Record::Date(..), PLAIN_DATE) | (Record::DateTime(..), PLAIN_DATE_TIME) | (Record::YearMonth(..), PLAIN_YEAR_MONTH) | (Record::MonthDay(..), PLAIN_MONTH_DAY) => true,
+        (Record::Duration(_), DURATION) | (Record::Instant(_), INSTANT) | (Record::Time(_), PLAIN_TIME) | (Record::Date(..), PLAIN_DATE) | (Record::DateTime(..), PLAIN_DATE_TIME) | (Record::YearMonth(..), PLAIN_YEAR_MONTH) | (Record::MonthDay(..), PLAIN_MONTH_DAY) | (Record::Zoned(..), ZONED_DATE_TIME) => true,
         _ => false,
     };
     match args.first().and_then(|this| record(heap, this)) {

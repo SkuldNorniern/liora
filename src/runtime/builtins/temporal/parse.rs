@@ -205,7 +205,7 @@ fn annotation_value_ok(value: &[u8]) -> bool {
     !value.is_empty() && value.split(|byte| *byte == b'-').all(|part| !part.is_empty() && part.iter().all(u8::is_ascii_alphanumeric))
 }
 
-fn time_zone_name_ok(name: &[u8]) -> bool {
+pub fn time_zone_name_ok(name: &[u8]) -> bool {
     !name.is_empty()
         && name.split(|byte| *byte == b'/').all(|part| {
             (1..=14).contains(&part.len())
@@ -345,7 +345,7 @@ fn time_form(text: &str) -> Option<Parsed> {
 /// `ParseISODateTime`: the fields of `text` read by the grammar of `goal`.
 pub fn parse_iso_date_time(text: &str, goal: Goal) -> R<Parsed> {
     let fresh = || Scan { bytes: text.as_bytes(), at: 0 };
-    let sub_minute = !matches!(goal, Goal::ZonedDateTime | Goal::TimeZone);
+    let sub_minute = !matches!(goal, Goal::TimeZone);
     let whole = |form: fn(&mut Scan) -> Option<Parsed>| {
         let mut scan = fresh();
         let parsed = form(&mut scan)?;
@@ -358,7 +358,8 @@ pub fn parse_iso_date_time(text: &str, goal: Goal) -> R<Parsed> {
     };
     let parsed = match goal {
         Goal::DateTime | Goal::Date => full(false),
-        Goal::Instant | Goal::ZonedDateTime | Goal::TimeZone => full(true),
+        Goal::ZonedDateTime => full(false),
+        Goal::Instant | Goal::TimeZone => full(true),
         Goal::YearMonth => full(false).or_else(|| whole(year_month_form)),
         Goal::MonthDay => full(false).or_else(|| whole(month_day_form)),
         Goal::Time => time_form(text).or_else(|| full(true)),

@@ -318,7 +318,7 @@ async fn total(cx: Cx, args: Vec<Value>) -> R<Value> {
             let target_days = i128::from(duration.days) + days_carried;
             let target_date = calendar.date_add(date, [duration.years, duration.months, duration.weeks, target_days as i64], Overflow::Constrain)?;
             let dest = i128::from(target_date.epoch_days()) * NS_PER_DAY + rest.as_ns();
-            let origin = Origin { date, time: MIDNIGHT, calendar };
+            let origin = Origin { date, time: MIDNIGHT, calendar, zone: None };
             let internal = round::difference_iso_date_time(date, MIDNIGHT, target_date, rest, calendar, unit)?;
             round::total_relative_duration(internal, dest, &origin, unit)?
         }

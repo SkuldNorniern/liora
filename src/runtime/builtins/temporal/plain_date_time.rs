@@ -2,7 +2,7 @@
 use super::arith::{Duration, MIDNIGHT, Time, Unit};
 use super::calendar::{Calendar, Fields};
 use super::coerce::{self, to_calendar_identifier, to_temporal_date_time, to_temporal_time};
-use super::cx::{Cx, R, Throw, range, type_error};
+use super::cx::{Cx, R, range, type_error};
 use super::duration::{create_duration, to_temporal_duration};
 use super::format::{calendar_annotation, date_text, time_text};
 use super::iso::{Date, Overflow, datetime_within_limits};
@@ -10,6 +10,9 @@ use super::options::{Group, Opts, ShowCalendar, difference_settings, narrow, str
 use super::plain_date::{arg, create_date};
 use super::plain_time::create_time;
 use super::round::{self, Mode};
+use super::zone::to_time_zone_identifier;
+use super::zoned;
+use super::zoned_date_time::create_zoned;
 use super::{Def, PLAIN_DATE_TIME, Record, create, def, initialize, this_record};
 use crate::runtime::builtins::number_to_value;
 use crate::runtime::{Heap, JsStr, Value};
@@ -299,13 +302,12 @@ fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
 }
 
 async fn to_zoned_date_time(cx: Cx, args: Vec<Value>) -> R<Value> {
-    this_date_time(cx.heap(), &args)?;
-    if !matches!(arg(&args, 1), Value::String(_)) && !coerce::is_object(&arg(&args, 1)) {
-        return type_error("timeZone must be a string");
-    }
+    let (date, time, calendar) = this_date_time(cx.heap(), &args)?;
+    let zone = to_time_zone_identifier(cx.heap(), &arg(&args, 1))?;
     let options = Opts::of(arg(&args, 2))?;
-    options.string(&cx, "disambiguation", &["compatible", "earlier", "later", "reject"]).await?;
-    Err(Throw::Range("ZonedDateTime is not supported yet".into()))
+    let text = options.string(&cx, "disambiguation", &["compatible", "earlier", "later", "reject"]).await?;
+    let ns = zoned::epoch_ns_for(&zone, date, time, zoned::Disambiguation::parse(text.as_deref()))?;
+    create_zoned(cx.heap(), ns, zone, calendar)
 }
 
 fn to_plain_date(args: &[Value], heap: &mut Heap) -> R<Value> {

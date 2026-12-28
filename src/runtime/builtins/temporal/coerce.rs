@@ -42,7 +42,7 @@ fn looks_like_date(text: &str) -> bool {
 
 pub fn calendar_of_record(record: &Record) -> Option<Calendar> {
     match record {
-        Record::Date(_, calendar) | Record::DateTime(_, _, calendar) | Record::YearMonth(_, calendar) | Record::MonthDay(_, calendar) => Some(*calendar),
+        Record::Date(_, calendar) | Record::DateTime(_, _, calendar) | Record::YearMonth(_, calendar) | Record::MonthDay(_, calendar) | Record::Zoned(_, _, calendar) => Some(*calendar),
         _ => None,
     }
 }
@@ -123,9 +123,8 @@ pub async fn prepare_calendar_fields(cx: &Cx, bag: &Value, names: &[&str], requi
             "nanosecond" => fields.time[5] = Some(narrow(to_integer_with_truncation(cx, value).await?)),
             "offset" => fields.offset = Some(to_offset_string(cx, value).await?),
             "timeZone" => {
-                let Value::String(text) = &value else { return type_error("timeZone must be a string") };
-                super::zone::to_time_zone_identifier(&value)?;
-                fields.time_zone = Some(text.as_str().to_string());
+                let zone = super::zone::to_time_zone_identifier(cx.heap(), &value)?;
+                fields.time_zone = Some(zone.id());
             }
             _ => {}
         }
@@ -189,6 +188,11 @@ pub async fn to_temporal_date(cx: &Cx, item: Value, options: Value) -> R<(Date, 
                 Opts::of(options)?.overflow(cx).await?;
                 return Ok((date, calendar));
             }
+            Some(Record::Zoned(ns, zone, calendar)) => {
+                let (date, _) = super::zoned::date_time_for(&zone, ns);
+                Opts::of(options)?.overflow(cx).await?;
+                return Ok((date, calendar));
+            }
             _ => {}
         }
         let calendar = calendar_with_iso_default(cx, &item).await?;
@@ -212,6 +216,11 @@ pub async fn to_temporal_time(cx: &Cx, item: Value, options: Value) -> R<Time> {
     if is_object(&item) {
         match record(cx.heap(), &item) {
             Some(Record::Time(time)) | Some(Record::DateTime(_, time, _)) => {
+                Opts::of(options)?.overflow(cx).await?;
+                return Ok(time);
+            }
+            Some(Record::Zoned(ns, zone, _)) => {
+                let (_, time) = super::zoned::date_time_for(&zone, ns);
                 Opts::of(options)?.overflow(cx).await?;
                 return Ok(time);
             }
@@ -239,6 +248,11 @@ pub async fn to_temporal_date_time(cx: &Cx, item: Value, options: Value) -> R<(D
             Some(Record::Date(date, calendar)) => {
                 Opts::of(options)?.overflow(cx).await?;
                 return Ok((date, MIDNIGHT, calendar));
+            }
+            Some(Record::Zoned(ns, zone, calendar)) => {
+                let (date, time) = super::zoned::date_time_for(&zone, ns);
+                Opts::of(options)?.overflow(cx).await?;
+                return Ok((date, time, calendar));
             }
             _ => {}
         }

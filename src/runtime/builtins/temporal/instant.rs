@@ -10,6 +10,7 @@ use super::parse::{Goal, parse_iso_date_time};
 use super::plain_date::arg;
 use super::round::{self, Mode};
 use super::zone::{TimeZone, to_time_zone_identifier};
+use super::zoned_date_time::create_zoned;
 use super::{Def, INSTANT, Record, create, def, initialize, this_record};
 use crate::runtime::builtins::number_to_value;
 use crate::runtime::{Heap, JsStr, Value};
@@ -75,7 +76,7 @@ fn string_to_big_int(text: &str) -> R<i128> {
 }
 
 /// `ToBigInt`, as far as an epoch count needs it: out of the `i128` range saturates.
-async fn to_big_int(cx: &Cx, value: Value) -> R<i128> {
+pub async fn to_big_int(cx: &Cx, value: Value) -> R<i128> {
     let primitive = cx.to_primitive(value, Some(false)).await?;
     match primitive {
         Value::BigInt(digits) => match digits.as_str().parse::<i128>() {
@@ -112,7 +113,7 @@ fn parse_instant(item: &Value) -> R<i128> {
 
 async fn instant_of(cx: &Cx, item: Value) -> R<i128> {
     if is_object(&item)
-        && let Some(Record::Instant(ns)) = super::record(cx.heap(), &item)
+        && let Some(Record::Instant(ns) | Record::Zoned(ns, ..)) = super::record(cx.heap(), &item)
     {
         return Ok(ns);
     }
@@ -217,11 +218,11 @@ async fn equals(cx: Cx, args: Vec<Value>) -> R<Value> {
 }
 
 fn instant_text(ns: i128, zone: Option<&TimeZone>, minutes_only: bool, digits: Option<u8>) -> String {
-    let offset = zone.map_or(0, TimeZone::offset_ns);
+    let offset = zone.map_or(0, |zone| zone.offset_ns_at(ns));
     let local = ns + i128::from(offset);
     let (days, time) = (local.div_euclid(NS_PER_DAY), Time::from_ns(local.rem_euclid(NS_PER_DAY)));
     let date = iso::from_epoch_days(days as i64);
-    let suffix = if zone.is_some() { offset_text(offset, true) } else { "Z".to_string() };
+    let suffix = if zone.is_some() { offset_text(round::round_to_increment(i128::from(offset), 60_000_000_000, Mode::HalfExpand) as i64, true) } else { "Z".to_string() };
     format!("{}T{}{}", date_text(date), time_text(time, minutes_only, digits), suffix)
 }
 
@@ -238,7 +239,7 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     }
     let zone = match zone_value {
         Value::Undefined => None,
-        value => Some(to_time_zone_identifier(&value)?),
+        value => Some(to_time_zone_identifier(cx.heap(), &value)?),
     };
     let precision = seconds_precision(smallest, digits);
     let rounded = round::round_as_if_positive(ns, precision.unit.ns() * precision.increment, mode);
@@ -262,7 +263,7 @@ fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
 }
 
 async fn to_zoned_date_time_iso(cx: Cx, args: Vec<Value>) -> R<Value> {
-    this_instant(cx.heap(), &args)?;
-    to_time_zone_identifier(&arg(&args, 1))?;
-    Err(Throw::Range("ZonedDateTime is not supported yet".into()))
+    let ns = this_instant(cx.heap(), &args)?;
+    let zone = to_time_zone_identifier(cx.heap(), &arg(&args, 1))?;
+    create_zoned(cx.heap(), ns, zone, super::calendar::Calendar::Iso8601)
 }
