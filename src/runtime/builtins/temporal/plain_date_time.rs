@@ -23,7 +23,7 @@ pub static DEFS: &[Def] = &[
     def!(static PLAIN_DATE_TIME, "compare", 2, task compare),
     def!(get PLAIN_DATE_TIME, "calendarId", sync calendar_id),
     def!(get PLAIN_DATE_TIME, "era", sync era),
-    def!(get PLAIN_DATE_TIME, "eraYear", sync era),
+    def!(get PLAIN_DATE_TIME, "eraYear", sync era_year),
     def!(get PLAIN_DATE_TIME, "year", sync year),
     def!(get PLAIN_DATE_TIME, "month", sync month),
     def!(get PLAIN_DATE_TIME, "monthCode", sync month_code),
@@ -116,10 +116,6 @@ fn calendar_id(args: &[Value], heap: &mut Heap) -> R<Value> {
     Ok(Value::String(JsStr::from(calendar.id())))
 }
 
-fn era(args: &[Value], heap: &mut Heap) -> R<Value> {
-    this_date_time(heap, args).map(|_| Value::Undefined)
-}
-
 macro_rules! getter {
     ($name:ident, |$date:ident, $time:ident, $calendar:ident| $body:expr) => {
         fn $name(args: &[Value], heap: &mut Heap) -> R<Value> {
@@ -131,9 +127,11 @@ macro_rules! getter {
 }
 
 getter!(year, |date, _t, calendar| number_to_value(calendar.year(date) as f64));
-getter!(month, |date, _t, _c| Value::Int(date.month.into()));
+getter!(era, |date, _t, calendar| calendar.era_value(date));
+getter!(era_year, |date, _t, calendar| calendar.era_year_value(date));
+getter!(month, |date, _t, calendar| Value::Int(calendar.month(date) as i32));
 getter!(month_code, |date, _t, calendar| Value::String(JsStr::from(calendar.month_code(date))));
-getter!(day, |date, _t, _c| Value::Int(date.day.into()));
+getter!(day, |date, _t, calendar| Value::Int(calendar.day(date) as i32));
 getter!(hour, |_d, time, _c| Value::Int(time.hour.into()));
 getter!(minute, |_d, time, _c| Value::Int(time.minute.into()));
 getter!(second, |_d, time, _c| Value::Int(time.second.into()));
@@ -141,12 +139,12 @@ getter!(millisecond, |_d, time, _c| Value::Int(time.millisecond.into()));
 getter!(microsecond, |_d, time, _c| Value::Int(time.microsecond.into()));
 getter!(nanosecond, |_d, time, _c| Value::Int(time.nanosecond.into()));
 getter!(day_of_week, |date, _t, _c| Value::Int(date.day_of_week() as i32));
-getter!(day_of_year, |date, _t, _c| Value::Int(date.day_of_year() as i32));
-getter!(week_of_year, |date, _t, _c| Value::Int(date.week_of_year().0 as i32));
-getter!(year_of_week, |date, _t, _c| number_to_value(date.week_of_year().1 as f64));
+getter!(day_of_year, |date, _t, calendar| Value::Int(calendar.day_of_year(date) as i32));
+getter!(week_of_year, |date, _t, calendar| calendar.week_of_year(date).map_or(Value::Undefined, |week| Value::Int(week.0 as i32)));
+getter!(year_of_week, |date, _t, calendar| calendar.week_of_year(date).map_or(Value::Undefined, |week| number_to_value(week.1 as f64)));
 getter!(days_in_week, |_d, _t, _c| Value::Int(7));
 getter!(days_in_month, |date, _t, calendar| Value::Int(calendar.days_in_month(date) as i32));
-getter!(days_in_year, |date, _t, _c| Value::Int(super::iso::days_in_year(date.year.into()) as i32));
+getter!(days_in_year, |date, _t, calendar| Value::Int(calendar.days_in_year(date) as i32));
 getter!(months_in_year, |date, _t, calendar| Value::Int(calendar.months_in_year(date) as i32));
 getter!(in_leap_year, |date, _t, calendar| Value::Bool(calendar.in_leap_year(date)));
 
@@ -162,7 +160,7 @@ async fn with(cx: Cx, args: Vec<Value>) -> R<Value> {
     }
     let mut base = calendar.to_fields(date);
     merge_time(&mut base, time);
-    let names = ["day", "hour", "microsecond", "millisecond", "minute", "month", "monthCode", "nanosecond", "second", "year"];
+    let names = calendar.names_with(super::calendar::Kind::Date, &["hour", "microsecond", "millisecond", "minute", "nanosecond", "second"]);
     let partial = coerce::prepare_calendar_fields(&cx, &like, &names, &[], true).await?;
     let merged = calendar.merge_fields(&base, &partial);
     let overflow = Opts::of(arg(&args, 2))?.overflow(&cx).await?;

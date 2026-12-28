@@ -144,7 +144,7 @@ pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<Relative>> {
             _ => {}
         }
         let calendar = coerce::calendar_with_iso_default(cx, &value).await?;
-        let names = ["day", "hour", "microsecond", "millisecond", "minute", "month", "monthCode", "nanosecond", "offset", "second", "timeZone", "year"];
+        let names = calendar.names_with(super::calendar::Kind::Date, &["hour", "microsecond", "millisecond", "minute", "nanosecond", "offset", "second", "timeZone"]);
         let fields = coerce::prepare_calendar_fields(cx, &value, &names, &[], false).await?;
         let date = calendar.date_from_fields(&fields, Overflow::Constrain)?;
         let time = coerce::time_from_fields(&fields, Overflow::Constrain)?;

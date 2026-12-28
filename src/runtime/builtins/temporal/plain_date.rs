@@ -107,14 +107,6 @@ fn calendar_id(args: &[Value], heap: &mut Heap) -> R<Value> {
     Ok(Value::String(JsStr::from(calendar.id())))
 }
 
-fn era(args: &[Value], heap: &mut Heap) -> R<Value> {
-    this_date(heap, args).map(|_| Value::Undefined)
-}
-
-fn era_year(args: &[Value], heap: &mut Heap) -> R<Value> {
-    this_date(heap, args).map(|_| Value::Undefined)
-}
-
 macro_rules! getter {
     ($name:ident, |$date:ident, $calendar:ident| $body:expr) => {
         fn $name(args: &[Value], heap: &mut Heap) -> R<Value> {
@@ -126,29 +118,31 @@ macro_rules! getter {
 }
 
 getter!(year, |date, calendar| number_to_value(calendar.year(date) as f64));
-getter!(month, |date, _c| Value::Int(date.month.into()));
+getter!(era, |date, calendar| calendar.era_value(date));
+getter!(era_year, |date, calendar| calendar.era_year_value(date));
+getter!(month, |date, calendar| Value::Int(calendar.month(date) as i32));
 getter!(month_code, |date, calendar| Value::String(JsStr::from(calendar.month_code(date))));
-getter!(day, |date, _c| Value::Int(date.day.into()));
+getter!(day, |date, calendar| Value::Int(calendar.day(date) as i32));
 getter!(day_of_week, |date, _c| Value::Int(date.day_of_week() as i32));
-getter!(day_of_year, |date, _c| Value::Int(date.day_of_year() as i32));
-getter!(week_of_year, |date, _c| Value::Int(date.week_of_year().0 as i32));
-getter!(year_of_week, |date, _c| number_to_value(date.week_of_year().1 as f64));
+getter!(day_of_year, |date, calendar| Value::Int(calendar.day_of_year(date) as i32));
+getter!(week_of_year, |date, calendar| calendar.week_of_year(date).map_or(Value::Undefined, |week| Value::Int(week.0 as i32)));
+getter!(year_of_week, |date, calendar| calendar.week_of_year(date).map_or(Value::Undefined, |week| number_to_value(week.1 as f64)));
 getter!(days_in_week, |date, _c| Value::Int(7));
 getter!(days_in_month, |date, calendar| Value::Int(calendar.days_in_month(date) as i32));
-getter!(days_in_year, |date, _c| Value::Int(super::iso::days_in_year(date.year.into()) as i32));
+getter!(days_in_year, |date, calendar| Value::Int(calendar.days_in_year(date) as i32));
 getter!(months_in_year, |date, calendar| Value::Int(calendar.months_in_year(date) as i32));
 getter!(in_leap_year, |date, calendar| Value::Bool(calendar.in_leap_year(date)));
 
 fn to_plain_year_month(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, calendar) = this_date(heap, args)?;
-    let fields = Fields { year: Some(date.year.into()), month: Some(date.month.into()), month_code: Some(calendar.month_code(date)), ..Fields::default() };
+    let fields = Fields { year: Some(calendar.year(date)), month_code: Some(calendar.month_code(date)), ..Fields::default() };
     let result = calendar.year_month_from_fields(&fields, Overflow::Constrain)?;
     Ok(create(heap, PLAIN_YEAR_MONTH, Record::YearMonth(result, calendar)))
 }
 
 fn to_plain_month_day(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, calendar) = this_date(heap, args)?;
-    let fields = Fields { month: Some(date.month.into()), month_code: Some(calendar.month_code(date)), day: Some(date.day.into()), ..Fields::default() };
+    let fields = Fields { month_code: Some(calendar.month_code(date)), day: Some(calendar.day(date)), ..Fields::default() };
     let result = calendar.month_day_from_fields(&fields, Overflow::Constrain)?;
     Ok(create(heap, PLAIN_MONTH_DAY, Record::MonthDay(result, calendar)))
 }
