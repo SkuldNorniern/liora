@@ -62,7 +62,11 @@ pub fn bigint_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
 }
 
 fn bigint_arg(args: &[Value], index: usize, ctx: &mut BuiltinContext, method: &str) -> Result<BigInt, BuiltinError> {
-    match args.get(index) {
+    let wrapped = match args.get(index) {
+        Some(Value::Object(id)) if index == 0 => ctx.heap.wrapped_primitive(*id),
+        _ => None,
+    };
+    match wrapped.as_ref().or(args.get(index)) {
         Some(Value::BigInt(text)) => Ok(parse_bigint_text(text).unwrap_or_else(BigInt::zero)),
         _ => Err(throw_error(ctx, "TypeError", &format!("BigInt.{method}: argument is not a BigInt"))),
     }
