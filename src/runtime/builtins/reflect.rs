@@ -88,6 +88,25 @@ fn require_object(target: &Value, function: &str, heap: &mut Heap) -> Result<(),
     }
 }
 
+/// An object key is converted first, running script, and `function` then runs again with the string key.
+fn convert_key(args: &[Value], function: &'static str, heap: &mut Heap) -> Option<Result<Value, BuiltinError>> {
+    let key = args.get(1)?;
+    if !native_call::needs_to_primitive(key, heap) {
+        return None;
+    }
+    let mut converted = args.to_vec();
+    let step = native_call::to_property_key(key.clone(), heap, Box::new(move |text, heap| {
+        converted[1] = heap.property_key_value(&text);
+        NativeStep::Call {
+            callee: Value::Builtin(super::resolve("Reflect", function).unwrap_or_default()),
+            this_arg: Value::Undefined,
+            args: converted,
+            then: Box::new(|answer, _| NativeStep::Done(answer)),
+        }
+    }));
+    Some(native_call::run(step, heap))
+}
+
 /// `Reflect.get(target, key, receiver)`: a getter runs with `receiver` as `this`.
 pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
@@ -415,6 +434,30 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     }
                 }
             }
+            if let Value::Object(id) = &target {
+                let mut holder = Some(*id);
+                while let Some(current) = holder {
+                    if let Some(attrs) = heap.own_property_attrs(current, &key) {
+                        if attrs & crate::runtime::heap::property_map::attr::WRITABLE == 0 {
+                            return NativeStep::Done(Value::Bool(false));
+                        }
+                        break;
+                    }
+                    holder = heap.get_proto(current);
+                }
+            }
+            match &receiver {
+                Value::Object(id) if !heap.is_proxy_object(*id) => {
+                    match heap.own_property_attrs(*id, &key) {
+                        Some(attrs) if attrs & crate::runtime::heap::property_map::attr::WRITABLE == 0 => return NativeStep::Done(Value::Bool(false)),
+                        Some(_) if heap.js_accessor(*id, &key).is_some() => return NativeStep::Done(Value::Bool(false)),
+                        None if !heap.is_extensible(*id) => return NativeStep::Done(Value::Bool(false)),
+                        _ => {}
+                    }
+                }
+                Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) => {}
+                _ => return NativeStep::Done(Value::Bool(false)),
+            }
             // A proxy as the receiver has the property defined on it, or on what it stands for.
             let mut receiver = receiver;
             while let Value::Object(id) = receiver
@@ -476,6 +519,9 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
 pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     require_object(&target, "defineProperty", ctx.heap)?;
+    if let Some(result) = convert_key(args, "defineProperty", ctx.heap) {
+        return result;
+    }
     let key = args.get(1).cloned().unwrap_or(Value::Undefined);
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
     if !native_call::is_object(&descriptor) {
@@ -510,6 +556,10 @@ pub fn reflect_get_own_property_descriptor(
             ctx.heap,
         )));
     }
+    require_object(&a[0], "getOwnPropertyDescriptor", ctx.heap)?;
+    if let Some(result) = convert_key(a, "getOwnPropertyDescriptor", ctx.heap) {
+        return result;
+    }
     super::proxy::own_descriptor(a, ctx)
 }
 
@@ -524,6 +574,10 @@ pub fn reflect_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         )));
     }
     let target = a[0].clone();
+    require_object(&target, "has", ctx.heap)?;
+    if let Some(result) = convert_key(a, "has", ctx.heap) {
+        return result;
+    }
     if super::generic::is_proxy(&target, ctx.heap) {
         let key = key_argument(a[1].clone(), ctx.heap);
         return super::proxy::trapped_call(&[target, key], ctx, "has", &reflect_has);
@@ -597,6 +651,16 @@ pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Res
     if !ctx.heap.is_extensible(id) && ctx.heap.get_proto(id) != proto {
         return Ok(Value::Bool(false));
     }
+    let mut ancestor = proto;
+    while let Some(next) = ancestor {
+        if next == id {
+            return Ok(Value::Bool(false));
+        }
+        if ctx.heap.is_proxy_object(next) {
+            break;
+        }
+        ancestor = ctx.heap.get_proto(next);
+    }
     ctx.heap.set_prototype(id, proto);
     Ok(Value::Bool(true))
 }
@@ -622,6 +686,10 @@ pub fn reflect_delete_property(
             ctx.heap,
         ))
     })?;
+    require_object(target, "deleteProperty", ctx.heap)?;
+    if let Some(result) = convert_key(a, "deleteProperty", ctx.heap) {
+        return result;
+    }
     if super::generic::is_proxy(target, ctx.heap) {
         let key = key_argument(a[1].clone(), ctx.heap);
         return super::proxy::trapped_call(&[target.clone(), key], ctx, "deleteProperty", &reflect_delete_property);
