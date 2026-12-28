@@ -578,6 +578,7 @@ impl Turns for Consuming {
                     Op::Reduce => match self.accumulator.take() {
                         None => {
                             self.accumulator = Some(result);
+                            self.index += 1;
                             self.again()
                         }
                         Some(previous) => self.call(vec![previous, result, index]),
