@@ -23,6 +23,12 @@ pub enum Arg {
     Uint32,
     /// A function stays; anything else is `ToString`.
     ReplaceValue,
+    /// Added behind the arguments: `ToLength` of the `lastIndex` of the first one.
+    LastIndex,
+    /// An object, or a `TypeError`; the value stays.
+    Object,
+    /// A RegExp object, or a `TypeError`; the value stays.
+    Regexp,
     /// `ToString` for this argument and every one after it.
     TextRest,
     /// `ToNumber` for this argument and every one after it.
@@ -67,12 +73,28 @@ pub fn begin(method: Method, kinds: &'static [Arg], this: bool, args: Vec<Value>
 pub fn call(method: Method, kinds: &'static [Arg], this: bool, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let offset = usize::from(this);
     let counted = if kinds.last().is_some_and(|kind| kind.repeats()) { args.len() } else { args.len().min(kinds.len() + offset) };
-    if (!this || matches!(args.first(), Some(Value::String(_)))) && args[offset.min(counted)..counted].iter().all(plain) && !(this && args.is_empty()) {
+    let heap: &Heap = ctx.heap;
+    let ready = |index: usize, value: &Value| {
+        if this && index == 0 {
+            return matches!(value, Value::String(_));
+        }
+        match kinds.get(index - offset).or(kinds.last()) {
+            Some(Arg::Object | Arg::Regexp) => matches!(value, Value::Object(_)),
+            Some(Arg::ReplaceValue) => plain(value) || super::is_callable_value(value, heap),
+            _ => plain(value),
+        }
+    };
+    let settled = !kinds.last().is_some_and(|kind| *kind == Arg::LastIndex)
+        || matches!(args.first(), Some(Value::Object(id)) if plain(&heap.get_prop(*id, "lastIndex")));
+    if settled && args[..counted].iter().enumerate().all(|(index, value)| ready(index, value)) && !(this && args.is_empty()) {
         return run_method(method, args, ctx);
     }
     let mut args = args.to_vec();
     if this && args.is_empty() {
         args.push(Value::Undefined);
+    }
+    if kinds.last() == Some(&Arg::LastIndex) {
+        args.resize(kinds.len(), Value::Undefined);
     }
     let step = Box::new(Coercing { args, kinds, this, at: 0, method, stage: Stage::Primitive }).advance(ctx.heap);
     native_call::run(step, ctx.heap)
@@ -120,6 +142,21 @@ impl Coercing {
             if self.this && self.at == 0 && matches!(value, Value::Undefined | Value::Null) {
                 return throw("String.prototype method called on null or undefined", heap);
             }
+            if kind == Arg::Object && !is_object(&value) || kind == Arg::Regexp && !super::regexp_ops::is_regexp_object(&value, heap) {
+                return throw("Method called on an incompatible receiver", heap);
+            }
+            if matches!(kind, Arg::Object | Arg::Regexp) {
+                self.at += 1;
+                continue;
+            }
+            let value = if kind == Arg::LastIndex {
+                match &self.args[0] {
+                    Value::Object(id) => heap.get_prop(*id, "lastIndex"),
+                    _ => Value::Undefined,
+                }
+            } else {
+                value
+            };
             if kind == Arg::Pattern && is_object(&value) {
                 let getter = native_call::getter_of(&value, "Symbol.match", heap);
                 if let Some(getter) = getter {
@@ -163,6 +200,11 @@ impl Coercing {
         let kind = self.kind();
         let given = matches!(self.args[self.at], Value::Undefined);
         let converted = match (kind, primitive) {
+            (Arg::LastIndex, Value::Symbol(_) | Value::BigInt(_)) => return Err(thrown("Cannot convert a Symbol or BigInt value to a number", heap)),
+            (Arg::LastIndex, other) => {
+                let n = to_number(&other);
+                Value::Number(if n.is_nan() { 0.0 } else { n.trunc().clamp(0.0, 9007199254740991.0) })
+            }
             (Arg::OptionalText, Value::Undefined) if given => Value::Undefined,
             (kind, Value::Symbol(_)) if kind.text() => return Err(thrown("Cannot convert a Symbol value to a string", heap)),
             (kind, Value::BigInt(digits)) if kind.text() => Value::String(JsStr::from(digits.to_string())),

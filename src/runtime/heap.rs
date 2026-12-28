@@ -97,6 +97,8 @@ pub struct Heap {
     /// The epochs of `constructor` and `Symbol.species` when every typed array constructor last
     /// checked out as the specification has it.
     pub(crate) species_baseline: std::cell::Cell<Option<[u64; 3]>>,
+    /// The epochs of the keys a RegExp method reads, when `RegExp.prototype` was last found untouched.
+    pub(crate) regexp_baseline: std::cell::Cell<Option<[u64; 19]>>,
     /// Property reads cached by the interpreter. Entries are checked against the epochs
     /// above, so one cache serves every interpreter entry on this heap.
     pub(crate) shapes: std::cell::RefCell<crate::runtime::heap::shapes::ShapeCache>,
@@ -287,6 +289,7 @@ impl Default for Heap {
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
             species_baseline: std::cell::Cell::new(None),
+            regexp_baseline: std::cell::Cell::new(None),
             shapes: std::cell::RefCell::new(crate::runtime::heap::shapes::ShapeCache::new()),
             chain_epoch: 0,
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),

@@ -1071,12 +1071,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "RegExp",
         name: "exec",
-        entry: BuiltinEntry::Throwing(regexp::exec),
+        entry: BuiltinEntry::Coerced(Method::Throwing(regexp_ops::exec), &[Arg::Regexp, Arg::Text, Arg::LastIndex], false),
     },
     BuiltinDef {
         category: "RegExp",
         name: "test",
-        entry: BuiltinEntry::Throwing(regexp::test),
+        entry: BuiltinEntry::Coerced(Method::Throwing(regexp_ops::test), &[Arg::Object, Arg::Text, Arg::LastIndex], false),
     },
     BuiltinDef {
         category: "RegExp",
@@ -1086,9 +1086,9 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "RegExp",
         name: "symbol_match",
-        entry: BuiltinEntry::Throwing(regexp::symbol_match),
+        entry: BuiltinEntry::Coerced(Method::Throwing(regexp::symbol_match), &[Arg::Object, Arg::Text], false),
     },
-    BuiltinDef { category: "RegExp", name: "symbol_matchAll", entry: BuiltinEntry::Throwing(regexp::symbol_match_all) },
+    BuiltinDef { category: "RegExp", name: "symbol_matchAll", entry: BuiltinEntry::Coerced(Method::Throwing(regexp::symbol_match_all), &[Arg::Object, Arg::Text], false) },
     BuiltinDef { category: "Date", name: "toPrimitive", entry: BuiltinEntry::Throwing(native_call::date_to_primitive) },
     BuiltinDef { category: "Iterator", name: "getAsyncIterator", entry: BuiltinEntry::Throwing(iterator::get_async_iterator) },
     BuiltinDef { category: "Iterator", name: "getAsyncDelegate", entry: BuiltinEntry::Throwing(iterator::get_async_delegate) },
@@ -1101,17 +1101,17 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "RegExp",
         name: "symbol_search",
-        entry: BuiltinEntry::Throwing(regexp::symbol_search),
+        entry: BuiltinEntry::Coerced(Method::Throwing(regexp::symbol_search), &[Arg::Object, Arg::Text], false),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_replace",
-        entry: BuiltinEntry::Throwing(regexp::symbol_replace),
+        entry: BuiltinEntry::Coerced(Method::Stepping(regexp::symbol_replace), &[Arg::Object, Arg::Text, Arg::ReplaceValue], false),
     },
     BuiltinDef {
         category: "RegExp",
         name: "symbol_split",
-        entry: BuiltinEntry::Throwing(regexp::symbol_split),
+        entry: BuiltinEntry::Coerced(Method::Throwing(regexp::symbol_split), &[Arg::Object, Arg::Text, Arg::Uint32], false),
     },
     BuiltinDef {
         category: "RegExp",

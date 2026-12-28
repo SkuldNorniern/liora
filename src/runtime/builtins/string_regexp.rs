@@ -223,6 +223,7 @@ impl Machine {
                     let args = std::mem::take(&mut self.args);
                     coerce(self.hook, args, heap)
                 }
+                Value::Object(id) if heap.is_html_dda_object(id) => NativeStep::Done(Value::Null),
                 method if is_callable_value(&method, heap) => {
                     let mut hook_args = vec![self.args[0].clone()];
                     hook_args.extend(self.hook.extra(&self.args));

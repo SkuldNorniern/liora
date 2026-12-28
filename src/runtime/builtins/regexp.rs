@@ -222,14 +222,6 @@ pub fn legacy_get_right_context(
     legacy_get_slot(args, LEGACY_RIGHT_CONTEXT_KEY, ctx.heap)
 }
 
-pub fn exec(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, regexp_ops::exec, ctx)
-}
-
-pub fn test(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, regexp_ops::test, ctx)
-}
-
 fn escape_char(c: char) -> Option<&'static str> {
     match c {
         '\\' => Some("\\\\"),
@@ -267,8 +259,8 @@ pub fn symbol_search(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     regexp_ops::string_search(args.get(1).unwrap_or(&Value::Undefined), args.first(), ctx.heap)
 }
 
-pub fn symbol_replace(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    regexp_ops::string_replace(args.get(1).unwrap_or(&Value::Undefined), args.first(), args.get(2), false, ctx.heap)
+pub fn symbol_replace(args: &[Value], heap: &mut Heap) -> super::native_call::NativeStep {
+    regexp_ops::replace_step(args.get(1).unwrap_or(&Value::Undefined), args.first().unwrap_or(&Value::Undefined), args.get(2).unwrap_or(&Value::Undefined), false, heap)
 }
 
 pub fn symbol_split(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

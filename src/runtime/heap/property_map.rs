@@ -631,6 +631,10 @@ pub struct AccessorMap {
 }
 
 impl AccessorMap {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub fn get(&self, key: &str) -> Option<&(super::super::Value, super::super::Value)> {
         self.entries.get(key)
     }

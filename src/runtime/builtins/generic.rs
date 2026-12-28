@@ -101,14 +101,77 @@ fn typed_species_pristine(heap: &Heap) -> bool {
     })
 }
 
-/// A RegExp with nothing of its own but its state, running the native `exec`.
+/// What a RegExp method reads from `RegExp.prototype` and the constructor.
+const WATCHED: [&str; 18] = [
+    "exec", "flags", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky", "hasIndices", "source", "constructor", "Symbol.species",
+    "Symbol.match", "Symbol.matchAll", "Symbol.replace", "Symbol.search", "Symbol.split",
+];
+
+fn watched_epochs(heap: &Heap) -> [u64; 19] {
+    static HASHES: OnceLock<[u64; 18]> = OnceLock::new();
+    let hashes = HASHES.get_or_init(|| WATCHED.map(crate::runtime::heap::prop_key_hash));
+    let mut epochs = [0; 19];
+    for (slot, hash) in epochs.iter_mut().zip(hashes) {
+        *slot = heap.prop_epochs_for_hash(*hash).0;
+    }
+    epochs[18] = heap.prop_epochs_for_hash(0).1;
+    epochs
+}
+
+/// Whether `RegExp.prototype` still has the methods and accessors the engine made.
+fn regexp_prototype_untouched(heap: &Heap) -> bool {
+    let epochs = watched_epochs(heap);
+    if heap.regexp_baseline.get() == Some(epochs) {
+        return true;
+    }
+    let Some(prototype) = heap.regexp_prototype_id() else { return false };
+    let native = |category: &str, name: &str| super::resolve(category, name).map(Value::Builtin);
+    let methods = [
+        ("exec", "exec"),
+        ("Symbol.match", "symbol_match"),
+        ("Symbol.matchAll", "symbol_matchAll"),
+        ("Symbol.replace", "symbol_replace"),
+        ("Symbol.search", "symbol_search"),
+        ("Symbol.split", "symbol_split"),
+    ];
+    let accessors = [
+        ("flags", "get_flags"),
+        ("global", "get_global"),
+        ("ignoreCase", "get_ignoreCase"),
+        ("multiline", "get_multiline"),
+        ("dotAll", "get_dotAll"),
+        ("unicode", "get_unicode"),
+        ("unicodeSets", "get_unicodeSets"),
+        ("sticky", "get_sticky"),
+        ("hasIndices", "get_hasIndices"),
+        ("source", "get_source"),
+    ];
+    let intact = methods.iter().all(|(key, name)| heap.js_accessor(prototype, key).is_none() && Some(heap.get_prop(prototype, key)) == native("RegExp", name))
+        && accessors.iter().all(|(key, name)| matches!(heap.own_js_accessor(prototype, key), Some((getter, _)) if Some(getter.clone()) == native("RegExp", name)))
+        && heap.get_prop(prototype, "constructor") == heap.intrinsic("RegExp")
+        && species_untouched(heap);
+    if intact {
+        heap.regexp_baseline.set(Some(epochs));
+    }
+    intact
+}
+
+/// Whether `RegExp[Symbol.species]` is still the getter that returns `this`.
+fn species_untouched(heap: &Heap) -> bool {
+    let Value::Object(constructor) = heap.intrinsic("RegExp") else { return false };
+    matches!(heap.own_js_accessor(constructor, "Symbol.species"), Some((Value::Builtin(_), _)))
+}
+
+/// A RegExp with nothing of its own but its state, whose prototype is as the engine made it.
 fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
-    static EXEC: OnceLock<Option<u16>> = OnceLock::new();
-    let exec = *EXEC.get_or_init(|| super::resolve("RegExp", "exec"));
+    let _ = species;
     heap.own_property_total(id) == 3
+        && !heap.has_own_accessors(id)
         && heap.object_has_own_property(id, "__regexp_pattern")
-        && matches!(heap.get_prop(id, "exec"), Value::Builtin(found) if Some(found) == exec)
-        && (!species || heap.get_prop(id, "constructor") == heap.intrinsic("RegExp"))
+        && heap.get_proto(id) == heap.regexp_prototype_id()
+        && heap.own_property_attrs(id, "lastIndex") == Some(crate::runtime::heap::property_map::attr::WRITABLE)
+        && matches!(heap.get_prop(id, "lastIndex"), Value::Int(_) | Value::Number(_) | Value::Undefined | Value::Null | Value::Bool(_) | Value::String(_))
+        && regexp_prototype_untouched(heap)
 }
 
 fn is_plain_array(id: usize, index: usize, heap: &Heap) -> bool {

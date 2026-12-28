@@ -162,6 +162,11 @@ impl Heap {
         None
     }
 
+    /// Whether `object_id` has an accessor of its own.
+    pub(crate) fn has_own_accessors(&self, object_id: usize) -> bool {
+        self.js_accessors.get(&object_id).is_some_and(|keys| !keys.is_empty()) || self.host_accessors.get(&object_id).is_some_and(|keys| !keys.is_empty())
+    }
+
     /// The accessor defined on `object_id` itself.
     pub fn own_js_accessor(&self, object_id: usize, key: &str) -> Option<(Value, Value)> {
         self.js_accessors.get(&object_id).and_then(|keys| keys.get(key)).cloned()
