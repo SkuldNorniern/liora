@@ -1429,7 +1429,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
                 }
             }
             super::native::Stop::Return => {
-                if !state.leave_plain_call() {
+                if chunk.derived_constructor || !state.leave_plain_call() {
                     return NativeRun::Stopped;
                 }
             }
