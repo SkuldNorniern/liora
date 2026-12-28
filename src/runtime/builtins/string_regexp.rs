@@ -67,6 +67,9 @@ pub fn call(hook: Hook, args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
         let message = format!("String.prototype.{} called on null or undefined", hook.name());
         return Err(BuiltinError::Throw(thrown(message, ctx.heap)));
     }
+    if let Some(text) = replaced_plainly(hook, args) {
+        return Ok(text);
+    }
     if let Some(Value::Object(id)) = args.get(1)
         && let Some(found) = plain_hook(hook, *id, ctx.heap)
     {
@@ -79,6 +82,20 @@ pub fn call(hook: Hook, args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
         _ => coerce(hook, args.to_vec(), ctx.heap),
     };
     native_call::run(step, ctx.heap)
+}
+
+/// The result of replacing text by text, when the replacement refers to nothing in the match.
+fn replaced_plainly(hook: Hook, args: &[Value]) -> Option<Value> {
+    let [Value::String(text), Value::String(from), Value::String(to), ..] = args else { return None };
+    if hook != Hook::Replace || to.contains('$') {
+        return None;
+    }
+    let Some(at) = text.find(&**from) else { return Some(args[0].clone()) };
+    let mut out = String::with_capacity(text.len() - from.len() + to.len());
+    out.push_str(&text[..at]);
+    out.push_str(to);
+    out.push_str(&text[at + from.len()..]);
+    Some(Value::String(JsStr::from(out)))
 }
 
 /// The method `Symbol.<hook>` of a RegExp object that nothing but the engine has touched.
@@ -315,6 +332,7 @@ mod tests {
     #[test]
     fn strings_take_the_string_route() {
         same("return ['a1b1c'.replaceAll('1', '-'), 'a1b1c'.split('1', 2), 'a1b1c'.search('1')];", "a-b-c,a,b,1");
+        same("return ['aab'.replace('a', ''), 'éab'.replace('ab', 'ü'), 'ab'.replace('', 'x'), 'ab'.replace('c', 'x'), 'ab'.replace('b', '[$&]')];", "ab,éü,xab,ab,a[b]");
         same("try { 'a'.replaceAll(/a/, 'b'); } catch (e) { return e instanceof TypeError; }", "true");
         same("try { String.prototype.split.call(undefined, ','); } catch (e) { return e instanceof TypeError; }", "true");
     }
