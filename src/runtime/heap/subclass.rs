@@ -217,6 +217,11 @@ impl Heap {
             return None;
         }
         let Value::Array(id) = value else { return self.property_holder(value) };
+        if let Some(holder) = self.array_accessor_holder(*id)
+            && self.own_js_accessor(holder, key).is_some()
+        {
+            return Some(holder);
+        }
         if key == "length" || key.as_bytes().first().is_some_and(u8::is_ascii_digit) || self.array_has_own_property(*id, key) {
             return None;
         }

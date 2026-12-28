@@ -45,6 +45,47 @@ fn kind_of(index: usize) -> Option<Kind> {
         .flatten()
 }
 
+fn lazy_method(index: usize) -> Option<super::array_lazy::Method> {
+    static METHODS: OnceLock<Vec<Option<super::array_lazy::Method>>> = OnceLock::new();
+    METHODS
+        .get_or_init(|| BUILTINS.iter().map(|def| if def.category == "Array" { super::array_lazy::Method::named(def.name) } else { None }).collect())
+        .get(index)
+        .copied()
+        .flatten()
+}
+
+/// Reads the elements of an array with accessor elements, calling the getters, into a plain temporary array.
+fn read_accessor_array(array: usize, mut index: usize, length: usize, skip: Option<f64>, mut values: Vec<Value>, heap: &mut Heap, then: NativeThen) -> NativeStep {
+    while index < length {
+        if skip == Some(index as f64) {
+            values.push(Value::Undefined);
+            index += 1;
+            continue;
+        }
+        if let Some((getter, _)) = heap.array_accessor(array, index) {
+            index += 1;
+            if matches!(getter, Value::Undefined) {
+                values.push(Value::Undefined);
+                continue;
+            }
+            return NativeStep::Call {
+                callee: getter,
+                this_arg: Value::Array(array),
+                args: Vec::new(),
+                then: Box::new(move |value, heap| {
+                    values.push(value);
+                    read_accessor_array(array, index, length, skip, values, heap, then)
+                }),
+            };
+        }
+        values.push(heap.array_elements(array).and_then(|elements| elements.get(index).cloned()).unwrap_or(Value::Undefined));
+        index += 1;
+    }
+    let temp = heap.alloc_array();
+    heap.array_splice(temp, values);
+    then(Value::Array(temp), heap)
+}
+
 /// The callback methods, which walk the receiver itself so a callback sees it as its third argument.
 fn walks_in_place(index: usize) -> bool {
     matches!(
@@ -143,6 +184,36 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
         let mut call_args = args.to_vec();
         call_args[0] = Value::Array(temp);
         return Some(BUILTINS[index].entry.call(&call_args, ctx));
+    }
+    if let Some(method) = lazy_method(index)
+        && match args.first() {
+            Some(Value::Array(array)) => !ctx.heap.array_attrs_is_empty() && ctx.heap.array_has_accessors(*array),
+            Some(Value::Object(object)) => ctx.heap.chain_has_index_accessor(*object),
+            _ => false,
+        }
+    {
+        return Some(super::array_lazy::run(method, args, ctx));
+    }
+    if let Some(Value::Array(array)) = args.first()
+        && !ctx.heap.array_attrs_is_empty()
+        && ctx.heap.array_has_accessors(*array)
+        && kind_of(index) == Some(Kind::Reads)
+    {
+        let array = *array;
+        let method = index as u16;
+        let rest = args[1..].to_vec();
+        let skip = (BUILTINS[index].name == "with").then(|| {
+            let length = ctx.heap.array_len(array) as f64;
+            let relative = args.get(1).map(to_number).filter(|n| !n.is_nan()).unwrap_or(0.0).trunc();
+            if relative < 0.0 { length + relative } else { relative }
+        });
+        let step = read_accessor_array(array, 0, ctx.heap.array_len(array), skip, Vec::new(), ctx.heap, Box::new(move |temp, _| NativeStep::Call {
+            callee: Value::Builtin(method),
+            this_arg: temp,
+            args: rest,
+            then: Box::new(|result, _| NativeStep::Done(result)),
+        }));
+        return Some(native_call::run(step, ctx.heap));
     }
     let Some(Value::Object(object)) = args.first() else { return None };
     let kind = kind_of(index)?;

@@ -10,13 +10,15 @@ use crate::fast_hash::HashMap;
 pub(crate) struct ArrayAttrs {
     /// Attributes of present elements that are not the default ones.
     pub(crate) elements: BTreeMap<usize, u8>,
+    /// Getter and setter of the elements that are accessors; their value slot holds `undefined`.
+    pub(crate) accessors: BTreeMap<usize, (Value, Value)>,
     pub(crate) length_writable: bool,
     pub(crate) extensible: bool,
 }
 
 impl Default for ArrayAttrs {
     fn default() -> Self {
-        ArrayAttrs { elements: BTreeMap::new(), length_writable: true, extensible: true }
+        ArrayAttrs { elements: BTreeMap::new(), accessors: BTreeMap::new(), length_writable: true, extensible: true }
     }
 }
 
@@ -147,6 +149,9 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn element(&self, obj: &Value, key: &Value) -> Option<Value> {
         let (Value::Array(id), Value::Int(index)) = (obj, key) else { return None };
+        if !self.array_attrs.is_empty() && self.array_has_accessors(*id) {
+            return None;
+        }
         self.arrays.get(*id)?.get(usize::try_from(*index).ok()?).cloned()
     }
 
@@ -171,6 +176,69 @@ impl Heap {
             return None;
         }
         self.array_elements(array_id)
+    }
+
+    pub(crate) fn array_attrs_is_empty(&self) -> bool {
+        self.array_attrs.is_empty()
+    }
+
+    /// Whether any element of the array is an accessor.
+    #[inline]
+    pub(crate) fn array_has_accessors(&self, array_id: usize) -> bool {
+        self.array_attrs.get(&array_id).is_some_and(|attrs| !attrs.accessors.is_empty())
+    }
+
+    /// The getter and setter of an accessor element.
+    pub fn array_accessor(&self, array_id: usize, index: usize) -> Option<(Value, Value)> {
+        if self.array_attrs.is_empty() {
+            return None;
+        }
+        self.array_attrs.get(&array_id)?.accessors.get(&index).cloned()
+    }
+
+    /// The accessor an array element read or write by this key meets.
+    #[inline]
+    pub fn array_index_accessor(&self, obj: &Value, key: &str) -> Option<(Value, Value)> {
+        let Value::Array(id) = obj else { return None };
+        if self.array_attrs.is_empty() {
+            return None;
+        }
+        self.array_accessor(*id, key.parse::<usize>().ok()?)
+    }
+
+    /// Makes element `index` an accessor with these attributes.
+    pub(crate) fn define_array_accessor(&mut self, array_id: usize, index: usize, get: Value, set: Value, attrs: u8) {
+        self.write_array_index(array_id, index, Value::Undefined);
+        let entry = self.array_attrs_mut(array_id);
+        entry.elements.insert(index, attrs);
+        entry.accessors.insert(index, (get.clone(), set.clone()));
+        let holder = match self.array_accessor_holders.get(&array_id) {
+            Some(holder) => *holder,
+            None => {
+                let holder = self.alloc_object_with_prototype(None);
+                self.array_accessor_holders.insert(array_id, holder);
+                holder
+            }
+        };
+        self.define_js_accessor(holder, &index.to_string(), Some(get), Some(set));
+    }
+
+    /// Forgets the accessor of element `index`, if it is one.
+    fn forget_array_accessor(&mut self, array_id: usize, index: usize) {
+        let Some(attrs) = self.array_attrs.get_mut(&array_id) else { return };
+        if attrs.accessors.remove(&index).is_some()
+            && let Some(holder) = self.array_accessor_holders.get(&array_id).copied()
+        {
+            self.delete_js_accessor(holder, &index.to_string());
+        }
+    }
+
+    /// The object that holds the accessors of an array's elements.
+    pub(crate) fn array_accessor_holder(&self, array_id: usize) -> Option<usize> {
+        if self.array_accessor_holders.is_empty() {
+            return None;
+        }
+        self.array_accessor_holders.get(&array_id).copied()
     }
 
     pub(crate) fn array_has_holes(&self, array_id: usize) -> bool {
@@ -249,6 +317,7 @@ impl Heap {
             if self.array_attrs.get(&array_id).and_then(|attrs| attrs.elements.get(&index)).is_some_and(|attr| flags(*attr)) {
                 return false;
             }
+            self.forget_array_accessor(array_id, index);
             if let Some(attrs) = self.array_attrs.get_mut(&array_id) {
                 attrs.elements.remove(&index);
             }
@@ -325,6 +394,10 @@ impl Heap {
         } else if let Some(holes) = self.array_holes.get_mut(&array_id) {
             holes.truncate(next_length);
         }
+        let cut: Vec<usize> = self.array_attrs.get(&array_id).map(|attrs| attrs.accessors.range(next_length..).map(|(index, _)| *index).collect()).unwrap_or_default();
+        for index in cut {
+            self.forget_array_accessor(array_id, index);
+        }
         if let Some(attrs) = self.array_attrs.get_mut(&array_id) {
             attrs.elements.retain(|index, _| *index < next_length);
         }
@@ -352,7 +425,7 @@ impl Heap {
         let Ok(index) = key.parse::<usize>() else { return false };
         let present = self.arrays.get(array_id).is_some_and(|elements| index < elements.len()) && !self.array_is_hole(array_id, index);
         if present {
-            attrs.elements.get(&index).is_some_and(|flags| flags & super::property_map::attr::WRITABLE == 0)
+            attrs.accessors.contains_key(&index) || attrs.elements.get(&index).is_some_and(|flags| flags & super::property_map::attr::WRITABLE == 0)
         } else {
             !attrs.extensible
         }
@@ -550,6 +623,9 @@ impl Heap {
     pub(crate) fn define_array_element(&mut self, array_id: usize, index: usize, value: Value, attrs: u8) {
         self.write_array_index(array_id, index, value);
         let default = super::property_map::attr::DEFAULT;
+        if self.array_has_accessors(array_id) {
+            self.forget_array_accessor(array_id, index);
+        }
         let entry = self.array_attrs_mut(array_id);
         if attrs == default {
             entry.elements.remove(&index);
@@ -660,5 +736,31 @@ mod tests {
         assert!(heap.array_element_enumerable(array, 0));
         assert!(!heap.array_element_enumerable(array, 1));
         assert!(!heap.array_key_enumerable(array, "1"));
+    }
+
+    #[test]
+    fn an_accessor_element_is_recorded_and_dropped_by_a_data_definition() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        heap.array_push(array, Value::Int(1));
+        assert!(!heap.array_has_accessors(array));
+        heap.define_array_accessor(array, 0, Value::Int(7), Value::Undefined, super::super::property_map::attr::CONFIGURABLE);
+        assert!(heap.array_has_accessors(array));
+        assert_eq!(heap.array_accessor(array, 0), Some((Value::Int(7), Value::Undefined)));
+        assert!(heap.element(&Value::Array(array), &Value::Int(0)).is_none());
+        heap.define_array_element(array, 0, Value::Int(2), super::super::property_map::attr::DEFAULT);
+        assert!(heap.array_accessor(array, 0).is_none());
+        assert_eq!(heap.element(&Value::Array(array), &Value::Int(0)), Some(Value::Int(2)));
+    }
+
+    #[test]
+    fn shrinking_an_array_drops_the_accessors_past_the_end() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        heap.array_push(array, Value::Int(1));
+        heap.array_push(array, Value::Int(2));
+        heap.define_array_accessor(array, 1, Value::Int(7), Value::Undefined, super::super::property_map::attr::CONFIGURABLE);
+        heap.set_array_prop(array, "length", Value::Int(1));
+        assert!(!heap.array_has_accessors(array));
     }
 }

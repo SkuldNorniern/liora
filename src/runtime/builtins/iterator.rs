@@ -323,6 +323,9 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
     let (at, yields) = (state.at, state.yields);
     let mut next_at = at + 1;
     let found = match &walk {
+        Walk::Indexed(Value::Array(array)) if yields != Yields::Keys && at < heap.array_len(*array) && heap.array_accessor(*array, at).is_some() => {
+            return step_array_accessor(id, *array, at, yields, heap);
+        }
         Walk::Indexed(Value::Array(array)) => (at < heap.array_len(*array)).then(|| shaped(yields, at, |heap| heap.get_array_prop(*array, &at.to_string()), heap)),
         Walk::Indexed(Value::Object(object)) => match heap.typed_view(*object) {
             Some(view) => match heap.typed_length_checked(view) {
@@ -415,6 +418,20 @@ fn advance(id: usize, at: Option<usize>, heap: &mut Heap) {
             None => state.walk = None,
         }
     }
+}
+
+/// A step over an array whose element `at` is an accessor.
+fn step_array_accessor(id: usize, array: usize, at: usize, yields: Yields, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    advance(id, Some(at + 1), heap);
+    let finish = move |value: Value, heap: &mut Heap| {
+        let value = if yields == Yields::Entries { pair(index_value(at), value, heap) } else { value };
+        NativeStep::Done(result(value, false, heap))
+    };
+    let step = match heap.array_accessor(array, at) {
+        Some((getter, _)) if !matches!(getter, Value::Undefined) => NativeStep::Call { callee: getter, this_arg: Value::Array(array), args: Vec::new(), then: Box::new(finish) },
+        _ => finish(Value::Undefined, heap),
+    };
+    native_call::run(step, heap)
 }
 
 /// A step over an array-like object, whose `length` and elements may be getters.

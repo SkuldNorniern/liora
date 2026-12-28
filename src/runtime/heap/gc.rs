@@ -511,6 +511,17 @@ impl Heap {
                 marks.push(element);
             });
         }
+        if !self.array_attrs.is_empty()
+            && let Some(attrs) = self.array_attrs.get(&id)
+        {
+            attrs.accessors.values().for_each(|(get, set)| {
+                marks.push(get);
+                marks.push(set);
+            });
+        }
+        if let Some(holder) = self.array_accessor_holder(id) {
+            marks.push(&Value::Object(holder));
+        }
         if !self.array_props.is_empty()
             && let Some(props) = self.array_props.get(&id)
         {
@@ -710,6 +721,7 @@ impl Heap {
         self.wrapped_primitives.retain(|id, _| live(id));
         self.array_holes.retain(|id, _| marks.arrays.has(*id));
         self.array_attrs.retain(|id, _| marks.arrays.has(*id));
+        self.array_accessor_holders.retain(|id, _| marks.arrays.has(*id));
         self.function_objects.retain(|(dynamic, index), _| !dynamic || marks.functions.has(*index));
         self.function_holders.retain(|_, (dynamic, index)| !*dynamic || marks.functions.has(*index));
         self.exotic_prototypes.retain(|key, _| marks.is_key_live(*key));

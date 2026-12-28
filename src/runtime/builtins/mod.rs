@@ -8,6 +8,7 @@ mod accessor_legacy;
 mod array;
 mod array_callbacks;
 mod array_generic;
+mod array_lazy;
 mod boolean;
 mod collections;
 mod compat;

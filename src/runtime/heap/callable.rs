@@ -187,6 +187,7 @@ impl Heap {
     pub fn property_holder(&self, value: &Value) -> Option<usize> {
         match value {
             Value::Object(id) => Some(*id),
+            Value::Array(id) => self.array_accessor_holder(*id),
             Value::Function(index) | Value::DynamicFunction(index) => {
                 let dynamic = matches!(value, Value::DynamicFunction(_));
                 self.function_object(dynamic, *index).or_else(|| match self.intrinsic("Function") {

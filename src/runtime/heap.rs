@@ -145,6 +145,8 @@ pub struct Heap {
     array_holes: HashMap<usize, arrays::HoleSet>,
     /// Attributes arrays need beyond the ordinary ones (see `arrays::ArrayAttrs`).
     array_attrs: HashMap<usize, arrays::ArrayAttrs>,
+    /// The object whose accessors mirror an array's accessor elements, for the paths that find accessors by holder.
+    array_accessor_holders: HashMap<usize, usize>,
     /// The strings arrays of the tagged templates that ran, by place in the source.
     pub(crate) template_strings: HashMap<i64, Value>,
     maps: Vec<collections::Table>,
@@ -292,6 +294,7 @@ impl Default for Heap {
             array_props: HashMap::default(),
             array_holes: HashMap::default(),
             array_attrs: HashMap::default(),
+            array_accessor_holders: HashMap::default(),
             template_strings: HashMap::default(),
             maps: Vec::new(),
             sets: Vec::new(),
