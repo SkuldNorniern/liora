@@ -521,6 +521,18 @@ impl Heap {
         Some(self.array_attrs.get(&array_id).and_then(|attrs| attrs.elements.get(&index).copied()).unwrap_or(super::property_map::attr::DEFAULT))
     }
 
+    pub fn array_element_enumerable(&self, array_id: usize, index: usize) -> bool {
+        self.array_attrs.is_empty()
+            || self.array_attrs.get(&array_id).and_then(|attrs| attrs.elements.get(&index)).is_none_or(|flags| flags & super::property_map::attr::ENUMERABLE != 0)
+    }
+
+    pub fn array_key_enumerable(&self, array_id: usize, key: &str) -> bool {
+        match key.parse::<usize>() {
+            Ok(index) => self.array_element_enumerable(array_id, index),
+            Err(_) => self.array_named_attrs(array_id, key).is_none_or(|flags| flags & super::property_map::attr::ENUMERABLE != 0),
+        }
+    }
+
     pub fn array_extensible(&self, array_id: usize) -> bool {
         self.array_attrs.get(&array_id).is_none_or(|attrs| attrs.extensible)
     }
@@ -636,5 +648,17 @@ mod tests {
         let array = heap.alloc_array();
         heap.array_push(array, Value::Int(1));
         assert!(heap.arrays[array].capacity() <= 16);
+    }
+
+    #[test]
+    fn a_non_enumerable_element_is_not_enumerable() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        heap.array_push(array, Value::Int(1));
+        heap.array_push(array, Value::Int(2));
+        heap.define_array_element(array, 1, Value::Int(2), super::super::property_map::attr::WRITABLE);
+        assert!(heap.array_element_enumerable(array, 0));
+        assert!(!heap.array_element_enumerable(array, 1));
+        assert!(!heap.array_key_enumerable(array, "1"));
     }
 }

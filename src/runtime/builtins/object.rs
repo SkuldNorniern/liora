@@ -30,7 +30,7 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
         Value::Array(id) => {
             let elements = heap.array_elements(*id).unwrap_or(&[]);
             let indexed = (0..elements.len())
-                .filter(|&index| !heap.array_is_hole(*id, index))
+                .filter(|&index| !heap.array_is_hole(*id, index) && heap.array_element_enumerable(*id, index))
                 .map(|index| (index.to_string(), elements[index].clone()));
             // Expando keys (`arr.x = 1`) follow the indices, in insertion order.
             let expandos = heap.array_own_properties(*id).into_iter();
@@ -428,7 +428,7 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
     }
     let result = match args.first() {
         Some(Value::Object(id)) => object_own_property_is_enumerable(*id, &key, heap),
-        Some(Value::Array(id)) => key != "length" && heap.array_has_own_property(*id, &key),
+        Some(Value::Array(id)) => key != "length" && heap.array_has_own_property(*id, &key) && heap.array_key_enumerable(*id, &key),
         Some(Value::Function(function_index)) => {
             key != "name" && heap.function_has_own_property(*function_index, &key)
         }
