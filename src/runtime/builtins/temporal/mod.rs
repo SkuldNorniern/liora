@@ -337,6 +337,48 @@ mod tests {
     }
 
     #[test]
+    fn calendar_fields_of_known_dates() {
+        let lines = run(
+            "function show(iso, cal) { var d = Temporal.PlainDate.from(iso).withCalendar(cal); print(cal, d.era, d.eraYear, d.year, d.monthCode, d.day, d.monthsInYear, d.daysInYear); } show('2000-01-01', 'hebrew'); show('2023-03-22', 'chinese'); show('2000-03-20', 'persian'); show('2000-01-01', 'islamic-civil'); show('2024-05-01', 'japanese'); show('1989-01-07', 'japanese'); show('2000-01-01', 'ethioaa'); show('2000-01-01', 'roc');",
+        );
+        assert_eq!(
+            lines,
+            [
+                "hebrew am 5760 5760 M04 23 13 385",
+                "chinese undefined undefined 2023 M02L 1 13 384",
+                "persian ap 1379 1379 M01 1 12 366",
+                "islamic-civil ah 1420 1420 M09 24 12 355",
+                "japanese reiwa 6 2024 M05 1 12 366",
+                "japanese showa 64 1989 M01 7 12 365",
+                "ethioaa aa 7492 7492 M04 22 13 365",
+                "roc roc 89 89 M01 1 12 366",
+            ]
+        );
+    }
+
+    #[test]
+    fn calendar_arithmetic_counts_calendar_units() {
+        let lines = run(
+            "var a = Temporal.PlainDate.from({ calendar: 'hebrew', year: 5784, monthCode: 'M05L', day: 1 }); var b = a.add({ years: 1 }); print(b.monthCode, b.year); print(a.until(b, { largestUnit: 'month' }).toString()); var c = Temporal.PlainDate.from({ calendar: 'chinese', year: 2023, monthCode: 'M02L', day: 1 }); print(c.add({ years: 1 }).monthCode, c.add({ months: 1 }).monthCode);",
+        );
+        assert_eq!(lines, ["M06 5785", "P13M", "M02 M03"]);
+    }
+
+    #[test]
+    fn extreme_calendar_years_are_range_errors() {
+        let lines = run("for (var c of ['chinese', 'dangi', 'hebrew', 'islamic-umalqura', 'persian']) { try { Temporal.PlainDate.from({ calendar: c, year: 999999, month: 1, day: 1 }); print('no'); } catch (e) { print(e.name); } }");
+        assert_eq!(lines, ["RangeError"; 5]);
+    }
+
+    #[test]
+    fn datetime_format_takes_temporal_values() {
+        let lines = run(
+            "var f = new Intl.DateTimeFormat('en', { timeZone: 'UTC' }); print(f.format(new Temporal.PlainDate(2024, 12, 26))); print(new Temporal.PlainTime(11, 46, 40).toLocaleString('en')); try { f.format(new Temporal.PlainYearMonth(2024, 12)); } catch (e) { print(e.name); } try { new Temporal.PlainDate(2024, 12, 26, 'hebrew').toLocaleString('en'); } catch (e) { print(e.name); } try { f.formatRange(new Temporal.PlainDate(2024, 1, 1), new Temporal.PlainTime(1, 1)); } catch (e) { print(e.name); }",
+        );
+        assert_eq!(lines, ["12/26/2024", "11:46:40 AM", "RangeError", "RangeError", "TypeError"]);
+    }
+
+    #[test]
     fn brand_checks() {
         let lines = run("try { Temporal.PlainDate.prototype.year; } catch (e) { print(e.name); } try { Temporal.PlainDate(2000, 1, 1); } catch (e) { print(e.name); }");
         assert_eq!(lines, ["TypeError", "TypeError"]);
