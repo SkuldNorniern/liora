@@ -5,6 +5,7 @@ use super::coerce::{self, calendar_with_iso_default, prepare_calendar_fields};
 use super::cx::{Cx, R, range, type_error};
 use super::duration::{create_duration, to_temporal_duration};
 use super::format::{calendar_annotation, date_text, year_text};
+use super::locale;
 use super::iso::{self, Date, DateUnit, NS_PER_DAY, Overflow, year_month_within_limits};
 use super::options::{Group, Opts, ShowCalendar, difference_settings, narrow, to_integer_with_truncation};
 use super::parse::{Goal, parse_iso_date_time};
@@ -35,7 +36,7 @@ pub static DEFS: &[Def] = &[
     def!(method PLAIN_YEAR_MONTH, "since", 1, task since),
     def!(method PLAIN_YEAR_MONTH, "equals", 1, task equals),
     def!(method PLAIN_YEAR_MONTH, "toString", 0, task to_string),
-    def!(method PLAIN_YEAR_MONTH, "toLocaleString", 0, sync to_locale_string),
+    def!(method PLAIN_YEAR_MONTH, "toLocaleString", 0, task to_locale_string),
     def!(method PLAIN_YEAR_MONTH, "toJSON", 0, sync to_json),
     def!(method PLAIN_YEAR_MONTH, "valueOf", 0, sync value_of),
     def!(method PLAIN_YEAR_MONTH, "toPlainDate", 1, task to_plain_date),
@@ -249,13 +250,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(year_month_string(date, calendar, show))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, calendar) = this_year_month(heap, args)?;
     Ok(Value::String(JsStr::from(year_month_string(date, calendar, ShowCalendar::Auto))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
@@ -273,4 +274,8 @@ async fn to_plain_date(cx: Cx, args: Vec<Value>) -> R<Value> {
     let merged = calendar.merge_fields(&base, &input);
     let result = calendar.date_from_fields(&merged, Overflow::Constrain)?;
     create_date(cx.heap(), result, calendar)
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, PLAIN_YEAR_MONTH).await
 }

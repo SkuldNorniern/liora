@@ -3,6 +3,7 @@ use super::calendar::{Calendar, Fields, Kind};
 use super::coerce::{self, calendar_with_iso_default, prepare_calendar_fields};
 use super::cx::{Cx, R, range, type_error};
 use super::format::{calendar_annotation, date_text};
+use super::locale;
 use super::iso::{Date, Overflow};
 use super::options::{Opts, ShowCalendar, narrow, to_integer_with_truncation};
 use super::parse::{Goal, parse_iso_date_time};
@@ -19,7 +20,7 @@ pub static DEFS: &[Def] = &[
     def!(method PLAIN_MONTH_DAY, "with", 1, task with),
     def!(method PLAIN_MONTH_DAY, "equals", 1, task equals),
     def!(method PLAIN_MONTH_DAY, "toString", 0, task to_string),
-    def!(method PLAIN_MONTH_DAY, "toLocaleString", 0, sync to_locale_string),
+    def!(method PLAIN_MONTH_DAY, "toLocaleString", 0, task to_locale_string),
     def!(method PLAIN_MONTH_DAY, "toJSON", 0, sync to_json),
     def!(method PLAIN_MONTH_DAY, "valueOf", 0, sync value_of),
     def!(method PLAIN_MONTH_DAY, "toPlainDate", 1, task to_plain_date),
@@ -151,13 +152,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(month_day_string(date, calendar, show))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, calendar) = this_month_day(heap, args)?;
     Ok(Value::String(JsStr::from(month_day_string(date, calendar, ShowCalendar::Auto))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
@@ -175,4 +176,8 @@ async fn to_plain_date(cx: Cx, args: Vec<Value>) -> R<Value> {
     let merged = calendar.merge_fields(&base, &input);
     let result = calendar.date_from_fields(&merged, Overflow::Constrain)?;
     create_date(cx.heap(), result, calendar)
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, PLAIN_MONTH_DAY).await
 }

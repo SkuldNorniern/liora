@@ -5,6 +5,7 @@ use super::coerce::{self, is_object, to_calendar_identifier, to_temporal_date, t
 use super::cx::{Cx, R, range, type_error};
 use super::duration::to_temporal_duration;
 use super::format::{calendar_annotation, date_text};
+use super::locale;
 use super::iso::{Date, DateUnit, NS_PER_DAY, Overflow, datetime_within_limits};
 use super::options::{Group, Opts, ShowCalendar, difference_settings, narrow, to_integer_with_truncation};
 use super::zone::to_time_zone_identifier;
@@ -47,7 +48,7 @@ pub static DEFS: &[Def] = &[
     def!(method PLAIN_DATE, "toPlainDateTime", 0, task to_plain_date_time),
     def!(method PLAIN_DATE, "toZonedDateTime", 1, task to_zoned_date_time),
     def!(method PLAIN_DATE, "toString", 0, task to_string),
-    def!(method PLAIN_DATE, "toLocaleString", 0, sync to_locale_string),
+    def!(method PLAIN_DATE, "toLocaleString", 0, task to_locale_string),
     def!(method PLAIN_DATE, "toJSON", 0, sync to_json),
     def!(method PLAIN_DATE, "valueOf", 0, sync value_of),
 ];
@@ -287,15 +288,19 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(date_string(date, calendar, show))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, calendar) = this_date(heap, args)?;
     Ok(Value::String(JsStr::from(date_string(date, calendar, ShowCalendar::Auto))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
     type_error("Temporal objects cannot be compared with valueOf")
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, PLAIN_DATE).await
 }

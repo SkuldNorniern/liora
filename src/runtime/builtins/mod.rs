@@ -1084,6 +1084,9 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Iterator", name: "getAsyncIterator", entry: BuiltinEntry::Throwing(iterator::get_async_iterator) },
     BuiltinDef { category: "Date", name: "zoneName", entry: BuiltinEntry::Normal(date::zone_name) },
     BuiltinDef { category: "Date", name: "zoneOffset", entry: BuiltinEntry::Normal(date::zone_offset) },
+    BuiltinDef { category: "Temporal", name: "info", entry: BuiltinEntry::Normal(temporal::locale::info) },
+    BuiltinDef { category: "Temporal", name: "offset", entry: BuiltinEntry::Normal(temporal::locale::offset) },
+    BuiltinDef { category: "Temporal", name: "fields", entry: BuiltinEntry::Normal(temporal::locale::fields) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "RegExp",

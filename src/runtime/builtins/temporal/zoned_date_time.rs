@@ -6,6 +6,7 @@ use super::cx::{Cx, R, range, type_error};
 use super::duration::{create_duration, to_temporal_duration};
 use super::format::{calendar_annotation, date_text, offset_text, time_text};
 use super::instant::{create_instant, to_big_int};
+use super::locale;
 use super::iso;
 use super::options::{Group, Opts, ShowCalendar, difference_settings, seconds_precision, validate_increment, validate_unit};
 use super::parse::{self, Goal};
@@ -62,7 +63,7 @@ pub static DEFS: &[Def] = &[
     def!(method ZONED_DATE_TIME, "round", 1, task round_zoned),
     def!(method ZONED_DATE_TIME, "equals", 1, task equals),
     def!(method ZONED_DATE_TIME, "toString", 0, task to_string),
-    def!(method ZONED_DATE_TIME, "toLocaleString", 0, sync to_locale_string),
+    def!(method ZONED_DATE_TIME, "toLocaleString", 0, task to_locale_string),
     def!(method ZONED_DATE_TIME, "toJSON", 0, sync to_json),
     def!(method ZONED_DATE_TIME, "valueOf", 0, sync value_of),
     def!(method ZONED_DATE_TIME, "startOfDay", 0, sync start_of_day),
@@ -450,13 +451,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(text)))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (ns, zone, calendar) = this_zoned(heap, args)?;
     Ok(Value::String(JsStr::from(zoned_text(ns, &zone, calendar, ShowCalendar::Auto, true, Some(false), false, None)?)))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
@@ -515,4 +516,8 @@ fn to_plain_date_time(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (ns, zone, calendar) = this_zoned(heap, args)?;
     let (date, time) = zoned::date_time_for(&zone, ns);
     create_date_time(heap, date, time, calendar)
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, ZONED_DATE_TIME).await
 }

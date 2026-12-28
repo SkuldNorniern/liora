@@ -5,6 +5,7 @@ use super::coerce::{self, to_calendar_identifier, to_temporal_date_time, to_temp
 use super::cx::{Cx, R, range, type_error};
 use super::duration::{create_duration, to_temporal_duration};
 use super::format::{calendar_annotation, date_text, time_text};
+use super::locale;
 use super::iso::{Date, Overflow, datetime_within_limits};
 use super::options::{Group, Opts, ShowCalendar, difference_settings, narrow, string_precision, to_integer_with_truncation, validate_increment, validate_unit};
 use super::plain_date::{arg, create_date};
@@ -53,7 +54,7 @@ pub static DEFS: &[Def] = &[
     def!(method PLAIN_DATE_TIME, "round", 1, task round_date_time),
     def!(method PLAIN_DATE_TIME, "equals", 1, task equals),
     def!(method PLAIN_DATE_TIME, "toString", 0, task to_string),
-    def!(method PLAIN_DATE_TIME, "toLocaleString", 0, sync to_locale_string),
+    def!(method PLAIN_DATE_TIME, "toLocaleString", 0, task to_locale_string),
     def!(method PLAIN_DATE_TIME, "toJSON", 0, sync to_json),
     def!(method PLAIN_DATE_TIME, "valueOf", 0, sync value_of),
     def!(method PLAIN_DATE_TIME, "toZonedDateTime", 1, task to_zoned_date_time),
@@ -286,13 +287,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(date_time_string(result_date, result_time, calendar, show, precision.unit == Unit::Minute, precision.digits))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (date, time, calendar) = this_date_time(heap, args)?;
     Ok(Value::String(JsStr::from(date_time_string(date, time, calendar, ShowCalendar::Auto, false, None))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
@@ -316,4 +317,8 @@ fn to_plain_date(args: &[Value], heap: &mut Heap) -> R<Value> {
 fn to_plain_time(args: &[Value], heap: &mut Heap) -> R<Value> {
     let (_, time, _) = this_date_time(heap, args)?;
     Ok(create_time(heap, time))
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, PLAIN_DATE_TIME).await
 }

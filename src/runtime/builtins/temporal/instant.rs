@@ -4,6 +4,7 @@ use super::coerce::is_object;
 use super::cx::{Cx, R, Throw, range, type_error};
 use super::duration::{create_duration, to_temporal_duration};
 use super::format::{date_text, offset_text, time_text};
+use super::locale;
 use super::iso::{self, NS_MAX_INSTANT, NS_MIN_INSTANT, NS_PER_DAY};
 use super::options::{Group, Opts, difference_settings, seconds_precision, validate_increment, validate_unit};
 use super::parse::{Goal, parse_iso_date_time};
@@ -30,7 +31,7 @@ pub static DEFS: &[Def] = &[
     def!(method INSTANT, "round", 1, task round_instant),
     def!(method INSTANT, "equals", 1, task equals),
     def!(method INSTANT, "toString", 0, task to_string),
-    def!(method INSTANT, "toLocaleString", 0, sync to_locale_string),
+    def!(method INSTANT, "toLocaleString", 0, task to_locale_string),
     def!(method INSTANT, "toJSON", 0, sync to_json),
     def!(method INSTANT, "valueOf", 0, sync value_of),
     def!(method INSTANT, "toZonedDateTimeISO", 1, task to_zoned_date_time_iso),
@@ -249,13 +250,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(instant_text(rounded, zone.as_ref(), precision.unit == Unit::Minute, precision.digits))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let ns = this_instant(heap, args)?;
     Ok(Value::String(JsStr::from(instant_text(ns, None, false, None))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
@@ -266,4 +267,8 @@ async fn to_zoned_date_time_iso(cx: Cx, args: Vec<Value>) -> R<Value> {
     let ns = this_instant(cx.heap(), &args)?;
     let zone = to_time_zone_identifier(cx.heap(), &arg(&args, 1))?;
     create_zoned(cx.heap(), ns, zone, super::calendar::Calendar::Iso8601)
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, INSTANT).await
 }

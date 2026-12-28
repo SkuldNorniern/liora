@@ -972,6 +972,12 @@ impl Heap {
         self.set_prop(zone_id, "name", Value::Builtin(b("Date", "zoneName")));
         self.set_prop(zone_id, "offset", Value::Builtin(b("Date", "zoneOffset")));
         self.set_prop(global_id, "liora_zone", Value::Object(zone_id));
+        let locale_id = self.alloc_object();
+        self.set_prop(locale_id, "info", Value::Builtin(b("Temporal", "info")));
+        self.set_prop(locale_id, "offset", Value::Builtin(b("Temporal", "offset")));
+        self.set_prop(locale_id, "fields", Value::Builtin(b("Temporal", "fields")));
+        self.set_prop(global_id, "liora_temporal", Value::Object(locale_id));
+        self.temporal.helpers = Some(locale_id);
         // For `realm/generic.js`, likewise.
         let generic_id = self.alloc_object();
         self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));

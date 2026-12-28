@@ -1,4 +1,5 @@
 //! `Temporal.PlainTime`.
+use super::locale;
 use super::arith::{Duration, Time, Unit};
 use super::coerce::{self, read_time_record, time_from_fields, to_temporal_time};
 use super::cx::{Cx, R, range, type_error};
@@ -28,7 +29,7 @@ pub static DEFS: &[Def] = &[
     def!(method PLAIN_TIME, "round", 1, task round_time),
     def!(method PLAIN_TIME, "equals", 1, task equals),
     def!(method PLAIN_TIME, "toString", 0, task to_string),
-    def!(method PLAIN_TIME, "toLocaleString", 0, sync to_locale_string),
+    def!(method PLAIN_TIME, "toLocaleString", 0, task to_locale_string),
     def!(method PLAIN_TIME, "toJSON", 0, sync to_json),
     def!(method PLAIN_TIME, "valueOf", 0, sync value_of),
 ];
@@ -165,15 +166,19 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(time_text(rounded, precision.unit == Unit::Minute, precision.digits))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
+fn json_text(args: &[Value], heap: &mut Heap) -> R<Value> {
     let time = this_time(heap, args)?;
     Ok(Value::String(JsStr::from(time_text(time, false, None))))
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    json_text(args, heap)
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
     type_error("Temporal objects cannot be compared with valueOf")
+}
+
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, PLAIN_TIME).await
 }

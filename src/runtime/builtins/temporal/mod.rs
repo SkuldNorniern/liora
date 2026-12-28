@@ -16,6 +16,7 @@ mod duration;
 mod format;
 mod instant;
 pub(crate) mod iso;
+pub(crate) mod locale;
 mod options;
 mod parse;
 mod plain_date;
@@ -64,12 +65,21 @@ pub struct State {
     records: HashMap<usize, Record>,
     protos: [Option<usize>; TYPES],
     pub namespace: Option<usize>,
+    pub helpers: Option<usize>,
     pub pending: bool,
 }
 
 impl State {
     pub fn roots(&self) -> impl Iterator<Item = usize> + '_ {
-        self.protos.iter().flatten().copied().chain(self.namespace)
+        self.protos.iter().flatten().copied().chain(self.namespace).chain(self.helpers)
+    }
+
+    /// The function `realm/intl.js` leaves for `toLocaleString`.
+    pub fn hook(&self, heap: &Heap) -> Option<Value> {
+        match heap.get_prop(self.helpers?, "format") {
+            Value::Undefined => None,
+            found => Some(found),
+        }
     }
 
     pub fn sweep(&mut self, live: impl Fn(&usize) -> bool) {
