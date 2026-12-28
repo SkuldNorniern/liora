@@ -11,6 +11,7 @@ pub(crate) mod global_code;
 pub mod module;
 mod module_graph;
 mod module_link;
+mod program;
 #[cfg(test)]
 pub(crate) mod probe;
 
@@ -24,6 +25,7 @@ use crate::vm::{Completion, Program, interpret_program_with_heap};
 
 pub use global_code::GlobalCode;
 pub use module::ModuleSource;
+pub use program::ProgramOptions;
 
 pub struct Realm {
     heap: Heap,
@@ -47,6 +49,7 @@ pub struct Realm {
     /// Where the code of short scripts is, by name and text: a host runs the same
     /// few lines at every turn.
     compiled: crate::fast_hash::HashMap<(Option<String>, String), CompiledScript>,
+    run: program::RunSettings,
 }
 
 /// The functions of a script that already ran.
@@ -117,6 +120,7 @@ impl Realm {
             intl_installed: false,
             native: false,
             compiled: crate::fast_hash::HashMap::default(),
+            run: program::RunSettings::default(),
         }
     }
 
@@ -531,8 +535,9 @@ impl Realm {
     fn run_entry<H: HostHooks + 'static>(&mut self, host: &H, source: &str, line_offset: u32) -> Result<(), DriverError> {
         self.heap.remaining_steps = self.instruction_limit;
         let (program, heap) = (&self.program, &mut self.heap);
+        let settings = &mut self.run;
         let result = with_host(host, || {
-            interpret_program_with_heap(program, heap, false, None, false, false, None)
+            interpret_program_with_heap(program, heap, settings.trace, None, settings.jit, settings.detect_loops, settings.stats.as_mut())
         });
         let outcome = match result? {
             Completion::Throw(value) => Err(uncaught(&self.heap, &value, &wrap_classic_script(source), line_offset)),

@@ -4,11 +4,9 @@ use crate::backend::translate_to_lamina_ir;
 use crate::diagnostics::Diagnostic;
 use crate::diagnostics::ErrorCode;
 use crate::frontend::{Lexer, Parser, check_early_errors};
-use crate::host::{CliHost, HostHooks, with_host};
-use crate::ir::{disassemble_compiled, lower_script_with_globals};
+use crate::host::{CliHost, HostHooks};
+use crate::ir::disassemble_compiled;
 use crate::runtime::Value;
-use crate::vm::{Completion, Program};
-use std::sync::atomic::AtomicBool;
 
 pub use error::DriverError;
 
@@ -89,20 +87,7 @@ impl Driver {
         enable_jit: bool,
         compat_mode: bool,
     ) -> Result<i64, DriverError> {
-        with_host(host, || {
-            Self::run_with_host_and_limit_inner(
-                source,
-                trace,
-                None,
-                enable_jit,
-                true,
-                false,
-                false,
-                compat_mode,
-                None,
-            )
-            .map(|v| v.to_i64())
-        })
+        Self::run_inner(host, source, trace, enable_jit, true, false, false, compat_mode, None).map(|v| v.to_i64())
     }
 
     /// Run with custom host. Use for browser embedding (provide HostHooks impl).
@@ -114,116 +99,45 @@ impl Driver {
         enable_jit: bool,
         compat_mode: bool,
     ) -> Result<i64, DriverError> {
-        with_host(host, || {
-            Self::run_with_host_inner(source, trace, enable_jit, compat_mode)
-        })
+        Self::run_inner(host, source, trace, enable_jit, false, false, false, compat_mode, None).map(|v| v.to_i64())
     }
 
-    /// Run with cancellation flag. When cancel is set, execution stops.
-    /// Use for test262 with wall-clock timeout and infinite loop detection.
-    pub fn run_with_step_limit_and_cancel(
-        source: &str,
-        step_limit: u64,
-        cancel: Option<&AtomicBool>,
-    ) -> Result<i64, DriverError> {
-        let host = CliHost;
-        with_host(&host, || {
-            Self::run_with_host_and_limit_inner(
-                source,
-                false,
-                cancel,
-                false,
-                false,
-                true,
-                true,
-                false,
-                Some(step_limit),
-            )
-            .map(|v| v.to_i64())
-        })
+    /// Run with an instruction budget.
+    pub fn run_with_step_limit(source: &str, step_limit: u64) -> Result<i64, DriverError> {
+        Self::run_inner(&CliHost, source, false, false, false, true, true, false, Some(step_limit)).map(|v| v.to_i64())
     }
 
-    /// Run with wall-clock timeout via cancel.
-    /// When enable_infinite_loop_detection is true, cycle detection stops runaway loops (e.g. test262).
+    /// When enable_infinite_loop_detection is true, cycle detection stops runaway loops.
     /// When test262_mode is true, init test262 globals ($262, etc).
-    pub fn run_with_timeout_and_cancel(
+    pub fn run_with_loop_detection(
         source: &str,
-        cancel: Option<&AtomicBool>,
         enable_infinite_loop_detection: bool,
         test262_mode: bool,
     ) -> Result<i64, DriverError> {
-        Self::run_with_host_timeout_and_cancel(&CliHost, source, cancel, enable_infinite_loop_detection, test262_mode)
-    }
-
-    /// As `run_with_timeout_and_cancel`, with `host` receiving output.
-    pub fn run_with_host_timeout_and_cancel<H: HostHooks + 'static>(
-        host: &H,
-        source: &str,
-        cancel: Option<&AtomicBool>,
-        enable_infinite_loop_detection: bool,
-        test262_mode: bool,
-    ) -> Result<i64, DriverError> {
-        with_host(host, || {
-            Self::run_with_host_and_limit_inner(
-                source,
-                false,
-                cancel,
-                false,
-                false,
-                enable_infinite_loop_detection,
-                test262_mode,
-                false,
-                None,
-            )
+        Self::run_inner(&CliHost, source, false, false, false, enable_infinite_loop_detection, test262_mode, false, None)
             .map(|v| v.to_i64())
-        })
-    }
-
-    fn run_with_host_inner(
-        source: &str,
-        trace: bool,
-        enable_jit: bool,
-        compat_mode: bool,
-    ) -> Result<i64, DriverError> {
-        Self::run_with_host_and_limit_inner(
-            source,
-            trace,
-            None,
-            enable_jit,
-            false,
-            false,
-            false,
-            compat_mode,
-            None,
-        )
-        .map(|v| v.to_i64())
     }
 
     /// Run a classic script (top-level statements, no `main`) with a custom host,
-    /// as a browser runs a `<script>` element. Scripts do not share globals yet.
+    /// as a browser runs a `<script>` element.
     pub fn run_script_with_host<H: HostHooks + 'static>(
         host: &H,
         source: &str,
         enable_jit: bool,
     ) -> Result<(), DriverError> {
-        let wrapped = wrap_classic_script(source);
-        Self::run_with_host(host, &wrapped, false, enable_jit, false).map(|_| ())
+        let mut realm = crate::realm::Realm::new();
+        realm.set_jit(enable_jit);
+        realm.run_script(host, source)
     }
 
     pub fn run_to_string(source: &str) -> Result<String, DriverError> {
-        let host = CliHost;
-        with_host(&host, || {
-            Self::run_with_host_and_limit_inner(
-                source, false, None, false, false, false, false, false, None,
-            )
-            .map(|v| format!("{}", v))
-        })
+        Self::run_inner(&CliHost, source, false, false, false, false, false, false, None).map(|v| format!("{}", v))
     }
 
-    fn run_with_host_and_limit_inner(
+    fn run_inner<H: HostHooks + 'static>(
+        host: &H,
         source: &str,
         trace: bool,
-        cancel: Option<&AtomicBool>,
         enable_jit: bool,
         emit_jit_stats: bool,
         enable_infinite_loop_detection: bool,
@@ -231,70 +145,18 @@ impl Driver {
         compat_mode: bool,
         step_limit: Option<u64>,
     ) -> Result<Value, DriverError> {
-        // Functions inside top-level ones.
-        let script = Self::ast_later(source, 1)?;
-        let (funcs, global_funcs) = lower_script_with_globals(&script)?;
-        let entry = funcs
-            .iter()
-            .position(|f| f.name.as_deref() == Some("main"))
-            .ok_or_else(|| DriverError::Diagnostic {
-                diagnostics: vec![Diagnostic::error(
-                    ErrorCode::RunNoMain,
-                    "no main function found",
-                    None,
-                )],
-                source: Some(source.to_string()),
-            })?;
-        let mut chunks: Vec<_> = crate::ir::compile_functions(&funcs)
-            .into_iter()
-            .map(|compiled| compiled.chunk)
-            .collect();
-        crate::ir::bytecode::attach_source(chunks.iter_mut(), &std::rc::Rc::from(source));
-        let init_entry = funcs
-            .iter()
-            .position(|f| f.name.as_deref() == Some("__init__"));
-
-        if enable_jit && cancel.is_none() && init_entry.is_none() && step_limit.is_none() {
-            let mut jit = crate::backend::JitSession::new();
-            let chunk = &chunks[entry];
-            if let Ok(Some(result)) = jit.try_compile(entry, chunk) {
-                if emit_jit_stats {
-                    eprintln!(
-                        "jit-stats: mode=eager attempts={} compiled=1 rejected=0 hits=1 threshold=1",
-                        jit.compilation_attempt_count()
-                    );
-                }
-                return Ok(Value::Int(result as i32));
-            }
-            if emit_jit_stats {
-                eprintln!(
-                    "jit-stats: mode=eager attempts={} compiled=0 rejected=1 hits=0 threshold=1",
-                    jit.compilation_attempt_count()
-                );
-            }
-        }
-
-        let program = Program {
-            chunks: std::rc::Rc::new(crate::vm::ChunkTable::from(chunks)),
-            entry,
-            init_entry,
-            global_funcs,
-            nested: None,
+        let options = crate::realm::ProgramOptions {
+            trace,
+            jit: enable_jit,
+            detect_loops: enable_infinite_loop_detection,
+            compat: compat_mode,
+            test262: test262_mode,
+            step_limit,
         };
-        let (result, heap, jit_stats) =
-            crate::vm::interpret_program_with_limit_and_cancel_and_stats(
-                &program,
-                trace,
-                step_limit,
-                cancel,
-                test262_mode,
-                compat_mode,
-                enable_jit,
-                enable_infinite_loop_detection,
-            );
+        let (value, stats) = crate::realm::Realm::new().run_program(host, source, options)?;
         if emit_jit_stats {
-            if let Some(stats) = jit_stats {
-                eprintln!(
+            match stats {
+                Some(stats) => eprintln!(
                     "jit-stats: mode=tiering threshold={} attempts={} compiled={} rejected={} precheck_rejected={} hits={} compiled_chunks={} rejected_chunks={}",
                     stats.hot_call_threshold,
                     stats.compile_attempts,
@@ -304,17 +166,10 @@ impl Driver {
                     stats.jit_invocations,
                     stats.compiled_chunk_count,
                     stats.rejected_chunk_count,
-                );
-            } else {
-                eprintln!("jit-stats: mode=tiering disabled");
+                ),
+                None => eprintln!("jit-stats: mode=tiering disabled"),
             }
         }
-        let completion = result?;
-        let value = match completion {
-            Completion::Return(v) => v,
-            Completion::Normal(v) => v,
-            Completion::Throw(v) => return Err(uncaught(&heap, &v, source, 0)),
-        };
         Ok(value)
     }
 }
@@ -1863,9 +1718,8 @@ function main() {
 
     #[test]
     fn run_is_html_dda_callable_returns_null() {
-        let r = Driver::run_with_timeout_and_cancel(
+        let r = Driver::run_with_loop_detection(
             "function main() { return $262.IsHTMLDDA() === null ? 1 : 0; }",
-            None,
             false,
             true,
         );

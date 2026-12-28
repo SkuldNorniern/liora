@@ -5455,10 +5455,9 @@ mod tests {
             false,
         );
         assert!(matches!(result, Err(VmError::StepLimitExceeded)));
-        let error = crate::driver::Driver::run_with_step_limit_and_cancel(
+        let error = crate::driver::Driver::run_with_step_limit(
             "function main() { var n = 0; while (true) n++; }",
             100,
-            None,
         )
         .expect_err("driver forwards budget");
         assert!(error.to_string().contains("instruction limit exceeded"));
@@ -5732,9 +5731,8 @@ mod tests {
 
     #[test]
     fn interpret_infinite_loop_detected() {
-        let result = crate::driver::Driver::run_with_timeout_and_cancel(
+        let result = crate::driver::Driver::run_with_loop_detection(
             "function main() { while (true) {} return 0; }",
-            None,
             true,
             false,
         );
@@ -5748,9 +5746,8 @@ mod tests {
 
     #[test]
     fn interpret_finite_loop_with_detection_enabled() {
-        let result = crate::driver::Driver::run_with_timeout_and_cancel(
+        let result = crate::driver::Driver::run_with_loop_detection(
             "function main() { let i = 0; while (i < 5000) { i = i + 1; } return i; }",
-            None,
             true,
             false,
         )

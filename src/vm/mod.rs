@@ -7,7 +7,7 @@ pub mod ops;
 pub mod profile;
 pub(crate) mod props;
 mod simple_ops;
-mod tiering;
+pub(crate) mod tiering;
 mod types;
 
 pub use engine::{
