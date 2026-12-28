@@ -3149,6 +3149,8 @@ pub(crate) const UNWRAPS_TEXT: u8 = 4;
 pub(crate) const UNWRAPS_NUMBER: u8 = 8;
 pub(crate) const FUNCTION_CALL: u8 = 16;
 pub(crate) const FUNCTION_APPLY: u8 = 32;
+/// Starts a nested run of the interpreter.
+pub(crate) const NESTS: u8 = 64;
 
 /// What the callers of builtin `id` have to know of it, as bits.
 #[inline]
@@ -3159,7 +3161,7 @@ pub(crate) fn traits(id: u16) -> u8 {
             .map(|def| match (def.category, def.name) {
                 ("Type", "Error")
                 | ("Error", "ReferenceError" | "TypeError" | "RangeError" | "SyntaxError" | "URIError" | "EvalError" | "captureStackTrace") => ERROR,
-                ("Global", "eval") => READS_SCOPE,
+                ("Global", "eval") => READS_SCOPE | NESTS,
                 ("Function", "call") => FUNCTION_CALL,
                 ("Function", "apply") => FUNCTION_APPLY,
                 ("String", _) => UNWRAPS_TEXT,

@@ -297,6 +297,14 @@ impl Heap {
     }
 
     /// Whether enough was allocated since the last collection to make one worth its time.
+    /// Lists values a builtin keeps in its own variables while it runs script, for the collections
+    /// of that script. Only a builtin the interpreter marked as starting a nested run may call this.
+    pub(crate) fn hold_outer(&mut self, values: impl IntoIterator<Item = Value>) {
+        if let Some(outer) = self.outer_roots.last_mut() {
+            outer.values.extend(values);
+        }
+    }
+
     pub fn wants_collection(&self) -> bool {
         self.mem_bytes > self.live_bytes + self.live_bytes.max(MIN_GROWTH)
     }

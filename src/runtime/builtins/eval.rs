@@ -92,6 +92,8 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         ctx.heap.set_prop(global_object_id, name, value.clone());
     }
 
+    ctx.heap.hold_outer(saved_globals.iter().map(|(_, value)| value.clone()));
+
     let mut eval_function_map: HashMap<usize, usize> = HashMap::default();
     let dynamic_start = ctx.heap.dynamic_chunks.len();
 

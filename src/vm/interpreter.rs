@@ -1213,6 +1213,34 @@ pub fn interpret_program_with_heap_and_entry(
     run_entry(program, heap, entry, None, trace, cancel, enable_jit, enable_infinite_loop_detection, jit_report)
 }
 
+/// `execute_builtin` for a builtin that may start a nested run (`eval`): what this run holds,
+/// and what its caller `waiting` links hold, is listed for that run's collections.
+fn execute_builtin_in(
+    state: &mut RunState,
+    waiting: &[Link],
+    ctx: &mut builtins::BuiltinContext,
+    builtin_id: u16,
+    argc: usize,
+) -> Result<BuiltinResult, VmError> {
+    let nests = builtins::traits(builtin_id) & builtins::NESTS != 0;
+    if nests {
+        let mut outer = crate::runtime::heap::OuterRoots::default();
+        if let Some(mut values) = state.values()
+            && waiting.iter().all(|link| link.held(&mut values))
+        {
+            outer.known = true;
+            state.native_chains.walks(&mut outer.walks);
+            outer.values = values;
+        }
+        ctx.heap.outer_roots.push(outer);
+    }
+    let result = execute_builtin(builtin_id, argc, &mut state.stack, ctx);
+    if nests {
+        ctx.heap.outer_roots.pop();
+    }
+    result
+}
+
 /// Whether a running script should stop for a collection.
 fn wants_collection(heap: &Heap) -> bool {
     static STRESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1540,9 +1568,19 @@ fn run_frames(
                 });
                 return Err(VmError::Cancelled);
             }
-            if heap.run_depth == 1 && wants_collection(heap) && let Some(values) = state.values() {
+            if heap.run_depth as usize == heap.outer_roots.len() + 1
+                && wants_collection(heap)
+                && heap.outer_roots.iter().all(|outer| outer.known)
+                && let Some(mut values) = state.values()
+            {
+                for outer in &heap.outer_roots {
+                    values.extend(outer.values.iter().cloned());
+                }
+                let mut walks = Vec::new();
+                state.native_chains.walks(&mut walks);
+                walks.extend(heap.outer_roots.iter().flat_map(|outer| outer.walks.iter().cloned()));
                 heap.running = values;
-                state.native_chains.walks(&mut heap.walked);
+                heap.walked = walks;
                 crate::host::collect_via_host(heap);
                 heap.running = Vec::new();
                 heap.walked = Vec::new();
@@ -2526,7 +2564,7 @@ fn run_frames(
                 }
                 note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                let builtin_result = execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx);
+                let builtin_result = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc);
                 if let Some(writeback_targets) = &eval_scope_writeback_targets {
                     let updated_eval_bindings = heap.eval_scope_bindings();
                     sync_eval_scope_bindings_to_stack(
@@ -2603,7 +2641,7 @@ fn run_frames(
                     }
                     note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                    let result = execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx)?;
+                    let result = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc + usize::from(with_receiver))?;
                     let threw = matches!(result, BuiltinResult::Throw(_));
                     if let Some(completion) = settle_builtin(program, heap, &mut state, chunk, call_pc, result)? {
                         return Ok(completion);
@@ -2752,12 +2790,7 @@ fn run_frames(
                             state.stack.push(v.clone());
                         }
                         let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                        match execute_builtin(
-                            builtin_id,
-                            call_args.len(),
-                            &mut state.stack,
-                            &mut ctx,
-                        ) {
+                        match execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, call_args.len()) {
                             Ok(BuiltinResult::Push(v)) => {
                                 state.stack.push(v);
                             }
@@ -2808,7 +2841,7 @@ fn run_frames(
                             let super_call = state.takes_super_construct(builtin_id);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             ctx.heap.constructing_builtin = super_call;
-                            let outcome = execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx);
+                            let outcome = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc + usize::from(with_receiver) + usize::from(native));
                             ctx.heap.constructing_builtin = false;
                             match outcome
                             {
@@ -3017,7 +3050,7 @@ fn run_frames(
                         }
                         note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                         let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                        match execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx) {
+                        match execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc + usize::from(with_receiver)) {
                             Ok(BuiltinResult::Push(v)) => {
                                 state.stack.push(v);
                             }
@@ -3149,7 +3182,7 @@ fn run_frames(
                             note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             ctx.heap.constructing_builtin = true;
-                            let outcome = execute_builtin(builtin_id, argc + usize::from(with_receiver), &mut state.stack, &mut ctx);
+                            let outcome = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc + usize::from(with_receiver));
                             ctx.heap.constructing_builtin = false;
                             match outcome
                             {
@@ -4572,7 +4605,7 @@ fn apply_invoke_once(
                 }
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                 ctx.heap.constructing_builtin = state.takes_super_construct(*builtin_id);
-                let outcome = execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx);
+                let outcome = execute_builtin_in(state, chain, &mut ctx, *builtin_id, args.len() + usize::from(with_receiver));
                 ctx.heap.constructing_builtin = false;
                 match outcome {
                     Ok(BuiltinResult::Push(v)) => {
@@ -4745,7 +4778,7 @@ fn apply_invoke_once(
                     state.stack.push(v.clone());
                 }
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                match execute_builtin(*builtin_id, call_args.len(), &mut state.stack, &mut ctx) {
+                match execute_builtin_in(state, chain, &mut ctx, *builtin_id, call_args.len()) {
                     Ok(BuiltinResult::Push(v)) => {
                         state.stack.push(v);
                         return Ok(None);
@@ -4810,7 +4843,7 @@ fn apply_invoke_once(
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     // `new` on a builtin constructor: RegExp needs to know, since `RegExp(re)` may return `re`.
                     ctx.heap.constructing_builtin = new_object.is_some() || state.takes_super_construct(builtin_id);
-                    let outcome = execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx);
+                    let outcome = execute_builtin_in(state, chain, &mut ctx, builtin_id, args.len() + usize::from(with_receiver) + usize::from(native));
                     ctx.heap.constructing_builtin = false;
                     match outcome {
                         Ok(BuiltinResult::Push(v)) => {

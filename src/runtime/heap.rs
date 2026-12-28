@@ -68,6 +68,15 @@ pub struct HostAccessor {
 }
 
 #[derive(Debug)]
+/// The values of a run of the interpreter that is waiting for a nested one.
+#[derive(Default)]
+pub(crate) struct OuterRoots {
+    /// Whether they are all listed.
+    pub known: bool,
+    pub values: Vec<Value>,
+    pub walks: Vec<Value>,
+}
+
 pub struct Heap {
     /// Shared by nested interpreter entries (eval and Function constructors).
     pub(crate) remaining_steps: Option<u64>,
@@ -124,6 +133,9 @@ pub struct Heap {
     pub(crate) walked: Vec<Value>,
     /// How many runs of the interpreter are inside each other.
     pub(crate) run_depth: u32,
+    /// What each run that started another holds, outermost first; a run that did not say is
+    /// missing, which keeps the runs inside it from collecting.
+    pub(crate) outer_roots: Vec<OuterRoots>,
     /// Whether a proxy may be the prototype of something.
     proxy_prototypes: bool,
     /// Whether any proxy was made.
@@ -277,6 +289,7 @@ impl Default for Heap {
             running: Vec::new(),
             walked: Vec::new(),
             run_depth: 0,
+            outer_roots: Vec::new(),
             proxy_prototypes: false,
             any_proxy: false,
             native_then: None,
