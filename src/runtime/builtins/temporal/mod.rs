@@ -24,6 +24,7 @@ mod plain_month_day;
 mod plain_time;
 mod plain_year_month;
 mod round;
+mod now;
 pub(crate) mod tzif;
 pub(crate) mod zone;
 mod zoned;
@@ -41,9 +42,10 @@ pub const PLAIN_DATE_TIME: usize = 4;
 pub const PLAIN_YEAR_MONTH: usize = 5;
 pub const PLAIN_MONTH_DAY: usize = 6;
 pub const ZONED_DATE_TIME: usize = 7;
-const TYPES: usize = 8;
+pub const NOW: usize = 8;
+const TYPES: usize = 9;
 
-const NAMES: [&str; TYPES] = ["Duration", "Instant", "PlainTime", "PlainDate", "PlainDateTime", "PlainYearMonth", "PlainMonthDay", "ZonedDateTime"];
+const NAMES: [&str; TYPES] = ["Duration", "Instant", "PlainTime", "PlainDate", "PlainDateTime", "PlainYearMonth", "PlainMonthDay", "ZonedDateTime", "Now"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Record {
@@ -136,7 +138,7 @@ macro_rules! def {
 pub(crate) use def;
 
 fn tables() -> [&'static [Def]; TYPES] {
-    [duration::DEFS, instant::DEFS, plain_time::DEFS, plain_date::DEFS, plain_date_time::DEFS, plain_year_month::DEFS, plain_month_day::DEFS, zoned_date_time::DEFS]
+    [duration::DEFS, instant::DEFS, plain_time::DEFS, plain_date::DEFS, plain_date_time::DEFS, plain_year_month::DEFS, plain_month_day::DEFS, zoned_date_time::DEFS, now::DEFS]
 }
 
 fn offsets() -> [usize; TYPES + 1] {
@@ -223,6 +225,15 @@ pub fn realize(heap: &mut Heap) {
     let offsets = offsets();
     for (ty, table) in tables().iter().enumerate() {
         if table.is_empty() {
+            continue;
+        }
+        if ty == NOW {
+            let now = heap.alloc_object();
+            for (index, def) in table.iter().enumerate() {
+                heap.define_own_data(now, def.name, Value::Builtin((base + offsets[ty] + index) as u16), attr::HIDDEN);
+            }
+            heap.define_own_data(now, "Symbol.toStringTag", static_text("Temporal.Now"), attr::CONFIGURABLE);
+            heap.define_own_data(namespace, NAMES[ty], Value::Object(now), attr::HIDDEN);
             continue;
         }
         let constructor = heap.alloc_object_with_prototype(function_prototype);
