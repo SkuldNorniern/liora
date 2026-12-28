@@ -223,10 +223,11 @@ pub fn ta_reverse(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     if let Some(bytes) = heap.array_buffer_bytes_mut(view.buffer)
         && let Some(region) = bytes.get_mut(view.offset..view.offset + length * size)
     {
-        for lower in 0..length / 2 {
-            let upper = length - 1 - lower;
-            let (head, tail) = region.split_at_mut(upper * size);
-            head[lower * size..(lower + 1) * size].swap_with_slice(&mut tail[..size]);
+        match size {
+            1 => region.reverse(),
+            2 => region.as_chunks_mut::<2>().0.reverse(),
+            4 => region.as_chunks_mut::<4>().0.reverse(),
+            _ => region.as_chunks_mut::<8>().0.reverse(),
         }
     }
     Ok(Value::Undefined)
