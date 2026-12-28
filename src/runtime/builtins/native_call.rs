@@ -451,6 +451,12 @@ fn to_primitive_after(value: Value, hint: Hint, heap: &mut Heap, then: After) ->
         return then.run(value, heap);
     }
     let exotic = property(&value, "Symbol.toPrimitive", heap);
+    if matches!(exotic, Value::Undefined | Value::Null)
+        && let Value::Object(id) = value
+        && let Some(symbol @ Value::Symbol(_)) = heap.wrapped_primitive(id)
+    {
+        return then.run(symbol, heap);
+    }
     if !matches!(exotic, Value::Undefined | Value::Null) {
         if !super::is_callable_value(&exotic, heap) {
             return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Symbol.toPrimitive is not a function".to_string()))], heap));

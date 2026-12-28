@@ -246,6 +246,10 @@ pub(crate) fn to_prop_key(v: &Value) -> String {
 pub(crate) fn to_prop_key_with_heap(v: &Value, heap: &crate::runtime::Heap) -> String {
     match v {
         Value::Symbol(id) => heap.symbol_property_key(*id),
+        Value::Object(id) => match heap.wrapped_primitive(*id) {
+            Some(Value::Symbol(symbol)) => heap.symbol_property_key(symbol),
+            _ => to_prop_key(v),
+        },
         _ => to_prop_key(v),
     }
 }
