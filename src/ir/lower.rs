@@ -7171,32 +7171,50 @@ fn compile_identifier_assignment_with(
     id: &IdentifierExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
-    compile_expression(&assign_expr.right, ctx)?;
-    let value_slot = alloc_slot(ctx);
-    op(
-        ctx,
-        HirOp::StoreLocal {
-            id: value_slot,
-            span: assign_expr.span,
-        },
-    );
-
-    let merge_block = new_block(ctx, assign_expr.span);
-    let descriptor_slot = alloc_slot(ctx);
-    let proxy_post_write_slot = alloc_slot(ctx);
+    let with_slots = ctx.with_object_slots.clone();
     let reads_name = |expression: &Expression| matches!(expression, Expression::Identifier(left_identifier) if left_identifier.name == id.name);
-    let likely_compound_assignment = match assign_expr.right.as_ref() {
+    let updates = match assign_expr.right.as_ref() {
         Expression::Binary(binary_expression) => reads_name(binary_expression.left.as_ref()),
         Expression::Unary(unary) => matches!(unary.op, UnaryOp::Increment | UnaryOp::Decrement) && reads_name(unary.argument.as_ref()),
         _ => false,
     };
-    let with_slots = ctx.with_object_slots.clone();
-    for with_slot in with_slots.iter().rev() {
-        let cond_slot = if likely_compound_assignment {
+    // The reference is resolved before the right side runs, and keeps its object after it.
+    let selected = alloc_slot(ctx);
+    op(ctx, HirOp::LoadConst { value: HirConst::Int(-1), span: assign_expr.span });
+    op(ctx, HirOp::StoreLocal { id: selected, span: assign_expr.span });
+    let resolved = new_block(ctx, assign_expr.span);
+    for (position, with_slot) in with_slots.iter().enumerate().rev() {
+        // An update reads the name first, which already asks the unscopables.
+        let cond_slot = if updates {
             emit_with_has_property_check(*with_slot, &id.name, assign_expr.span, ctx)
         } else {
             emit_with_has_binding_check(*with_slot, &id.name, assign_expr.span, ctx)
         };
+        let found_block = new_block(ctx, assign_expr.span);
+        let miss_block = new_block(ctx, assign_expr.span);
+        set_term(ctx, HirTerminator::Branch { cond: cond_slot, then_block: found_block, else_block: miss_block });
+        ctx.current_block = found_block as usize;
+        op(ctx, HirOp::LoadConst { value: HirConst::Int(position as i64), span: assign_expr.span });
+        op(ctx, HirOp::StoreLocal { id: selected, span: assign_expr.span });
+        set_term(ctx, HirTerminator::Jump { target: resolved });
+        ctx.current_block = miss_block as usize;
+    }
+    set_term(ctx, HirTerminator::Jump { target: resolved });
+    ctx.current_block = resolved as usize;
+
+    compile_expression(&assign_expr.right, ctx)?;
+    let value_slot = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: value_slot, span: assign_expr.span });
+
+    let merge_block = new_block(ctx, assign_expr.span);
+    let descriptor_slot = alloc_slot(ctx);
+    let proxy_post_write_slot = alloc_slot(ctx);
+    for (position, with_slot) in with_slots.iter().enumerate().rev() {
+        let cond_slot = alloc_slot(ctx);
+        op(ctx, HirOp::LoadLocal { id: selected, span: assign_expr.span });
+        op(ctx, HirOp::LoadConst { value: HirConst::Int(position as i64), span: assign_expr.span });
+        op(ctx, HirOp::StrictEq { span: assign_expr.span });
+        op(ctx, HirOp::StoreLocal { id: cond_slot, span: assign_expr.span });
         let found_block = new_block(ctx, assign_expr.span);
         let miss_block = new_block(ctx, assign_expr.span);
         set_term(
@@ -7209,18 +7227,15 @@ fn compile_identifier_assignment_with(
         );
 
         ctx.current_block = found_block as usize;
-        if !likely_compound_assignment {
-            let still_exists_slot =
-                emit_with_has_property_check(*with_slot, &id.name, assign_expr.span, ctx);
+        let still_exists = emit_with_has_property_check(*with_slot, &id.name, assign_expr.span, ctx);
+        if ctx.strict {
             let write_block = new_block(ctx, assign_expr.span);
-            set_term(
-                ctx,
-                HirTerminator::Branch {
-                    cond: still_exists_slot,
-                    then_block: write_block,
-                    else_block: miss_block,
-                },
-            );
+            let missing = new_block(ctx, assign_expr.span);
+            set_term(ctx, HirTerminator::Branch { cond: still_exists, then_block: write_block, else_block: missing });
+            ctx.current_block = missing as usize;
+            op(ctx, HirOp::LoadConst { value: HirConst::String(format!("{} is not defined", id.name)), span: assign_expr.span });
+            op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span: assign_expr.span });
+            set_term(ctx, HirTerminator::Throw { span: assign_expr.span });
             ctx.current_block = write_block as usize;
         }
         op(
