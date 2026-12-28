@@ -89,8 +89,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn months_start_on_the_day_of_new_moons_near_midnight() {
+        for (lunisolar, iso_day, month) in [(&CHINESE, (2018, 11, 8), 10), (&CHINESE, (2057, 9, 28), 9), (&DANGI, (2017, 2, 26), 2), (&DANGI, (2051, 11, 3), 10), (&DANGI, (2097, 1, 13), 13)] {
+            let found = lunisolar.from_days(iso::epoch_days(iso_day.0, iso_day.1, iso_day.2));
+            assert_eq!((found.month, found.day), (month, 1), "{iso_day:?}");
+        }
+    }
+
+    #[test]
     fn approximation_meets_the_tables_at_their_edges() {
-        for (lunisolar, last) in [(&CHINESE, 2100), (&DANGI, 2050)] {
+        for (lunisolar, last) in [(&CHINESE, 2100), (&DANGI, 2100)] {
             for (year, sky) in [(lunisolar.first, &lunisolar.early), (last, &lunisolar.sky)] {
                 let table = lunisolar.layout(year);
                 let computed = sky.year(year);
