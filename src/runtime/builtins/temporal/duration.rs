@@ -8,6 +8,8 @@ use super::options::{Group, Opts, to_integer_if_integral, validate_increment, va
 use super::parse::{Goal, parse_duration, parse_iso_date_time};
 use super::plain_date::arg;
 use super::round::{self, Internal, Mode, Origin};
+use super::zone::TimeZone;
+use super::zoned::{self, Behaviour, Disambiguation, Matching, OffsetOption};
 use super::{DURATION, Def, Record, create, def, initialize, this_record};
 use crate::runtime::builtins::number_to_value;
 use crate::runtime::{Heap, JsStr, Value};
@@ -111,15 +113,34 @@ async fn from(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(create_duration(cx.heap(), duration))
 }
 
-/// The plain date `relativeTo` names, when it names one.
-pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<(Date, super::calendar::Calendar)>> {
+/// What `relativeTo` names: a plain date, or an instant of a time zone.
+#[derive(Clone, Copy)]
+pub enum Relative {
+    Plain(Date, super::calendar::Calendar),
+    Zoned(i128, TimeZone, super::calendar::Calendar),
+}
+
+fn offset_behaviour(parsed: &super::parse::Parsed) -> (Behaviour, Matching) {
+    if parsed.utc {
+        return (Behaviour::Exact, Matching::Exactly);
+    }
+    match parsed.offset_ns {
+        Some(ns) if ns % 60_000_000_000 == 0 => (Behaviour::Option(ns), Matching::Minutes),
+        Some(ns) => (Behaviour::Option(ns), Matching::Exactly),
+        None => (Behaviour::Wall, Matching::Exactly),
+    }
+}
+
+/// `ToRelativeTemporalObject`.
+pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<Relative>> {
     let value = options.get(cx, "relativeTo").await;
     if matches!(value, Value::Undefined) {
         return Ok(None);
     }
     if is_object(&value) {
         match super::record(cx.heap(), &value) {
-            Some(Record::Date(date, calendar)) | Some(Record::DateTime(date, _, calendar)) => return Ok(Some((date, calendar))),
+            Some(Record::Date(date, calendar)) | Some(Record::DateTime(date, _, calendar)) => return Ok(Some(Relative::Plain(date, calendar))),
+            Some(Record::Zoned(ns, zone, calendar)) => return Ok(Some(Relative::Zoned(ns, zone, calendar))),
             _ => {}
         }
         let calendar = coerce::calendar_with_iso_default(cx, &value).await?;
@@ -127,16 +148,19 @@ pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<(Date, super::cale
         let fields = coerce::prepare_calendar_fields(cx, &value, &names, &[], false).await?;
         let date = calendar.date_from_fields(&fields, Overflow::Constrain)?;
         let time = coerce::time_from_fields(&fields, Overflow::Constrain)?;
-        if fields.time_zone.is_some() {
-            if !super::iso::datetime_within_limits(date, time) {
-                return range("date-time is outside the supported range");
-            }
-            return Err(Throw::Range("ZonedDateTime relativeTo is not supported yet".into()));
+        if let Some(zone_text) = &fields.time_zone {
+            let zone = super::zone::parse_identifier(zone_text)?;
+            let (behaviour, matching) = match fields.offset.as_deref().and_then(super::parse::parse_offset_ns) {
+                Some(ns) => (Behaviour::Option(ns), if ns % 60_000_000_000 == 0 { Matching::Minutes } else { Matching::Exactly }),
+                None => (Behaviour::Wall, Matching::Exactly),
+            };
+            let ns = zoned::interpret(date, time, behaviour, &zone, Disambiguation::Compatible, OffsetOption::Reject, matching)?;
+            return Ok(Some(Relative::Zoned(ns, zone, calendar)));
         }
         if !date.within_limits() {
             return range("date is outside the supported range");
         }
-        return Ok(Some((date, calendar)));
+        return Ok(Some(Relative::Plain(date, calendar)));
     }
     let Value::String(text) = &value else { return type_error("relativeTo must be an object or a string") };
     let parsed = match parse_iso_date_time(text.as_str(), Goal::DateTime) {
@@ -147,17 +171,23 @@ pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<(Date, super::cale
         Some(id) => super::calendar::Calendar::parse(id)?,
         None => super::calendar::Calendar::Iso8601,
     };
-    if parsed.time_zone.is_some() {
-        return Err(Throw::Range("ZonedDateTime relativeTo is not supported yet".into()));
+    if let Some(zone_name) = &parsed.time_zone {
+        let zone = super::zone::parse_identifier(zone_name)?;
+        let (behaviour, matching) = offset_behaviour(&parsed);
+        let ns = zoned::interpret(parsed.date(), parsed.time.unwrap_or(MIDNIGHT), behaviour, &zone, Disambiguation::Compatible, OffsetOption::Reject, matching)?;
+        return Ok(Some(Relative::Zoned(ns, zone, calendar)));
     }
     let date = parsed.date();
     if !date.within_limits() {
         return range("date is outside the supported range");
     }
-    Ok(Some((date, calendar)))
+    Ok(Some(Relative::Plain(date, calendar)))
 }
 
 fn end_of(origin: Date, calendar: super::calendar::Calendar, duration: &Duration) -> R<i128> {
+    if !super::iso::datetime_within_limits(origin, MIDNIGHT) {
+        return range("relativeTo is outside the supported range");
+    }
     let (carried, rest) = Time::balance(duration.time_ns());
     let days = i128::from(duration.days) + carried;
     let date = calendar.date_add(origin, [duration.years, duration.months, duration.weeks, i64::try_from(days).map_err(|_| Throw::Range("duration out of range".into()))?], Overflow::Constrain)?;
@@ -174,7 +204,8 @@ async fn compare(cx: Cx, args: Vec<Value>) -> R<Value> {
     }
     let calendar_units = one.has_calendar_units() || two.has_calendar_units();
     let (a, b) = match relative {
-        Some((date, calendar)) if calendar_units => (end_of(date, calendar, &one)?, end_of(date, calendar, &two)?),
+        Some(Relative::Zoned(ns, zone, calendar)) if calendar_units || one.days != 0 || two.days != 0 => (zoned::add_zoned(ns, &zone, calendar, &one, Overflow::Constrain)?, zoned::add_zoned(ns, &zone, calendar, &two, Overflow::Constrain)?),
+        Some(Relative::Plain(date, calendar)) if calendar_units => (end_of(date, calendar, &one)?, end_of(date, calendar, &two)?),
         None if calendar_units => return range("relativeTo is required for years, months or weeks"),
         _ => (one.time_ns_with_days(), two.time_ns_with_days()),
     };
@@ -284,7 +315,13 @@ async fn round_duration(cx: Cx, args: Vec<Value>) -> R<Value> {
         return range("roundingIncrement is not allowed here");
     }
     let result = match relative {
-        Some((date, calendar)) => {
+        Some(Relative::Zoned(ns, zone, calendar)) => {
+            let target = zoned::add_zoned_balanced(ns, &zone, calendar, &duration)?;
+            let internal = zoned::difference_with_rounding(ns, target, &zone, calendar, largest, increment, smallest, mode)?;
+            Duration::from_internal(internal.date, internal.time, largest)?
+        }
+        Some(Relative::Plain(date, _)) if duration.sign() != 0 && !super::iso::datetime_within_limits(date, MIDNIGHT) => return range("relativeTo is outside the supported range"),
+        Some(Relative::Plain(date, calendar)) => {
             let time = duration.time_ns();
             let (days_carried, rest) = Time::balance(time);
             let target_days = i128::from(duration.days) + days_carried;
@@ -313,7 +350,12 @@ async fn total(cx: Cx, args: Vec<Value>) -> R<Value> {
     let unit = validate_unit(options.unit(&cx, "unit").await?, Group::DateTime, false)?;
     let Some(Some(unit)) = unit else { return range("unit is required") };
     let result = match relative {
-        Some((date, calendar)) => {
+        Some(Relative::Zoned(ns, zone, calendar)) => {
+            let target = zoned::add_zoned_balanced(ns, &zone, calendar, &duration)?;
+            zoned::total(ns, target, &zone, calendar, unit)?
+        }
+        Some(Relative::Plain(date, _)) if duration.sign() != 0 && !super::iso::datetime_within_limits(date, MIDNIGHT) => return range("relativeTo is outside the supported range"),
+        Some(Relative::Plain(date, calendar)) => {
             let (days_carried, rest) = Time::balance(duration.time_ns());
             let target_days = i128::from(duration.days) + days_carried;
             let target_date = calendar.date_add(date, [duration.years, duration.months, duration.weeks, target_days as i64], Overflow::Constrain)?;
