@@ -309,6 +309,7 @@ impl Heap {
         self.set_prop(global_id, "JSON", Value::Object(json_id));
 
         let str_proto_id = self.alloc_object();
+        self.install_wrapped_primitive(str_proto_id, Value::String(crate::runtime::JsStr::default()));
         self.set_prop(str_proto_id, "split", Value::Builtin(b("String", "split")));
         self.set_prop(str_proto_id, "match", Value::Builtin(b("String", "match")));
         self.set_prop(
@@ -471,8 +472,8 @@ impl Heap {
         ] {
             self.set_prop(str_proto_id, name, Value::Builtin(b("String", name)));
         }
-        self.set_prop(str_proto_id, "toLocaleLowerCase", Value::Builtin(b("String", "toLowerCase")));
-        self.set_prop(str_proto_id, "toLocaleUpperCase", Value::Builtin(b("String", "toUpperCase")));
+        self.set_prop(str_proto_id, "toLocaleLowerCase", Value::Builtin(b("String", "toLocaleLowerCase")));
+        self.set_prop(str_proto_id, "toLocaleUpperCase", Value::Builtin(b("String", "toLocaleUpperCase")));
         self.set_prop(str_proto_id, "trimLeft", Value::Builtin(b("String", "trimStart")));
         self.set_prop(str_proto_id, "trimRight", Value::Builtin(b("String", "trimEnd")));
         self.set_prop(str_proto_id, "constructor", Value::Object(str_id));

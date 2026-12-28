@@ -982,6 +982,16 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "String",
+        name: "toLocaleLowerCase",
+        entry: BuiltinEntry::Coerced(Method::Plain(string::to_lower_case), &[], true),
+    },
+    BuiltinDef {
+        category: "String",
+        name: "toLocaleUpperCase",
+        entry: BuiltinEntry::Coerced(Method::Plain(string::to_upper_case), &[], true),
+    },
+    BuiltinDef {
+        category: "String",
         name: "charAt",
         entry: BuiltinEntry::Coerced(Method::Plain(string::char_at), &[Arg::Integer], true),
     },
@@ -1908,7 +1918,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "encodeURI",
-        entry: BuiltinEntry::Throwing(encode::encode_uri_builtin),
+        entry: BuiltinEntry::Coerced(Method::Throwing(encode::encode_uri_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Global",
@@ -1918,7 +1928,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "encodeURIComponent",
-        entry: BuiltinEntry::Throwing(encode::encode_uri_component_builtin),
+        entry: BuiltinEntry::Coerced(Method::Throwing(encode::encode_uri_component_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Global",
@@ -1933,12 +1943,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "decodeURI",
-        entry: BuiltinEntry::Throwing(encode::decode_uri_builtin),
+        entry: BuiltinEntry::Coerced(Method::Throwing(encode::decode_uri_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Global",
         name: "decodeURIComponent",
-        entry: BuiltinEntry::Throwing(encode::decode_uri_component_builtin),
+        entry: BuiltinEntry::Coerced(Method::Throwing(encode::decode_uri_component_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Global",
@@ -2874,6 +2884,7 @@ pub fn name(id: u16) -> &'static str {
             ("Iterator", "prototypeToStringTagGet") => "get [Symbol.toStringTag]",
             ("Iterator", "prototypeToStringTagSet") => "set [Symbol.toStringTag]",
             ("Symbol", "species") => "get [Symbol.species]",
+            ("String", "symbol_iterator") => "[Symbol.iterator]",
             ("RegExp", "symbol_match") => "[Symbol.match]",
             ("RegExp", "symbol_matchAll") => "[Symbol.matchAll]",
             ("RegExp", "get_global") => "get global",
@@ -2931,7 +2942,7 @@ pub fn length(id: u16) -> i32 {
         ("Number", "valueOf" | "primitiveValueOf") => 0,
         ("Number", _) => 1,
         ("String", "split" | "replace" | "replaceAll" | "slice" | "substring" | "substr") => 2,
-        ("String", "trim" | "trimStart" | "trimEnd" | "toLowerCase" | "toUpperCase" | "big" | "blink" | "bold"
+        ("String", "trim" | "trimStart" | "trimEnd" | "toLowerCase" | "toUpperCase" | "toLocaleLowerCase" | "toLocaleUpperCase" | "big" | "blink" | "bold"
             | "fixed" | "italics" | "small" | "strike" | "sub" | "sup" | "normalize" | "isWellFormed"
             | "toWellFormed" | "valueOf" | "toString" | "symbol_iterator") => 0,
         ("String", _) => 1,
