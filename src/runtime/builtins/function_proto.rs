@@ -109,6 +109,22 @@ pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result
     Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &constructor, ctx.heap)))
 }
 
+/// The `caller` and `arguments` accessors of `Function.prototype`: a TypeError for strict and
+/// other functions that have no such properties, null for sloppy ones.
+pub fn restricted_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let this = args.first().cloned().unwrap_or(Value::Undefined);
+    let restricted = match &this {
+        Value::Function(index) => ctx.program.and_then(|program| program.chunks.get(*index)).is_none_or(|chunk| chunk.is_strict || chunk.no_construct || chunk.is_async || chunk.is_generator),
+        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index).is_none_or(|chunk| chunk.is_strict || chunk.no_construct || chunk.is_async || chunk.is_generator),
+        Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => true,
+        _ => true,
+    };
+    if restricted {
+        return Err(type_error(ctx.heap, "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"));
+    }
+    Ok(Value::Null)
+}
+
 /// `Function.prototype()` itself: accepts anything and answers undefined.
 pub fn prototype_call(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     Ok(Value::Undefined)
