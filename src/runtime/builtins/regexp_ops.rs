@@ -128,10 +128,18 @@ fn escape_source(pattern: &JsStr) -> JsStr {
         let c = char::from_u32(point).unwrap_or('\0');
         match c {
             '/' if !escaped && !in_class => out.push("\\/"),
-            '\n' => out.push("\\n"),
-            '\r' => out.push("\\r"),
-            '\u{2028}' => out.push("\\u2028"),
-            '\u{2029}' => out.push("\\u2029"),
+            '\n' | '\r' | '\u{2028}' | '\u{2029}' => {
+                let name = match c {
+                    '\n' => "n",
+                    '\r' => "r",
+                    '\u{2028}' => "u2028",
+                    _ => "u2029",
+                };
+                if !escaped {
+                    out.push("\\");
+                }
+                out.push(name);
+            }
             _ if (0xD800..0xE000).contains(&point) => out.push_unit(point as u16),
             _ => out.push(c.encode_utf8(&mut [0; 4])),
         }
@@ -197,8 +205,9 @@ pub(crate) fn construct_from(pattern: JsStr, flags: String, heap: &mut Heap) -> 
 /// Gives the RegExp `id` a new pattern and flags (`compile`).
 pub(crate) fn reinitialize(id: usize, pattern: JsStr, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
     compiled(&pattern, &flags, heap)?;
+    heap.set_prop(id, "__regexp_pattern", Value::String(pattern));
+    heap.set_prop(id, "__regexp_flags", Value::String(JsStr::from(flags)));
     set_last_index(id, Value::Int(0), heap)?;
-    install(id, pattern, flags, heap);
     Ok(Value::Object(id))
 }
 
