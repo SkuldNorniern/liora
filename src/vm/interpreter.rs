@@ -2308,6 +2308,20 @@ fn run_frames(
                     }
                     continue;
                 }
+                if chunk.derived_constructor
+                    && let Some(frame) = state.frames.last()
+                    && state.stack.len() > frame.stack_base + frame.num_locals
+                    && let Some(returned) = state.stack.last()
+                    && !matches!(returned, Value::Undefined)
+                    && !builtins::native_call::is_object(returned)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    let thrown = create_native_error(heap, "TypeError", "Derived constructors may only return object or undefined".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 if state.leave_plain_call() {
                     continue;
                 }

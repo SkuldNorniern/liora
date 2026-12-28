@@ -785,6 +785,7 @@ fn compile_init_block(
         pinned: HashSet::default(),
         pending_params: Vec::new(),
         arguments_parameter: false,
+        derived_ctor: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -815,6 +816,7 @@ fn compile_init_block(
         is_async: false,
         length: 0,
         no_construct: false,
+        derived_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -1174,6 +1176,8 @@ struct LowerCtx<'a> {
     pending_params: Vec<String>,
     /// A parameter of this function is named `arguments`.
     arguments_parameter: bool,
+    /// Compiling the constructor of a class with a parent.
+    derived_ctor: bool,
     /// Function code: a function declared in a block belongs to the block.
     block_functions: bool,
     /// Set just before a block's statements are compiled: they are not a function's body.
@@ -1217,6 +1221,7 @@ fn hir_placeholder() -> HirFunction {
         is_async: false,
         length: 0,
         no_construct: false,
+        derived_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -3164,6 +3169,7 @@ fn compile_function(
         pinned: HashSet::default(),
         pending_params: Vec::new(),
         arguments_parameter: false,
+        derived_ctor: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -3251,6 +3257,7 @@ fn compile_function(
         is_async: f.is_async,
         length: expected_argument_count(&f.params),
         no_construct: false,
+        derived_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -5018,6 +5025,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     let outer_super_name = ctx.super_name.clone();
     let super_scope = if let Some(superclass_expr) = &ce.superclass {
         compile_expression(superclass_expr, ctx)?;
+        op(ctx, HirOp::CallBuiltin { builtin: b("Object", "classHeritage"), argc: 1, span });
         let s = alloc_slot(ctx);
         ctx.locals.push_scope();
         let name = class_super_name(ce.id, true);
@@ -5835,6 +5843,7 @@ fn compile_function_expr_to_hir(
             if let Some(chunk) = &mut function.sealed {
                 chunk.given_name = fe.name.as_deref().map(Rc::from);
                 chunk.no_construct = fe.is_arrow || fe.is_method;
+                chunk.derived_constructor = fe.class_ctor && super_name.as_deref().is_some_and(|name| name != NO_PARENT_NAME);
                 if let Some(later) = &mut chunk.later {
                     later.names_itself = fe.name.is_some() && !fe.inferred_name;
                 }
@@ -5908,6 +5917,7 @@ fn compile_function_expr_to_hir(
         pinned: HashSet::default(),
         pending_params: Vec::new(),
         arguments_parameter: false,
+        derived_ctor: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -5915,6 +5925,7 @@ fn compile_function_expr_to_hir(
         wrapped_switch: None,
         global_code: false,
     };
+    ctx.derived_ctor = fe.class_ctor && super_name.as_deref().is_some_and(|name| name != NO_PARENT_NAME);
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
     let rest_param_index = fe.params.iter().position(|p| p.is_rest()).map(|i| i as u32);
@@ -5992,6 +6003,7 @@ fn compile_function_expr_to_hir(
         is_async: fe.is_async,
         length: expected_argument_count(&fe.params),
         no_construct: fe.is_arrow || fe.is_method,
+        derived_constructor: ctx.derived_ctor,
         sealed: None,
         calls_by_index: false,
     })

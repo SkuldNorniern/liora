@@ -692,6 +692,16 @@ pub fn private_check(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Resu
     Err(builtins::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)))
 }
 
+/// The value of `extends`: null, or a constructor.
+pub fn class_heritage(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
+    let parent = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(parent, Value::Null) || builtins::is_constructor(&parent, ctx.program, ctx.heap) {
+        return Ok(parent);
+    }
+    let message = Value::String(JsStr::from("Class extends value is not a constructor or null".to_string()));
+    Err(builtins::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)))
+}
+
 /// The key of a static class member: a class cannot redefine its own `prototype`.
 pub fn static_member_key(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
     let key = args.first().cloned().unwrap_or(Value::Undefined);
