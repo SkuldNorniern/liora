@@ -33,6 +33,7 @@ mod math;
 pub mod native_call;
 mod number;
 mod object;
+mod property_descriptor;
 pub(crate) mod promise;
 pub(crate) mod proxy;
 mod weakref;

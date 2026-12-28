@@ -466,7 +466,7 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
     require_object(&target, "defineProperty", ctx.heap)?;
     let key = args.get(1).cloned().unwrap_or(Value::Undefined);
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
-    if !matches!(descriptor, Value::Object(_)) {
+    if !native_call::is_object(&descriptor) {
         return Err(BuiltinError::Throw(error::type_error(
             &[Value::String(JsStr::from("Property description must be an object".to_string()))],
             ctx.heap,
@@ -479,9 +479,7 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
         key,
         ctx.heap,
         Box::new(move |key, heap| {
-            let mut inner = BuiltinContext { heap, program: None };
-            let defined = super::object::object_descriptors::define_property_checked(&[target, Value::String(JsStr::from(key)), descriptor], &mut inner);
-            NativeStep::Done(Value::Bool(defined.is_ok()))
+            super::object::object_descriptors::define_property_step(target, key, descriptor, true, heap)
         }),
     );
     native_call::run(step, ctx.heap)

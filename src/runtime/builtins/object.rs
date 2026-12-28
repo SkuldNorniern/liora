@@ -1110,7 +1110,8 @@ pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Res
     let id = ctx.heap.alloc_object_with_prototype(prototype);
     let properties = args.get(1).cloned().unwrap_or(Value::Undefined);
     if !matches!(properties, Value::Undefined) {
-        object_descriptors::define_properties_checked(&[Value::Object(id), properties], ctx)?;
+        let step = object_descriptors::define_properties_step(Value::Object(id), properties, ctx.heap);
+        return super::native_call::run(step, ctx.heap);
     }
     Ok(Value::Object(id))
 }

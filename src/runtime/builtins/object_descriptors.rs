@@ -4,6 +4,8 @@ use crate::runtime::builtins::internal;
 use crate::runtime::heap::property_map::attr;
 use crate::runtime::{Heap, Value};
 
+use crate::runtime::builtins::property_descriptor::{self, Descriptor};
+use crate::runtime::builtins::native_call::{self, NativeStep};
 use super::{
     is_typed_array_constructor, to_prop_key_with_heap,
     visible_object_property_names,
@@ -333,40 +335,6 @@ pub fn define_property(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 
-/// The fields a property descriptor object gives.
-#[derive(Default)]
-struct Descriptor {
-    value: Option<Value>,
-    writable: Option<bool>,
-    get: Option<Value>,
-    set: Option<Value>,
-    enumerable: Option<bool>,
-    configurable: Option<bool>,
-}
-
-impl Descriptor {
-    fn read(descriptor_id: usize, heap: &Heap) -> Self {
-        let field = |name: &str| heap.object_has_property(descriptor_id, name).then(|| heap.get_prop(descriptor_id, name));
-        let flag = |name: &str| field(name).map(|v| crate::runtime::builtins::is_truthy(&v));
-        Descriptor {
-            value: field("value"),
-            writable: flag("writable"),
-            get: field("get"),
-            set: field("set"),
-            enumerable: flag("enumerable"),
-            configurable: flag("configurable"),
-        }
-    }
-
-    fn is_accessor(&self) -> bool {
-        self.get.is_some() || self.set.is_some()
-    }
-
-    fn is_data(&self) -> bool {
-        self.value.is_some() || self.writable.is_some()
-    }
-}
-
 /// `ValidateAndApplyPropertyDescriptor` on an ordinary object: defines or
 /// changes `key`, or explains why it may not.
 fn define_typed_element(object_id: usize, view: crate::runtime::heap::buffers::TypedView, index: Option<usize>, key: &str, desc: &Descriptor, heap: &mut Heap) -> Result<(), String> {
@@ -386,21 +354,12 @@ fn define_typed_element(object_id: usize, view: crate::runtime::heap::buffers::T
     Ok(())
 }
 
-fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> Result<(), String> {
-    let desc = Descriptor::read(descriptor_id, heap);
+fn define_own_property(object_id: usize, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), String> {
     if let Some(view) = heap.typed_view(object_id)
         && let Some(numeric) = crate::runtime::heap::buffers::numeric_key(key)
     {
         let index = heap.typed_element_index(view, numeric);
         return define_typed_element(object_id, view, index, key, &desc, heap);
-    }
-    if desc.is_accessor() && desc.is_data() {
-        return Err("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into());
-    }
-    for accessor in [&desc.get, &desc.set].into_iter().flatten() {
-        if !matches!(accessor, Value::Undefined) && !crate::runtime::builtins::is_callable_value(accessor, heap) {
-            return Err(format!("Getter or setter must be a function: {accessor}"));
-        }
     }
     let bit = |on: bool, flag: u8| if on { flag } else { 0 };
     heap.release_host_accessor(object_id, key);
@@ -472,11 +431,7 @@ fn define_own_property(object_id: usize, key: &str, descriptor_id: usize, heap: 
 
 /// `[[DefineOwnProperty]]` on an array: `length`, an element, or a named property.
 /// Errors are messages; a `RangeError: ` prefix marks the one range error.
-fn define_array_property(array_id: usize, key: &str, descriptor_id: usize, heap: &mut Heap) -> Result<(), String> {
-    let desc = Descriptor::read(descriptor_id, heap);
-    if desc.is_accessor() && desc.is_data() {
-        return Err("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute".into());
-    }
+fn define_array_property(array_id: usize, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), String> {
     let redefine = || Err(format!("Cannot redefine property: {key}"));
     if key == "length" {
         if desc.is_accessor() || desc.configurable == Some(true) || desc.enumerable == Some(true) {
@@ -588,77 +543,139 @@ fn type_error(heap: &mut Heap, message: String) -> crate::runtime::builtins::Bui
     crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::type_error(&[Value::String(JsStr::from(message))], heap))
 }
 
-/// `Object.defineProperty(target, key, descriptor)`.
-pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
-    let target = args.first().cloned().unwrap_or(Value::Undefined);
-    let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
-    let descriptor_id = match descriptor {
-        Value::Object(id) => id,
-        Value::Function(index) => ctx.heap.function_object_mut(false, index),
-        Value::DynamicFunction(index) => ctx.heap.function_object_mut(true, index),
-        _ => return Err(type_error(ctx.heap, "Property description must be an object".into())),
-    };
+fn throw_message(heap: &mut Heap, message: String) -> NativeStep {
+    NativeStep::Throw(crate::runtime::builtins::error::type_error(&[Value::String(JsStr::from(message))], heap))
+}
+
+fn apply_descriptor(target: &Value, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), crate::runtime::builtins::BuiltinError> {
+    use crate::runtime::builtins::BuiltinError;
     match target {
-        Value::Object(id) => {
-            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
-            define_own_property(id, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
-            Ok(target)
-        }
+        Value::Object(id) => define_own_property(*id, key, desc, heap).map_err(|message| type_error(heap, message)),
         Value::Function(index) | Value::DynamicFunction(index) => {
-            let holder = ctx.heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), index);
-            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+            let holder = heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), *index);
             // `length` and `name` are virtual until redefined: store them with
             // their default attributes (configurable, read-only) first.
-            if (key == "length" || key == "name") && !ctx.heap.object_has_own_property(holder, &key) {
-                let value = crate::vm::props::resolve_get_prop(&target, &key, None, ctx.heap);
-                ctx.heap.define_own_data(holder, &key, value, attr::CONFIGURABLE);
+            if (key == "length" || key == "name") && !heap.object_has_own_property(holder, key) {
+                let value = crate::vm::props::resolve_get_prop(target, key, None, heap);
+                heap.define_own_data(holder, key, value, attr::CONFIGURABLE);
             }
-            define_own_property(holder, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
-            Ok(target)
+            define_own_property(holder, key, desc, heap).map_err(|message| type_error(heap, message))
         }
-        Value::Array(id) => {
-            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
-            define_array_property(id, &key, descriptor_id, ctx.heap).map_err(|message| match message.strip_prefix("RangeError: ") {
-                Some(text) => crate::runtime::builtins::BuiltinError::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(text.to_string()))], ctx.heap)),
-                None => type_error(ctx.heap, message),
-            })?;
-            Ok(target)
-        }
+        Value::Array(id) => define_array_property(*id, key, desc, heap).map_err(|message| match message.strip_prefix("RangeError: ") {
+            Some(text) => BuiltinError::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(text.to_string()))], heap)),
+            None => type_error(heap, message),
+        }),
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
-            let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
-            if let Some(own) = ctx.heap.exotic_object_mut(&target) {
-                define_own_property(own, &key, descriptor_id, ctx.heap).map_err(|message| type_error(ctx.heap, message))?;
+            if let Some(own) = heap.exotic_object_mut(target) {
+                define_own_property(own, key, desc, heap).map_err(|message| type_error(heap, message))?;
             }
-            Ok(target)
+            Ok(())
         }
-        Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => {
-            Err(type_error(ctx.heap, "Object.defineProperty called on non-object".into()))
-        }
-        _ => Ok(define_property(args, ctx.heap)),
+        _ => Ok(()),
     }
 }
 
-/// `Object.defineProperties(target, descriptors)`: every descriptor is read
-/// first, then each is applied.
+fn applied(target: &Value, key: &str, desc: Descriptor, report: bool, heap: &mut Heap) -> NativeStep {
+    match apply_descriptor(target, key, desc, heap) {
+        Ok(()) => NativeStep::Done(if report { Value::Bool(true) } else { target.clone() }),
+        Err(_) if report => NativeStep::Done(Value::Bool(false)),
+        Err(crate::runtime::builtins::BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+        Err(_) => NativeStep::Done(Value::Undefined),
+    }
+}
+
+/// `Object.defineProperty` (`report` false) or `Reflect.defineProperty` (true) once the key is known.
+pub(crate) fn define_property_step(target: Value, key: String, descriptor: Value, report: bool, heap: &mut Heap) -> NativeStep {
+    if !native_call::is_object(&target) {
+        if matches!(target, Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_)) {
+            return throw_message(heap, "Object.defineProperty called on non-object".into());
+        }
+        return NativeStep::Done(define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap));
+    }
+    let kept = vec![target.clone()];
+    property_descriptor::read(descriptor, kept, heap, Box::new(move |desc, heap| applied(&target, &key, desc, report, heap)))
+}
+
+/// `Object.defineProperty(target, key, descriptor)`.
+pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+    let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
+    let step = define_property_step(target, key, descriptor, false, ctx.heap);
+    native_call::run(step, ctx.heap)
+}
+
+struct DefineAll {
+    target: Value,
+    props: Value,
+    keys: Vec<String>,
+    next: usize,
+    collected: Vec<(String, Descriptor)>,
+}
+
+impl DefineAll {
+    fn held(&self) -> Vec<Value> {
+        let mut held = vec![self.target.clone(), self.props.clone()];
+        for (_, desc) in &self.collected {
+            desc.held(&mut held);
+        }
+        held
+    }
+
+    fn advance(mut self, heap: &mut Heap) -> NativeStep {
+        let Some(key) = self.keys.get(self.next).cloned() else {
+            for (key, desc) in std::mem::take(&mut self.collected) {
+                if let Err(crate::runtime::builtins::BuiltinError::Throw(thrown)) = apply_descriptor(&self.target, &key, desc, heap) {
+                    return NativeStep::Throw(thrown);
+                }
+            }
+            return NativeStep::Done(self.target);
+        };
+        self.next += 1;
+        let getter = match &self.props {
+            Value::Object(id) => heap.accessor_getter(*id, &key).filter(|getter| !matches!(getter, Value::Undefined)),
+            _ => None,
+        };
+        if let Some(getter) = getter {
+            let held = self.held();
+            let this = self.props.clone();
+            return NativeStep::call_held(getter, this, Vec::new(), held, Box::new(move |value, heap| self.described(key, value, heap)));
+        }
+        let value = crate::vm::props::resolve_get_prop(&self.props, &key, None, heap);
+        self.described(key, value, heap)
+    }
+
+    fn described(self, key: String, value: Value, heap: &mut Heap) -> NativeStep {
+        let mut kept = self.held();
+        kept.push(value.clone());
+        property_descriptor::read(value, kept, heap, Box::new(move |desc, heap| {
+            let mut next = self;
+            next.collected.push((key, desc));
+            next.advance(heap)
+        }))
+    }
+}
+
+/// `Object.defineProperties(target, descriptors)` and the properties argument of `Object.create`:
+/// every descriptor is read first, then each is applied.
+pub(crate) fn define_properties_step(target: Value, props: Value, heap: &mut Heap) -> NativeStep {
+    let keys = match &props {
+        Value::Undefined | Value::Null => return throw_message(heap, "Property descriptors must be an object".into()),
+        Value::Object(id) => heap.object_keys(*id),
+        // Other primitives have no own enumerable properties.
+        other if !native_call::is_object(other) => return NativeStep::Done(target),
+        other => crate::runtime::builtins::object::own_enumerable_entries(heap, other).into_iter().map(|(key, _)| key).collect(),
+    };
+    DefineAll { target, props, keys, next: 0, collected: Vec::new() }.advance(heap)
+}
+
 pub fn define_properties_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    let props_id = match args.get(1) {
-        Some(Value::Object(id)) => *id,
-        Some(Value::Undefined | Value::Null) | None => {
-            return Err(type_error(ctx.heap, "Property descriptors must be an object".into()));
-        }
-        // Other primitives have no own enumerable properties.
-        Some(_) => return Ok(target),
-    };
-    let keys = ctx.heap.object_keys(props_id);
-    let descriptors: Vec<(String, Value)> = keys.into_iter().map(|key| {
-        let descriptor = ctx.heap.get_prop(props_id, &key);
-        (key, descriptor)
-    }).collect();
-    for (key, descriptor) in descriptors {
-        define_property_checked(&[target.clone(), Value::String(JsStr::from(key)), descriptor], ctx)?;
+    if !native_call::is_object(&target) {
+        return Err(type_error(ctx.heap, "Object.defineProperties called on non-object".into()));
     }
-    Ok(target)
+    let step = define_properties_step(target, args.get(1).cloned().unwrap_or(Value::Undefined), ctx.heap);
+    native_call::run(step, ctx.heap)
 }
 
 /// `Object.getOwnPropertyDescriptors(O)`: each own string key mapped to its descriptor.
