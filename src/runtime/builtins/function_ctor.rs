@@ -3,7 +3,7 @@
 //! Returns Value::DynamicFunction so the created function can be invoked in the caller's context.
 use crate::runtime::JsStr;
 
-use super::{BuiltinContext, BuiltinError, error, html_comments, to_prop_key};
+use super::{BuiltinContext, BuiltinError, error, html_comments, to_text};
 use super::native_call::{Hint, NativeStep, needs_to_primitive, to_primitive};
 use crate::frontend::{Parser, check_early_errors};
 use crate::ir::{hir_to_bytecode, script_to_hir};
@@ -122,6 +122,18 @@ pub fn async_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 
 /// The builtin `name` makes a function that starts with `keyword` from text.
 fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let carrier = args.iter().any(|value| matches!(value, Value::String(s) if s.has_lone()));
+    crate::runtime::js_str::lone::with_carrier_source(carrier, || construct_source(name, keyword, args, ctx))
+}
+
+fn source_of(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.carrier().into_owned(),
+        other => to_text(other),
+    }
+}
+
+fn construct_source(name: &'static str, keyword: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let actual = args;
     if let Some(index) = actual.iter().position(|value| needs_to_primitive(value, ctx.heap)) {
         let mut converted = actual.to_vec();
@@ -137,14 +149,14 @@ fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut Builti
         return super::native_call::run(step, ctx.heap);
     }
     let body = html_comments::normalize_function_constructor_source(
-        &actual.last().map(to_prop_key).unwrap_or_default(),
+        &actual.last().map(source_of).unwrap_or_default(),
         true,
         "//",
     );
     let params: Vec<String> = actual[..actual.len().saturating_sub(1)]
         .iter()
         .map(|v| {
-            html_comments::normalize_function_constructor_source(&to_prop_key(v), false, "/**/")
+            html_comments::normalize_function_constructor_source(&source_of(v), false, "/**/")
         })
         .collect();
     let param_list = params.join(", ");

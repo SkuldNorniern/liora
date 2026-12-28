@@ -86,12 +86,17 @@ fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: String) -> super::
 }
 
 fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
+    let carrier = matches!(args.first(), Some(Value::String(s)) if s.has_lone());
+    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags))
+}
+
+fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
     use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
     let global = !direct || in_global;
     let code = match args.first() {
         None => return Ok(Value::Undefined),
-        Some(Value::String(s)) => s.to_string(),
+        Some(Value::String(s)) => s.carrier().into_owned(),
         Some(v) if kind == Kind::Script => v.to_string(),
         Some(v) => return Ok(v.clone()),
     };

@@ -143,7 +143,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::BigInt(s) => ConstEntry::BigInt(s.as_str().into()),
                         HirConst::Null => ConstEntry::Null,
                         HirConst::Undefined => ConstEntry::Undefined,
-                        HirConst::String(s) => ConstEntry::String(s.as_str().into()),
+                        HirConst::String(s) => ConstEntry::String(JsStr::from_carrier(s)),
                         HirConst::Function(i) => ConstEntry::Function(*i as usize),
                         HirConst::Global(s) => ConstEntry::Global(name(s)),
                         HirConst::Uninit => ConstEntry::Uninit,

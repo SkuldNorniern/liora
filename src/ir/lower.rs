@@ -7816,7 +7816,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::Literal(e) => match &e.value {
             LiteralValue::RegExp { pattern, flags } => {
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                    value: HirConst::String(pattern.clone()),
+                    value: HirConst::String(crate::runtime::js_str::lone::escape_plain(pattern).into_owned()),
                     span: e.span,
                 });
                 ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {

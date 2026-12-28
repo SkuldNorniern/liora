@@ -3,6 +3,7 @@ use crate::frontend::Lexer;
 use crate::frontend::ast::*;
 use crate::frontend::later::LaterKind;
 use crate::frontend::token_type::{Token, TokenType};
+use crate::runtime::js_str::lone;
 use crate::runtime::stack;
 
 mod cover;
@@ -123,11 +124,11 @@ fn cook(raw: &str) -> Option<String> {
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch != '\\' {
-            out.push(ch);
+            lone::push_char(&mut out, ch);
             continue;
         }
         match chars.next()? {
-            'n' => out.push('\n'),
+            'n' => lone::push_char(&mut out, '\n'),
             'r' => out.push('\r'),
             't' => out.push('\t'),
             'b' => out.push('\x08'),
@@ -137,7 +138,7 @@ fn cook(raw: &str) -> Option<String> {
             '0'..='9' => return None,
             'x' => {
                 let (high, low) = (chars.next()?.to_digit(16)?, chars.next()?.to_digit(16)?);
-                out.push(char::from_u32(high * 16 + low)?);
+                lone::push_char(&mut out, char::from_u32(high * 16 + low)?);
             }
             'u' if chars.next_if_eq(&'{').is_some() => {
                 let mut code = 0u32;
@@ -150,8 +151,8 @@ fn cook(raw: &str) -> Option<String> {
                     digits += 1;
                 }
                 match char::from_u32(code) {
-                    Some(c) => out.push(c),
-                    None => out.push_str(&format!("\\u{{{code:x}}}")),
+                    Some(c) => lone::push_char(&mut out, c),
+                    None => lone::push_lone(&mut out, code),
                 }
             }
             'u' => {
@@ -162,11 +163,11 @@ fn cook(raw: &str) -> Option<String> {
                 let code = u32::from_str_radix(&digits, 16).ok()?;
                 match char::from_u32(code).or_else(|| combine_surrogate_escape(&mut chars, code)) {
                     Some(c) => out.push(c),
-                    None => out.push_str(&format!("\\u{digits}")),
+                    None => lone::push_lone(&mut out, code),
                 }
             }
             '\n' | '\u{2028}' | '\u{2029}' => {}
-            c => out.push(c),
+            c => lone::push_char(&mut out, c),
         }
     }
     Some(out)
@@ -232,11 +233,11 @@ fn process_string_escapes(raw: &str) -> String {
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch != '\\' {
-            result.push(ch);
+            lone::push_char(&mut result, ch);
             continue;
         }
         match chars.next() {
-            None => result.push('\\'),
+            None => lone::push_char(&mut result, '\\'),
             Some('n') => result.push('\n'),
             Some('r') => result.push('\r'),
             Some('t') => result.push('\t'),
@@ -252,7 +253,7 @@ fn process_string_escapes(raw: &str) -> String {
                         None => break,
                     }
                 }
-                result.push(char::from_u32(value).unwrap_or('\0'));
+                lone::push_char(&mut result, char::from_u32(value).unwrap_or('\0'));
             }
             Some('x') => {
                 let h1 = chars.next();
@@ -263,14 +264,14 @@ fn process_string_escapes(raw: &str) -> String {
                 ) {
                     let code_point = (a << 4) | b;
                     // SAFETY: code_point is <= 0xFF so always valid
-                    result.push(char::from_u32(code_point).unwrap());
+                    lone::push_char(&mut result, char::from_u32(code_point).unwrap());
                 } else {
-                    result.push('x');
+                    lone::push_char(&mut result, 'x');
                     if let Some(a) = h1 {
-                        result.push(a);
+                        lone::push_char(&mut result, a);
                     }
                     if let Some(b) = h2 {
-                        result.push(b);
+                        lone::push_char(&mut result, b);
                     }
                 }
             }
@@ -286,28 +287,29 @@ fn process_string_escapes(raw: &str) -> String {
                     }
                     if let Ok(code_point) = u32::from_str_radix(&hex, 16) {
                         if let Some(c) = char::from_u32(code_point) {
-                            result.push(c);
+                            lone::push_char(&mut result, c);
+                        } else if code_point <= 0xDFFF {
+                            lone::push_lone(&mut result, code_point);
                         } else {
                             result.push_str("\\u{");
                             result.push_str(&hex);
-                            result.push('}');
+                            lone::push_char(&mut result, '}');
                         }
                     } else {
                         result.push_str("\\u{");
                         result.push_str(&hex);
-                        result.push('}');
+                        lone::push_char(&mut result, '}');
                     }
                 } else {
                     let digits: String = chars.by_ref().take(4).collect();
                     if digits.len() == 4 {
                         if let Ok(code_point) = u32::from_str_radix(&digits, 16) {
                             if let Some(c) = char::from_u32(code_point) {
-                                result.push(c);
+                                lone::push_char(&mut result, c);
                             } else if let Some(c) = combine_surrogate_escape(&mut chars, code_point) {
-                                result.push(c);
+                                lone::push_char(&mut result, c);
                             } else {
-                                result.push_str("\\u");
-                                result.push_str(&digits);
+                                lone::push_lone(&mut result, code_point);
                             }
                         } else {
                             result.push_str("\\u");
@@ -323,7 +325,7 @@ fn process_string_escapes(raw: &str) -> String {
             Some('\r') => {
                 chars.next_if_eq(&'\n');
             }
-            Some(c) => result.push(c),
+            Some(c) => lone::push_char(&mut result, c),
         }
     }
     result
@@ -2366,7 +2368,7 @@ impl Parser {
                     Expression::Unary(UnaryExpr { id: self.next_id(), span, op: UnaryOp::Void, argument: Box::new(zero) })
                 }
             }));
-            plain.push(ArrayElement::Expr(self.string_literal(text, span)));
+            plain.push(ArrayElement::Expr(self.string_literal(lone::escape_plain(&text).into_owned(), span)));
         }
         let strings = |parser: &mut Self, extra: Vec<Expression>| {
             let place = Expression::Literal(LiteralExpr { id: parser.next_id(), span, value: LiteralValue::Int(place), legacy_octal: false });
