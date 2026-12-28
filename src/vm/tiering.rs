@@ -198,6 +198,7 @@ impl JitTiering {
     fn is_potentially_jittable(chunk: &BytecodeChunk) -> bool {
         !chunk.is_async
             && !chunk.is_generator
+            && !chunk.derived_constructor
             && chunk.handlers.is_empty()
             && chunk.rest_param_index.is_none()
     }
