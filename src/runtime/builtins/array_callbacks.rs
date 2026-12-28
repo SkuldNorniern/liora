@@ -806,6 +806,7 @@ pub(super) fn chain_then(step: native_call::NativeStep, heap: &mut Heap, next: n
                 }),
             }
         }
+        frozen @ native_call::NativeStep::Frozen { .. } => chain_then(frozen.opaque(), heap, next),
     }
 }
 

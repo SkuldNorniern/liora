@@ -39,13 +39,74 @@ pub enum NativeStep {
         then: NativeThen,
         catch: NativeThen,
     },
+    /// Call `callee`; continue with `then`, or with `catch` when it threw. Both get `state`, which
+    /// is all they hold, so the collector may run while the call does.
+    Frozen {
+        callee: Value,
+        this_arg: Value,
+        args: Vec<Value>,
+        state: Vec<Value>,
+        then: Resume,
+        catch: Option<Resume>,
+    },
 }
+
+/// A continuation that cannot capture: everything it needs is in its state.
+pub type Resume = fn(Vec<Value>, Value, &mut Heap) -> NativeStep;
 
 /// One waiting continuation: what to do with a call's result, and with
 /// what it throws when the call was a `Try`.
 pub struct Link {
     pub then: Then,
-    pub catch: Option<NativeThen>,
+    pub catch: Option<Catch>,
+    pub state: Vec<Value>,
+}
+
+pub enum Catch {
+    Once(NativeThen),
+    Fixed(Resume),
+}
+
+impl Link {
+    pub fn once(then: NativeThen, catch: Option<NativeThen>) -> Self {
+        Self { then: Then::Once(then), catch: catch.map(Catch::Once), state: Vec::new() }
+    }
+
+    pub fn turns(then: Box<dyn Turns>) -> Self {
+        Self { then: Then::Turns(then), catch: None, state: Vec::new() }
+    }
+
+    /// Continues with the call's result.
+    #[inline]
+    pub fn pass(self, result: Value, heap: &mut Heap) -> NativeStep {
+        match self.then {
+            Then::Once(then) => then(result, heap),
+            Then::Turns(turns) => turns.turn(result, heap),
+            Then::Fixed(then) => then(self.state, result, heap),
+        }
+    }
+
+    /// Continues with what the call threw; the link must have a catch.
+    pub fn recover(self, thrown: Value, heap: &mut Heap) -> NativeStep {
+        match self.catch {
+            Some(Catch::Once(catch)) => catch(thrown, heap),
+            Some(Catch::Fixed(catch)) => catch(self.state, thrown, heap),
+            None => NativeStep::Throw(thrown),
+        }
+    }
+
+    /// Adds every value this link holds to `out`; false when it cannot tell.
+    pub fn held(&self, out: &mut Vec<Value>) -> bool {
+        if matches!(self.catch, Some(Catch::Once(_))) {
+            return false;
+        }
+        out.extend(self.state.iter().cloned());
+        match &self.then {
+            Then::Turns(turns) => turns.held(out),
+            Then::Fixed(_) => true,
+            Then::Once(_) => false,
+        }
+    }
 }
 
 pub type NativeThen = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
@@ -90,19 +151,22 @@ impl NativeStep {
     }
 }
 
+impl NativeStep {
+    /// A call whose continuation is `then` given `state` and the result.
+    pub fn call_with(callee: Value, this_arg: Value, args: Vec<Value>, state: Vec<Value>, then: Resume) -> Self {
+        Self::Frozen { callee, this_arg, args, state, then, catch: None }
+    }
+
+    /// Like `call_with`, and `catch` runs when the call throws.
+    pub fn try_with(callee: Value, this_arg: Value, args: Vec<Value>, state: Vec<Value>, then: Resume, catch: Resume) -> Self {
+        Self::Frozen { callee, this_arg, args, state, then, catch: Some(catch) }
+    }
+}
+
 pub enum Then {
     Once(NativeThen),
     Turns(Box<dyn Turns>),
-}
-
-impl Then {
-    #[inline]
-    pub fn go(self, result: Value, heap: &mut Heap) -> NativeStep {
-        match self {
-            Self::Once(then) => then(result, heap),
-            Self::Turns(turns) => turns.turn(result, heap),
-        }
-    }
+    Fixed(Resume),
 }
 
 /// A continuation waiting on the heap for the VM to pick it up.
@@ -122,11 +186,33 @@ impl std::fmt::Debug for NativeStep {
             Self::Call { callee, .. } => f.debug_struct("Call").field("callee", callee).finish_non_exhaustive(),
             Self::Repeat { callee, .. } => f.debug_struct("Repeat").field("callee", callee).finish_non_exhaustive(),
             Self::Try { callee, .. } => f.debug_struct("Try").field("callee", callee).finish_non_exhaustive(),
+            Self::Frozen { callee, .. } => f.debug_struct("Frozen").field("callee", callee).finish_non_exhaustive(),
         }
     }
 }
 
 impl NativeStep {
+    /// The same step with a closure for a continuation, for code that has to wrap it; a collection
+    /// waits while it does.
+    pub fn opaque(self) -> Self {
+        match self {
+            Self::Frozen { callee, this_arg, args, state, then, catch: None } => {
+                Self::Call { callee, this_arg, args, then: Box::new(move |result, heap| then(state, result, heap)) }
+            }
+            Self::Frozen { callee, this_arg, args, state, then, catch: Some(catch) } => {
+                let kept = state.clone();
+                Self::Try {
+                    callee,
+                    this_arg,
+                    args,
+                    then: Box::new(move |result, heap| then(state, result, heap)),
+                    catch: Box::new(move |thrown, heap| catch(kept, thrown, heap)),
+                }
+            }
+            other => other,
+        }
+    }
+
     /// The same steps, finishing with `value` when they succeed.
     pub fn with_result(self, value: Value) -> Self {
         match self {
@@ -143,6 +229,7 @@ impl NativeStep {
                 args,
                 then: Box::new(move |result, heap| then.turn(result, heap).with_result(value)),
             },
+            frozen @ Self::Frozen { .. } => frozen.opaque().with_result(value),
             other => other,
         }
     }
@@ -155,15 +242,19 @@ pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
         NativeStep::Done(value) => Ok(value),
         NativeStep::Throw(value) => Err(BuiltinError::Throw(value)),
         NativeStep::Call { callee, this_arg, args, then } => {
-            heap.park_native_then(Link { then: Then::Once(then), catch: None });
+            heap.park_native_then(Link::once(then, None));
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
         NativeStep::Repeat { callee, this_arg, args, then } => {
-            heap.park_native_then(Link { then: Then::Turns(then), catch: None });
+            heap.park_native_then(Link::turns(then));
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
         NativeStep::Try { callee, this_arg, args, then, catch } => {
-            heap.park_native_then(Link { then: Then::Once(then), catch: Some(catch) });
+            heap.park_native_then(Link::once(then, Some(catch)));
+            Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
+        }
+        NativeStep::Frozen { callee, this_arg, args, state, then, catch } => {
+            heap.park_native_then(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state });
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
     }

@@ -3,7 +3,7 @@ use crate::runtime::JsStr;
 use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
-use crate::runtime::builtins::native_call::{Hint, Link, NativeStep, Then, needs_to_primitive, to_primitive};
+use crate::runtime::builtins::native_call::{Catch, Hint, Link, NativeStep, Then, needs_to_primitive, to_primitive};
 use crate::runtime::{Heap, Value};
 use std::collections::VecDeque;
 use crate::fast_hash::{HashMap, HashSet};
@@ -69,13 +69,7 @@ impl Chains {
 
     /// Adds what the waiting continuations hold; false when one cannot tell.
     fn held(&self, out: &mut Vec<Value>) -> bool {
-        self.0.iter().flat_map(|(_, chain)| chain).all(|link| {
-            link.catch.is_none()
-                && match &link.then {
-                    Then::Turns(turns) => turns.held(out),
-                    Then::Once(_) => false,
-                }
-        })
+        self.0.iter().flat_map(|(_, chain)| chain).all(|link| link.held(out))
     }
 
     fn walks(&self, out: &mut Vec<Value>) {
@@ -4346,7 +4340,7 @@ fn continue_chain(
         let step = match next {
             Next::Step(step) => step,
             Next::Value(value) => match chain.pop() {
-                Some(link) => link.then.go(value, heap),
+                Some(link) => link.pass(value, heap),
                 None => {
                     state.stack.push(value);
                     return Ok(None);
@@ -4358,7 +4352,7 @@ fn continue_chain(
                     Some(at) => {
                         chain.truncate(at + 1);
                         let link = chain.pop().expect("link at a valid position");
-                        (link.catch.expect("the link has a catch"))(thrown, heap)
+                        link.recover(thrown, heap)
                     }
                     None => {
                         let thrown = normalize_builtin_throw_value(heap, thrown);
@@ -4380,15 +4374,19 @@ fn continue_chain(
                 continue;
             }
             NativeStep::Call { callee, this_arg, args, then } => {
-                chain.push(Link { then: Then::Once(then), catch: None });
+                chain.push(Link::once(then, None));
                 (callee, this_arg, args)
             }
             NativeStep::Repeat { callee, this_arg, args, then } => {
-                chain.push(Link { then: Then::Turns(then), catch: None });
+                chain.push(Link::turns(then));
                 (callee, this_arg, args)
             }
             NativeStep::Try { callee, this_arg, args, then, catch } => {
-                chain.push(Link { then: Then::Once(then), catch: Some(catch) });
+                chain.push(Link::once(then, Some(catch)));
+                (callee, this_arg, args)
+            }
+            NativeStep::Frozen { callee, this_arg, args, state, then, catch } => {
+                chain.push(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state });
                 (callee, this_arg, args)
             }
         };
