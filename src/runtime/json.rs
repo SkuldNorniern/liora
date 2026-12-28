@@ -182,7 +182,7 @@ fn parse_number(s: &JsStr, i: &mut usize) -> Result<Value, JsonParseError> {
         message: "invalid number".to_string(),
         offset: start,
     })?;
-    if !has_frac && !has_exp && n >= i32::MIN as f64 && n <= i32::MAX as f64 && n.fract() == 0.0 {
+    if !has_frac && !has_exp && n >= i32::MIN as f64 && n <= i32::MAX as f64 && n.fract() == 0.0 && !(n == 0.0 && n.is_sign_negative()) {
         Ok(Value::Int(n as i32))
     } else {
         Ok(Value::Number(n))
@@ -351,6 +351,11 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &m
         Value::Number(n) if n.is_finite() => out.push(&super::value::number_to_js_string(*n)),
         Value::Number(_) => out.push("null"),
         Value::String(s) => write_quoted(s, out),
+        Value::Object(id) if heap.object_has_own_property(*id, "__liora_raw_json") => {
+            if let Value::String(text) = heap.get_prop(*id, "rawJSON") {
+                out.push_js(&text);
+            }
+        }
         Value::Object(id) => {
             if !seen.insert((false, *id)) {
                 return Err(JsonStringifyError { circular: true });

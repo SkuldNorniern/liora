@@ -10,6 +10,7 @@
   var getPrototypeOf = Object.getPrototypeOf, isArray = Array.isArray, is = Object.is;
   var slice = String.prototype.slice, indexOf = String.prototype.indexOf, codeAt = String.prototype.codePointAt;
   var charCodeAt = String.prototype.charCodeAt;
+  var nativeParse = JSON.parse, objectKeys = Object.keys, reflectDefine = Reflect.defineProperty, reflectDelete = Reflect.deleteProperty, wrapperKind = generic.wrapperKind;
   var NativeRegExp = RegExp, NativePromise = Promise, NativeArray = Array;
   var iteratorSymbol = Symbol.iterator, speciesSymbol = Symbol.species, spreadable = Symbol.isConcatSpreadable;
   var matchIteratorPrototype = getPrototypeOf(''.matchAll(/a/g));
@@ -707,6 +708,111 @@
   }
   restrict('freeze', false);
   restrict('seal', true);
+  // JSON.parse with a reviver, with the source text of each primitive for its `context`.
+  function snapshot(text, value) {
+    var at = 0, length = text.length;
+    function skip() {
+      while (at < length) {
+        var c = call(charCodeAt, text, at);
+        if (c === 32 || c === 9 || c === 10 || c === 13) at++; else break;
+      }
+    }
+    function string() {
+      at++;
+      while (text[at] !== '"') at += text[at] === '\\' ? 2 : 1;
+      at++;
+    }
+    function walk(value) {
+      skip();
+      var c = text[at], from = at;
+      if (c === '{') {
+        var entries = create(null), record = { value: value, entries: entries };
+        at++;
+        skip();
+        if (text[at] === '}') { at++; return record; }
+        for (;;) {
+          skip();
+          var start = at;
+          string();
+          var key = nativeParse(call(slice, text, start, at));
+          skip();
+          at++;
+          entries[key] = walk(isObject(value) ? value[key] : undefined);
+          skip();
+          if (text[at++] === '}') return record;
+        }
+      }
+      if (c === '[') {
+        var elements = [], array = { value: value, elements: elements }, index = 0;
+        at++;
+        skip();
+        if (text[at] === ']') { at++; return array; }
+        for (;;) {
+          elements[index] = walk(isObject(value) ? value[index] : undefined);
+          index++;
+          skip();
+          if (text[at++] === ']') return array;
+        }
+      }
+      if (c === '"') string();
+      else while (at < length && ',]} \t\n\r'.indexOf(text[at]) < 0) at++;
+      var source = call(slice, text, from, at);
+      return { value: nativeParse(source), source: source };
+    }
+    return walk(value);
+  }
+  function internalize(holder, name, reviver, record) {
+    var value = holder[name], context = {}, elements, entries;
+    if (record !== undefined && is(record.value, value)) {
+      if (!isObject(value)) put(context, 'source', record.source);
+      elements = record.elements;
+      entries = record.entries;
+    }
+    if (isObject(value)) {
+      if (isArray(value)) {
+        for (var i = 0, length = toLength(value.length); i < length; i++) {
+          var key = `${i}`;
+          var changed = internalize(value, key, reviver, elements !== undefined && i < elements.length ? elements[i] : undefined);
+          if (changed === undefined) reflectDelete(value, key);
+          else reflectDefine(value, key, { value: changed, writable: true, enumerable: true, configurable: true });
+        }
+      } else {
+        var names = objectKeys(value);
+        for (var at = 0; at < names.length; at++) {
+          var changed = internalize(value, names[at], reviver, entries !== undefined ? entries[names[at]] : undefined);
+          if (changed === undefined) reflectDelete(value, names[at]);
+          else reflectDefine(value, names[at], { value: changed, writable: true, enumerable: true, configurable: true });
+        }
+      }
+    }
+    return call(reviver, holder, name, value, context);
+  }
+  generic.parseRevive = function (text, reviver) {
+    var value = nativeParse(text), root = {};
+    put(root, '', value);
+    return internalize(root, '', reviver, snapshot(text, value));
+  };
+  // The property list of an array replacer of `JSON.stringify`, and a `space` that is an object.
+  generic.jsonPrepare = function (replacer, space) {
+    var list;
+    if (isObject(replacer) && typeof replacer !== 'function' && isArray(replacer)) {
+      list = [];
+      for (var i = 0, length = toLength(replacer.length); i < length; i++) {
+        var item = replacer[i], name;
+        if (typeof item === 'string') name = item;
+        else if (typeof item === 'number') name = `${item}`;
+        else if (isObject(item) && wrapperKind(item) !== '') name = `${item}`;
+        else continue;
+        if (list.indexOf(name) < 0) list.push(name);
+      }
+    }
+    if (isObject(space)) {
+      var kind = wrapperKind(space);
+      if (kind === 'number') space = +space;
+      else if (kind === 'string') space = `${space}`;
+    }
+    return [list, space];
+  };
   // What `JSON.stringify` walks in place of a proxy: a plain copy of what it shows.
   generic.jsonCopy = function (key) {
     var value = this, method = value.toJSON;

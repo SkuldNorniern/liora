@@ -306,6 +306,10 @@ impl Heap {
         let json_id = self.alloc_object();
         self.set_prop(json_id, "parse", Value::Builtin(b("Json", "parse")));
         self.set_prop(json_id, "stringify", Value::Builtin(b("Json", "stringify")));
+        self.set_prop(json_id, "rawJSON", Value::Builtin(b("Json", "rawJSON")));
+        self.set_prop(json_id, "isRawJSON", Value::Builtin(b("Json", "isRawJSON")));
+        self.set_prop(json_id, "Symbol.toStringTag", Value::String(JsStr::from("JSON".to_string())));
+        self.set_own_property_attrs(json_id, "Symbol.toStringTag", super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "JSON", Value::Object(json_id));
 
         let str_proto_id = self.alloc_object();
@@ -844,6 +848,7 @@ impl Heap {
         self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));
         self.set_prop(generic_id, "isPromise", Value::Builtin(b("Promise", "isPromise")));
         self.set_prop(generic_id, "isProxy", Value::Builtin(b("Proxy", "isProxy")));
+        self.set_prop(generic_id, "wrapperKind", Value::Builtin(b("Json", "wrapperKind")));
         self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);

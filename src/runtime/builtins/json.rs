@@ -6,102 +6,65 @@ use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value};
 use crate::runtime::{Heap, Value};
 
+const RAW_KEY: &str = "__liora_raw_json";
+
+fn syntax(message: &str, heap: &mut Heap) -> BuiltinError {
+    BuiltinError::Throw(error::syntax_error(&[Value::String(JsStr::from(message.to_string()))], heap))
+}
+
+/// `JSON.rawJSON(text)`: a frozen object whose `rawJSON` is the text of one primitive.
+pub fn raw_json(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let text = args.first().map_or_else(|| "undefined".into(), Value::text);
+    let edge = |unit: Option<u16>| matches!(unit, Some(9 | 10 | 13 | 32));
+    if text.units() == 0 || edge(text.unit_at(0)) || edge(text.unit_at(text.units() - 1)) {
+        return Err(syntax("Invalid value for JSON.rawJSON", ctx.heap));
+    }
+    match crate::runtime::json_parse(&text, ctx.heap) {
+        Ok(Value::Object(_) | Value::Array(_)) => return Err(syntax("JSON.rawJSON cannot hold an object or array", ctx.heap)),
+        Ok(_) => {}
+        Err(_) => return Err(syntax("Invalid value for JSON.rawJSON", ctx.heap)),
+    }
+    let id = ctx.heap.alloc_object();
+    ctx.heap.set_prototype(id, None);
+    ctx.heap.define_own_data(id, "rawJSON", Value::String(text), crate::runtime::heap::property_map::attr::ENUMERABLE);
+    ctx.heap.define_own_data(id, RAW_KEY, Value::Bool(true), 0);
+    ctx.heap.prevent_extensions(id);
+    Ok(Value::Object(id))
+}
+
+/// For `realm/generic.js`: "number" or "string" for an object wrapping one, else "".
+pub fn wrapper_kind(args: &[Value], heap: &mut Heap) -> Value {
+    let kind = match args.first() {
+        Some(Value::Object(id)) => match heap.wrapped_primitive(*id) {
+            Some(Value::Number(_) | Value::Int(_)) => "number",
+            Some(Value::String(_)) => "string",
+            _ => "",
+        },
+        _ => "",
+    };
+    Value::String(JsStr::from(kind.to_string()))
+}
+
+pub fn is_raw_json(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Object(id)) if ctx.heap.object_has_own_property(*id, RAW_KEY))))
+}
+
 pub fn parse(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     // The text is ToString(argument): JSON.parse(null) parses "null".
     let s = args.first().map_or_else(|| "undefined".into(), Value::text);
-    let value = match crate::runtime::json_parse(&s, ctx.heap) {
-        Ok(v) => v,
+    let reviver = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if is_callable_value(&reviver, ctx.heap)
+        && let Some(callee) = ctx.heap.generic_builtin("parseRevive")
+    {
+        let step = NativeStep::Call { callee, this_arg: Value::Undefined, args: vec![Value::String(s), reviver], then: Box::new(|revived, _| NativeStep::Done(revived)) };
+        return native_call::run(step, ctx.heap);
+    }
+    match crate::runtime::json_parse(&s, ctx.heap) {
+        Ok(v) => Ok(v),
         Err(e) => {
             let message = Value::String(JsStr::from(format!("{} in JSON at position {}", e.message, e.offset)));
-            return Err(BuiltinError::Throw(error::syntax_error(&[message], ctx.heap)));
+            Err(BuiltinError::Throw(error::syntax_error(&[message], ctx.heap)))
         }
-    };
-    let reviver = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if !is_callable_value(&reviver, ctx.heap) {
-        return Ok(value);
-    }
-    let root_id = ctx.heap.alloc_object();
-    let root = Value::Object(root_id);
-    ctx.heap.set_prop(root_id, "", value);
-    let stack = vec![Walk::Visit {
-        holder: root.clone(),
-        key: String::new(),
-    }];
-    native_call::run(walk_step(stack, reviver, root, ctx.heap), ctx.heap)
-}
-
-/// One pending item of the reviver walk (InternalizeJSONProperty).
-enum Walk {
-    /// Queue `holder[key]` for revival; its children are visited first.
-    Visit { holder: Value, key: String },
-    /// Call the reviver on `holder[key]` after its children were revived.
-    Revive { holder: Value, key: String },
-}
-
-/// Runs the walk until the reviver must be called, then parks the rest of
-/// the walk in the continuation.
-fn walk_step(mut stack: Vec<Walk>, reviver: Value, root: Value, heap: &mut Heap) -> NativeStep {
-    while let Some(item) = stack.pop() {
-        match item {
-            Walk::Visit { holder, key } => {
-                let value = holder_get(heap, &holder, &key);
-                let children = match &value {
-                    Value::Object(id) => super::object::visible_object_property_names(heap, *id),
-                    Value::Array(id) => (0..heap.array_len(*id)).map(|i| i.to_string()).collect(),
-                    _ => Vec::new(),
-                };
-                let is_container = matches!(value, Value::Object(_) | Value::Array(_));
-                stack.push(Walk::Revive {
-                    holder: holder.clone(),
-                    key: key.clone(),
-                });
-                if is_container {
-                    for child in children.into_iter().rev() {
-                        stack.push(Walk::Visit {
-                            holder: value.clone(),
-                            key: child,
-                        });
-                    }
-                }
-            }
-            Walk::Revive { holder, key } => {
-                let value = holder_get(heap, &holder, &key);
-                let callee = reviver.clone();
-                let this_arg = holder.clone();
-                let args = vec![Value::String(JsStr::from_carrier(&key)), value];
-                return NativeStep::Repeat { callee, this_arg, args, then: Box::new(Reviving { stack, holder, key, reviver, root }) };
-            }
-        }
-    }
-    NativeStep::Done(holder_get(heap, &root, ""))
-}
-
-struct Reviving {
-    stack: Vec<Walk>,
-    holder: Value,
-    key: String,
-    reviver: Value,
-    root: Value,
-}
-
-impl super::native_call::Turns for Reviving {
-    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
-        let Reviving { stack, holder, key, reviver, root } = *self;
-        if matches!(result, Value::Undefined) {
-            holder_delete(heap, &holder, &key);
-        } else {
-            holder_set(heap, &holder, &key, result);
-        }
-        walk_step(stack, reviver, root, heap)
-    }
-
-    fn held(&self, out: &mut Vec<Value>) -> bool {
-        for item in &self.stack {
-            let (Walk::Visit { holder, .. } | Walk::Revive { holder, .. }) = item;
-            out.push(holder.clone());
-        }
-        out.extend([self.holder.clone(), self.reviver.clone(), self.root.clone()]);
-        true
     }
 }
 
@@ -110,26 +73,6 @@ fn holder_get(heap: &Heap, holder: &Value, key: &str) -> Value {
         Value::Object(id) => heap.get_prop(*id, key),
         Value::Array(id) => heap.get_array_prop(*id, key),
         _ => Value::Undefined,
-    }
-}
-
-fn holder_set(heap: &mut Heap, holder: &Value, key: &str, value: Value) {
-    match holder {
-        Value::Object(id) => heap.set_prop(*id, key, value),
-        Value::Array(id) => heap.set_array_prop(*id, key, value),
-        _ => {}
-    }
-}
-
-fn holder_delete(heap: &mut Heap, holder: &Value, key: &str) {
-    match holder {
-        Value::Object(id) => {
-            heap.delete_prop(*id, key);
-        }
-        Value::Array(id) => {
-            heap.delete_array_prop(*id, key);
-        }
-        _ => {}
     }
 }
 
@@ -162,46 +105,66 @@ enum Ser {
 
 pub fn stringify(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let arg = args.first().cloned().unwrap_or(Value::Undefined);
-    let filter = match args.get(1) {
-        Some(replacer) if is_callable_value(replacer, ctx.heap) => Filter {
-            replacer: Some(replacer.clone()),
-            allow: None,
-            gap: JsStr::default(),
-        },
-        Some(Value::Array(id)) => Filter {
-            replacer: None,
-            allow: Some(property_list(ctx.heap, *id)),
-            gap: JsStr::default(),
-        },
-        _ => Filter {
-            replacer: None,
-            allow: None,
-            gap: JsStr::default(),
-        },
+    let replacer = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let space = args.get(2).cloned().unwrap_or(Value::Undefined);
+    if needs_preparing(&replacer, &space, ctx.heap)
+        && let Some(callee) = ctx.heap.generic_builtin("jsonPrepare")
+    {
+        let step = NativeStep::call_with(callee, Value::Undefined, vec![replacer.clone(), space], vec![arg, replacer], prepared);
+        return native_call::run(step, ctx.heap);
+    }
+    let allow = match &replacer {
+        Value::Array(id) => Some(property_list(ctx.heap, *id)),
+        _ => None,
     };
-    let root_id = ctx.heap.alloc_object();
+    native_call::run(begin(arg, replacer, allow, &space, ctx.heap), ctx.heap)
+}
+
+/// Whether the replacer or the space needs script's own conversions: an array replacer with
+/// objects in it, a proxy, or an object as the space.
+fn needs_preparing(replacer: &Value, space: &Value, heap: &Heap) -> bool {
+    let unusual = match replacer {
+        Value::Array(id) => heap.array_elements(*id).is_none_or(|items| items.iter().any(|item| !matches!(item, Value::String(_) | Value::Int(_) | Value::Number(_)))),
+        Value::Object(id) => heap.is_proxy_object(*id),
+        _ => false,
+    };
+    unusual || matches!(space, Value::Object(_))
+}
+
+fn prepared(state: Vec<Value>, result: Value, heap: &mut Heap) -> NativeStep {
+    let [arg, replacer] = <[Value; 2]>::try_from(state).unwrap_or([Value::Undefined, Value::Undefined]);
+    let (list, space) = match &result {
+        Value::Array(id) => (heap.get_array_prop(*id, "0"), heap.get_array_prop(*id, "1")),
+        _ => (Value::Undefined, Value::Undefined),
+    };
+    let allow = match &list {
+        Value::Array(id) => Some(heap.array_elements(*id).unwrap_or(&[]).iter().map(|name| name.text().carrier().into_owned()).collect()),
+        _ => None,
+    };
+    begin(arg, replacer, allow, &space, heap)
+}
+
+fn begin(arg: Value, replacer: Value, allow: Option<Vec<String>>, space: &Value, heap: &mut Heap) -> NativeStep {
+    let replacer = is_callable_value(&replacer, heap).then_some(replacer);
+    let filter = Filter { replacer, allow, gap: gap_from_space(space, heap) };
+    let root_id = heap.alloc_object();
     let root = Value::Object(root_id);
-    ctx.heap.set_prop(root_id, "", arg.clone());
-    let stack = vec![Ser::Prop {
-        holder: root,
-        key: String::new(),
-        value: arg,
-        stage: 0,
-    }];
-    let filter = Filter {
-        gap: gap_from_space(args.get(2)),
-        ..filter
-    };
-    native_call::run(ser_step(stack, Rc::new(filter), ctx.heap), ctx.heap)
+    heap.set_prop(root_id, "", arg.clone());
+    let stack = vec![Ser::Prop { holder: root, key: String::new(), value: arg, stage: 0 }];
+    ser_step(stack, Rc::new(filter), heap)
 }
 
 /// The indentation unit a `space` argument asks for: a number of spaces
 /// (at most 10) or the first 10 characters of a string.
-fn gap_from_space(space: Option<&Value>) -> JsStr {
+fn gap_from_space(space: &Value, heap: &Heap) -> JsStr {
+    let space = match space {
+        Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(Value::Undefined),
+        other => other.clone(),
+    };
     match space {
-        Some(Value::Int(n)) if *n >= 1 => JsStr::from(" ".repeat((*n).min(10) as usize)),
-        Some(Value::Number(n)) if *n >= 1.0 => JsStr::from(" ".repeat((n.floor() as usize).min(10))),
-        Some(Value::String(s)) => s.slice_units(0, 10),
+        Value::Int(n) if n >= 1 => JsStr::from(" ".repeat(n.min(10) as usize)),
+        Value::Number(n) if n >= 1.0 => JsStr::from(" ".repeat(n.min(10.0) as usize)),
+        Value::String(s) => s.slice_units(0, 10),
         _ => JsStr::default(),
     }
 }
@@ -376,6 +339,13 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                 }
                 _ => {
                     let value = value.clone();
+                    if let Value::Object(id) = &value
+                        && let Some(primitive) = heap.wrapped_primitive(*id)
+                        && matches!(primitive, Value::Number(_) | Value::Int(_) | Value::String(_))
+                    {
+                        let hint = if matches!(primitive, Value::String(_)) { native_call::Hint::String } else { native_call::Hint::Number };
+                        return native_call::to_primitive_then(value, hint, heap, Box::new(Serializing { stack, filter, resume: None }));
+                    }
                     stack.pop();
                     match normalize(heap, value, &stack, &filter) {
                         Norm::Container(frame) => stack.push(frame),
@@ -386,6 +356,9 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                                 ))],
                                 heap,
                             ));
+                        }
+                        Norm::Unserializable => {
+                            return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Do not know how to serialize a BigInt".to_string()))], heap));
                         }
                         Norm::Done(result) => {
                             if let Some(root) = complete(&mut stack, result, heap) {
@@ -478,6 +451,8 @@ enum Norm {
     Container(Ser),
     /// A container already being serialized: a cycle.
     Circular,
+    /// A BigInt.
+    Unserializable,
 }
 
 /// How deep values may nest before the walk counts as a cycle.
@@ -485,6 +460,7 @@ const MAX_DEPTH: usize = crate::runtime::js_str::DEEPEST;
 
 fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
     let value = match &value {
+        Value::Object(id) if heap.object_has_own_property(*id, RAW_KEY) => return Norm::Done(Some(value)),
         Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(value),
         // Entries and dates are not properties: only what a script set on the value itself counts.
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
@@ -492,6 +468,9 @@ fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> N
         }
         _ => value,
     };
+    if matches!(value, Value::BigInt(_)) {
+        return Norm::Unserializable;
+    }
     if matches!(value, Value::Undefined | Value::Symbol(_)) || is_callable_value(&value, heap) {
         return Norm::Done(None);
     }
@@ -538,7 +517,7 @@ fn to_json_method(heap: &Heap, value: &Value) -> Value {
             },
             _ => Value::Undefined,
         },
-        Value::Map(_) | Value::Set(_) | Value::Promise(_) | Value::Generator(_) => {
+        Value::Map(_) | Value::Set(_) | Value::Promise(_) | Value::Generator(_) | Value::Array(_) | Value::BigInt(_) => {
             crate::vm::props::resolve_get_prop(value, "toJSON", None, heap)
         }
         _ => Value::Undefined,
@@ -619,5 +598,22 @@ function main() {
 }",
         );
         assert_eq!(r.ok(), Some(127));
+    }
+
+    #[test]
+    fn json_raw_text_is_written_as_given_and_revivers_see_sources() {
+        let source = r#"
+function main() {
+  var raw = JSON.rawJSON('12345678901234567890');
+  var text = JSON.stringify({ n: raw, a: [raw] });
+  if (text !== '{"n":12345678901234567890,"a":[12345678901234567890]}') throw new Error(text);
+  if (!JSON.isRawJSON(raw) || JSON.isRawJSON({ rawJSON: '1' }) || !Object.isFrozen(raw)) throw new Error('slots');
+  var seen = [];
+  JSON.parse('{"a":1.0,"b":[true,"x"]}', function (k, v, context) { seen.push(k + ':' + context.source); return v; });
+  if (seen.join('|') !== 'a:1.0|0:true|1:"x"|b:undefined|:undefined') throw new Error(seen.join('|'));
+  try { JSON.rawJSON('{}'); } catch (e) { return e instanceof SyntaxError ? 1 : 0; }
+  return 0;
+}"#;
+        assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
     }
 }

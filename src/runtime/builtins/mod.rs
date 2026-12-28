@@ -683,7 +683,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Json",
         name: "parse",
-        entry: BuiltinEntry::Throwing(json::parse),
+        entry: BuiltinEntry::Coerced(Method::Throwing(json::parse), &[Arg::Text], false),
+    },
+    BuiltinDef {
+        category: "Json",
+        name: "rawJSON",
+        entry: BuiltinEntry::Coerced(Method::Throwing(json::raw_json), &[Arg::Text], false),
+    },
+    BuiltinDef {
+        category: "Json",
+        name: "isRawJSON",
+        entry: BuiltinEntry::Throwing(json::is_raw_json),
+    },
+    BuiltinDef {
+        category: "Json",
+        name: "wrapperKind",
+        entry: BuiltinEntry::Normal(json::wrapper_kind),
     },
     BuiltinDef {
         category: "Json",
@@ -2932,6 +2947,8 @@ pub fn length(id: u16) -> i32 {
         ("Math", _) => 1,
         ("Json", "parse") => 2,
         ("Json", "stringify") => 3,
+        ("Json", "rawJSON" | "isRawJSON") => 1,
+        ("Json", "wrapperKind") => 1,
         ("Arguments", _) => 0,
         ("Object", "create" | "setPrototypeOf" | "assign" | "hasOwn" | "is" | "getOwnPropertyDescriptor"
             | "defineProperties" | "groupBy" | "__defineGetter__" | "__defineSetter__") => 2,
