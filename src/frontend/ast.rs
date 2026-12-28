@@ -387,6 +387,9 @@ pub struct FunctionDeclStmt {
     pub contains_arrow: bool,
     /// The text of the source file this declaration came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
+    /// A function in a block of sloppy global code that also assigns the global `var` of its name
+    /// when the declaration is evaluated (B.3.3.2).
+    pub annex_b: bool,
 }
 
 #[derive(Debug, Clone)]

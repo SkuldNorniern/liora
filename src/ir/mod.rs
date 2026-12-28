@@ -1,4 +1,4 @@
-mod annex_b;
+pub(crate) mod annex_b;
 mod bindings;
 pub mod bytecode;
 pub mod compile;

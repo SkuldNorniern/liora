@@ -786,6 +786,8 @@ fn compile_init_block(
         in_block: false,
         annex_b: HashSet::default(),
         plain_block: false,
+        wrapped_switch: None,
+        global_code: false,
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
@@ -1175,6 +1177,10 @@ struct LowerCtx<'a> {
     annex_b: HashSet<NodeId>,
     /// The next block compiled is the one a labelled function was wrapped in.
     plain_block: bool,
+    /// The `switch` that was just wrapped in a block for its functions.
+    wrapped_switch: Option<NodeId>,
+    /// The code of a script, or of an indirect eval: its declarations belong to the global scope.
+    global_code: bool,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -3099,6 +3105,7 @@ pub(crate) fn compile_later(chunk: &super::BytecodeChunk) -> Result<Vec<HirFunct
             is_async: again.is_async,
             contains_arrow: again.contains_arrow,
             source: again.source,
+            annex_b: false,
         };
         compile_function(&function, LATER_BASE, false, &no_names, &no_expressions, Some(&mut functions), LATER_BASE, Some(outer), None, chunk.is_strict)?
     } else {
@@ -3221,6 +3228,8 @@ fn compile_function(
         in_block: false,
         annex_b: HashSet::default(),
         plain_block: false,
+        wrapped_switch: None,
+        global_code: false,
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3254,7 +3263,8 @@ fn compile_function(
     for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
-    declare_block_functions(&f.body, &mut ctx);
+    ctx.global_code = f.name == "__liora_script__";
+    declare_block_functions(&f.body, &param_names, &mut ctx);
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
@@ -3299,12 +3309,15 @@ fn compile_function(
 
 /// Function code: the functions declared in blocks are the blocks'; in sloppy code those a `var`
 /// could replace also get the function's `var` of their name.
-fn declare_block_functions(body: &Statement, ctx: &mut LowerCtx<'_>) {
+fn declare_block_functions(body: &Statement, params: &[String], ctx: &mut LowerCtx<'_>) {
     ctx.block_functions = true;
-    if ctx.strict {
+    if ctx.strict || ctx.global_code {
         return;
     }
     for (name, id) in annex_b::functions(body) {
+        if params.contains(&name) {
+            continue;
+        }
         ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
         ctx.annex_b.insert(id);
     }
@@ -3327,6 +3340,16 @@ fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statem
 fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     if crate::runtime::stack::is_low() {
         return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
+    }
+    if let Statement::Switch(switch) = stmt {
+        if ctx.wrapped_switch == Some(switch.id) {
+            ctx.wrapped_switch = None;
+        } else if ctx.block_functions && switch.cases.iter().any(|case| case.body.iter().any(|statement| block_function(statement).is_some())) {
+            let mut body: Vec<Statement> = switch.cases.iter().flat_map(|case| case.body.iter()).filter(|statement| block_function(statement).is_some()).cloned().collect();
+            body.push(stmt.clone());
+            ctx.wrapped_switch = Some(switch.id);
+            return compile_statement(&Statement::Block(BlockStmt { id: NodeId(0), span: switch.span, body }), ctx);
+        }
     }
     let head_names = loop_head_lexical_names(stmt);
     let switch_names: Vec<(String, bool)> = match stmt {
@@ -3469,7 +3492,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
     {
         {
             // Only a block that declares functions needs its own name map; others use the enclosing one.
-            let has_fn_decls = b.body.iter().any(|s| matches!(s, Statement::FunctionDecl(_)));
+            let has_fn_decls = b.body.iter().any(|s| block_function(s).is_some());
             let mut block_func_index: HashMap<String, u32> =
                 if has_fn_decls { get_func_index(ctx).clone() } else { HashMap::default() };
             let mut hit_return = false;
@@ -3497,7 +3520,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             }
 
             for statement in &b.body {
-                if let Statement::FunctionDecl(nested_function) = statement {
+                if let Some(nested_function) = block_function(statement) {
                     let mut placeholder_index = None;
                     let function_index = if let Some(functions) = taken_functions.as_mut() {
                         let allocated_placeholder_index = functions.len();
@@ -3586,14 +3609,9 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             };
             let mut replaced = Vec::new();
             for (index, s) in b.body.iter().enumerate() {
-                if let Statement::FunctionDecl(declared) = s {
-                    if scoped_functions
-                        && ctx.annex_b.contains(&declared.id)
-                        && let (Some(&inner), Some(&outer)) = (ctx.locals.get(&declared.name), ctx.locals.slots.get(declared.name.as_str()))
-                        && inner != outer
-                    {
-                        op(ctx, HirOp::LoadLocal { id: inner, span: declared.span });
-                        op(ctx, HirOp::StoreLocal { id: outer, span: declared.span });
+                if let Some(declared) = block_function(s) {
+                    if scoped_functions {
+                        copy_block_function(declared, ctx);
                     }
                     continue;
                 }
@@ -3617,6 +3635,35 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             ctx.functions = taken_functions;
             Ok(hit_return)
         }
+    }
+}
+
+/// The function a statement of a block declares, labelled or not.
+fn block_function(statement: &Statement) -> Option<&FunctionDeclStmt> {
+    match statement {
+        Statement::FunctionDecl(function) => Some(function),
+        Statement::Labeled(labeled) => block_function(&labeled.body),
+        _ => None,
+    }
+}
+
+/// A function declared in a block, when evaluated, also assigns the `var` of its name (B.3.3).
+fn copy_block_function(declared: &FunctionDeclStmt, ctx: &mut LowerCtx<'_>) {
+    let span = declared.span;
+    if ctx.annex_b.contains(&declared.id)
+        && let (Some(&inner), Some(&outer)) = (ctx.locals.get(&declared.name), ctx.locals.slots.get(declared.name.as_str()))
+        && inner != outer
+    {
+        op(ctx, HirOp::LoadLocal { id: inner, span });
+        op(ctx, HirOp::StoreLocal { id: outer, span });
+    } else if declared.annex_b
+        && ctx.global_code
+        && let Some(&inner) = ctx.locals.get(&declared.name)
+    {
+        op(ctx, HirOp::LoadLocal { id: inner, span });
+        op(ctx, HirOp::GlobalTarget { key: declared.name.clone(), mode: GlobalMode::Copy, span });
+        op(ctx, HirOp::SetProp { key: declared.name.clone(), span });
+        op(ctx, HirOp::Pop { span });
     }
 }
 
@@ -4730,6 +4777,10 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 ctx.current_block = body_block_ids[i] as usize;
                 let mut hit_exit = false;
                 for stmt in &case.body {
+                    if let Some(declared) = block_function(stmt) {
+                        copy_block_function(declared, ctx);
+                        continue;
+                    }
                     if compile_statement(stmt, ctx)? {
                         hit_exit = true;
                         break;
@@ -5840,6 +5891,8 @@ fn compile_function_expr_to_hir(
         in_block: false,
         annex_b: HashSet::default(),
         plain_block: false,
+        wrapped_switch: None,
+        global_code: false,
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
@@ -5859,7 +5912,7 @@ fn compile_function_expr_to_hir(
     for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
-    declare_block_functions(&fe.body, &mut ctx);
+    declare_block_functions(&fe.body, &param_names, &mut ctx);
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
@@ -7011,6 +7064,10 @@ fn store_identifier_from_slot_without_capture_alloc(
 /// the global object, which sloppy code creates and strict code needs to find.
 fn store_global_from_slot(id: &IdentifierExpr, value_slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
     op(ctx, HirOp::LoadLocal { id: value_slot, span });
+    if crate::realm::global_code::initializes_lexical(id.id) {
+        op(ctx, HirOp::InitGlobal { key: id.name.clone(), span });
+        return;
+    }
     let mode = if ctx.strict { GlobalMode::Strict } else { GlobalMode::Sloppy };
     op(ctx, HirOp::GlobalTarget { key: id.name.clone(), mode, span });
     op(ctx, HirOp::SetProp { key: id.name.clone(), span });

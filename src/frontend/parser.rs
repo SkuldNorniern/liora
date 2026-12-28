@@ -1298,6 +1298,7 @@ impl Parser {
                                 is_async: function.is_async,
                                 contains_arrow: function.contains_arrow,
                                 source: function.source,
+                                annex_b: false,
                             };
                             return Ok(ExportDecl::DefaultDeclaration(Statement::FunctionDecl(function)));
                         }
@@ -1532,6 +1533,7 @@ impl Parser {
             is_async,
             contains_arrow,
             source: Some(self.source.clone()),
+            annex_b: false,
         }))
     }
 

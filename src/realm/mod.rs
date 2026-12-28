@@ -459,8 +459,8 @@ impl Realm {
             let directive = Driver::ast("\"use strict\";")?;
             script.body.splice(0..0, directive.body);
         }
-        let names = script_body(&mut script.body)
-            .map(|body| GlobalCode::rewrite(body).names)
+        let declared = script_body(&mut script.body)
+            .map(|body| GlobalCode::rewrite(body, true).declared)
             .unwrap_or_default();
         let functions = lower_script(&script)?;
         // The tree of a large script is larger than its code: free it before running.
@@ -516,11 +516,12 @@ impl Realm {
             self.compiled.insert(key, CompiledScript { entry: self.program.entry, init_entry: self.program.init_entry });
         }
 
-        let global = self.heap.global_object();
-        for name in &names {
-            if !self.heap.object_has_property(global, name) {
-                self.heap.set_prop(global, name, Value::Undefined);
-            }
+        if let Err(error) = self.heap.declare_script(&declared, false) {
+            let (kind, message) = match error {
+                crate::runtime::heap::global_lex::DeclareError::Syntax(message) => ("SyntaxError", message),
+                crate::runtime::heap::global_lex::DeclareError::Type(message) => ("TypeError", message),
+            };
+            return Err(link_error(format!("{kind}: {message}")));
         }
 
         self.run_entry(host, source, line_offset)
@@ -546,7 +547,7 @@ impl Realm {
 }
 
 /// A `"use strict"` directive statement.
-fn is_use_strict_directive(statement: &Statement) -> bool {
+pub(crate) fn is_use_strict_directive(statement: &Statement) -> bool {
     matches!(
         statement,
         Statement::Expression(expression)

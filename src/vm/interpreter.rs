@@ -2614,6 +2614,7 @@ fn run_frames(
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
                     heap.eval_strict = chunk.is_strict;
+                    heap.eval_in_global = chunk.declared_name().as_deref() == Some("__liora_script__");
                     eval_scope_writeback_targets = Some(writeback_targets);
                 }
                 note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);

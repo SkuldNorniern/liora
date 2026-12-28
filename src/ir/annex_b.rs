@@ -6,17 +6,32 @@ use crate::frontend::ast::*;
 
 /// Those declarations, by name and node in the function body `body`.
 pub fn functions(body: &Statement) -> Vec<(String, NodeId)> {
-    let mut found = Vec::new();
     match body {
-        Statement::Block(block) => {
-            let lexical = lexical_names(&block.body, false);
-            for statement in &block.body {
-                walk(statement, &lexical, false, &mut found);
-            }
+        Statement::Block(block) => in_statements(&block.body),
+        other => {
+            let mut found = Vec::new();
+            walk(other, &[], false, &mut found);
+            found
         }
-        other => walk(other, &[], false, &mut found),
+    }
+}
+
+/// Those declarations in the statements of a function body or of a script.
+pub fn in_statements(statements: &[Statement]) -> Vec<(String, NodeId)> {
+    let mut found = Vec::new();
+    let lexical = lexical_names(statements, false);
+    for statement in statements {
+        walk(statement, &lexical, false, &mut found);
     }
     found
+}
+
+/// The statement under its labels.
+fn unlabelled(statement: &Statement) -> &Statement {
+    match statement {
+        Statement::Labeled(labeled) => unlabelled(&labeled.body),
+        other => other,
+    }
 }
 
 fn lexical_names(statements: &[Statement], with_functions: bool) -> Vec<String> {
@@ -45,15 +60,15 @@ fn walk_lists(lists: &[&[Statement]], lexical: &[String], found: &mut Vec<(Strin
     }
     let mut inner = own.clone();
     for statements in lists {
-        inner.extend(statements.iter().filter_map(|statement| match statement {
+        inner.extend(statements.iter().filter_map(|statement| match unlabelled(statement) {
             Statement::FunctionDecl(function) => Some(function.name.clone()),
             _ => None,
         }));
     }
     for statement in lists.iter().flat_map(|statements| statements.iter()) {
-        match statement {
-            Statement::FunctionDecl(_) => walk(statement, &own, true, found),
-            other => walk(other, &inner, true, found),
+        match unlabelled(statement) {
+            function @ Statement::FunctionDecl(_) => walk(function, &own, true, found),
+            _ => walk(statement, &inner, true, found),
         }
     }
 }
@@ -67,7 +82,7 @@ fn walk(statement: &Statement, lexical: &[String], nested: bool, found: &mut Vec
             }
         }
         Statement::Block(block) => walk_lists(&[block.body.as_slice()], lexical, found),
-        Statement::Labeled(labeled) if !matches!(labeled.body.as_ref(), Statement::FunctionDecl(_)) => walk(&labeled.body, lexical, nested, found),
+        Statement::Labeled(labeled) => walk(&labeled.body, lexical, nested, found),
         Statement::If(branches) => {
             walk(&branches.then_branch, lexical, true, found);
             if let Some(other) = &branches.else_branch {

@@ -15,6 +15,7 @@
 //! Not converted, and so still local to the script: functions declared inside blocks.
 
 use crate::diagnostics::Span;
+use crate::runtime::heap::global_lex::ScriptDeclarations;
 use crate::frontend::ast::{
     AssignExpr, BinaryExpr, BinaryOp, Binding, BlockStmt, ClassDeclStmt, ClassExprData, EmptyStmt, Expression, ExpressionStmt, ForInOfLeft,
     FunctionDeclStmt, FunctionExprData, IdentifierExpr, NodeId, ObjectPatternTarget, Statement, VarDeclStmt, VarDeclarator,
@@ -24,36 +25,55 @@ use crate::frontend::ast::{
 /// lowering's synthetic constructor ids (bit 30).
 const SYNTHETIC: u32 = 1 << 31;
 
+/// Marks the identifier a top-level `let`, `const` or `class` initializes.
+const INITIALIZES: u32 = 1 << 29;
+
+/// Whether the identifier with this id is the target of a global lexical declaration's initializer.
+pub fn initializes_lexical(id: NodeId) -> bool {
+    id.0 & (SYNTHETIC | INITIALIZES) == SYNTHETIC | INITIALIZES
+}
+
 pub struct GlobalCode {
-    /// Names the script declares at the top level, in source order.
-    pub names: Vec<String>,
+    /// What the script declares at the top level, in source order.
+    pub declared: ScriptDeclarations,
     next_id: u32,
+    annex_b: Vec<NodeId>,
 }
 
 impl GlobalCode {
-    /// Rewrites `body`, the statements of one script, in place.
-    pub fn rewrite(body: &mut Vec<Statement>) -> Self {
+    /// Rewrites `body`, the statements of one script, in place. `lexical` is for a script, whose
+    /// top-level `let`, `const` and `class` belong to the realm; in eval code they stay local.
+    pub fn rewrite(body: &mut Vec<Statement>, lexical: bool) -> Self {
         let mut code = Self {
-            names: Vec::new(),
+            declared: ScriptDeclarations::default(),
             next_id: SYNTHETIC,
+            annex_b: Vec::new(),
         };
+        if !body.iter().take_while(|statement| matches!(statement, Statement::Expression(_))).any(crate::realm::is_use_strict_directive) {
+            for (name, id) in crate::ir::annex_b::in_statements(body) {
+                if !code.declared.annex_b.contains(&name) {
+                    code.declared.annex_b.push(name);
+                }
+                code.annex_b.push(id);
+            }
+        }
         let mut hoisted = Vec::new();
         let mut rest = Vec::with_capacity(body.len());
         for statement in body.drain(..) {
-            match statement {
+            match without_labels(statement) {
                 Statement::FunctionDecl(function) => {
-                    code.declare(&function.name);
+                    code.declare_function(&function.name);
                     hoisted.push(code.function_assignment(function));
                 }
-                Statement::ClassDecl(class) => {
-                    code.declare(&class.name);
+                Statement::ClassDecl(class) if lexical => {
+                    code.declare_lexical(&class.name, false);
                     rest.push(code.class_assignment(class));
                 }
-                Statement::LetDecl(decl) => {
-                    rest.push(code.declarations(decl.declarations, decl.span, true));
+                Statement::LetDecl(decl) if lexical => {
+                    rest.push(code.declarations(decl.declarations, decl.span, Some(false)));
                 }
-                Statement::ConstDecl(decl) => {
-                    rest.push(code.declarations(decl.declarations, decl.span, true));
+                Statement::ConstDecl(decl) if lexical => {
+                    rest.push(code.declarations(decl.declarations, decl.span, Some(true)));
                 }
                 other => rest.push(code.statement(other)),
             }
@@ -70,9 +90,24 @@ impl GlobalCode {
     }
 
     fn declare(&mut self, name: &str) {
-        if !self.names.iter().any(|n| n == name) {
-            self.names.push(name.to_string());
+        if !self.declared.vars.iter().any(|n| n == name) {
+            self.declared.vars.push(name.to_string());
         }
+    }
+
+    fn declare_function(&mut self, name: &str) {
+        if !self.declared.functions.iter().any(|n| n == name) {
+            self.declared.functions.push(name.to_string());
+        }
+    }
+
+    fn declare_lexical(&mut self, name: &str, constant: bool) {
+        self.declared.lexical.push((name.to_string(), constant));
+    }
+
+    fn initialized_identifier(&mut self, name: &str, span: Span) -> Expression {
+        let id = NodeId(self.id().0 | INITIALIZES);
+        Expression::Identifier(IdentifierExpr { id, span, name: name.to_string() })
     }
 
     fn identifier(&mut self, name: &str, span: Span) -> Expression {
@@ -83,8 +118,8 @@ impl GlobalCode {
         })
     }
 
-    fn assign(&mut self, name: &str, value: Expression, span: Span) -> Expression {
-        let left = self.identifier(name, span);
+    fn assign(&mut self, name: &str, value: Expression, span: Span, lexical: bool) -> Expression {
+        let left = if lexical { self.initialized_identifier(name, span) } else { self.identifier(name, span) };
         Expression::Assign(AssignExpr {
             id: self.id(),
             span,
@@ -118,7 +153,7 @@ impl GlobalCode {
             is_method: false,
             contains_arrow: function.contains_arrow,
         });
-        let assignment = self.assign(&name, value, span);
+        let assignment = self.assign(&name, value, span, false);
         self.expression_statement(assignment, span)
     }
 
@@ -126,16 +161,16 @@ impl GlobalCode {
     fn class_assignment(&mut self, class: ClassDeclStmt) -> Statement {
         let ClassDeclStmt { id, span, name, superclass, body } = class;
         let value = Expression::ClassExpr(ClassExprData { id, span, name: Some(name.clone()), superclass, body });
-        let assignment = self.assign(&name, value, span);
+        let assignment = self.assign(&name, value, span, true);
         self.expression_statement(assignment, span)
     }
 
-    /// The pattern with every name it binds declared, and assigned to instead.
-    fn assigning(&mut self, binding: Binding, span: Span) -> Binding {
+    /// The pattern with every name it binds declared, and assigned to instead; `lexical` is
+    /// `Some(constant)` for a `let` or `const`.
+    fn assigning(&mut self, binding: Binding, span: Span, lexical: Option<bool>) -> Binding {
         match binding {
             Binding::Ident(name) => {
-                self.declare(&name);
-                Binding::Target(Box::new(self.identifier(&name, span)))
+                Binding::Target(Box::new(self.declared_target(&name, span, lexical)))
             }
             Binding::ObjectPattern(props) => Binding::ObjectPattern(
                 props
@@ -143,10 +178,9 @@ impl GlobalCode {
                     .map(|mut prop| {
                         prop.target = match prop.target {
                             ObjectPatternTarget::Ident(name) => {
-                                self.declare(&name);
-                                ObjectPatternTarget::Expr(self.identifier(&name, span))
+                                ObjectPatternTarget::Expr(self.declared_target(&name, span, lexical))
                             }
-                            ObjectPatternTarget::Pattern(nested) => ObjectPatternTarget::Pattern(Box::new(self.assigning(*nested, span))),
+                            ObjectPatternTarget::Pattern(nested) => ObjectPatternTarget::Pattern(Box::new(self.assigning(*nested, span, lexical))),
                             other => other,
                         };
                         prop.shorthand = false;
@@ -158,7 +192,7 @@ impl GlobalCode {
                 elements
                     .into_iter()
                     .map(|mut element| {
-                        element.binding = element.binding.map(|binding| self.assigning(binding, span));
+                        element.binding = element.binding.map(|binding| self.assigning(binding, span, lexical));
                         element
                     })
                     .collect(),
@@ -167,11 +201,26 @@ impl GlobalCode {
         }
     }
 
+    /// The name declared, as a target to assign or initialize.
+    fn declared_target(&mut self, name: &str, span: Span, lexical: Option<bool>) -> Expression {
+        match lexical {
+            Some(constant) => {
+                self.declare_lexical(name, constant);
+                self.initialized_identifier(name, span)
+            }
+            None => {
+                self.declare(name);
+                self.identifier(name, span)
+            }
+        }
+    }
+
     /// `var a = 1, b` as the expression `a = 1`, declaring both. `None`
     /// when nothing is assigned. Destructuring keeps the declaration.
     fn declarators_expression(
         &mut self,
         declarations: &[VarDeclarator],
+        lexical: Option<bool>,
     ) -> Option<Option<Expression>> {
         if declarations
             .iter()
@@ -184,11 +233,16 @@ impl GlobalCode {
             let Binding::Ident(name) = &declarator.binding else {
                 continue;
             };
-            self.declare(name);
-            let Some(init) = &declarator.init else {
-                continue;
+            match lexical {
+                Some(constant) => self.declare_lexical(name, constant),
+                None => self.declare(name),
+            }
+            let init = match &declarator.init {
+                Some(init) => (**init).clone(),
+                None if lexical.is_some() => self.identifier("undefined", declarator.span),
+                None => continue,
             };
-            let assignment = self.assign(name, (**init).clone(), declarator.span);
+            let assignment = self.assign(name, init, declarator.span, lexical.is_some());
             combined = Some(match combined {
                 None => assignment,
                 Some(left) => {
@@ -206,46 +260,35 @@ impl GlobalCode {
         Some(combined)
     }
 
-    /// A declaration statement as assignments; `lexical` is for top-level
-    /// `let` and `const`, which are kept as declarations if they cannot be
-    /// converted.
+    /// A declaration statement as assignments; `lexical` is `Some(constant)` for a top-level `let`
+    /// or `const`, whose names are initialized rather than assigned.
     fn declarations(
         &mut self,
         declarations: Vec<VarDeclarator>,
         span: Span,
-        lexical: bool,
+        lexical: Option<bool>,
     ) -> Statement {
         if declarations.iter().any(|decl| !matches!(decl.binding, Binding::Ident(_))) {
-            return self.pattern_declarations(declarations, span);
+            return self.pattern_declarations(declarations, span, lexical);
         }
-        match self.declarators_expression(&declarations) {
+        match self.declarators_expression(&declarations, lexical) {
             Some(Some(expression)) => self.expression_statement(expression, span),
-            Some(None) => Statement::Empty(EmptyStmt {
+            _ => Statement::Empty(EmptyStmt {
                 id: self.id(),
                 span,
-            }),
-            None if lexical => Statement::LetDecl(crate::frontend::ast::LetDeclStmt {
-                id: self.id(),
-                span,
-                declarations,
-            }),
-            None => Statement::VarDecl(crate::frontend::ast::VarDeclStmt {
-                id: self.id(),
-                span,
-                declarations,
             }),
         }
     }
 
     /// Declarations with patterns among them, one statement each.
-    fn pattern_declarations(&mut self, declarations: Vec<VarDeclarator>, span: Span) -> Statement {
+    fn pattern_declarations(&mut self, declarations: Vec<VarDeclarator>, span: Span, lexical: Option<bool>) -> Statement {
         let body = declarations
             .into_iter()
             .map(|mut decl| {
                 if matches!(decl.binding, Binding::Ident(_)) {
-                    return self.declarations(vec![decl], span, false);
+                    return self.declarations(vec![decl], span, lexical);
                 }
-                decl.binding = self.assigning(decl.binding, span);
+                decl.binding = self.assigning(decl.binding, span, lexical);
                 Statement::VarDecl(VarDeclStmt { id: self.id(), span, declarations: vec![decl] })
             })
             .collect();
@@ -256,7 +299,7 @@ impl GlobalCode {
     /// functions.
     fn statement(&mut self, statement: Statement) -> Statement {
         match statement {
-            Statement::VarDecl(decl) => self.declarations(decl.declarations, decl.span, false),
+            Statement::VarDecl(decl) => self.declarations(decl.declarations, decl.span, None),
             Statement::Block(mut block) => {
                 block.body = self.statements(block.body);
                 Statement::Block(block)
@@ -309,6 +352,10 @@ impl GlobalCode {
                     .map(|body| Box::new(self.statement(*body)));
                 Statement::Try(try_stmt)
             }
+            Statement::FunctionDecl(mut function) if self.annex_b.contains(&function.id) => {
+                function.annex_b = true;
+                Statement::FunctionDecl(function)
+            }
             Statement::Switch(mut switch) => {
                 for case in &mut switch.cases {
                     let body = std::mem::take(&mut case.body);
@@ -323,7 +370,7 @@ impl GlobalCode {
     fn statements(&mut self, statements: Vec<Statement>) -> Vec<Statement> {
         statements
             .into_iter()
-            .map(|statement| self.statement(statement))
+            .map(|statement| self.statement(without_labels(statement)))
             .collect()
     }
 
@@ -338,6 +385,18 @@ impl GlobalCode {
     }
 }
 
+/// A labelled function declaration in a statement list is the declaration itself.
+fn without_labels(statement: Statement) -> Statement {
+    match statement {
+        Statement::Labeled(labeled) if matches!(labeled.body.as_ref(), Statement::FunctionDecl(_)) => *labeled.body,
+        Statement::Labeled(mut labeled) if matches!(labeled.body.as_ref(), Statement::Labeled(_)) => {
+            labeled.body = Box::new(without_labels(*labeled.body));
+            if matches!(labeled.body.as_ref(), Statement::FunctionDecl(_)) { *labeled.body } else { Statement::Labeled(labeled) }
+        }
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,8 +404,11 @@ mod tests {
 
     fn rewrite(source: &str) -> (Vec<Statement>, Vec<String>) {
         let mut script = Parser::new(source).parse().expect("parses");
-        let code = GlobalCode::rewrite(&mut script.body);
-        (script.body, code.names)
+        let code = GlobalCode::rewrite(&mut script.body, true);
+        let mut names = code.declared.vars.clone();
+        names.extend(code.declared.functions.clone());
+        names.sort();
+        (script.body, names)
     }
 
     #[test]

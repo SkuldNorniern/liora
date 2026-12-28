@@ -19,7 +19,7 @@ pub fn create_realm(
 }
 
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
-    super::eval::eval(args, ctx)
+    super::eval::eval_script(args, ctx)
 }
 
 pub fn gc(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {

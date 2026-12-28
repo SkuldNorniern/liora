@@ -217,6 +217,8 @@ pub struct Heap {
     pub(crate) direct_eval: bool,
     /// The code that called that `eval` is strict, so the code it runs is checked as strict.
     pub(crate) eval_strict: bool,
+    /// The code that called that `eval` is the top level of a script.
+    pub(crate) eval_in_global: bool,
     /// The next program entry is an indirect eval: its `this` is the global object.
     pub(crate) indirect_eval_this: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
@@ -343,6 +345,7 @@ impl Default for Heap {
             script_texts: Vec::new(),
             direct_eval: false,
             eval_strict: false,
+            eval_in_global: false,
             indirect_eval_this: false,
             method_builtins: crate::fast_hash::HashSet::default(),
             wrapped_primitives: HashMap::default(),
