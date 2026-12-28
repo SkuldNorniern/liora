@@ -786,6 +786,7 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "__lookupSetter__",
         entry: BuiltinEntry::Throwing(accessor_legacy::lookup_setter),
     },
+    BuiltinDef { category: "Object", name: "staticMemberKey", entry: BuiltinEntry::Throwing(object::static_member_key) },
     BuiltinDef {
         category: "Object",
         name: "hideMethods",
@@ -2614,6 +2615,7 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "forInLive",
         entry: BuiltinEntry::Normal(for_in::live),
     },
+    BuiltinDef { category: "Array", name: "appendElements", entry: BuiltinEntry::Normal(array_callbacks::append_elements) },
     BuiltinDef {
         category: "Array",
         name: "appendSpread",

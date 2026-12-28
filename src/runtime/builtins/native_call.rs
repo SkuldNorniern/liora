@@ -694,7 +694,12 @@ impl Items {
 /// The values of an array, string, Map, Set or typed array, read without script.
 pub fn direct_values(iterable: &Value, heap: &mut Heap) -> Option<Vec<Value>> {
     match iterable {
-        Value::Array(id) if heap.array_attrs_is_empty() || !heap.array_has_accessors(*id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
+        Value::Array(id)
+            if (heap.array_attrs_is_empty() || !heap.array_has_accessors(*id))
+                && heap.array_iterates_with_builtin(*id, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))) =>
+        {
+            Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default())
+        }
         Value::String(text) => Some(text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()),
         Value::Set(id) => Some(heap.set_values(*id)),
         Value::Map(id) => Some(

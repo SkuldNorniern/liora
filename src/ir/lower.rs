@@ -5642,6 +5642,9 @@ fn evaluate_computed_keys(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<
         op(ctx, HirOp::ToPropertyKey { span });
         op(ctx, HirOp::Swap { span });
         op(ctx, HirOp::Pop { span });
+        if member.is_static {
+            op(ctx, HirOp::CallBuiltin { builtin: b("Object", "staticMemberKey"), argc: 1, span });
+        }
         let slot = alloc_slot(ctx);
         if ctx.allow_function_captures {
             ctx.locals.bind_scoped(&read.name, slot);
@@ -5744,6 +5747,9 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
     ctor
 }
 
+/// Marks the rest array that a derived class's default constructor passes on: it is not iterated.
+const DEFAULT_CONSTRUCTOR_ARGS: NodeId = NodeId(u32::MAX - 2);
+
 fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
     use crate::frontend::ast::*;
     // Use a deterministic NodeId derived from the class's id so pre-scanning
@@ -5771,7 +5777,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
                         optional: false,
                         callee: Box::new(Expression::Super(SuperExpr { id: inner_id, span })),
                         args: vec![CallArg::Spread(Expression::Identifier(IdentifierExpr {
-                            id: inner_id,
+                            id: DEFAULT_CONSTRUCTOR_ARGS,
                             span,
                             name: "args".to_string(),
                         }))],
@@ -6188,6 +6194,11 @@ fn compile_spread_list<'e>(
         op(ctx, HirOp::Dup { span });
         if let Some((_, expr)) = item {
             compile_expression(expr, ctx)?;
+            if matches!(expr, Expression::Identifier(read) if read.id == DEFAULT_CONSTRUCTOR_ARGS) {
+                op(ctx, HirOp::CallBuiltin { builtin: b("Array", "appendElements"), argc: 2, span });
+                op(ctx, HirOp::Pop { span });
+                continue;
+            }
             push_source_text(expr, ctx, span);
             op(ctx, HirOp::CallBuiltin { builtin: b("Array", "appendSpread"), argc: 3, span });
         } else {

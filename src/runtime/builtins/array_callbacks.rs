@@ -811,6 +811,15 @@ pub fn append_one(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 /// Appends everything `...value` yields, for any iterable.
+/// Adds the elements of an array to another, without asking it to iterate.
+pub fn append_elements(args: &[Value], heap: &mut Heap) -> Value {
+    if let (Some(Value::Array(into)), Some(Value::Array(from))) = (args.first(), args.get(1)) {
+        let elements = heap.array_elements(*from).map(<[Value]>::to_vec).unwrap_or_default();
+        heap.array_push_values(*into, &elements);
+    }
+    args.first().cloned().unwrap_or(Value::Undefined)
+}
+
 pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     let Value::Array(id) = target else {

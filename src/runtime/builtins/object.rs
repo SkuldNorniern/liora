@@ -677,6 +677,16 @@ pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(false)
 }
 
+/// The key of a static class member: a class cannot redefine its own `prototype`.
+pub fn static_member_key(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
+    let key = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(&key, Value::String(text) if &**text == "prototype") {
+        let message = Value::String(JsStr::from("Cannot redefine property: prototype".to_string()));
+        return Err(builtins::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    }
+    Ok(key)
+}
+
 /// Makes a class prototype's own data properties (its methods and
 /// `constructor`) non-enumerable, as class definitions create them.
 pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
