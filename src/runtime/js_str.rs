@@ -95,9 +95,10 @@ pub fn utf16_len(text: &str) -> usize {
 }
 
 impl JsStr {
-    /// A buffer with room for `capacity` bytes, holding `parts` one after the other. `lone` lists
-    /// the lone surrogates in them, by byte.
-    fn build(parts: [&str; 2], ascii: bool, lone: Vec<(u32, u16)>, capacity: usize, appended: bool) -> JsStr {
+    /// A buffer with room for `capacity` bytes, holding `parts` one after the other, without lone
+    /// surrogates.
+    #[inline]
+    fn build_plain(parts: [&str; 2], ascii: bool, capacity: usize, appended: bool) -> JsStr {
         let len = parts[0].len() + parts[1].len();
         if len > LONGEST {
             REFUSED.set(Some(TOO_LONG));
@@ -105,17 +106,40 @@ impl JsStr {
         }
         let capacity = u32::try_from(capacity.max(len)).expect("string size");
         let layout = layout(capacity as usize);
-        let flags = if !lone.is_empty() { LONE } else if ascii { ASCII } else { 0 };
-        let marks = (!lone.is_empty()).then(|| Box::new(Marks { known: (0, 0), at: vec![0], lone }));
         // SAFETY: the layout is never empty (it has the header), the header is written before
         // anything reads it, and both parts fit into `capacity` bytes behind it.
         unsafe {
             let Some(buffer) = NonNull::new(alloc(layout).cast::<Header>()) else { handle_alloc_error(layout) };
-            buffer.write(Header { handles: Cell::new(1), used: Cell::new(len as u32), capacity, appended, marks: Cell::new(marks) });
+            buffer.write(Header { handles: Cell::new(1), used: Cell::new(len as u32), capacity, appended, marks: Cell::new(None) });
             let text = buffer.as_ptr().cast::<u8>().add(TEXT_AT);
             std::ptr::copy_nonoverlapping(parts[0].as_ptr(), text, parts[0].len());
             std::ptr::copy_nonoverlapping(parts[1].as_ptr(), text.add(parts[0].len()), parts[1].len());
-            JsStr::with(buffer, len, flags)
+            JsStr::with(buffer, len, if ascii { ASCII } else { 0 })
+        }
+    }
+
+    /// Like `build_plain`; `lone` lists the lone surrogates in `parts`, by byte.
+    fn build(parts: [&str; 2], ascii: bool, lone: Vec<(u32, u16)>, capacity: usize, appended: bool) -> JsStr {
+        if lone.is_empty() {
+            return JsStr::build_plain(parts, ascii, capacity, appended);
+        }
+        let len = parts[0].len() + parts[1].len();
+        if len > LONGEST {
+            REFUSED.set(Some(TOO_LONG));
+            return JsStr::default();
+        }
+        let capacity = u32::try_from(capacity.max(len)).expect("string size");
+        let layout = layout(capacity as usize);
+        let marks = Box::new(Marks { known: (0, 0), at: vec![0], lone });
+        // SAFETY: the layout is never empty (it has the header), the header is written before
+        // anything reads it, and both parts fit into `capacity` bytes behind it.
+        unsafe {
+            let Some(buffer) = NonNull::new(alloc(layout).cast::<Header>()) else { handle_alloc_error(layout) };
+            buffer.write(Header { handles: Cell::new(1), used: Cell::new(len as u32), capacity, appended, marks: Cell::new(Some(marks)) });
+            let text = buffer.as_ptr().cast::<u8>().add(TEXT_AT);
+            std::ptr::copy_nonoverlapping(parts[0].as_ptr(), text, parts[0].len());
+            std::ptr::copy_nonoverlapping(parts[1].as_ptr(), text.add(parts[0].len()), parts[1].len());
+            JsStr::with(buffer, len, LONE)
         }
     }
 
@@ -308,6 +332,9 @@ impl JsStr {
         }
         let total = len + tail.len();
         let capacity = if header.appended { (total + total / 2).clamp(64, LONGEST.max(total)) } else { total };
+        if !self.has_lone() && !tail_lone {
+            return JsStr::build_plain([self.as_str(), tail], ascii, capacity, true);
+        }
         let mut all = self.lone_list();
         all.extend(lone.iter().map(|&(at, unit)| (at + len as u32, unit)));
         JsStr::build([self.as_str(), tail], ascii, all, capacity, true)
@@ -468,7 +495,7 @@ impl JsStr {
             if to - from == 1 {
                 return JsStr::of_ascii(self.as_bytes()[from]);
             }
-            return JsStr::build([&self.as_str()[from..to], ""], true, Vec::new(), 0, false);
+            return JsStr::build_plain([&self.as_str()[from..to], ""], true, 0, false);
         }
         let ((mut start, cut_start), (end, cut_end)) = (self.locate(from), self.locate(to));
         let text = self.as_str();
@@ -478,7 +505,7 @@ impl JsStr {
         }
         if !cut_start && !cut_end && !self.has_lone() {
             let middle = &text[start..end];
-            return JsStr::build([middle, ""], middle.is_ascii(), Vec::new(), 0, false);
+            return JsStr::build_plain([middle, ""], middle.is_ascii(), 0, false);
         }
         let mut result = TextBuilder::default();
         if cut_start && let Some(character) = first {
@@ -494,9 +521,7 @@ impl JsStr {
     /// The UTF-16 index of the first `needle` at or after `from`.
     pub fn find_units(&self, needle: &JsStr, from: usize) -> Option<usize> {
         if self.has_lone() || needle.has_lone() {
-            let (haystack, needle) = (self.to_units(), needle.to_units());
-            let from = from.min(haystack.len());
-            return (from..=haystack.len().checked_sub(needle.len())?).find(|&at| haystack[at..at + needle.len()] == needle[..]);
+            return self.find_units_lone(needle, from);
         }
         let needle = needle.as_str();
         let (mut start, cut) = self.locate(from.min(self.units()));
@@ -510,12 +535,26 @@ impl JsStr {
         Some(unit + if self.is_ascii() { found } else { utf16_len(&rest[..found]) })
     }
 
+    #[cold]
+    #[inline(never)]
+    fn find_units_lone(&self, needle: &JsStr, from: usize) -> Option<usize> {
+        let (haystack, needle) = (self.to_units(), needle.to_units());
+        let from = from.min(haystack.len());
+        (from..=haystack.len().checked_sub(needle.len())?).find(|&at| haystack[at..at + needle.len()] == needle[..])
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn rfind_units_lone(&self, needle: &JsStr, from: usize) -> Option<usize> {
+        let (haystack, needle) = (self.to_units(), needle.to_units());
+        let last = haystack.len().checked_sub(needle.len())?;
+        (0..=from.min(last)).rev().find(|&at| haystack[at..at + needle.len()] == needle[..])
+    }
+
     /// The UTF-16 index of the last `needle` that starts at or before `from`.
     pub fn rfind_units(&self, needle: &JsStr, from: usize) -> Option<usize> {
         if self.has_lone() || needle.has_lone() {
-            let (haystack, needle) = (self.to_units(), needle.to_units());
-            let last = haystack.len().checked_sub(needle.len())?;
-            return (0..=from.min(last)).rev().find(|&at| haystack[at..at + needle.len()] == needle[..]);
+            return self.rfind_units_lone(needle, from);
         }
         let needle = needle.as_str();
         let (start, _) = self.locate(from.min(self.units()));
@@ -640,14 +679,14 @@ impl Drop for JsStr {
 
 impl Default for JsStr {
     fn default() -> JsStr {
-        thread_local!(static EMPTY: JsStr = JsStr::build(["", ""], true, Vec::new(), 0, false));
+        thread_local!(static EMPTY: JsStr = JsStr::build_plain(["", ""], true, 0, false));
         EMPTY.with(Clone::clone)
     }
 }
 
 impl From<&str> for JsStr {
     fn from(text: &str) -> JsStr {
-        if text.is_empty() { JsStr::default() } else { JsStr::build([text, ""], text.is_ascii(), Vec::new(), 0, false) }
+        if text.is_empty() { JsStr::default() } else { JsStr::build_plain([text, ""], text.is_ascii(), 0, false) }
     }
 }
 
