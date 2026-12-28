@@ -2562,18 +2562,16 @@ impl Parser {
         }))
     }
 
+    /// The label after `break` or `continue`, which has to be on the same line.
+    fn jump_label(&mut self) -> Result<Option<String>, ParseError> {
+        let named = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async | TokenType::Let));
+        if named && !self.line_break_before(self.pos) { Ok(Some(self.expect_binding_identifier()?.0)) } else { Ok(None) }
+    }
+
     fn parse_break(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::Break)?;
         let id = self.next_id();
-        let label = if matches!(
-            self.current().map(|t| &t.token_type),
-            Some(TokenType::Identifier)
-        ) {
-            let tok = self.expect(TokenType::Identifier)?;
-            Some(tok.lexeme.to_string())
-        } else {
-            None
-        };
+        let label = self.jump_label()?;
         self.end_statement()?;
         let span = start_span;
         Ok(Statement::Break(BreakStmt { id, span, label }))
@@ -2582,15 +2580,7 @@ impl Parser {
     fn parse_continue(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::Continue)?;
         let id = self.next_id();
-        let label = if matches!(
-            self.current().map(|t| &t.token_type),
-            Some(TokenType::Identifier)
-        ) {
-            let tok = self.expect(TokenType::Identifier)?;
-            Some(tok.lexeme.to_string())
-        } else {
-            None
-        };
+        let label = self.jump_label()?;
         self.end_statement()?;
         let span = start_span;
         Ok(Statement::Continue(ContinueStmt { id, span, label }))
@@ -3405,8 +3395,20 @@ impl Parser {
     }
 
     fn parse_expression_statement(&mut self) -> Result<Statement, ParseError> {
-        let expr = self.parse_expression()?;
+        let first = self.current().map(|t| t.token_type.clone());
+        let mut expr = self.parse_expression()?;
         self.end_statement()?;
+        if let Expression::Literal(literal) = &expr
+            && let LiteralValue::String(value) = &literal.value
+        {
+            let span = literal.span;
+            let written = self.source.get(span.start.byte_offset as usize + 1..(span.end.byte_offset as usize).saturating_sub(1));
+            // In parentheses it is no directive, and `use strict` counts only without escapes.
+            if first == Some(TokenType::LeftParen) || (value == "use strict" && written != Some("use strict")) {
+                let string = Box::new(expr);
+                expr = Expression::Binary(BinaryExpr { id: self.next_id(), span, op: BinaryOp::Comma, left: string.clone(), right: string });
+            }
+        }
         Ok(Statement::Expression(ExpressionStmt {
             id: self.next_id(),
             span: expr.span(),
@@ -3590,7 +3592,10 @@ impl Parser {
             self.parse_unary()?
         };
 
+        // Nothing but a comma continues an arrow function.
+        let ended = self.is_bare_arrow(&left) && self.current().is_none_or(|t| t.token_type != TokenType::Comma);
         if min_prec <= 2
+            && !ended
             && matches!(
                 self.current().map(|t| &t.token_type),
                 Some(TokenType::Question)
@@ -3617,7 +3622,7 @@ impl Parser {
             self.link()?;
             // An assignment binds looser than every operator, so inside an
             // operand it ends the operand: `a + b = 1` is `(a + b) = 1`.
-            if min_prec > 2 && self.current().is_some_and(|t| Self::is_assignment_token(&t.token_type)) {
+            if ended || min_prec > 2 && self.current().is_some_and(|t| Self::is_assignment_token(&t.token_type)) {
                 break;
             }
             let op = match self.current().map(|t| &t.token_type) {
@@ -3783,7 +3788,7 @@ impl Parser {
             if op != BinaryOp::Pow && self.operand_mixes(&right, op, right_first, self.pos) {
                 return Err(self.operand_error(&right));
             }
-            if matches!(right, Expression::ArrowFunction(_)) && !self.parenthesized(right_first, self.pos) {
+            if op != BinaryOp::Comma && matches!(right, Expression::ArrowFunction(_)) && !self.parenthesized(right_first, self.pos) {
                 return Err(self.operand_error(&right));
             }
             let left_span = left.span();
@@ -3872,6 +3877,11 @@ impl Parser {
             message: "this operand needs parentheses beside this operator".to_string(),
             span: Some(operand.span()),
         }
+    }
+
+    /// Whether `e`, just read, is an arrow function without parentheses around it.
+    fn is_bare_arrow(&self, e: &Expression) -> bool {
+        matches!(e, Expression::ArrowFunction(arrow) if self.pos.checked_sub(1).and_then(|at| self.tokens.get(at)).is_some_and(|last| last.span.end == arrow.span.end))
     }
 
     fn parse_unary(&mut self) -> Result<Expression, ParseError> {
@@ -3995,13 +4005,13 @@ impl Parser {
             if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Dot)) {
                 let start_span = callee.span();
                 self.advance();
-                let prop_tok = self.expect_property_name()?;
-                let span = start_span.merge(prop_tok.span);
+                let (name, name_span) = self.member_name()?;
+                let span = start_span.merge(name_span);
                 callee = Expression::Member(MemberExpr {
                     id: self.next_id(),
                     span,
                     object: Box::new(callee),
-                    property: MemberProperty::Identifier(prop_tok.lexeme.to_string()),
+                    property: MemberProperty::Identifier(name),
                     optional: false,
                 });
             } else if matches!(
@@ -4045,8 +4055,22 @@ impl Parser {
         Ok(new_expr)
     }
 
+    /// The name after a `.`, private or not.
+    fn member_name(&mut self) -> Result<(String, Span), ParseError> {
+        if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
+            let name = self.expect_private_name()?;
+            Ok((format!("__liora_#{}", name.lexeme), name.span))
+        } else {
+            let name = self.expect_property_name()?;
+            Ok((name.lexeme.to_string(), name.span))
+        }
+    }
+
     fn parse_postfix(&mut self) -> Result<Expression, ParseError> {
         let expr = self.parse_primary()?;
+        if self.is_bare_arrow(&expr) {
+            return Ok(expr);
+        }
         self.parse_postfix_continued(expr)
     }
 
@@ -4159,14 +4183,7 @@ impl Parser {
                 );
                 let start_span = expr.span();
                 self.advance();
-                let (prop, prop_span) =
-                    if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
-                        let private_tok = self.expect_private_name()?;
-                        (format!("__liora_#{}", private_tok.lexeme), private_tok.span)
-                    } else {
-                        let prop_tok = self.expect_property_name()?;
-                        (prop_tok.lexeme.to_string(), prop_tok.span)
-                    };
+                let (prop, prop_span) = self.member_name()?;
                 let span = start_span.merge(prop_span);
                 expr = Expression::Member(MemberExpr {
                     id: self.next_id(),
@@ -4458,6 +4475,16 @@ impl Parser {
                     span,
                 )
             }
+            TokenType::Yield | TokenType::Async | TokenType::Let
+                if (token.token_type != TokenType::Yield || self.generator_depth == 0)
+                    && self.peek() == Some(&TokenType::Arrow)
+                    && !self.line_break_before(self.pos + 1) =>
+            {
+                self.advance();
+                self.advance();
+                let (arrow, _) = self.parse_arrow_body(token.span, vec![Param::Ident(token.lexeme.to_string())], false, false)?;
+                return Ok(arrow);
+            }
             TokenType::Yield => {
                 let start_span = token.span;
                 if self.generator_depth == 0 {
@@ -4538,46 +4565,21 @@ impl Parser {
                     {
                         return Ok(arrow_expr);
                     }
-                    return Err(ParseError {
-                        code: ErrorCode::ParseUnexpectedTokenInExpr,
-                        message: "expected arrow function after async".to_string(),
-                        span: Some(start_span),
-                    });
-                } else if matches!(
-                    self.current().map(|t| &t.token_type),
-                    Some(TokenType::Identifier)
-                ) {
-                    let name_tok = self.expect(TokenType::Identifier)?;
-                    let _arrow_tok = self.expect(TokenType::Arrow)?;
-                    self.arrow_count += 1;
-                    // The body of an async arrow is an async context: `await` is an operator there.
+                    // A call of something named async.
+                    (Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start_span, name: "async".to_string() }), start_span)
+                } else if !self.line_break_before(self.pos)
+                    && match self.current().map(|t| &t.token_type) {
+                        Some(TokenType::Identifier) => true,
+                        Some(TokenType::Async | TokenType::Yield | TokenType::Let) => self.peek() == Some(&TokenType::Arrow),
+                        _ => false,
+                    }
+                {
+                    let name = self.expect_binding_identifier()?.0;
+                    self.expect(TokenType::Arrow)?;
                     self.async_depth += 1;
-                    let body = if matches!(
-                        self.current().map(|t| &t.token_type),
-                        Some(TokenType::LeftBrace)
-                    ) {
-                        self.parse_block().map(|block| crate::frontend::ast::ArrowBody::Block(std::rc::Rc::new(block)))
-                    } else {
-                        self.parse_expression_prec(1).map(|e| crate::frontend::ast::ArrowBody::Expression(Box::new(e)))
-                    };
+                    let arrow = self.parse_arrow_body(start_span, vec![Param::Ident(name)], true, false);
                     self.async_depth -= 1;
-                    let body = body?;
-                    let span = start_span.merge(match &body {
-                        crate::frontend::ast::ArrowBody::Expression(e) => e.span(),
-                        crate::frontend::ast::ArrowBody::Block(s) => s.span(),
-                    });
-                    (
-                        Expression::ArrowFunction(crate::frontend::ast::ArrowFunctionExpr {
-                            id: self.next_id(),
-                            span,
-                            params: vec![crate::frontend::ast::Param::Ident(name_tok.lexeme.to_string())],
-                            body,
-                            is_async: true,
-                            name: None,
-                            source: Some(self.source.clone()),
-                        }),
-                        span,
-                    )
+                    return Ok(arrow?.0);
                 } else {
                     let span = start_span;
                     (

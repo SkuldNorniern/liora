@@ -2455,6 +2455,12 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn text_is_refused_by_the_rules_of_the_grammar() {
+        let lines = run(&["#!a script\nconsole.log('first');", include_str!("tests/syntax_rules.js")]);
+        assert_eq!(lines, ["first", "5 6 7 2 p", "ran function", "true true false true", "use strict 1", "2"]);
+    }
+
+    #[test]
     fn variables_win_over_the_names_of_builtins() {
         let expected = [
             "2,mine,1,text,floor,parsed,object 11 12 13 27 1",
