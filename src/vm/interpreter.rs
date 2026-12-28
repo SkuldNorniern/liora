@@ -3,7 +3,7 @@ use crate::runtime::JsStr;
 use crate::ir::bytecode::Opcode;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
-use crate::runtime::builtins::native_call::{Catch, Hint, Link, NativeStep, Then, needs_to_primitive, to_primitive};
+use crate::runtime::builtins::native_call::{Catch, Hint, Link, NativeStep, Then, needs_to_primitive, to_primitive_with};
 use crate::runtime::{Heap, Value};
 use std::collections::VecDeque;
 use crate::fast_hash::{HashMap, HashSet};
@@ -1833,9 +1833,12 @@ fn run_frames(
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 if needs_to_primitive(&lhs, heap) || needs_to_primitive(&rhs, heap) {
                     // `+` converts objects with `ToPrimitive`, which may run script.
-                    let step = to_primitive(lhs, Hint::Default, heap, Box::new(move |left, heap| {
-                        to_primitive(rhs, Hint::Default, heap, Box::new(move |right, heap| operate(0x10, &left, &right, heap, add_values)))
-                    }));
+                    let step = to_primitive_with(lhs, Hint::Default, heap, vec![rhs], |held, left, heap| {
+                        let rhs = held.into_iter().next().unwrap_or(Value::Undefined);
+                        to_primitive_with(rhs, Hint::Default, heap, vec![left], |held, right, heap| {
+                            operate(0x10, &held[0], &right, heap, add_values)
+                        })
+                    });
                     if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                         return Ok(completion);
                     }
@@ -1867,7 +1870,7 @@ fn run_frames(
                         return Ok(completion);
                     }
                 } else if needs_to_primitive(&rhs, heap) {
-                    let step = to_primitive(rhs, Hint::String, heap, Box::new(move |right, _| NativeStep::Done(add_values(&lhs, &right))));
+                    let step = to_primitive_with(rhs, Hint::String, heap, vec![lhs], |held, right, _| NativeStep::Done(add_values(&held[0], &right)));
                     if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                         return Ok(completion);
                     }
@@ -1887,9 +1890,10 @@ fn run_frames(
                         _ => int_sub(n, 1),
                     }),
                     value if needs_to_primitive(&value, heap) => {
-                        let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, heap| {
+                        let step = to_primitive_with(value, Hint::Number, heap, vec![Value::Int(i32::from(op))], |held, primitive, heap| {
+                            let op = held.first().map_or(0, |op| op.to_i32() as u8);
                             operate(op, &primitive, &primitive, heap, |value, _| update_value(op, value))
-                        }));
+                        });
                         if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                             return Ok(completion);
                         }
@@ -1908,7 +1912,7 @@ fn run_frames(
             }
             0x27 if state.stack.last().is_some_and(|value| needs_to_primitive(value, heap)) => {
                 let value = state.stack.pop().ok_or_else(underflow)?;
-                let step = to_primitive(value, Hint::Number, heap, Box::new(move |primitive, _| NativeStep::Done(Value::Int(!primitive.to_i32()))));
+                let step = to_primitive_with(value, Hint::Number, heap, Vec::new(), |_, primitive, _| NativeStep::Done(Value::Int(!primitive.to_i32())));
                 if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                     return Ok(completion);
                 }
@@ -1925,11 +1929,13 @@ fn run_frames(
             {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                let step = to_primitive(lhs, Hint::Number, heap, Box::new(move |left, heap| {
-                    to_primitive(rhs, Hint::Number, heap, Box::new(move |right, heap| {
-                        operate(op, &left, &right, heap, |left, right| primitive_binary(op, left, right))
-                    }))
-                }));
+                let step = to_primitive_with(lhs, Hint::Number, heap, vec![rhs, Value::Int(i32::from(op))], |held, left, heap| {
+                    let [rhs, op] = <[Value; 2]>::try_from(held).unwrap_or_else(|_| unreachable!("an operator holds two values"));
+                    to_primitive_with(rhs, Hint::Number, heap, vec![left, op], |held, right, heap| {
+                        let op = held[1].to_i32() as u8;
+                        operate(op, &held[0], &right, heap, |left, right| primitive_binary(op, left, right))
+                    })
+                });
                 if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                     return Ok(completion);
                 }
@@ -1946,9 +1952,12 @@ fn run_frames(
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 let negate = op == 0x2b;
-                let step = to_primitive(lhs, Hint::Default, heap, Box::new(move |left, heap| {
-                    to_primitive(rhs, Hint::Default, heap, Box::new(move |right, _| NativeStep::Done(Value::Bool(loose_eq(&left, &right) != negate))))
-                }));
+                let step = to_primitive_with(lhs, Hint::Default, heap, vec![rhs, Value::Bool(negate)], |held, left, heap| {
+                    let [rhs, negate] = <[Value; 2]>::try_from(held).unwrap_or_else(|_| unreachable!("an operator holds two values"));
+                    to_primitive_with(rhs, Hint::Default, heap, vec![left, negate], |held, right, _| {
+                        NativeStep::Done(Value::Bool(loose_eq(&held[0], &right) != (held[1] == Value::Bool(true))))
+                    })
+                });
                 if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                     return Ok(completion);
                 }

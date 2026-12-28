@@ -376,6 +376,60 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
 /// `ToPrimitive(value, hint)`: `Symbol.toPrimitive`, else `valueOf` and
 /// `toString` in the hint's order. Primitives pass straight through.
 pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) -> NativeStep {
+    to_primitive_after(value, hint, heap, After::Closure(then))
+}
+
+/// `to_primitive` whose continuation holds only `state`, which the collector sees while script runs.
+pub fn to_primitive_with(value: Value, hint: Hint, heap: &mut Heap, state: Vec<Value>, then: Resume) -> NativeStep {
+    to_primitive_after(value, hint, heap, After::Fixed(state, then))
+}
+
+/// What a conversion does with the primitive.
+enum After {
+    Closure(ThenValue),
+    Fixed(Vec<Value>, Resume),
+}
+
+impl After {
+    fn run(self, primitive: Value, heap: &mut Heap) -> NativeStep {
+        match self {
+            Self::Closure(then) => then(primitive, heap),
+            Self::Fixed(state, then) => then(state, primitive, heap),
+        }
+    }
+}
+
+/// A conversion waiting on `Symbol.toPrimitive` (`order` is `None`) or on one of the methods of
+/// `order`, the first of which has been called.
+struct Conversion {
+    value: Value,
+    order: Option<&'static [&'static str]>,
+    after: After,
+}
+
+impl Turns for Conversion {
+    fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        let Self { value, order, after } = *self;
+        match order {
+            None if is_object(&result) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap)),
+            Some(rest) if is_object(&result) => ordinary_after(value, &rest[1..], heap, after),
+            _ => after.run(result, heap),
+        }
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.push(self.value.clone());
+        match &self.after {
+            After::Fixed(state, _) => {
+                out.extend(state.iter().cloned());
+                true
+            }
+            After::Closure(_) => false,
+        }
+    }
+}
+
+fn to_primitive_after(value: Value, hint: Hint, heap: &mut Heap, then: After) -> NativeStep {
     // A plain array of primitives converts through `Array.prototype.toString`, which joins it.
     if let Value::Array(id) = value
         && super::array::joins_natively(heap, id)
@@ -383,10 +437,10 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
         && heap.get_array_prop(id, "Symbol.toPrimitive") == Value::Undefined
     {
         let joined = super::array::join(&[value], heap);
-        return then(joined, heap);
+        return then.run(joined, heap);
     }
     if !is_object(&value) {
-        return then(value, heap);
+        return then.run(value, heap);
     }
     let exotic = property(&value, "Symbol.toPrimitive", heap);
     if !matches!(exotic, Value::Undefined | Value::Null) {
@@ -398,22 +452,17 @@ pub fn to_primitive(value: Value, hint: Hint, heap: &mut Heap, then: ThenValue) 
             Hint::Number => "number",
             Hint::String => "string",
         };
-        return NativeStep::Call {
+        return NativeStep::Repeat {
             callee: exotic,
-            this_arg: value,
+            this_arg: value.clone(),
             args: vec![Value::String(JsStr::from(name.to_string()))],
-            then: Box::new(move |result, heap| {
-                if is_object(&result) {
-                    return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
-                }
-                then(result, heap)
-            }),
+            then: Box::new(Conversion { value, order: None, after: then }),
         };
     }
     // A date prefers its text unless a number is asked for.
     let text_first = hint == Hint::String || (hint == Hint::Default && matches!(value, Value::Date(_)));
     let order: &'static [&'static str] = if text_first { &["toString", "valueOf"] } else { &["valueOf", "toString"] };
-    ordinary_to_primitive(value, order, heap, then)
+    ordinary_after(value, order, heap, then)
 }
 
 /// `Date.prototype[Symbol.toPrimitive]`.
@@ -431,7 +480,7 @@ pub fn date_to_primitive(args: &[Value], ctx: &mut super::BuiltinContext) -> Res
     if !is_object(&receiver) {
         return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Date.prototype[Symbol.toPrimitive] called on a non-object".to_string()))], ctx.heap)));
     }
-    let step = ordinary_to_primitive(receiver, order, ctx.heap, Box::new(|value, _| NativeStep::Done(value)));
+    let step = ordinary_after(receiver, order, ctx.heap, After::Fixed(Vec::new(), |_, value, _| NativeStep::Done(value)));
     run(step, ctx.heap)
 }
 
@@ -509,21 +558,19 @@ pub(super) fn is_object(value: &Value) -> bool {
     )
 }
 
-fn ordinary_to_primitive(value: Value, order: &'static [&'static str], heap: &mut Heap, then: ThenValue) -> NativeStep {
+fn ordinary_after(value: Value, order: &'static [&'static str], heap: &mut Heap, then: After) -> NativeStep {
     let Some((name, rest)) = order.split_first() else {
         return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
     let method = property(&value, name, heap);
     if !super::is_callable_value(&method, heap) {
-        return ordinary_to_primitive(value, rest, heap, then);
+        return ordinary_after(value, rest, heap, then);
     }
-    NativeStep::Call {
+    NativeStep::Repeat {
         callee: method,
         this_arg: value.clone(),
         args: Vec::new(),
-        then: Box::new(move |result, heap| {
-            if is_object(&result) { ordinary_to_primitive(value, rest, heap, then) } else { then(result, heap) }
-        }),
+        then: Box::new(Conversion { value, order: Some(order), after: then }),
     }
 }
 
