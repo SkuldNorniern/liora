@@ -2242,27 +2242,7 @@ fn run_frames(
                             false
                         }
                     }
-                    Value::Array(id) => {
-                        heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
-                        heap.delete_array_prop(*id, &key_str)
-                    }
-                    Value::Function(function_index) => heap.delete_function_prop(*function_index, &key_str),
-                    Value::DynamicFunction(dynamic_index) => {
-                        let deleted = heap.delete_dynamic_function_prop(*dynamic_index, &key_str);
-                        if deleted && let Some(id) = heap.function_object(true, *dynamic_index) {
-                            heap.delete_js_accessor(id, &key_str);
-                        }
-                        deleted
-                    }
-                    Value::Builtin(id) => {
-                        if key_str == "length" || key_str == "name" {
-                            heap.delete_builtin_prop(*id, &key_str);
-                            true
-                        } else {
-                            true
-                        }
-                    }
-                    other => heap.exotic_object(other).is_none_or(|id| heap.delete_prop(id, &key_str)),
+                    other => builtins::proxy::ordinary_delete(other, &key_str, heap),
                 };
                 state.stack.push(Value::Bool(result));
             }
@@ -5958,13 +5938,7 @@ fn proxy_delete(
         vec![key_value],
         false,
         strict_failure,
-        |heap, target| {
-            let deleted = match target {
-                Value::Object(target_id) => heap.delete_prop(*target_id, key),
-                _ => true,
-            };
-            Some(Value::Bool(deleted))
-        },
+        |heap, target| Some(Value::Bool(crate::runtime::builtins::proxy::ordinary_delete(target, key, heap))),
     )
 }
 

@@ -56,6 +56,40 @@ pub(crate) fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
     }
 }
 
+/// `[[Delete]]` of an ordinary object, array or function: false when the property is not configurable.
+pub(crate) fn ordinary_delete(target: &Value, key: &str, heap: &mut Heap) -> bool {
+    match target {
+        Value::Object(id) => {
+            heap.getprop_cache.borrow_mut().invalidate(*id, false, key);
+            if heap.deletion_allowed(*id, key) {
+                heap.delete_prop(*id, key);
+                true
+            } else {
+                false
+            }
+        }
+        Value::Array(id) => {
+            heap.getprop_cache.borrow_mut().invalidate(*id, true, key);
+            heap.delete_array_prop(*id, key)
+        }
+        Value::Function(index) => heap.delete_function_prop(*index, key),
+        Value::DynamicFunction(index) => {
+            let deleted = heap.delete_dynamic_function_prop(*index, key);
+            if deleted && let Some(id) = heap.function_object(true, *index) {
+                heap.delete_js_accessor(id, key);
+            }
+            deleted
+        }
+        Value::Builtin(id) => {
+            if key == "length" || key == "name" {
+                heap.delete_builtin_prop(*id, key);
+            }
+            true
+        }
+        other => heap.exotic_object(other).is_none_or(|id| heap.delete_prop(id, key)),
+    }
+}
+
 fn ordinary_get(target: &Value, key: &str, heap: &Heap) -> Value {
     match target {
         Value::Object(id) => heap.get_prop(*id, key),

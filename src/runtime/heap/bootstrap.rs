@@ -1203,7 +1203,7 @@ impl Heap {
         let proxy_id = self.alloc_object();
         self.set_prop(proxy_id, "__call__", Value::Builtin(b("Proxy", "create")));
         self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
-        self.set_prop(global_id, "Proxy", Value::Object(proxy_id));
+        self.define_own_data(global_id, "Proxy", Value::Object(proxy_id), super::property_map::attr::HIDDEN);
 
         let bigint_id = self.alloc_object();
         let bigint_proto_id = self.alloc_object();

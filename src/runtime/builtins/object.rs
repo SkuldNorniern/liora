@@ -724,7 +724,7 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_extensible(*id),
         Some(Value::Array(id)) => heap.array_extensible(*id),
-        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => true,
+        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
         _ => false,
     })
 }

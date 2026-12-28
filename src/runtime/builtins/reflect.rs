@@ -627,11 +627,7 @@ pub fn reflect_delete_property(
         return super::proxy::trapped_call(&[target.clone(), key], ctx, "deleteProperty", &reflect_delete_property);
     }
     let key = to_prop_key_with_heap(a.get(1).unwrap_or(&Value::Undefined), ctx.heap);
-    let heap = &mut ctx.heap;
-    let deleted = match target {
-        Value::Object(id) => heap.delete_prop(*id, &key),
-        other => heap.exotic_object(other).is_some_and(|id| heap.delete_prop(id, &key)),
-    };
+    let deleted = super::proxy::ordinary_delete(target, &key, ctx.heap);
     Ok(Value::Bool(deleted))
 }
 
