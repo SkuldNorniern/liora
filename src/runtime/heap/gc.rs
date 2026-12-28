@@ -390,7 +390,7 @@ impl Heap {
             self.data_view_prototype_id,
             self.is_html_dda_object_id,
         ];
-        let intrinsic = ids.into_iter().chain(self.typed_prototypes).chain(self.iterator_prototypes).chain(self.generator_prototypes).chain(self.special_functions).flatten();
+        let intrinsic = ids.into_iter().chain(self.temporal.roots().map(Some)).chain(self.typed_prototypes).chain(self.iterator_prototypes).chain(self.generator_prototypes).chain(self.special_functions).flatten();
         let holders = self.function_objects.iter().filter(|((dynamic, _), _)| !dynamic).map(|(_, id)| *id);
         let lists = self.list_prototypes.iter().copied();
         let buffers = self.wasm.memories.iter().map(|memory| memory.buffer);
@@ -712,6 +712,7 @@ impl Heap {
         self.host_functions.retain(|id, _| live(id));
         self.array_buffers.retain(|id, _| live(id));
         self.typed_views.retain(|id, _| live(id));
+        self.temporal.sweep(live);
         self.data_views.retain(|id, _| live(id));
         self.host_accessors.retain(|id, _| live(id));
         self.js_accessors.retain(|id, _| live(id));

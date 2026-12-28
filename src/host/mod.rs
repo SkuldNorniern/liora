@@ -94,6 +94,10 @@ pub(crate) fn collect_via_host(heap: &mut Heap) {
 
 /// What the active host knows `key` of `object` to be.
 pub(crate) fn named_via_host(object: usize, key: &str, heap: &mut Heap) -> Option<Value> {
+    if heap.temporal.pending && heap.temporal.namespace == Some(object) {
+        crate::runtime::builtins::temporal::realize(heap);
+        return heap.object_has_own_property(object, key).then(|| heap.get_prop(object, key));
+    }
     let active = CURRENT_HOST.with(|cell| *cell.borrow());
     // SAFETY: the pointer is only set inside `with_host`; we are in that call tree.
     active.and_then(|host| unsafe { &*host }.named(object, key, heap))

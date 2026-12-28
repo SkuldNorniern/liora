@@ -21,6 +21,7 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
         Some(rest) => format!("//{rest}"),
         None => code,
     };
+    ctx.heap.note_source(&code);
     let wrapped = format!("function main() {{\n{}\n}}\n", code);
     let mut script = match Parser::new(&wrapped).parse() {
         Ok(s) => s,

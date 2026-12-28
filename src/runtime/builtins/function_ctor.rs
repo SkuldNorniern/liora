@@ -158,6 +158,8 @@ fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut Builti
     } else {
         param_list.clone()
     };
+    ctx.heap.note_source(&body);
+    ctx.heap.note_source(&param_list);
     let wrapped = format!(
         "function main() {{ return ({keyword}({}) {{\n{}\n}}); }}\n",
         effective_param_list, body

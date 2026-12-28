@@ -439,6 +439,7 @@ impl Realm {
         line_offset: u32,
         splice: impl FnOnce(&mut Vec<Statement>) -> Result<(), DriverError>,
     ) -> Result<(), DriverError> {
+        self.heap.note_source(source);
         let kept = runs_again(source).then(|| (self.pending_script_name.clone(), source.to_string()));
         if let Some(script) = kept.as_ref().and_then(|key| self.compiled.get(key)).copied() {
             self.pending_script_name = None;

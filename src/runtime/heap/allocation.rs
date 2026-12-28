@@ -282,6 +282,19 @@ impl Heap {
         }
     }
 
+    pub(crate) fn forget_host_names(&mut self, object_id: usize) {
+        if let Some(object) = self.objects.get_mut(object_id) {
+            object.host_names = false;
+        }
+    }
+
+    /// Makes `Temporal` what it names once a script mentions it.
+    pub(crate) fn note_source(&mut self, text: &str) {
+        if self.temporal.pending && text.contains("Temporal") {
+            crate::runtime::builtins::temporal::realize(self);
+        }
+    }
+
     /// Whether the host is to say what `key` is on `object_id`.
     pub(crate) fn is_host_named(&self, object_id: usize, key: &str) -> bool {
         self.objects.get(object_id).is_some_and(|object| object.host_names) && !self.object_has_property(object_id, key)

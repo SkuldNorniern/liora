@@ -51,6 +51,7 @@ mod regexp_ops;
 mod string;
 mod stubs;
 mod symbol;
+pub(crate) mod temporal;
 mod timeout;
 mod typed_array;
 mod typed_kernel;
@@ -2822,6 +2823,9 @@ fn index_for(id: u16) -> Option<usize> {
 }
 
 pub fn name(id: u16) -> &'static str {
+    if temporal::owns(id) {
+        return temporal::name(id);
+    }
     index_for(id)
         .and_then(|i| BUILTINS.get(i))
         .map(|b| match (b.category, b.name) {
@@ -2853,6 +2857,9 @@ pub fn name(id: u16) -> &'static str {
 }
 
 pub fn length(id: u16) -> i32 {
+    if temporal::owns(id) {
+        return temporal::length(id);
+    }
     let Some(b) = get(id) else { return 0 };
     // Arity of each standard builtin (the function's "length"); internal helpers keep 0 or 1.
     match (b.category, b.name) {
@@ -3015,6 +3022,9 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 }
 
 fn dispatch_unchecked(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if temporal::owns(id) {
+        return temporal::dispatch(id, args, ctx);
+    }
     let idx = match index_for(id) {
         Some(i) => i,
         None => {

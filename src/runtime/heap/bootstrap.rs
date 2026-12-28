@@ -1209,6 +1209,11 @@ impl Heap {
             }
             self.set_prop(global_id, name, Value::Object(ctor_id));
         }
+        let temporal_id = self.alloc_object();
+        self.define_own_data(global_id, "Temporal", Value::Object(temporal_id), super::property_map::attr::HIDDEN);
+        self.temporal.namespace = Some(temporal_id);
+        self.temporal.pending = true;
+        self.ask_host_for_names(temporal_id);
         let proxy_id = self.alloc_object();
         self.set_prop(proxy_id, "__call__", Value::Builtin(b("Proxy", "create")));
         self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
@@ -1620,8 +1625,6 @@ impl Heap {
         self.set_prop(global_id, "$262", Value::Object(dollar262_id));
         self.set_prop(global_id, "global", Value::Object(global_id));
         self.set_prop(global_id, "timeout", Value::Builtin(b("Host", "timeout")));
-        let temporal_id = self.alloc_object();
-        self.set_prop(global_id, "Temporal", Value::Object(temporal_id));
         let intl_id = self.alloc_object();
         self.set_prop(global_id, "Intl", Value::Object(intl_id));
         self.set_prop(global_id, "testResult", Value::Undefined);

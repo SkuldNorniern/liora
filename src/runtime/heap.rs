@@ -108,6 +108,8 @@ pub struct Heap {
     data_views: HashMap<usize, buffers::DataViewRecord>,
     /// Each element kind's prototype, in `ElementKind::ALL` order.
     typed_prototypes: [Option<usize>; 11],
+    /// The records of `Temporal` objects, and the intrinsics they need.
+    pub(crate) temporal: builtins::temporal::State,
     data_view_prototype_id: Option<usize>,
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
@@ -333,6 +335,7 @@ impl Default for Heap {
             generator_prototypes: [None; 2],
             special_functions: [None; 3],
             intrinsics: HashMap::default(),
+            temporal: Default::default(),
             array_buffer_prototype_id: None,
             typed_array_constructor_id: None,
             typed_array_prototype_id: None,
