@@ -725,7 +725,7 @@ pub fn get_own_property_descriptors(
         .unwrap_or(&[])
         .iter()
         .map(|name| match name {
-            Value::String(text) => text.to_string(),
+            Value::String(text) => text.carrier().into_owned(),
             other => other.to_string().into(),
         })
         .collect();

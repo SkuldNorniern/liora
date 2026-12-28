@@ -635,4 +635,12 @@ mod tests {
         .expect("run");
         assert_eq!(result, 31);
     }
+
+    #[test]
+    fn lone_surrogate_keys_reach_traps_and_key_lists_unchanged() {
+        let (result, _) = crate::realm::probe::run(
+            "const k = '\\ud83d', seen = []; const p = new Proxy({}, { get(t, key) { seen.push(key === k); }, has(t, key) { seen.push(key === k); return false; } }); p[k]; k in p; seen.push(Object.keys(Object.groupBy([1], () => k))[0] === k, Object.keys(Object.getOwnPropertyDescriptors({ [k]: 1 }))[0] === k); return seen;",
+        );
+        assert_eq!(result, "true,true,true,true");
+    }
 }

@@ -107,7 +107,7 @@ fn group(heap: &mut Heap, pairs: Vec<(Value, Value)>, keying: Keying) -> Value {
             let object = heap.alloc_object_with_prototype(None);
             let keys: Vec<(String, Value)> = heap
                 .map_table(table)
-                .map(|t| t.iter().filter_map(|(k, v)| match k { Value::String(s) => Some((s.to_string(), v.clone())), _ => None }).collect())
+                .map(|t| t.iter().filter_map(|(k, v)| match k { Value::String(s) => Some((s.carrier().into_owned(), v.clone())), _ => None }).collect())
                 .unwrap_or_default();
             for (key, group) in keys {
                 heap.set_prop(object, &key, group);

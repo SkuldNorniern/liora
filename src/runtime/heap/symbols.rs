@@ -44,7 +44,7 @@ impl Heap {
     pub fn property_key_value(&self, key: &str) -> Value {
         match self.symbol_id_for_property_key(key) {
             Some(id) => Value::Symbol(id),
-            None => Value::String(JsStr::from(key)),
+            None => Value::String(JsStr::from_carrier(key)),
         }
     }
 
