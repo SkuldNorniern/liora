@@ -2,6 +2,15 @@
 use super::compile::Inst;
 use super::{Captures, Regex, STEP_LIMIT, fold_of};
 
+#[inline(always)]
+fn fold_char(c: u32, unicode: bool) -> u32 {
+    if c < 0x80 {
+        if (0x61..0x7B).contains(&c) { c - 0x20 } else { c }
+    } else {
+        fold_of(c, unicode)
+    }
+}
+
 /// A unit of text: a byte of an ASCII text or a UTF-16 unit.
 pub(super) trait Unit: Copy {
     fn code(self) -> u32;
@@ -103,7 +112,7 @@ impl<U: Unit> Run<'_, U> {
         let (left, right) = (Run { regex: self.regex, text: a, unicode: self.unicode, slots: Vec::new(), registers: Vec::new(), steps: 0 }, Run { regex: self.regex, text: b, unicode: self.unicode, slots: Vec::new(), registers: Vec::new(), steps: 0 });
         let (mut x, mut y) = (0, 0);
         while let (Some((c, next_x)), Some((d, next_y))) = (left.next(x), right.next(y)) {
-            if c != d && fold_of(c, self.unicode) != fold_of(d, self.unicode) {
+            if c != d && fold_char(c, self.unicode) != fold_char(d, self.unicode) {
                 return false;
             }
             (x, y) = (next_x, next_y);
@@ -137,7 +146,7 @@ impl<U: Unit> Run<'_, U> {
                     _ => false,
                 },
                 Inst::Folded { c, back } => match self.read(pos, *back) {
-                    Some((found, next)) if found == *c || fold_of(found, self.unicode) == *c => {
+                    Some((found, next)) if found == *c || fold_char(found, self.unicode) == *c => {
                         pos = next;
                         pc += 1;
                         true
@@ -321,7 +330,7 @@ impl<U: Unit> Run<'_, U> {
         while at <= last && at <= len {
             if let Some(starts) = &regex.starts {
                 let [(only, false)] = **starts else {
-                    let ok = self.text.get(at).is_some_and(|unit| starts.iter().any(|&(c, folded)| if folded { fold_of(unit.code(), self.unicode) == c } else { unit.code() == c }));
+                    let ok = self.text.get(at).is_some_and(|unit| starts.iter().any(|&(c, folded)| if folded { fold_char(unit.code(), self.unicode) == c } else { unit.code() == c }));
                     if !ok {
                         at = self.step(at);
                         continue;
