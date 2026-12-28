@@ -279,7 +279,7 @@ pub fn entries(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value,
 enum Stored {
     Done,
     Refused(String),
-    Setter(Value),
+    Setter(Value, Value),
 }
 
 /// `Set(target, key, value, true)` on an object-like target: a plain object, an array, a function,
@@ -296,7 +296,7 @@ fn strict_store(target: &Value, key: &str, value: Value, heap: &mut Heap) -> Sto
                     if heap.may_have_accessor_named(key)
                         && let Some((_, setter)) = heap.js_accessor(*id, key)
                     {
-                        return if matches!(setter, Value::Undefined) { Stored::Refused(format!("Cannot set property {key} which has only a getter")) } else { Stored::Setter(setter) };
+                        return if matches!(setter, Value::Undefined) { Stored::Refused(format!("Cannot set property {key} which has only a getter")) } else { Stored::Setter(setter, value) };
                     }
                     if !heap.is_extensible(*id) && !heap.object_has_own_property(*id, key) {
                         return Stored::Refused(format!("Cannot add property {key}, object is not extensible"));
@@ -377,13 +377,15 @@ fn assign_step(
     use super::native_call::NativeStep;
     let mut i = index;
     while i < pairs.len() {
-        let (src, key, pre_read) = pairs[i].clone();
+        let (src, key, pre_read) = &pairs[i];
         i += 1;
         let value = match pre_read {
-            Some(value) => value,
+            Some(value) => value.clone(),
             None => {
                 let Value::Object(src_id) = src else { continue };
-                if let Some(getter) = heap.accessor_getter(src_id, &key).filter(|g| !matches!(g, Value::Undefined)) {
+                let src_id = *src_id;
+                if let Some(getter) = heap.accessor_getter(src_id, key).filter(|g| !matches!(g, Value::Undefined)) {
+                    let key = key.clone();
                     return NativeStep::Call {
                         callee: getter,
                         this_arg: Value::Object(src_id),
@@ -391,13 +393,13 @@ fn assign_step(
                         then: Box::new(move |value, heap| assigned(target, pairs, i, key, value, heap)),
                     };
                 }
-                heap.get_prop(src_id, &key)
+                heap.get_prop(src_id, key)
             }
         };
-        match strict_store(&target, &key, value.clone(), heap) {
+        match strict_store(&target, key, value, heap) {
             Stored::Done => {}
             Stored::Refused(message) => return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
-            Stored::Setter(setter) => {
+            Stored::Setter(setter, value) => {
                 let receiver = target.clone();
                 return NativeStep::Call {
                     callee: setter,
@@ -420,10 +422,10 @@ fn assigned(
     heap: &mut Heap,
 ) -> super::native_call::NativeStep {
     use super::native_call::NativeStep;
-    match strict_store(&target, &key, value.clone(), heap) {
+    match strict_store(&target, &key, value, heap) {
         Stored::Done => assign_step(target, pairs, next, heap),
         Stored::Refused(message) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
-        Stored::Setter(setter) => {
+        Stored::Setter(setter, value) => {
             let receiver = target.clone();
             NativeStep::Call { callee: setter, this_arg: receiver, args: vec![value], then: Box::new(move |_, heap| assign_step(target, pairs, next, heap)) }
         }
@@ -1258,7 +1260,7 @@ mod assign_tests {
         let mut heap = Heap::new();
         let id = heap.alloc_object();
         heap.define_js_accessor(id, "s", Some(Value::Undefined), Some(Value::Int(9)));
-        assert!(matches!(strict_store(&Value::Object(id), "s", Value::Int(1), &mut heap), Stored::Setter(Value::Int(9))));
+        assert!(matches!(strict_store(&Value::Object(id), "s", Value::Int(1), &mut heap), Stored::Setter(Value::Int(9), _)));
         heap.define_js_accessor(id, "g", Some(Value::Int(1)), Some(Value::Undefined));
         assert!(matches!(strict_store(&Value::Object(id), "g", Value::Int(1), &mut heap), Stored::Refused(_)));
     }
