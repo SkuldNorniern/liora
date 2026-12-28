@@ -717,11 +717,11 @@ enum Inst {
     /// Start a counted loop: its counter is zero.
     Reset(usize),
     /// Head of a counted loop with its body at `pc + 1`: enter it again or leave to `exit`.
-    Loop { counter: usize, min: u32, max: u32, greedy: bool, exit: usize },
-    /// Start of one iteration of a counted loop.
-    Enter { counter: usize, mark: usize },
+    Loop { counter: u32, min: u32, max: u32, greedy: bool, exit: u32 },
+    /// Start of one iteration of a counted loop, whose position mark is the register after the counter.
+    Enter { counter: u32 },
     /// End of an iteration: an optional one that consumed nothing fails.
-    LoopEnd { counter: usize, mark: usize, min: u32, head: usize },
+    LoopEnd { counter: u32, min: u32, head: u32 },
     Match,
 }
 
@@ -850,15 +850,15 @@ impl Compiler {
     }
 
     fn counted(&mut self, node: &Node, captures: (usize, usize), min: u32, max: Option<u32>, greedy: bool, names: &[(String, usize)]) -> Result<(), String> {
-        let counter = self.registers;
-        let mark = counter + 1;
+        let register = self.registers;
+        let counter = register as u32;
         self.registers += 2;
-        self.emit(Inst::Reset(counter))?;
+        self.emit(Inst::Reset(register))?;
         let head = self.emit(Inst::Loop { counter, min, max: max.unwrap_or(u32::MAX), greedy, exit: 0 })?;
-        self.emit(Inst::Enter { counter, mark })?;
+        self.emit(Inst::Enter { counter })?;
         self.iteration(node, captures, names)?;
-        self.emit(Inst::LoopEnd { counter, mark, min, head })?;
-        let exit = self.program.len();
+        self.emit(Inst::LoopEnd { counter, min, head: head as u32 })?;
+        let exit = self.program.len() as u32;
         self.program[head] = Inst::Loop { counter, min, max: max.unwrap_or(u32::MAX), greedy, exit };
         Ok(())
     }
@@ -904,6 +904,34 @@ impl Compiler {
     }
 }
 
+/// Every character a match can begin with, or `None` when a match may begin with anything or
+/// with nothing.
+fn starting_chars(program: &[Inst]) -> Option<Box<[char]>> {
+    let mut seen = vec![false; program.len()];
+    let mut pending = vec![0];
+    let mut chars: Vec<char> = Vec::new();
+    while let Some(pc) = pending.pop() {
+        if std::mem::replace(&mut seen[pc], true) {
+            continue;
+        }
+        match &program[pc] {
+            Inst::Char(c) => {
+                if !chars.contains(c) {
+                    chars.push(*c);
+                }
+                if chars.len() > 8 {
+                    return None;
+                }
+            }
+            Inst::Split(first, second) => pending.extend([*second, *first]),
+            Inst::Jmp(target) => pending.push(*target),
+            Inst::Save(_) | Inst::Mark(_) | Inst::ClearCaptures(..) => pending.push(pc + 1),
+            _ => return None,
+        }
+    }
+    Some(chars.into_boxed_slice())
+}
+
 /// A compiled regular expression.
 #[derive(Debug)]
 pub struct Regex {
@@ -915,6 +943,8 @@ pub struct Regex {
     /// Named groups and their indices, in pattern order.
     pub names: Vec<(String, usize)>,
     pub flags: Flags,
+    /// The characters a match can start with, when few and known.
+    starts: Option<Box<[char]>>,
 }
 
 /// Capture spans of one match: index 0 is the whole match.
@@ -954,8 +984,8 @@ impl Run<'_> {
     /// counts (lookbehind bodies). Returns the end of the match.
     fn run(&mut self, mut pc: usize, mut pos: usize, end_at: Option<usize>) -> Option<usize> {
         let mut undo: Vec<Undo> = Vec::new();
+        let mut flags = self.flags;
         loop {
-            let flags = self.flags;
             self.steps += 1;
             if self.steps > STEP_LIMIT {
                 return None;
@@ -1091,8 +1121,9 @@ impl Run<'_> {
                     true
                 }
                 Inst::Flags(next) => {
-                    undo.push(Undo::Flags(self.flags));
-                    self.flags = *next;
+                    undo.push(Undo::Flags(flags));
+                    flags = *next;
+                    self.flags = flags;
                     pc += 1;
                     true
                 }
@@ -1104,22 +1135,23 @@ impl Run<'_> {
                     true
                 }
                 Inst::Loop { counter, min, max, greedy, exit } => {
-                    let count = self.registers[*counter];
+                    let count = self.registers[*counter as usize];
+                    let exit = *exit as usize;
                     if count < *min as usize {
                         pc += 1;
                     } else if count >= *max as usize {
-                        pc = *exit;
+                        pc = exit;
                     } else if *greedy {
-                        undo.push(Undo::Branch { pc: *exit, pos });
+                        undo.push(Undo::Branch { pc: exit, pos });
                         pc += 1;
                     } else {
                         undo.push(Undo::Branch { pc: pc + 1, pos });
-                        pc = *exit;
+                        pc = exit;
                     }
                     true
                 }
-                Inst::Enter { counter, mark } => {
-                    let (counter, mark) = (*counter, *mark);
+                Inst::Enter { counter } => {
+                    let (counter, mark) = (*counter as usize, *counter as usize + 1);
                     undo.push(Undo::Register { register: mark, old: self.registers[mark] });
                     undo.push(Undo::Register { register: counter, old: self.registers[counter] });
                     self.registers[mark] = pos;
@@ -1127,11 +1159,12 @@ impl Run<'_> {
                     pc += 1;
                     true
                 }
-                Inst::LoopEnd { counter, mark, min, head } => {
-                    if self.registers[*counter] > *min as usize && self.registers[*mark] == pos {
+                Inst::LoopEnd { counter, min, head } => {
+                    let counter = *counter as usize;
+                    if self.registers[counter] > *min as usize && self.registers[counter + 1] == pos {
                         false
                     } else {
-                        pc = *head;
+                        pc = *head as usize;
                         true
                     }
                 }
@@ -1155,7 +1188,10 @@ impl Run<'_> {
                     None => return None,
                     Some(Undo::Slot { slot, old }) => self.slots[slot] = old,
                     Some(Undo::Register { register, old }) => self.registers[register] = old,
-                    Some(Undo::Flags(old)) => self.flags = old,
+                    Some(Undo::Flags(old)) => {
+                        flags = old;
+                        self.flags = old;
+                    }
                     Some(Undo::Branch { pc: next, pos: at }) => {
                         pc = next;
                         pos = at;
@@ -1181,7 +1217,9 @@ impl Regex {
         let mut compiler = Compiler { flags, program: Vec::new(), classes: Vec::new(), registers: 0 };
         compiler.compile(&tree, &parser.names)?;
         compiler.emit(Inst::Match)?;
+        let starts = starting_chars(&compiler.program);
         Ok(Self {
+            starts,
             program: compiler.program,
             classes: compiler.classes,
             registers: compiler.registers,
@@ -1205,14 +1243,22 @@ impl Regex {
     fn find(&self, text: &[char], start: usize, sticky: bool) -> Option<Captures> {
         let mut run = Run { regex: self, text, slots: vec![None; (self.groups + 1) * 2], registers: vec![usize::MAX; self.registers], flags: self.flags, steps: 0 };
         let last = if sticky { start } else { text.len() };
-        let first_char = match self.program.first() {
-            Some(Inst::Char(c)) if !self.flags.ignore_case => Some(*c),
+        let first = self.program.iter().find(|inst| !matches!(inst, Inst::Save(_)));
+        let first_class = match first {
+            Some(Inst::Class(index)) => Some(&self.classes[*index]),
             _ => None,
         };
         let mut at = start;
         while at <= last && at <= text.len() {
-            if let Some(c) = first_char
-                && text.get(at) != Some(&c)
+            if let Some(starts) = &self.starts {
+                let ignore_case = self.flags.ignore_case;
+                if !text.get(at).is_some_and(|c| starts.iter().any(|s| s == c || ignore_case && fold(*s) == fold(*c))) {
+                    at += 1;
+                    continue;
+                }
+            }
+            if let Some(class) = first_class
+                && !text.get(at).is_some_and(|c| class.matches(*c, self.flags.ignore_case))
             {
                 at += 1;
                 continue;
