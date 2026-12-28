@@ -5,7 +5,7 @@
 use super::iterator::{self, IteratorKind, Walk, Yields};
 use crate::runtime::JsStr;
 
-use super::native_call;
+use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_truthy, to_number};
 use crate::runtime::heap::buffers::{DataViewRecord, ElementKind, TypedView, int_or_number};
 use crate::runtime::{Heap, Value};
@@ -277,6 +277,31 @@ fn source_length(source: &Value, heap: &Heap) -> usize {
     }
 }
 
+/// Coerces `values` from `index` on, running script for the objects among them, and makes the typed array.
+fn coerce_from(kind: ElementKind, mut values: Vec<Value>, mut index: usize, heap: &mut Heap) -> NativeStep {
+    while index < values.len() {
+        if native_call::is_object(&values[index]) {
+            let value = values[index].clone();
+            return native_call::to_primitive(
+                value,
+                native_call::Hint::Number,
+                heap,
+                Box::new(move |primitive, heap| {
+                    values[index] = primitive;
+                    coerce_from(kind, values, index, heap)
+                }),
+            );
+        }
+        match coerce(kind, &values[index], heap) {
+            Ok(coerced) => values[index] = coerced,
+            Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
+            Err(_) => return NativeStep::Done(Value::Undefined),
+        }
+        index += 1;
+    }
+    NativeStep::Done(Value::Object(from_values(kind, &values, heap)))
+}
+
 /// `new XArray(...)` for one element kind.
 fn construct(kind: ElementKind, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let heap = &mut *ctx.heap;
@@ -296,7 +321,25 @@ fn construct(kind: ElementKind, args: &[Value], ctx: &mut BuiltinContext) -> Res
             let values = elements(heap, src, length);
             Ok(Value::Object(from_values(kind, &values, heap)))
         }
-        Value::Object(_) | Value::Array(_) | Value::Set(_) => {
+        Value::Object(source) => {
+            let source = *source;
+            let step = super::array_generic::read_array_like(
+                source,
+                heap,
+                Box::new(move |read, heap| {
+                    let values = match read {
+                        Value::Array(id) => heap.array_elements(id).map(<[Value]>::to_vec).unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    if values.len().saturating_mul(kind.size()) > MAX_BYTES {
+                        return NativeStep::Throw(super::error::range_error(&[Value::String(JsStr::from("Array buffer allocation failed".to_string()))], heap));
+                    }
+                    coerce_from(kind, values, 0, heap)
+                }),
+            );
+            native_call::run(step, heap)
+        }
+        Value::Array(_) | Value::Set(_) => {
             if source_length(&first, heap).saturating_mul(kind.size()) > MAX_BYTES {
                 return Err(range_error(heap, "Array buffer allocation failed"));
             }
@@ -719,6 +762,18 @@ mod tests {
     fn ctx_call(heap: &mut Heap, f: fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>, args: &[Value]) -> Value {
         let mut ctx = BuiltinContext { heap, program: None };
         f(args, &mut ctx).expect("builtin succeeds")
+    }
+
+    #[test]
+    fn a_getter_on_an_array_like_source_is_read() {
+        let mut heap = Heap::new();
+        let source = heap.alloc_object();
+        heap.set_prop(source, "length", Value::Int(2));
+        heap.set_prop(source, "1", Value::Int(7));
+        heap.define_js_accessor(source, "0", Some(Value::Builtin(crate::runtime::builtins::resolve("Math", "random").unwrap())), None);
+        let mut ctx = BuiltinContext { heap: &mut heap, program: None };
+        let result = uint8_array(&[Value::Object(source)], &mut ctx);
+        assert!(matches!(result, Err(BuiltinError::Invoke { .. })));
     }
 
     #[test]

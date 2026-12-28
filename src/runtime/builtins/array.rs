@@ -653,6 +653,7 @@ pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<us
             Value::Undefined | Value::Null => {}
             Value::Array(inner) => join_elements(heap, *inner, ",", open, text),
             Value::String(piece) => text.push(piece),
+            Value::BigInt(digits) => text.push(&digits.to_string()),
             other => text.push(&other.to_string()),
         }
     }
@@ -883,6 +884,15 @@ pub fn array_from(args: &[Value], heap: &mut Heap) -> Value {
 mod array_from_tests {
     use super::*;
     use crate::runtime::Heap;
+
+    #[test]
+    fn join_prints_a_bigint_without_its_suffix() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        heap.array_push(array, Value::BigInt("2".into()));
+        heap.array_push(array, Value::Int(3));
+        assert_eq!(join(&[Value::Array(array)], &mut heap).to_string(), "2,3");
+    }
 
     #[test]
     fn array_from_object_with_length() {
