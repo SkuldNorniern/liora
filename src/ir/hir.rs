@@ -226,6 +226,9 @@ pub enum HirOp {
     GetPropDyn {
         span: Span,
     },
+    ToPropertyKey {
+        span: Span,
+    },
     SetPropDyn {
         span: Span,
     },
@@ -363,6 +366,7 @@ impl HirOp {
             Self::GetProp { span, .. } |
             Self::SetProp { span, .. } |
             Self::GetPropDyn { span, .. } |
+            Self::ToPropertyKey { span, .. } |
             Self::SetPropDyn { span, .. } |
             Self::Pop { span, .. } |
             Self::Dup { span, .. } |

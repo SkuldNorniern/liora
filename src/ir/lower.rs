@@ -5989,8 +5989,11 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
                     op(ctx, HirOp::GetProp { key: name.clone(), span: e.span });
                 }
                 MemberProperty::Expression(name) => {
+                    op(ctx, HirOp::LoadLocal { id: object, span: e.span });
                     compile_expression(name, ctx)?;
+                    op(ctx, HirOp::ToPropertyKey { span: e.span });
                     op(ctx, HirOp::StoreLocal { id: key, span: e.span });
+                    op(ctx, HirOp::Pop { span: e.span });
                     load_target(&AssignTarget::At { object, key }, e.span, ctx);
                 }
             }
@@ -8082,7 +8085,13 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                                 span: e.span,
                             },
                         );
+                        if compound {
+                            op(ctx, HirOp::LoadLocal { id: obj_slot, span: e.span });
+                        }
                         compile_expression(key_expr, ctx)?;
+                        if compound {
+                            op(ctx, HirOp::ToPropertyKey { span: e.span });
+                        }
                         op(
                             ctx,
                             HirOp::StoreLocal {
@@ -8090,6 +8099,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                                 span: e.span,
                             },
                         );
+                        if compound {
+                            op(ctx, HirOp::Pop { span: e.span });
+                        }
                         if compound {
                             ctx.target = Some(AssignTarget::At { object: obj_slot, key: key_slot });
                         }

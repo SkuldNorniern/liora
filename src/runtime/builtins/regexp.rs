@@ -223,11 +223,11 @@ pub fn legacy_get_right_context(
 }
 
 pub fn exec(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    regexp_ops::exec(args, ctx)
+    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, regexp_ops::exec, ctx)
 }
 
 pub fn test(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    regexp_ops::test(args, ctx)
+    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, regexp_ops::test, ctx)
 }
 
 fn escape_char(c: char) -> Option<&'static str> {

@@ -298,6 +298,8 @@ pub enum Opcode {
     /// Constant index as a 32-bit operand, for pools past 65535 entries.
     PushConst32 = 0x47,
     GetProp32 = 0x48,
+    /// Converts the key on top of the stack, above its base, to a property key once.
+    ToPropertyKey = 0x59,
     SetProp32 = 0x49,
     /// Pushes the global object, or throws a ReferenceError when it lacks the named
     /// property. Always followed by a `GetProp` of the same name.

@@ -2,6 +2,7 @@ use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::native_call::NativeStep;
 use super::{number_to_value, to_number};
 
 const MS_PER_DAY: f64 = 86_400_000.0;
@@ -108,6 +109,20 @@ pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     };
     let id = heap.alloc_date(ms);
     Value::Date(id)
+}
+
+/// `new Date(value)` and `new Date(year, month, ...)`: objects convert first, which may run script.
+pub fn create_converting(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    use super::native_call::{self, Hint};
+    match args {
+        [Value::Date(_)] => Ok(create(args, ctx.heap)),
+        [value] if native_call::needs_to_primitive(value, ctx.heap) => {
+            let step = native_call::to_primitive(value.clone(), Hint::Default, ctx.heap, Box::new(|primitive, heap| NativeStep::Done(create(&[primitive], heap))));
+            native_call::run(step, ctx.heap)
+        }
+        [_, _, ..] => native_call::with_primitives_if_needed(args, Hint::Number, create, ctx.heap),
+        _ => Ok(create(args, ctx.heap)),
+    }
 }
 
 pub fn now(_args: &[Value], _heap: &mut Heap) -> Value {

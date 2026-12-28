@@ -510,6 +510,49 @@ pub fn with_numbers_at(args: &[Value], positions: &'static [usize], length_first
     run(numbers_from(args.to_vec(), positions, 0, builtin, heap), heap)
 }
 
+/// Calls a throwing builtin once its arguments are primitives; it must not need the program.
+pub fn finish_with(builtin: fn(&[Value], &mut super::BuiltinContext) -> Result<Value, BuiltinError>, args: &[Value], heap: &mut Heap) -> NativeStep {
+    match builtin(args, &mut super::BuiltinContext { heap, program: None }) {
+        Ok(value) => NativeStep::Done(value),
+        Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+        Err(_) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("unsupported call".to_string()))], heap)),
+    }
+}
+
+/// Runs `builtin` with the argument at `position` converted to a primitive first, which may run script.
+pub fn with_primitive_at(args: &[Value], position: usize, hint: Hint, builtin: fn(&[Value], &mut super::BuiltinContext) -> Result<Value, BuiltinError>, ctx: &mut super::BuiltinContext) -> Result<Value, BuiltinError> {
+    match args.get(position) {
+        Some(value) if needs_to_primitive(value, ctx.heap) => {
+            let mut args = args.to_vec();
+            let value = args[position].clone();
+            let step = to_primitive(value, hint, ctx.heap, Box::new(move |primitive, heap| {
+                args[position] = primitive;
+                finish_with(builtin, &args, heap)
+            }));
+            run(step, ctx.heap)
+        }
+        _ => builtin(args, ctx),
+    }
+}
+
+/// Runs `builtin` with the arguments at `positions` converted as property keys: an object
+/// becomes its primitive (string hint), which may run script.
+pub fn with_keys_at(args: &[Value], positions: &'static [usize], builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    if !positions.iter().any(|&position| args.get(position).is_some_and(|value| !value.is_primitive())) {
+        return Ok(builtin(args, heap));
+    }
+    run(keys_from(args.to_vec(), positions, 0, builtin, heap), heap)
+}
+
+fn keys_from(args: Vec<Value>, positions: &'static [usize], from: usize, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
+    let Some(slot) = (from..positions.len()).find(|&slot| args.get(positions[slot]).is_some_and(|value| needs_to_primitive(value, heap))) else {
+        return NativeStep::Done(builtin(&args, heap));
+    };
+    let index = positions[slot];
+    let value = args[index].clone();
+    to_primitive_then(value, Hint::String, heap, Box::new(Converting { args, index, kind: Argument::Keys { positions, slot }, builtin }))
+}
+
 /// Arguments being converted for a builtin, one after the other.
 struct Converting {
     args: Vec<Value>,
@@ -521,6 +564,7 @@ struct Converting {
 enum Argument {
     Each(Hint),
     Numbers { positions: &'static [usize], slot: usize },
+    Keys { positions: &'static [usize], slot: usize },
 }
 
 impl Turns for Converting {
@@ -536,6 +580,10 @@ impl Turns for Converting {
                 }
                 self.args[self.index] = primitive;
                 numbers_from(self.args, positions, slot + 1, self.builtin, heap)
+            }
+            Argument::Keys { positions, slot } => {
+                self.args[self.index] = primitive;
+                keys_from(self.args, positions, slot + 1, self.builtin, heap)
             }
         }
     }
@@ -575,7 +623,7 @@ fn property(value: &Value, key: &str, heap: &mut Heap) -> Value {
     }
 }
 
-pub(super) fn is_object(value: &Value) -> bool {
+pub(crate) fn is_object(value: &Value) -> bool {
     matches!(
         value,
         Value::Object(_)

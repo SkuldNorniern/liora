@@ -47,6 +47,7 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::GetProp as u8 => "GetProp",
         x if x == Opcode::SetProp as u8 => "SetProp",
         x if x == Opcode::GetPropDyn as u8 => "GetPropDyn",
+        x if x == Opcode::ToPropertyKey as u8 => "ToPropertyKey",
         x if x == Opcode::SetPropDyn as u8 => "SetPropDyn",
         x if x == Opcode::Call as u8 => "Call",
         x if x == Opcode::CallBuiltin as u8 => "CallBuiltin",
@@ -250,6 +251,7 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 format!("  {:04}  SetProp16  {}  ; {}", line_start, idx, key)
             }
             x if x == Opcode::GetPropDyn as u8 => format!("  {:04}  GetPropDyn", line_start),
+            x if x == Opcode::ToPropertyKey as u8 => format!("  {:04}  ToPropertyKey", line_start),
             x if x == Opcode::SetPropDyn as u8 => format!("  {:04}  SetPropDyn", line_start),
             x if x == Opcode::Call as u8 => {
                 let func_idx = code.get(pc).copied().unwrap_or(0);

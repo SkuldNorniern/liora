@@ -91,7 +91,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
                 idx += 1;
                 n
             }
-            HirOp::GetPropDyn { .. } | HirOp::SetPropDyn { .. } => 1,
+            HirOp::GetPropDyn { .. } | HirOp::SetPropDyn { .. } | HirOp::ToPropertyKey { .. } => 1,
             HirOp::Call { .. } | HirOp::New { .. } => 3,
             HirOp::CallBuiltin { builtin, .. } => if *builtin < 256 { 3 } else { 4 },
             HirOp::CallMethod { .. } | HirOp::NewMethod { .. } => 2,
@@ -282,6 +282,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     emit_const_op(&mut code, idx, Opcode::SetProp, Opcode::SetProp16, Opcode::SetProp32);
                 }
                 HirOp::GetPropDyn { .. } => code.push(Opcode::GetPropDyn as u8),
+                HirOp::ToPropertyKey { .. } => code.push(Opcode::ToPropertyKey as u8),
                 HirOp::SetPropDyn { .. } => code.push(Opcode::SetPropDyn as u8),
                 HirOp::Call {
                     func_index, argc, ..

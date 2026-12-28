@@ -332,6 +332,8 @@ enum BuiltinEntry {
     /// The arguments at these positions are integers: objects convert first, which may run script,
     /// and a symbol or BigInt throws; `length_first` skips that for an empty array.
     Positions(BuiltinFn, &'static [usize], bool),
+    /// The arguments at these positions are property keys: objects convert first, which may run script.
+    Keys(BuiltinFn, &'static [usize]),
 }
 
 impl Builtin for BuiltinEntry {
@@ -341,6 +343,7 @@ impl Builtin for BuiltinEntry {
             Self::Throwing(f) => f(args, ctx),
             Self::Numeric(f) => native_call::with_primitives_if_needed(args, native_call::Hint::Number, *f, ctx.heap),
             Self::Textual(f) => native_call::with_primitives_if_needed(args, native_call::Hint::String, *f, ctx.heap),
+            Self::Keys(f, positions) => native_call::with_keys_at(args, positions, *f, ctx.heap),
             Self::Positions(f, positions, length_first) => native_call::with_numbers_at(args, positions, *length_first, *f, ctx.heap),
         }
     }
@@ -706,7 +709,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "hasOwnProperty",
-        entry: BuiltinEntry::Normal(object::has_own_property),
+        entry: BuiltinEntry::Keys(object::has_own_property, &[1]),
     },
     BuiltinDef {
         category: "Object",
@@ -726,7 +729,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "propertyIsEnumerable",
-        entry: BuiltinEntry::Normal(object::property_is_enumerable),
+        entry: BuiltinEntry::Keys(object::property_is_enumerable, &[1]),
     },
     BuiltinDef {
         category: "Object",
@@ -801,7 +804,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "hasOwn",
-        entry: BuiltinEntry::Normal(object::has_own),
+        entry: BuiltinEntry::Keys(object::has_own, &[1]),
     },
     BuiltinDef {
         category: "Object",
@@ -1453,7 +1456,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Date",
         name: "create",
-        entry: BuiltinEntry::Normal(date::create),
+        entry: BuiltinEntry::Throwing(date::create_converting),
     },
     BuiltinDef {
         category: "Date",

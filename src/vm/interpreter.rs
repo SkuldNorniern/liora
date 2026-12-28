@@ -97,6 +97,8 @@ struct RunState<'a> {
     pending_new_target: Option<Value>,
     /// Set by `DefineNext`: the next `SetProp`/`SetPropDyn` defines the property (class members) rather than assigning it.
     define_next: bool,
+    /// The key of the instruction that runs again is already a primitive, on top of the stack.
+    key_converted: Option<(usize, usize)>,
     tiering: JitTiering,
     next_frame_id: usize,
     /// Frames whose return value is dropped (setters called by assignment).
@@ -1473,6 +1475,7 @@ fn run_frames(
         call_threw: false,
         pending_new_target: None,
         define_next: false,
+        key_converted: None,
         intercept_throws: false,
         intercepted: None,
         pending_throw: None,
@@ -1627,7 +1630,7 @@ fn run_frames(
         let constants = &chunk.constants;
 
         // The run of simple instructions here, up to the next interrupt check.
-        if simple_loop && heap.remaining_steps.is_none() {
+        if simple_loop && heap.remaining_steps.is_none() && state.key_converted != Some((state.frames.len(), pc)) {
             if native && !std::mem::take(&mut stopped_here) && !state.define_next {
                 match run_native(program, heap, &mut state, &mut fuel) {
                     NativeRun::Idle => {}
@@ -2177,9 +2180,27 @@ fn run_frames(
                     .stack
                     .push(Value::Bool(instanceof_check(&value, &constructor, heap)));
             }
+            // A key that is an object converts to a primitive first, which may run script; the
+            // instruction then runs again with the primitive.
+            0x54 | 0x29 | 0x2c | 0x55 if key_needs_conversion(&state, op, trace_pc, heap) => {
+                let key = state.stack.remove(key_index(&state, op));
+                state.key_converted = matches!(op, 0x55 | 0x2c).then_some((state.frames.len(), trace_pc));
+                state.frames[frame_idx].pc = trace_pc;
+                let step = to_primitive_with(key, Hint::String, heap, Vec::new(), |_, primitive, _| NativeStep::Done(primitive));
+                if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                    return Ok(completion);
+                }
+                continue;
+            }
             0x2c => {
-                let obj = state.stack.pop().ok_or_else(underflow)?;
-                let key = state.stack.pop().ok_or_else(underflow)?;
+                let converted = state.key_converted.take() == Some((state.frames.len(), trace_pc));
+                let (obj, key) = if converted {
+                    let key = state.stack.pop().ok_or_else(underflow)?;
+                    (state.stack.pop().ok_or_else(underflow)?, key)
+                } else {
+                    let obj = state.stack.pop().ok_or_else(underflow)?;
+                    (obj, state.stack.pop().ok_or_else(underflow)?)
+                };
                 let key_text = value_to_prop_key_with_heap(&key, heap);
                 state.frames[frame_idx].pc = pc;
                 match proxy_has(program, heap, &mut state, &chunk, trace_pc, &obj, &key_text)? {
@@ -3627,9 +3648,35 @@ fn run_frames(
                     state.stack.push(result);
                 }
             }
+            0x59 => {
+                let at = state.stack.len().saturating_sub(2);
+                let nullish = matches!(state.stack.get(at), Some(Value::Undefined | Value::Null));
+                if nullish {
+                    let base = state.stack[at].clone();
+                    let thrown = create_native_error(heap, "TypeError", format!("Cannot read properties of {base}"));
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+                if state.stack.last().is_some_and(|key| !key.is_primitive() && needs_to_primitive(key, heap)) {
+                    let key = state.stack.pop().ok_or_else(underflow)?;
+                    state.frames[frame_idx].pc = pc;
+                    let step = to_primitive_with(key, Hint::String, heap, Vec::new(), |_, primitive, _| NativeStep::Done(primitive));
+                    if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                }
+            }
             0x55 => {
-                let value = state.stack.pop().ok_or_else(underflow)?;
-                let key = state.stack.pop().ok_or_else(underflow)?;
+                let converted = state.key_converted.take() == Some((state.frames.len(), trace_pc));
+                let (value, key) = if converted {
+                    let key = state.stack.pop().ok_or_else(underflow)?;
+                    (state.stack.pop().ok_or_else(underflow)?, key)
+                } else {
+                    let value = state.stack.pop().ok_or_else(underflow)?;
+                    (value, state.stack.pop().ok_or_else(underflow)?)
+                };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let key_str = value_to_prop_key_with_heap(&key, heap);
                 state.frames[frame_idx].pc = pc;
@@ -4160,6 +4207,7 @@ fn propagate_call_throw(
     thrown_value: Value,
 ) -> Result<Option<Completion>, VmError> {
     state.call_threw = true;
+    state.key_converted = None;
     annotate_error(heap, &thrown_value, current_chunk, throw_pc, program, state);
     if let Some((handler_pc, slot, is_finally)) = find_handler(current_chunk, throw_pc) {
         state.throw_into_handler_slot(slot, thrown_value, is_finally, handler_pc, heap);
@@ -4551,6 +4599,21 @@ fn define_hidden(heap: &mut Heap, id: usize, key: &str, value: Value) {
 
 /// Runs a native step begun by an opcode: its result lands on the stack,
 /// now or when the script it calls returns.
+/// Where the key of a property instruction sits on the stack.
+fn key_index(state: &RunState, op: u8) -> usize {
+    state.stack.len() - if matches!(op, 0x54 | 0x29) { 1 } else { 2 }
+}
+
+/// Whether the key an instruction is about to use is an object whose conversion runs script.
+fn key_needs_conversion(state: &RunState, op: u8, pc: usize, heap: &Heap) -> bool {
+    state.stack.len() >= 2 && state.key_converted != Some((state.frames.len(), pc)) && {
+        let at = key_index(state, op);
+        let (key, base) = if op == 0x2c { (&state.stack[at], &state.stack[at + 1]) } else { (&state.stack[at], &state.stack[at - 1]) };
+        let reads = if op == 0x2c { builtins::native_call::is_object(base) } else { !matches!(base, Value::Undefined | Value::Null) };
+        reads && !key.is_primitive() && needs_to_primitive(key, heap)
+    }
+}
+
 fn drive_native(
     program: &Program,
     heap: &mut Heap,
