@@ -260,3 +260,59 @@ pub fn this_record(heap: &Heap, args: &[Value], ty: usize) -> cx::R<Record> {
         _ => cx::type_error("receiver is not the expected Temporal type"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::host::HostHooks;
+    use crate::realm::Realm;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Capture(Rc<RefCell<Vec<String>>>);
+
+    impl HostHooks for Capture {
+        fn print(&self, args: &[&str]) {
+            self.0.borrow_mut().push(args.join(" "));
+        }
+    }
+
+    fn run(source: &str) -> Vec<String> {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let host = Capture(lines.clone());
+        let mut realm = Realm::new();
+        realm.run_script(&host, source).expect("script runs");
+        lines.take()
+    }
+
+    #[test]
+    fn plain_date_arithmetic() {
+        let lines = run("print(String(Temporal.PlainDate.from('2021-03-04').add({ months: 11 })), Temporal.PlainDate.from('2020-01-31').until('2021-03-01', { largestUnit: 'year' }).toString());");
+        assert_eq!(lines, ["2022-02-04 P1Y1M1D"]);
+    }
+
+    #[test]
+    fn global_is_replaced_on_first_read() {
+        let lines = run("var before = Object.getOwnPropertyDescriptor(globalThis, 'Temporal'); print(typeof Temporal.Duration, before.writable, before.enumerable, before.configurable);");
+        assert_eq!(lines, ["function true false true"]);
+    }
+
+    #[test]
+    fn subclasses_get_their_prototype() {
+        let lines = run("class Day extends Temporal.PlainDate {} var day = new Day(2000, 5, 2); print(day instanceof Day, day.toString(), Object.prototype.toString.call(day));");
+        assert_eq!(lines, ["true 2000-05-02 [object Temporal.PlainDate]"]);
+    }
+
+    #[test]
+    fn options_are_read_in_spec_order() {
+        let lines = run(
+            "var log = []; var options = { get largestUnit() { log.push('largestUnit'); return 'hour'; }, get roundingIncrement() { log.push('increment'); return 1; }, get roundingMode() { log.push('mode'); return 'trunc'; }, get smallestUnit() { log.push('smallestUnit'); return 'day'; } }; try { new Temporal.PlainDate(2025, 8, 14).since(new Temporal.PlainDate(2025, 3, 14), options); } catch (e) { log.push(e.name); } print(log.join());",
+        );
+        assert_eq!(lines, ["largestUnit,increment,mode,smallestUnit,RangeError"]);
+    }
+
+    #[test]
+    fn brand_checks() {
+        let lines = run("try { Temporal.PlainDate.prototype.year; } catch (e) { print(e.name); } try { Temporal.PlainDate(2000, 1, 1); } catch (e) { print(e.name); }");
+        assert_eq!(lines, ["TypeError", "TypeError"]);
+    }
+}

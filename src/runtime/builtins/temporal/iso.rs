@@ -224,3 +224,55 @@ pub fn date_until(one: Date, two: Date, largest: DateUnit) -> (i64, i64, i64, i6
 pub fn compare(one: Date, two: Date) -> i32 {
     one.cmp(&two) as i32
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn epoch_days_round_trip() {
+        assert_eq!(epoch_days(1970, 1, 1), 0);
+        assert_eq!(epoch_days(2000, 3, 1), 11017);
+        for days in (-800_000..800_000).step_by(37) {
+            let date = from_epoch_days(days);
+            assert_eq!(date.epoch_days(), days);
+            assert!(Date::is_valid(date.year.into(), date.month.into(), date.day.into()));
+        }
+    }
+
+    #[test]
+    fn month_lengths() {
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(1900, 2), 28);
+        assert_eq!(days_in_month(2000, 2), 29);
+        assert_eq!(days_in_month(2023, 11), 30);
+    }
+
+    #[test]
+    fn limits() {
+        assert!(Date { year: -271_821, month: 4, day: 19 }.within_limits());
+        assert!(!Date { year: -271_821, month: 4, day: 18 }.within_limits());
+        assert!(Date { year: 275_760, month: 9, day: 13 }.within_limits());
+        assert!(!Date { year: 275_760, month: 9, day: 14 }.within_limits());
+        assert!(year_month_within_limits(-271_821, 4));
+        assert!(!year_month_within_limits(-271_821, 3));
+        assert!(!year_month_within_limits(275_760, 10));
+    }
+
+    #[test]
+    fn until_does_not_constrain_the_start_day() {
+        let one = Date { year: 2020, month: 2, day: 29 };
+        let two = Date { year: 2021, month: 2, day: 28 };
+        assert_eq!(date_until(one, two, DateUnit::Year), (0, 11, 0, 30));
+        assert_eq!(date_until(two, one, DateUnit::Year), (0, -11, 0, -28));
+        assert_eq!(date_until(one, two, DateUnit::Day), (0, 0, 0, 365));
+    }
+
+    #[test]
+    fn regulating_dates() {
+        assert!(regulate(2023, 2, 29, Overflow::Reject).is_err());
+        let constrained = regulate(2023, 2, 30, Overflow::Constrain).ok().unwrap();
+        assert_eq!((constrained.month, constrained.day), (2, 28));
+        assert!(regulate(2023, 0, 1, Overflow::Constrain).is_err());
+    }
+}

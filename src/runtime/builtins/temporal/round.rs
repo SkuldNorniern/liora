@@ -355,3 +355,36 @@ pub fn total_relative_duration(duration: Internal, dest_ns: i128, origin: &Origi
     }
     Ok(total_of(duration.time + i128::from(duration.date[3]) * NS_PER_DAY, unit))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn increments_round_by_mode() {
+        assert_eq!(round_to_increment(25, 10, Mode::HalfExpand), 30);
+        assert_eq!(round_to_increment(25, 10, Mode::HalfEven), 20);
+        assert_eq!(round_to_increment(-25, 10, Mode::HalfExpand), -30);
+        assert_eq!(round_to_increment(-25, 10, Mode::HalfCeil), -20);
+        assert_eq!(round_to_increment(-21, 10, Mode::Floor), -30);
+        assert_eq!(round_to_increment(-29, 10, Mode::Trunc), -20);
+    }
+
+    #[test]
+    fn ratios_are_rounded_once() {
+        assert_eq!(exact_ratio(1, 3), 1.0 / 3.0);
+        assert_eq!(exact_ratio(-7, 2), -3.5);
+        assert_eq!(exact_ratio(0, 9), 0.0);
+        assert_eq!(exact_ratio(5, 5), 1.0);
+        assert_eq!(total_of(90 * 60 * 1_000_000_000, Unit::Hour), 1.5);
+    }
+
+    #[test]
+    fn a_window_that_ends_before_the_destination_moves_on() {
+        let origin = Origin { date: Date { year: 2020, month: 2, day: 29 }, time: crate::runtime::builtins::temporal::arith::MIDNIGHT, calendar: Calendar::Iso8601 };
+        let dest = i128::from(Date { year: 2021, month: 2, day: 28 }.epoch_days()) * NS_PER_DAY + 3_600_000_000_000;
+        let internal = Internal { date: [1, 0, 0, 0], time: 3_600_000_000_000 };
+        let total = total_relative_duration(internal, dest, &origin, Unit::Year).ok().unwrap();
+        assert_eq!(total, 1.0001141552511414);
+    }
+}

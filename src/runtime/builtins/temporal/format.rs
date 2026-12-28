@@ -107,3 +107,30 @@ pub fn duration_text(duration: &Duration, digits: Option<u8>) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn years_outside_four_digits_are_signed_and_padded() {
+        let text = |year| {
+            let mut out = String::new();
+            year_text(&mut out, year);
+            out
+        };
+        assert_eq!(text(2020), "2020");
+        assert_eq!(text(7), "0007");
+        assert_eq!(text(-1), "-000001");
+        assert_eq!(text(10000), "+010000");
+    }
+
+    #[test]
+    fn fractions_trim_or_pad() {
+        let time = Time { hour: 1, minute: 2, second: 3, millisecond: 450, microsecond: 0, nanosecond: 0 };
+        assert_eq!(time_text(time, false, None), "01:02:03.45");
+        assert_eq!(time_text(time, false, Some(0)), "01:02:03");
+        assert_eq!(time_text(time, false, Some(5)), "01:02:03.45000");
+        assert_eq!(time_text(time, true, None), "01:02");
+    }
+}

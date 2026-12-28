@@ -293,3 +293,36 @@ impl Duration {
         ])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duration_fields_share_a_sign() {
+        assert!(Duration::new([1, 0, 0, 0, -1, 0, 0, 0, 0, 0]).is_err());
+        assert!(Duration::new([-1, -2, 0, 0, -1, 0, 0, 0, 0, 0]).is_ok());
+    }
+
+    #[test]
+    fn duration_limits() {
+        assert!(Duration::new([1 << 32, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
+        assert!(Duration::new([0, 0, 0, 0, 0, 0, 9_007_199_254_740_992, 0, 0, 0]).is_err());
+        assert!(Duration::new([0, 0, 0, 0, 0, 0, 9_007_199_254_740_991, 999, 999, 999]).is_ok());
+        assert!(Duration::new([0, 0, 0, 0, 0, 0, 0, 0, 0, i128::MAX]).is_err());
+    }
+
+    #[test]
+    fn internal_form_keeps_float_representable_values() {
+        let duration = Duration::from_internal([0; 4], 18_014_398_509_481_981_000, Unit::Microsecond).ok().unwrap();
+        assert_eq!(duration.microseconds % 4, 0);
+    }
+
+    #[test]
+    fn time_balancing() {
+        let (days, time) = Time::balance(-1);
+        assert_eq!(days, -1);
+        assert_eq!((time.hour, time.minute, time.second, time.nanosecond), (23, 59, 59, 999));
+        assert_eq!(Time::from_ns(time.as_ns()), time);
+    }
+}

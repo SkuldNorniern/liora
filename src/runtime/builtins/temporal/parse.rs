@@ -496,3 +496,64 @@ pub fn parse_offset_ns(text: &str) -> Option<i64> {
     let ns = offset(&mut scan, true)?;
     scan.done().then_some(ns)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn date_time_fields() {
+        let parsed = parse_iso_date_time("2020-02-29T12:30:45.123456789+01:00[u-ca=iso8601]", Goal::DateTime).ok().unwrap();
+        assert_eq!((parsed.year, parsed.month, parsed.day), (Some(2020), Some(2), Some(29)));
+        let time = parsed.time.unwrap();
+        assert_eq!((time.hour, time.minute, time.second, time.millisecond, time.microsecond, time.nanosecond), (12, 30, 45, 123, 456, 789));
+        assert_eq!(parsed.offset_ns, Some(3_600_000_000_000));
+        assert_eq!(parsed.calendar.as_deref(), Some("iso8601"));
+    }
+
+    #[test]
+    fn rejected_strings() {
+        for text in [
+            "1976-11-18T15:23:30.12\u{2212}02:00",
+            "\u{2212}009999-11-18",
+            "-000000-01-01",
+            "2020-02-30",
+            "2020-01-01T24:00",
+            "2020-01-01Z",
+            "2020-01-01[!foo=bar]",
+            "2020-01-01[u-ca=iso8601][!u-ca=iso8601]",
+        ] {
+            assert!(parse_iso_date_time(text, Goal::DateTime).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn unknown_annotations_are_ignored() {
+        assert!(parse_iso_date_time("2000-05-02T15:23[foo=bar][_foo-bar0=Ignore-This-999999999999]", Goal::DateTime).is_ok());
+        assert!(parse_iso_date_time("2000-05-02T15:23[UTC][foo=bar][u-ca=iso8601]", Goal::DateTime).is_ok());
+    }
+
+    #[test]
+    fn instants_need_an_offset() {
+        assert!(parse_iso_date_time("2020-01-01T00:00Z", Goal::Instant).is_ok());
+        assert!(parse_iso_date_time("2020-01-01T00:00", Goal::Instant).is_err());
+    }
+
+    #[test]
+    fn durations() {
+        let duration = parse_duration("-P1Y2M3W4DT5H6M7.008009010S").ok().unwrap();
+        assert_eq!((duration.years, duration.months, duration.weeks, duration.days), (-1, -2, -3, -4));
+        assert_eq!((duration.hours, duration.minutes, duration.seconds), (-5, -6, -7));
+        assert_eq!((duration.milliseconds, duration.microseconds, duration.nanoseconds), (-8, -9, -10));
+        assert!(parse_duration("P").is_err());
+        assert!(parse_duration("PT1H1").is_err());
+        assert!(parse_duration("P1.5Y").is_err());
+    }
+
+    #[test]
+    fn time_zone_offsets() {
+        assert_eq!(parse_offset_minutes("+05:30"), Some(330));
+        assert_eq!(parse_offset_minutes("-0800"), Some(-480));
+        assert_eq!(parse_offset_minutes("+05:30:15"), None);
+    }
+}
