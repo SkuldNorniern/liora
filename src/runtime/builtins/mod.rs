@@ -45,9 +45,6 @@ mod weakref;
 pub mod wasm_native;
 mod reflect;
 mod set_methods;
-pub(crate) mod regex_engine;
-pub(crate) mod regex_unicode;
-mod regex_unicode_tables;
 mod regexp;
 mod regexp_create;
 mod regexp_ops;
@@ -103,7 +100,7 @@ fn parse_prefixed_integer(text: &str, radix: u32) -> Option<f64> {
 }
 
 pub fn string_to_number(text: &str) -> f64 {
-    let text = text.trim_matches(regex_engine::is_space);
+    let text = text.trim_matches(crate::runtime::regex::is_space);
     if text.is_empty() {
         return 0.0;
     }

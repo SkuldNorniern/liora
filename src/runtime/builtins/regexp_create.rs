@@ -34,12 +34,7 @@ pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
     let pattern = args.first().cloned().unwrap_or(Value::Undefined);
     let flags = args.get(1).cloned().unwrap_or(Value::Undefined);
     if !is_object(&pattern) && !is_object(&flags) && !matches!(flags, Value::Symbol(_)) && !matches!(pattern, Value::Symbol(_)) {
-        let text = |value: &Value| match value {
-            Value::Undefined => String::new(),
-            Value::BigInt(digits) => digits.to_string(),
-            other => other.to_string(),
-        };
-        return regexp_ops::construct_from(text(&pattern), text(&flags), ctx.heap);
+        return regexp_ops::construct_from(of_value(&pattern), of_value(&flags).to_string(), ctx.heap);
     }
     start(Resolving { original: pattern.clone(), args: vec![pattern, flags], without_new, compiling: false, stage: Stage::Matcher, pattern_is_regexp: false }, ctx)
 }
@@ -58,8 +53,7 @@ pub fn compile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
         return Err(regexp_ops::type_error(ctx.heap, "flags must be undefined when the pattern is a RegExp"));
     }
     if !is_object(&pattern) && !is_object(&flags) && !matches!(flags, Value::Symbol(_)) && !matches!(pattern, Value::Symbol(_)) {
-        let text = |value: &Value| if matches!(value, Value::Undefined) { String::new() } else { value.to_string() };
-        return regexp_ops::reinitialize(target, text(&pattern), text(&flags), ctx.heap);
+        return regexp_ops::reinitialize(target, of_value(&pattern), of_value(&flags).to_string(), ctx.heap);
     }
     start(Resolving { original: pattern.clone(), args: vec![pattern, flags, this], without_new: false, compiling: true, stage: Stage::Matcher, pattern_is_regexp: false }, ctx)
 }
@@ -122,7 +116,7 @@ impl Resolving {
 
     fn resolve(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
         if let Some((pattern, flags)) = regexp_ops::origin_of(&self.original, heap) {
-            self.args[0] = Value::String(JsStr::from(pattern));
+            self.args[0] = Value::String(pattern);
             if absent(self.args.get(1)) {
                 self.args[1] = Value::String(JsStr::from(flags));
             }
@@ -153,10 +147,17 @@ impl Turns for Resolving {
     }
 }
 
-fn text(value: &Value) -> String {
+fn text(value: &Value) -> JsStr {
     match value {
-        Value::String(text) => text.to_string(),
-        _ => String::new(),
+        Value::String(text) => text.clone(),
+        _ => JsStr::default(),
+    }
+}
+
+fn of_value(value: &Value) -> JsStr {
+    match value {
+        Value::Undefined => JsStr::default(),
+        other => other.text(),
     }
 }
 
@@ -169,10 +170,10 @@ fn settle(result: Result<Value, BuiltinError>, heap: &mut Heap) -> NativeStep {
 }
 
 fn construct(args: &[Value], heap: &mut Heap) -> NativeStep {
-    settle(regexp_ops::construct_from(text(&args[0]), text(&args[1]), heap), heap)
+    settle(regexp_ops::construct_from(text(&args[0]), text(&args[1]).to_string(), heap), heap)
 }
 
 fn recompile(args: &[Value], heap: &mut Heap) -> NativeStep {
     let Value::Object(target) = args[2] else { return NativeStep::Done(Value::Undefined) };
-    settle(regexp_ops::reinitialize(target, text(&args[0]), text(&args[1]), heap), heap)
+    settle(regexp_ops::reinitialize(target, text(&args[0]), text(&args[1]).to_string(), heap), heap)
 }

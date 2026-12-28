@@ -4,7 +4,6 @@ mod html_comments;
 pub mod later;
 pub mod lexer;
 pub mod parser;
-pub mod regexp_syntax;
 mod token_list;
 pub mod token_type;
 pub mod trie;

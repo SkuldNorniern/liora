@@ -1,6 +1,6 @@
 //! Everything that runs a regular expression: `RegExp` construction,
 //! `exec`/`test`, and the `String` methods `match`, `matchAll`, `search`,
-//! `replace`, `replaceAll` and `split`. Positions are character indices.
+//! `replace`, `replaceAll` and `split`. Positions are UTF-16 indices.
 //! Function replacers are called through [`native_call`](super::native_call).
 use super::iterator::{IteratorKind, Walk, Yields};
 use crate::runtime::js_str::{JsStr, TextBuilder};
@@ -8,8 +8,8 @@ use crate::runtime::js_str::{JsStr, TextBuilder};
 use std::rc::Rc;
 
 use super::native_call;
-use super::regex_engine::{self, Captures, Regex};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, to_number};
+use crate::runtime::regex::{self, Captures, Regex, Subject};
 use crate::runtime::{Heap, Value};
 
 fn syntax_error(heap: &mut Heap, message: String) -> BuiltinError {
@@ -20,65 +20,79 @@ pub(crate) fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
     BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
-fn text_of(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.to_string().into(),
-        other => other.to_string(),
-    }
+fn text_of(value: &Value) -> JsStr {
+    value.text()
 }
 
 thread_local! {
-    /// The last text matched and its characters: a tokenizer runs `exec` on one text over
-    /// and over, and splitting it each time makes that quadratic.
-    static LAST_TEXT: std::cell::RefCell<Option<(JsStr, Rc<Vec<char>>)>> = const { std::cell::RefCell::new(None) };
+    /// The last text matched and its units: a tokenizer runs `exec` on one text over
+    /// and over, and widening it each time makes that quadratic.
+    static LAST_TEXT: std::cell::RefCell<Option<(JsStr, Rc<Vec<u16>>)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The text a value converts to, with its characters.
-fn characters_of(value: &Value) -> (JsStr, Rc<Vec<char>>) {
-    let text = match value {
-        Value::String(text) => text.clone(),
-        other => JsStr::from(other.to_string()),
-    };
-    if text.as_str().len() < 32 {
-        let characters = Rc::new(text.as_str().chars().collect());
-        return (text, characters);
-    }
-    LAST_TEXT.with(|cell| {
-        let mut last = cell.borrow_mut();
-        if let Some((known, characters)) = last.as_ref()
-            && JsStr::ptr_eq(known, &text)
-        {
-            return (text, characters.clone());
+/// A text to run a pattern on: an ASCII one as it is, another as its UTF-16 units.
+struct Text {
+    input: JsStr,
+    units: Option<Rc<Vec<u16>>>,
+}
+
+impl Text {
+    fn of(value: &Value) -> Text {
+        let input = text_of(value);
+        if input.is_ascii() {
+            return Text { input, units: None };
         }
-        let characters: Rc<Vec<char>> = Rc::new(text.as_str().chars().collect());
-        *last = Some((text.clone(), characters.clone()));
-        (text, characters)
-    })
-}
-
-/// The UTF-16 index of the character index `index` of `text`, which `input` spells.
-fn to_units(input: &JsStr, text: &[char], index: usize) -> usize {
-    if input.units() == text.len() {
-        return index;
-    }
-    index + text[..index.min(text.len())].iter().filter(|c| **c as u32 > 0xFFFF).count()
-}
-
-/// The character index that holds UTF-16 index `units` of `text`. An index inside a pair is the
-/// pair, or with `forward` the character after it.
-fn from_units(input: &JsStr, text: &[char], units: usize, forward: bool) -> usize {
-    if input.units() == text.len() {
-        return units;
-    }
-    let mut at = 0;
-    for (index, c) in text.iter().enumerate() {
-        let width = c.len_utf16();
-        if at + width > units {
-            return if forward && at < units { index + 1 } else { index };
+        if input.as_str().len() < 32 {
+            let units = Some(Rc::new(input.to_units()));
+            return Text { input, units };
         }
-        at += width;
+        let units = LAST_TEXT.with(|cell| {
+            let mut last = cell.borrow_mut();
+            if let Some((known, units)) = last.as_ref()
+                && JsStr::ptr_eq(known, &input)
+            {
+                return units.clone();
+            }
+            let units = Rc::new(input.to_units());
+            *last = Some((input.clone(), units.clone()));
+            units
+        });
+        Text { input, units: Some(units) }
     }
-    text.len() + (units - at)
+
+    fn subject(&self) -> Subject<'_> {
+        match &self.units {
+            None => Subject::Ascii(self.input.as_bytes()),
+            Some(units) => Subject::Units(units),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.input.units()
+    }
+
+    fn slice(&self, from: usize, to: usize) -> JsStr {
+        self.input.slice_units(from, to)
+    }
+
+    fn push(&self, out: &mut TextBuilder, from: usize, to: usize) {
+        if from >= to {
+            return;
+        }
+        if self.input.is_ascii() {
+            out.push(&self.input.as_str()[from..to]);
+        } else {
+            out.push_js(&self.slice(from, to));
+        }
+    }
+}
+
+/// The index after the character at `at`: past a whole pair with the `u` and `v` flags.
+fn advance(text: &Text, at: usize, unicode: bool) -> usize {
+    match (&text.units, unicode) {
+        (Some(units), true) if (0xD800..0xDC00).contains(&units.get(at).copied().unwrap_or(0)) && units.get(at + 1).is_some_and(|low| (0xDC00..0xE000).contains(low)) => at + 2,
+        _ => at + 1,
+    }
 }
 
 fn index_value(index: usize) -> Value {
@@ -86,38 +100,40 @@ fn index_value(index: usize) -> Value {
 }
 
 /// The pattern and flags of a RegExp object, when `value` is one.
-fn source_of(value: &Value, heap: &Heap) -> Option<(usize, String, String)> {
+fn source_of(value: &Value, heap: &Heap) -> Option<(usize, JsStr, String)> {
     let Value::Object(id) = value else { return None };
     if !heap.object_has_own_property(*id, "__regexp_pattern") {
         return None;
     }
     match (heap.get_prop(*id, "__regexp_pattern"), heap.get_prop(*id, "__regexp_flags")) {
-        (Value::String(pattern), Value::String(flags)) => Some((*id, pattern.into(), flags.into())),
-        (Value::String(pattern), _) => Some((*id, pattern.into(), String::new())),
+        (Value::String(pattern), Value::String(flags)) => Some((*id, pattern, flags.to_string())),
+        (Value::String(pattern), _) => Some((*id, pattern, String::new())),
         _ => None,
     }
 }
 
-fn compiled(pattern: &str, flags: &str, heap: &mut Heap) -> Result<Rc<Regex>, BuiltinError> {
-    regex_engine::compile(pattern, flags).map_err(|message| syntax_error(heap, message))
+fn compiled(pattern: &JsStr, flags: &str, heap: &mut Heap) -> Result<Rc<Regex>, BuiltinError> {
+    regex::compile(pattern, flags).map_err(|message| syntax_error(heap, message))
 }
 
 /// `source` as a literal would spell it: unescaped `/` outside classes and
 /// line terminators escaped.
-fn escape_source(pattern: &str) -> String {
-    if pattern.is_empty() {
-        return "(?:)".to_string();
+fn escape_source(pattern: &JsStr) -> JsStr {
+    if pattern.units() == 0 {
+        return JsStr::from("(?:)");
     }
-    let mut out = String::with_capacity(pattern.len());
+    let mut out = TextBuilder::default();
     let (mut escaped, mut in_class) = (false, false);
-    for c in pattern.chars() {
+    for point in pattern.to_code_points() {
+        let c = char::from_u32(point).unwrap_or('\0');
         match c {
-            '/' if !escaped && !in_class => out.push_str("\\/"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\u{2028}' => out.push_str("\\u2028"),
-            '\u{2029}' => out.push_str("\\u2029"),
-            _ => out.push(c),
+            '/' if !escaped && !in_class => out.push("\\/"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '\u{2028}' => out.push("\\u2028"),
+            '\u{2029}' => out.push("\\u2029"),
+            _ if (0xD800..0xE000).contains(&point) => out.push_unit(point as u16),
+            _ => out.push(c.encode_utf8(&mut [0; 4])),
         }
         if !escaped {
             match c {
@@ -128,16 +144,16 @@ fn escape_source(pattern: &str) -> String {
         }
         escaped = c == '\\' && !escaped;
     }
-    out
+    out.finish_js()
 }
 
 /// Initializes `id` as a RegExp with this pattern and flags.
-fn install(id: usize, pattern: String, flags: String, heap: &mut Heap) {
+fn install(id: usize, pattern: JsStr, flags: String, heap: &mut Heap) {
     // Source, flags and the flag booleans are accessors on RegExp.prototype;
     // an instance keeps only what those read.
     // `lastIndex` is writable only: not enumerable, not configurable.
     heap.define_own_data(id, "lastIndex", Value::Int(0), crate::runtime::heap::property_map::attr::WRITABLE);
-    heap.set_prop(id, "__regexp_pattern", Value::String(JsStr::from(pattern)));
+    heap.set_prop(id, "__regexp_pattern", Value::String(pattern));
     heap.set_prop(id, "__regexp_flags", Value::String(JsStr::from(flags)));
 }
 
@@ -147,17 +163,17 @@ pub(crate) fn lacks_global(id: usize, heap: &Heap) -> bool {
 }
 
 /// The pattern an instance was made from.
-pub(crate) fn stored_pattern(id: usize, heap: &Heap) -> String {
+pub(crate) fn stored_pattern(id: usize, heap: &Heap) -> JsStr {
     text_of(&heap.get_prop(id, "__regexp_pattern"))
 }
 
 /// The flags an instance was made with, as written.
 pub(crate) fn stored_flags(id: usize, heap: &Heap) -> String {
-    text_of(&heap.get_prop(id, "__regexp_flags"))
+    text_of(&heap.get_prop(id, "__regexp_flags")).to_string()
 }
 
 /// The `source` a RegExp instance reports: its pattern, escaped.
-pub(crate) fn source_of_pattern(pattern: &str) -> String {
+pub(crate) fn source_of_pattern(pattern: &JsStr) -> JsStr {
     escape_source(pattern)
 }
 
@@ -171,7 +187,7 @@ pub(crate) fn is_regexp_object(value: &Value, heap: &Heap) -> bool {
 }
 
 /// A new RegExp for `pattern` and `flags`, which are text already.
-pub(crate) fn construct_from(pattern: String, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
+pub(crate) fn construct_from(pattern: JsStr, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
     compiled(&pattern, &flags, heap)?;
     let id = heap.alloc_regexp();
     install(id, pattern, flags, heap);
@@ -179,7 +195,7 @@ pub(crate) fn construct_from(pattern: String, flags: String, heap: &mut Heap) ->
 }
 
 /// Gives the RegExp `id` a new pattern and flags (`compile`).
-pub(crate) fn reinitialize(id: usize, pattern: String, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
+pub(crate) fn reinitialize(id: usize, pattern: JsStr, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
     compiled(&pattern, &flags, heap)?;
     set_last_index(id, Value::Int(0), heap)?;
     install(id, pattern, flags, heap);
@@ -187,7 +203,7 @@ pub(crate) fn reinitialize(id: usize, pattern: String, flags: String, heap: &mut
 }
 
 /// The pattern and flags a RegExp object was made from.
-pub(crate) fn origin_of(value: &Value, heap: &Heap) -> Option<(String, String)> {
+pub(crate) fn origin_of(value: &Value, heap: &Heap) -> Option<(JsStr, String)> {
     source_of(value, heap).map(|(_, pattern, flags)| (pattern, flags))
 }
 
@@ -207,22 +223,22 @@ fn set_last_index(id: usize, value: Value, heap: &mut Heap) -> Result<(), Builti
 
 /// One `RegExpBuiltinExec`: honours and updates `lastIndex` for global
 /// and sticky expressions. `read` is `lastIndex` as a number, when it was converted already.
-fn exec_once(id: usize, regex: &Regex, input: &JsStr, text: &[char], read: Option<f64>, heap: &mut Heap) -> Result<Option<Captures>, BuiltinError> {
+fn exec_once(id: usize, regex: &Regex, text: &Text, read: Option<f64>, heap: &mut Heap) -> Result<Option<Captures>, BuiltinError> {
     let tracks = regex.flags.global || regex.flags.sticky;
     let wanted = read.unwrap_or_else(|| last_index(id, heap));
     let start = if tracks { wanted } else { 0.0 };
-    if start > input.units() as f64 {
+    if start > text.len() as f64 {
         if tracks {
             set_last_index(id, Value::Int(0), heap)?;
         }
         return Ok(None);
     }
-    let start = from_units(input, text, start as usize, !regex.flags.unicode);
-    match regex.exec_at(text, start) {
+    let start = start as usize;
+    match regex.exec_at(text.subject(), start) {
         Some(captures) => {
             if tracks {
                 let end = captures[0].map(|(_, e)| e).unwrap_or(start);
-                set_last_index(id, index_value(to_units(input, text, end)), heap)?;
+                set_last_index(id, index_value(end), heap)?;
             }
             Ok(Some(captures))
         }
@@ -235,19 +251,19 @@ fn exec_once(id: usize, regex: &Regex, input: &JsStr, text: &[char], read: Optio
     }
 }
 
-fn span_text(text: &[char], span: Option<(usize, usize)>) -> Value {
-    span.map(|(s, e)| Value::String(text[s..e].iter().collect::<String>().into())).unwrap_or(Value::Undefined)
+fn span_text(text: &Text, span: Option<(usize, usize)>) -> Value {
+    span.map(|(s, e)| Value::String(text.slice(s, e))).unwrap_or(Value::Undefined)
 }
 
 /// The match array: captures, `index`, `input`, `groups` and, with the `d`
 /// flag, `indices`.
-fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
+fn match_array(text: &Text, captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
     let id = heap.alloc_array();
     let values: Vec<Value> = captures.iter().map(|span| span_text(text, *span)).collect();
     heap.array_splice(id, values);
     let start = captures[0].map(|(s, _)| s).unwrap_or(0);
-    heap.set_array_prop(id, "index", index_value(to_units(input, text, start)));
-    heap.set_array_prop(id, "input", Value::String(input.clone()));
+    heap.set_array_prop(id, "index", index_value(start));
+    heap.set_array_prop(id, "input", Value::String(text.input.clone()));
     let groups = groups_object(text, captures, regex, heap);
     heap.set_array_prop(id, "groups", groups);
     if regex.flags.has_indices {
@@ -257,7 +273,7 @@ fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex,
             .map(|span| match span {
                 Some((s, e)) => {
                     let pair = heap.alloc_array();
-                    heap.array_splice(pair, vec![index_value(to_units(input, text, *s)), index_value(to_units(input, text, *e))]);
+                    heap.array_splice(pair, vec![index_value(*s), index_value(*e)]);
                     Value::Array(pair)
                 }
                 None => Value::Undefined,
@@ -267,7 +283,7 @@ fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex,
             Value::Undefined
         } else {
             let groups = heap.alloc_object_with_prototype(None);
-            for (name, index) in regex_engine::named_groups(&regex.names, captures) {
+            for (name, index) in regex::named_groups(&regex.names, captures) {
                 heap.set_prop(groups, name, pairs[index].clone());
             }
             Value::Object(groups)
@@ -279,12 +295,12 @@ fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex,
     Value::Array(id)
 }
 
-fn groups_object(text: &[char], captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
+fn groups_object(text: &Text, captures: &Captures, regex: &Regex, heap: &mut Heap) -> Value {
     if regex.names.is_empty() {
         return Value::Undefined;
     }
     let groups = heap.alloc_object_with_prototype(None);
-    for (name, index) in regex_engine::named_groups(&regex.names, captures) {
+    for (name, index) in regex::named_groups(&regex.names, captures) {
         heap.set_prop(groups, name, span_text(text, captures[index]));
     }
     Value::Object(groups)
@@ -300,30 +316,30 @@ fn receiver(args: &[Value], heap: &mut Heap, method: &str) -> Result<(usize, Rc<
 
 pub fn exec(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (id, regex) = receiver(args, ctx.heap, "exec")?;
-    let (input, text) = characters_of(args.get(1).unwrap_or(&Value::Undefined));
+    let text = Text::of(args.get(1).unwrap_or(&Value::Undefined));
     let read = args.get(2).map(to_number);
-    Ok(match exec_once(id, &regex, &input, &text, read, ctx.heap)? {
-        Some(captures) => match_array(&text, &input, &captures, &regex, ctx.heap),
+    Ok(match exec_once(id, &regex, &text, read, ctx.heap)? {
+        Some(captures) => match_array(&text, &captures, &regex, ctx.heap),
         None => Value::Null,
     })
 }
 
 pub fn test(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let (id, regex) = receiver(args, ctx.heap, "test")?;
-    let (input, text) = characters_of(args.get(1).unwrap_or(&Value::Undefined));
+    let text = Text::of(args.get(1).unwrap_or(&Value::Undefined));
     let read = args.get(2).map(to_number);
-    Ok(Value::Bool(exec_once(id, &regex, &input, &text, read, ctx.heap)?.is_some()))
+    Ok(Value::Bool(exec_once(id, &regex, &text, read, ctx.heap)?.is_some()))
 }
 
 /// Every match from the start, as `RegExp.prototype[Symbol.match]` and
 /// `replace` with a global expression collect them. Resets `lastIndex`.
-fn all_matches(id: usize, regex: &Regex, text: &[char], heap: &mut Heap) -> Vec<Captures> {
+fn all_matches(id: usize, regex: &Regex, text: &Text, heap: &mut Heap) -> Vec<Captures> {
     let mut found = Vec::new();
     let mut at = 0;
     while at <= text.len() {
-        let Some(captures) = regex.exec_at(text, at) else { break };
+        let Some(captures) = regex.exec_at(text.subject(), at) else { break };
         let (start, end) = captures[0].unwrap_or((at, at));
-        at = if end == start { end + 1 } else { end };
+        at = if end == start { advance(text, end, regex.flags.unicode) } else { end };
         found.push(captures);
         if regex.flags.sticky && found.last().and_then(|c| c[0]).is_some_and(|(s, _)| s != start) {
             break;
@@ -340,7 +356,7 @@ fn pattern_regex(pattern: &Value, extra_flags: &str, heap: &mut Heap) -> Result<
         return Ok((id, compiled(&source, &flags, heap)?));
     }
     let source = match pattern {
-        Value::Undefined => String::new(),
+        Value::Undefined => JsStr::default(),
         other => text_of(other),
     };
     let regex = compiled(&source, extra_flags, heap)?;
@@ -351,11 +367,11 @@ fn pattern_regex(pattern: &Value, extra_flags: &str, heap: &mut Heap) -> Result<
 
 /// `String.prototype.match`.
 pub fn string_match(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    let (input, text) = characters_of(input);
+    let text = Text::of(input);
     let (id, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
     if !regex.flags.global {
-        return Ok(match exec_once(id, &regex, &input, &text, None, heap)? {
-            Some(captures) => match_array(&text, &input, &captures, &regex, heap),
+        return Ok(match exec_once(id, &regex, &text, None, heap)? {
+            Some(captures) => match_array(&text, &captures, &regex, heap),
             None => Value::Null,
         });
     }
@@ -377,10 +393,10 @@ pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap)
     {
         return Err(type_error(heap, "String.prototype.matchAll called with a non-global RegExp argument"));
     }
-    let (input, text) = characters_of(input);
+    let text = Text::of(input);
     let (id, regex) = pattern_regex(pattern, "g", heap)?;
     let found = all_matches(id, &regex, &text, heap);
-    let values: Vec<Value> = found.iter().map(|captures| match_array(&text, &input, captures, &regex, heap)).collect();
+    let values: Vec<Value> = found.iter().map(|captures| match_array(&text, captures, &regex, heap)).collect();
     let array = heap.alloc_array();
     heap.array_splice(array, values);
     Ok(super::iterator::make(IteratorKind::RegExpString, Walk::Ready(array), Yields::Values, heap))
@@ -388,70 +404,65 @@ pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap)
 
 /// `String.prototype.search`.
 pub fn string_search(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    let (input, text) = characters_of(input);
+    let text = Text::of(input);
     let (_, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
-    Ok(match regex.exec_at(&text, 0) {
-        Some(captures) => index_value(to_units(&input, &text, captures[0].map(|(s, _)| s).unwrap_or(0))),
+    Ok(match regex.exec_at(text.subject(), 0) {
+        Some(captures) => index_value(captures[0].map(|(s, _)| s).unwrap_or(0)),
         None => Value::Int(-1),
     })
 }
 
 /// The matches a `replace` acts on, with the names for `$<name>`.
 struct Replacement {
-    text: Rc<Vec<char>>,
-    input: JsStr,
+    text: Text,
     matches: Vec<Captures>,
     regex: Option<Rc<Regex>>,
 }
 
-fn string_matches(text: &[char], needle: &str, all: bool) -> Vec<Captures> {
-    let needle: Vec<char> = needle.chars().collect();
+fn string_matches(text: &JsStr, needle: &JsStr, all: bool) -> Vec<Captures> {
     let mut found = Vec::new();
     let mut at = 0;
-    while at + needle.len() <= text.len() {
-        if text[at..at + needle.len()] == needle[..] {
-            found.push(vec![Some((at, at + needle.len()))]);
-            if !all {
-                break;
-            }
-            at += needle.len().max(1);
-        } else {
-            at += 1;
+    while at <= text.units() {
+        let Some(index) = text.find_units(needle, at) else { break };
+        found.push(vec![Some((index, index + needle.units()))]);
+        if !all {
+            break;
         }
+        at = index + needle.units().max(1);
     }
     found
 }
 
 fn replacement_matches(input: &Value, pattern: Option<&Value>, all: bool, heap: &mut Heap) -> Result<Replacement, BuiltinError> {
-    let (input, text) = characters_of(input);
+    let text = Text::of(input);
     let pattern = pattern.unwrap_or(&Value::Undefined);
     if let Some((id, source, flags)) = source_of(pattern, heap) {
         if all && !flags.contains('g') {
             return Err(type_error(heap, "replaceAll must be called with a global RegExp"));
         }
         let regex = compiled(&source, &flags, heap)?;
-        let matches = if regex.flags.global { all_matches(id, &regex, &text, heap) } else { exec_once(id, &regex, &input, &text, None, heap)?.into_iter().collect() };
-        return Ok(Replacement { text, input, matches, regex: Some(regex) });
+        let matches = if regex.flags.global { all_matches(id, &regex, &text, heap) } else { exec_once(id, &regex, &text, None, heap)?.into_iter().collect() };
+        return Ok(Replacement { text, matches, regex: Some(regex) });
     }
-    let matches = string_matches(&text, &text_of(pattern), all);
-    Ok(Replacement { text, input, matches, regex: None })
+    let matches = string_matches(&text.input, &text_of(pattern), all);
+    Ok(Replacement { text, matches, regex: None })
 }
 
-fn assemble(replacement: &Replacement, pieces: impl IntoIterator<Item = String>) -> String {
+fn assemble(replacement: &Replacement, pieces: impl IntoIterator<Item = JsStr>) -> JsStr {
     let mut out = TextBuilder::default();
-    let own = |from: usize, to: usize| replacement.text[from..to].iter().collect::<String>();
+    let text = &replacement.text;
     let mut last = 0;
     for (captures, piece) in replacement.matches.iter().zip(pieces) {
         let (start, end) = captures[0].unwrap_or((last, last));
-        out.push(&own(last, start));
-        out.push(&piece);
+        text.push(&mut out, last, start);
+        out.push_js(&piece);
         last = end;
         if out.is_full() {
             break;
         }
     }
-    out.push(&own(last, replacement.text.len()));
-    out.finish()
+    text.push(&mut out, last, text.len());
+    out.finish_js()
 }
 
 /// `String.prototype.replace` and `replaceAll`, and `RegExp.prototype[Symbol.replace]`.
@@ -466,8 +477,8 @@ pub(crate) fn replace_step(input: &Value, pattern: &Value, with: &Value, all: bo
         let template = text_of(&with);
         let names = replacement.regex.as_ref().map(|r| r.names.clone()).unwrap_or_default();
         // One at a time: together they may be far longer than any text.
-        let pieces = replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names));
-        return native_call::NativeStep::Done(Value::String(JsStr::from(assemble(&replacement, pieces))));
+        let pieces = replacement.matches.iter().map(|captures| regex::expand_replacement(&template, &replacement.text.input, captures, &names));
+        return native_call::NativeStep::Done(Value::String(assemble(&replacement, pieces)));
     }
     Replacing { replacement: Rc::new(replacement), callee: with, index: 0, pieces: Vec::new(), converting: false }.next(heap)
 }
@@ -477,7 +488,7 @@ struct Replacing {
     replacement: Rc<Replacement>,
     callee: Value,
     index: usize,
-    pieces: Vec<String>,
+    pieces: Vec<JsStr>,
     converting: bool,
 }
 
@@ -485,12 +496,12 @@ impl Replacing {
     fn next(self, heap: &mut Heap) -> native_call::NativeStep {
         let Some(captures) = self.replacement.matches.get(self.index) else {
             let text = assemble(&self.replacement, self.pieces);
-            return native_call::NativeStep::Done(Value::String(JsStr::from(text)));
+            return native_call::NativeStep::Done(Value::String(text));
         };
         let r = &self.replacement;
         let mut args: Vec<Value> = captures.iter().map(|span| span_text(&r.text, *span)).collect();
-        args.push(index_value(to_units(&r.input, &r.text, captures[0].map(|(s, _)| s).unwrap_or(0))));
-        args.push(Value::String(r.input.clone()));
+        args.push(index_value(captures[0].map(|(s, _)| s).unwrap_or(0)));
+        args.push(Value::String(r.text.input.clone()));
         if let Some(regex) = &r.regex
             && !regex.names.is_empty()
         {
@@ -503,10 +514,7 @@ impl Replacing {
         if matches!(primitive, Value::Symbol(_)) {
             return native_call::NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()))], heap));
         }
-        self.pieces.push(match &primitive {
-            Value::BigInt(digits) => digits.to_string(),
-            other => text_of(other),
-        });
+        self.pieces.push(text_of(&primitive));
         self.index += 1;
         self.converting = false;
         (*self).next(heap)
@@ -536,7 +544,7 @@ pub(crate) fn regexp_of(pattern: &Value, flags: &str, heap: &mut Heap) -> Result
 /// `String.prototype.split` with a RegExp separator: captures are spliced
 /// into the result.
 pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    let (input, text) = characters_of(input);
+    let text = Text::of(input);
     let limit = match limit {
         None | Some(Value::Undefined) => u32::MAX as usize,
         Some(value) => (to_number(value) as i64).rem_euclid(1 << 32) as usize,
@@ -547,30 +555,31 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
         return Ok(Value::Array(array));
     }
     let (_, regex) = pattern_regex(separator, "", heap)?;
-    if text.is_empty() {
+    if text.len() == 0 {
         // An empty input splits into nothing only when the separator
         // matches the empty string.
-        if regex.search_from(&text, 0).is_none() {
-            out.push(Value::String(JsStr::from(String::new())));
+        if regex.search_from(text.subject(), 0).is_none() {
+            out.push(Value::String(JsStr::default()));
         }
         let array = heap.alloc_array();
         heap.array_splice(array, out);
         return Ok(Value::Array(array));
     }
+    let unicode = regex.flags.unicode;
     let mut last = 0;
     let mut at = 0;
     while at < text.len() {
-        let Some(captures) = regex.search_from(&text, at) else { break };
+        let Some(captures) = regex.search_from(text.subject(), at) else { break };
         let (start, end) = captures[0].unwrap_or((at, at));
         if start >= text.len() {
             break;
         }
         // A match ending where the last piece ended splits nothing.
         if end == last {
-            at = start + 1;
+            at = advance(&text, start, unicode);
             continue;
         }
-        out.push(Value::String(text[last..start].iter().collect::<String>().into()));
+        out.push(Value::String(text.slice(last, start)));
         if out.len() >= limit {
             break;
         }
@@ -584,10 +593,10 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
             break;
         }
         last = end;
-        at = if end == start { end + 1 } else { end };
+        at = if end == start { advance(&text, end, unicode) } else { end };
     }
     if out.len() < limit {
-        out.push(Value::String(text[last..].iter().collect::<String>().into()));
+        out.push(Value::String(text.slice(last, text.len())));
     }
     let array = heap.alloc_array();
     heap.array_splice(array, out);
@@ -597,9 +606,14 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
 /// `RegExp.prototype.toString`: `/source/flags`.
 pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
     let Some(Value::Object(id)) = args.first() else {
-        return Value::String(JsStr::from("/(?:)/".to_string()));
+        return Value::String(JsStr::from("/(?:)/"));
     };
     let pattern = text_of(&heap.get_prop(*id, "__regexp_pattern"));
-    let stored = text_of(&heap.get_prop(*id, "__regexp_flags"));
-    Value::String(JsStr::from(format!("/{}/{}", source_of_pattern(&pattern), canonical_flags(&stored))))
+    let stored = text_of(&heap.get_prop(*id, "__regexp_flags")).to_string();
+    let mut out = TextBuilder::default();
+    out.push("/");
+    out.push_js(&source_of_pattern(&pattern));
+    out.push("/");
+    out.push(&canonical_flags(&stored));
+    Value::String(out.finish_js())
 }

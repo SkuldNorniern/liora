@@ -1,4 +1,5 @@
 use crate::runtime::JsStr;
+use crate::runtime::js_str::TextBuilder;
 use crate::runtime::builtins::regexp_ops;
 use crate::runtime::{Heap, Value};
 
@@ -134,7 +135,7 @@ pub fn get_source(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
     match accessor_receiver(args, "source", ctx.heap)? {
         AccessorReceiver::Instance(id) => {
             let pattern = regexp_ops::stored_pattern(id, ctx.heap);
-            Ok(Value::String(JsStr::from(regexp_ops::source_of_pattern(&pattern))))
+            Ok(Value::String(regexp_ops::source_of_pattern(&pattern)))
         }
         AccessorReceiver::Prototype => Ok(Value::String(JsStr::from("(?:)".to_string()))),
     }
@@ -251,29 +252,26 @@ pub fn escape(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
     let Some(Value::String(text)) = args.first() else {
         return Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("RegExp.escape requires a string".to_string()))], ctx.heap)));
     };
-    let mut out = String::with_capacity(text.as_str().len() * 2);
-    for (index, c) in text.as_str().chars().enumerate() {
+    let mut out = TextBuilder::default();
+    for (index, point) in text.to_code_points().into_iter().enumerate() {
+        let c = char::from_u32(point);
+        let escaped = |out: &mut TextBuilder, point: u32| out.push(&if point <= 0xFF { format!("\\x{point:02x}") } else { format!("\\u{point:04x}") });
         match c {
-            '0'..='9' | 'a'..='z' | 'A'..='Z' if index == 0 => out.push_str(&format!("\\x{:02x}", c as u32)),
-            '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => {
-                out.push('\\');
-                out.push(c);
+            None => escaped(&mut out, point),
+            Some('0'..='9' | 'a'..='z' | 'A'..='Z') if index == 0 => escaped(&mut out, point),
+            Some(c @ ('^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/')) => {
+                out.push("\\");
+                out.push(c.encode_utf8(&mut [0; 4]));
             }
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{b}' => out.push_str("\\v"),
-            '\u{c}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            ',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\'' | '`' | '"' => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c if super::regex_engine::is_space(c) => {
-                if (c as u32) <= 0xFF {
-                    out.push_str(&format!("\\x{:02x}", c as u32));
-                } else {
-                    out.push_str(&format!("\\u{:04x}", c as u32));
-                }
-            }
-            c => out.push(c),
+            Some('\t') => out.push("\\t"),
+            Some('\n') => out.push("\\n"),
+            Some('\u{b}') => out.push("\\v"),
+            Some('\u{c}') => out.push("\\f"),
+            Some('\r') => out.push("\\r"),
+            Some(',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\'' | '`' | '"') => escaped(&mut out, point),
+            Some(c) if crate::runtime::regex::is_space(c) => escaped(&mut out, point),
+            Some(c) => out.push(c.encode_utf8(&mut [0; 4])),
         }
     }
-    Ok(Value::String(JsStr::from(out)))
+    Ok(Value::String(out.finish_js()))
 }

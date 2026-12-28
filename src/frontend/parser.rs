@@ -4446,7 +4446,7 @@ impl Parser {
                 let (pattern, flags) = (&parts.0, &parts.1);
                 let span = token.span;
                 // An invalid pattern is an early error, not a run-time throw.
-                if let Err(message) = super::regexp_syntax::check(pattern, flags) {
+                if let Err(message) = crate::runtime::regex::check(&lone::source_text(pattern), flags) {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
                         message,

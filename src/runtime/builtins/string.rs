@@ -48,7 +48,7 @@ pub fn includes(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn trim(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(s.trim_by(true, true, super::regex_engine::is_space))
+    Value::String(s.trim_by(true, true, crate::runtime::regex::is_space))
 }
 
 pub fn to_lower_case(args: &[Value], _heap: &mut Heap) -> Value {
@@ -323,12 +323,12 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(s.trim_by(true, false, super::regex_engine::is_space))
+    Value::String(s.trim_by(true, false, crate::runtime::regex::is_space))
 }
 
 pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(s.trim_by(false, true, super::regex_engine::is_space))
+    Value::String(s.trim_by(false, true, crate::runtime::regex::is_space))
 }
 
 #[cfg(test)]
