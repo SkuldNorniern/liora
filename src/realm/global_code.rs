@@ -453,3 +453,70 @@ mod tests {
         assert!(matches!(body[0], Statement::Block(_)));
     }
 }
+#[cfg(test)]
+mod scope_tests {
+    use crate::host::HostHooks;
+    use crate::realm::Realm;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Capture(Rc<RefCell<Vec<String>>>);
+
+    impl HostHooks for Capture {
+        fn print(&self, args: &[&str]) {
+            self.0.borrow_mut().push(args.join(" "));
+        }
+    }
+
+    fn printed_by(script: &str) -> Vec<String> {
+        let lines = Rc::new(RefCell::new(Vec::new()));
+        let mut realm = Realm::new();
+        realm.heap.init_test262_globals();
+        realm.run_script(&Capture(lines.clone()), script).expect("script runs");
+        lines.take()
+    }
+
+    #[test]
+    fn lexical_bindings_shadow_the_global_object_and_start_uninitialized() {
+        let lines = printed_by(
+            "const log = [];
+            try { early; } catch (e) { log.push(e.name); }
+            try { typeof early; } catch (e) { log.push('typeof ' + e.name); }
+            let early = 1; const fixed = 2; globalThis.early = 'object'; var plain = 3;
+            try { fixed = 3; } catch (e) { log.push(e.name); }
+            log.push(early, typeof globalThis.fixed, Object.getOwnPropertyDescriptor(globalThis, 'plain').configurable, delete globalThis.plain);
+            function read() { return early; } early = 5; log.push(read());
+            console.log(log.join(' '));",
+        );
+        assert_eq!(lines, ["ReferenceError typeof ReferenceError TypeError 1 undefined false false 5"]);
+    }
+
+    #[test]
+    fn a_script_may_not_redeclare_what_another_declared() {
+        let lines = printed_by(
+            "const log = [];
+            let a = 1; var v = 1; function f() {}
+            for (const source of ['let a;', 'var a;', 'let v;', 'let f;', 'function a() {}', 'let undefined;']) {
+                try { $262.evalScript(source); log.push('ok'); } catch (e) { log.push(e.name); }
+            }
+            $262.evalScript('var v; let fresh = 9;');
+            log.push(fresh, typeof globalThis.fresh);
+            try { $262.evalScript('let one; let fresh;'); } catch (e) { log.push(e.name); }
+            console.log(log.join(' '));",
+        );
+        assert_eq!(lines, ["SyntaxError SyntaxError SyntaxError SyntaxError SyntaxError SyntaxError 9 undefined SyntaxError"]);
+    }
+
+    #[test]
+    fn functions_in_blocks_of_global_code_also_take_a_var() {
+        let lines = printed_by(
+            "const log = [];
+            log.push(typeof early);
+            { function early() {} }
+            switch (1) { case 1: function inSwitch() {} }
+            log.push(typeof early, typeof inSwitch, Object.getOwnPropertyDescriptor(globalThis, 'early').configurable);
+            console.log(log.join(' '));",
+        );
+        assert_eq!(lines, ["undefined function function false"]);
+    }
+}
