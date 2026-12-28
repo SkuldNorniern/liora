@@ -134,6 +134,12 @@ pub fn prototype_call(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Valu
     Ok(Value::Undefined)
 }
 
+/// `call` and `apply`, which `super(...)` goes through to its parent constructor.
+pub(crate) fn calls_its_target(builtin: u16) -> bool {
+    static IDS: std::sync::LazyLock<[Option<u16>; 3]> = std::sync::LazyLock::new(|| [("Function", "call"), ("Function", "apply"), ("Reflect", "apply")].map(|(category, name)| super::resolve(category, name)));
+    IDS.contains(&Some(builtin))
+}
+
 pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if args.is_empty() {
         return Err(type_error(ctx.heap, "Function.prototype.apply requires a callable this"));

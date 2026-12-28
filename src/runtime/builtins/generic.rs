@@ -121,6 +121,13 @@ fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
         && (BUILTINS[index].name == "then" || !heap.exotic_has_own(promise, "then"))
 }
 
+/// Whether `Promise.resolve` is still the built-in one.
+fn resolves_natively(promise: &Value, heap: &mut Heap) -> bool {
+    static RESOLVE: OnceLock<Option<u16>> = OnceLock::new();
+    let resolve = *RESOLVE.get_or_init(|| super::resolve("Promise", "resolve_static"));
+    matches!(crate::vm::props::resolve_get_prop(promise, "resolve", None, heap), Value::Builtin(found) if Some(found) == resolve)
+}
+
 pub(super) fn is_proxy(value: &Value, heap: &Heap) -> bool {
     matches!(value, Value::Object(id) if heap.is_proxy_object(*id))
 }
@@ -173,7 +180,9 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::ArrayStatic, value) => {
             (*value == Value::Undefined || *value == heap.intrinsic("Array")) && !args.get(1).is_some_and(|items| is_proxy(items, heap))
         }
-        (Kind::PromiseStatic, value) => *value == heap.intrinsic("Promise"),
+        (Kind::PromiseStatic, value) => {
+            *value == heap.intrinsic("Promise") && (!matches!(BUILTINS[index].name, "all" | "allSettled" | "race" | "any") || resolves_natively(value, heap))
+        }
         (Kind::Subarray, Value::Object(id)) => plain_subarray(*id, args, heap),
         (Kind::Subarray, _) => false,
         (Kind::TypedAt, Value::Object(id)) => {

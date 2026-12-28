@@ -430,7 +430,7 @@ impl Heap {
                 RejectionEvent::Handled { promise } => marks.push(promise),
             }
         }
-        if let Some(target) = &self.pending_construct_target {
+        for target in [&self.pending_construct_target, &self.collection_target].into_iter().flatten() {
             marks.push(target);
         }
     }

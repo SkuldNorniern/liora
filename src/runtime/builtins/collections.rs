@@ -31,6 +31,35 @@ fn arg(args: &[Value], index: usize) -> Value {
     args.get(index).cloned().unwrap_or(Value::Undefined)
 }
 
+/// Whether `builtin` makes a collection, which looks up `set` or `add` on `new.target`'s prototype.
+pub(crate) fn constructs(builtin: u16) -> bool {
+    static IDS: std::sync::LazyLock<[Option<u16>; 4]> = std::sync::LazyLock::new(|| ["Map", "Set", "WeakMap", "WeakSet"].map(|name| super::resolve(name, "create")));
+    IDS.contains(&Some(builtin))
+}
+
+/// Gives a new collection the prototype of the subclass that `super()` or `Reflect.construct` makes.
+fn settle_subclass(made: &Value, heap: &mut Heap) {
+    if let Some(target) = heap.collection_target.take()
+        && let Value::Object(prototype) = crate::vm::props::resolve_get_prop(&target, "prototype", None, heap)
+        && heap.exotic_prototype(made) != Some(prototype)
+    {
+        heap.set_exotic_prototype(made, prototype);
+    }
+}
+
+/// The call that fills `made` one item at a time, for a page's own `set` or `add` and for
+/// entries that script makes. `None` when the native walk does the same.
+fn fill_with_script(made: &Value, source: &Value, heap: &mut Heap) -> Option<BuiltinError> {
+    let (key, fill) = if matches!(made, Value::Map(_)) { ("set", "fillMap") } else { ("add", "fillSet") };
+    let adder = crate::vm::props::resolve_get_prop(made, key, None, heap);
+    let native = matches!(adder, Value::Builtin(id) if [super::resolve("Map", key), super::resolve("Set", key), super::resolve("WeakMap", key), super::resolve("WeakSet", key)].contains(&Some(id)));
+    if native && (key == "add" || !matches!(source, Value::Object(_) | Value::Generator(_))) {
+        return None;
+    }
+    let callee = heap.generic_builtin(fill)?;
+    Some(BuiltinError::Invoke { callee, this_arg: made.clone(), args: vec![source.clone()], new_object: None })
+}
+
 /// The key and value of a `[key, value]` entry from a Map's source.
 fn entry_parts(entry: &Value, heap: &Heap) -> Option<(Value, Value)> {
     match entry {
@@ -48,9 +77,13 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if let Some(table) = ctx.heap.map_table_mut(id) {
         table.weak = weak;
     }
+    settle_subclass(&Value::Map(id), ctx.heap);
     let source = arg(args, 0);
     if matches!(source, Value::Undefined | Value::Null) {
         return Ok(Value::Map(id));
+    }
+    if let Some(call) = fill_with_script(&Value::Map(id), &source, ctx.heap) {
+        return Err(call);
     }
     let items = native_call::Items::new(
         vec![Value::Map(id), Value::Bool(weak)],
@@ -76,9 +109,13 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if let Some(table) = ctx.heap.set_table_mut(id) {
         table.weak = weak;
     }
+    settle_subclass(&Value::Set(id), ctx.heap);
     let source = arg(args, 0);
     if matches!(source, Value::Undefined | Value::Null) {
         return Ok(Value::Set(id));
+    }
+    if let Some(call) = fill_with_script(&Value::Set(id), &source, ctx.heap) {
+        return Err(call);
     }
     let items = native_call::Items::new(
         vec![Value::Set(id), Value::Bool(weak)],

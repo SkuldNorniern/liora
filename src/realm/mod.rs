@@ -2461,6 +2461,21 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn subclasses_of_builtins_fill_and_construct_through_their_own_methods() {
+        assert_eq!(run(&[include_str!("tests/subclass_fill.js")]), [
+            "2 string x,y",
+            "4 true 2 4",
+            "true true true true",
+            "true true true true true",
+            "set 1",
+            "add 1",
+            "key 1",
+            "1",
+            "resolve",
+        ]);
+    }
+
+    #[test]
     fn functions_have_their_own_keys_from_the_start() {
         assert_eq!(run(&[include_str!("tests/function_keys.js")]), [
             "length+name+prototype has, length+name lacks, length+name+prototype+m has, length+name+prototype has, length+name lacks, length+name lacks",

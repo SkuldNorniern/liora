@@ -4630,18 +4630,15 @@ fn compile_super_call(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if args_has_spread(args) {
-        emit_new_target(ctx, span);
-        op(ctx, HirOp::SetPendingNewTarget { span });
         let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
         let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
         compile_call_with_spread(&super_expr, Some(&this_expr), args, None, ctx, span)?;
+        hand_over_new_target(ctx, span);
         return bind_super_result(ctx, span);
     }
     // super(...args) compiles to SuperClass.call(this, ...args)
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
     // We need: super as receiver, super.call as callee, then this + user args
-    emit_new_target(ctx, span);
-    op(ctx, HirOp::SetPendingNewTarget { span });
     let super_slot = alloc_slot(ctx);
     load_super(ctx, span);
     op(
@@ -4699,7 +4696,16 @@ fn compile_super_call(
             span,
         },
     );
+    hand_over_new_target(ctx, span);
     bind_super_result(ctx, span)
+}
+
+/// Sets `new.target` for the call just emitted, after its arguments, which may call functions of their own.
+fn hand_over_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
+    let Some(call) = ctx.blocks[ctx.current_block].ops.pop() else { return };
+    emit_new_target(ctx, span);
+    op(ctx, HirOp::SetPendingNewTarget { span });
+    op(ctx, call);
 }
 
 /// `this` is what `super(...)` gave, and it gets the class's instance fields.

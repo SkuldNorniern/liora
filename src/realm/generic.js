@@ -792,6 +792,22 @@
       return made.promise;
     };
   }
+  // Map, Set, WeakMap and WeakSet made from an iterable
+  generic.fillMap = function (items) {
+    var adder = this.set;
+    if (typeof adder !== 'function') throw new TypeError('set is not a function');
+    for (var entry of items) {
+      if (!isObject(entry)) throw new TypeError('Iterator value is not an entry object');
+      call(adder, this, entry[0], entry[1]);
+    }
+    return this;
+  };
+  generic.fillSet = function (items) {
+    var adder = this.add;
+    if (typeof adder !== 'function') throw new TypeError('add is not a function');
+    for (var item of items) call(adder, this, item);
+    return this;
+  };
   function fulfillWithValues(made, values) {
     call(made.resolve, undefined, values);
   }

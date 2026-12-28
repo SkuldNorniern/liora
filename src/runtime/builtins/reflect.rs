@@ -336,6 +336,9 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                         call_args.insert(0, new_obj_value.clone());
                     }
                     ctx.heap.constructing_builtin = true;
+                    if super::collections::constructs(builtin_id) {
+                        ctx.heap.collection_target = Some(new_target.clone());
+                    }
                     let outcome = super::dispatch(builtin_id, &call_args, ctx);
                     ctx.heap.constructing_builtin = false;
                     match outcome {
