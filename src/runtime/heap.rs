@@ -378,6 +378,7 @@ impl Default for Heap {
         heap.name_global_constructors();
         heap.add_species();
         heap.classify_builtins();
+        heap.harden_globals();
         heap.snapshot_intrinsics();
         heap
     }
