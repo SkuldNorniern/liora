@@ -21,13 +21,13 @@ const LEGACY_RIGHT_CONTEXT_KEY: &str = "__legacy_regexp_right_context";
 
 
 pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    regexp_ops::create(args, ctx)
+    super::regexp_create::create(args, ctx)
 }
 
 /// `new RegExp(...)`: always a new object, even for a RegExp argument.
 pub fn construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     ctx.heap.constructing_builtin = true;
-    regexp_ops::create(args, ctx)
+    super::regexp_create::create(args, ctx)
 }
 
 fn regexp_constructor_id(heap: &Heap) -> Option<usize> {
@@ -222,29 +222,8 @@ pub fn legacy_get_right_context(
     legacy_get_slot(args, LEGACY_RIGHT_CONTEXT_KEY, ctx.heap)
 }
 
-fn escape_char(c: char) -> Option<&'static str> {
-    match c {
-        '\\' => Some("\\\\"),
-        '^' => Some("\\^"),
-        '$' => Some("\\$"),
-        '.' => Some("\\."),
-        '*' => Some("\\*"),
-        '+' => Some("\\+"),
-        '?' => Some("\\?"),
-        '(' => Some("\\("),
-        ')' => Some("\\)"),
-        '[' => Some("\\["),
-        ']' => Some("\\]"),
-        '{' => Some("\\{"),
-        '}' => Some("\\}"),
-        '|' => Some("\\|"),
-        '/' => Some("\\/"),
-        _ => None,
-    }
-}
-
 pub fn compile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    regexp_ops::recompile(args, ctx)
+    super::regexp_create::compile(args, ctx)
 }
 
 pub fn symbol_match(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -267,19 +246,34 @@ pub fn symbol_split(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     regexp_ops::string_split(args.get(1).unwrap_or(&Value::Undefined), args.first().unwrap_or(&Value::Undefined), args.get(2), ctx.heap)
 }
 
-pub fn escape(args: &[Value], _heap: &mut Heap) -> Value {
-    let s = match args.first() {
-        Some(Value::String(x)) => x.to_string(),
-        Some(v) => v.to_string().into(),
-        None => String::new(),
+/// `RegExp.escape(string)`: the text as a pattern that matches exactly it.
+pub fn escape(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(Value::String(text)) = args.first() else {
+        return Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("RegExp.escape requires a string".to_string()))], ctx.heap)));
     };
-    let mut out = String::with_capacity(s.len() * 2);
-    for c in s.chars() {
-        if let Some(esc) = escape_char(c) {
-            out.push_str(esc);
-        } else {
-            out.push(c);
+    let mut out = String::with_capacity(text.as_str().len() * 2);
+    for (index, c) in text.as_str().chars().enumerate() {
+        match c {
+            '0'..='9' | 'a'..='z' | 'A'..='Z' if index == 0 => out.push_str(&format!("\\x{:02x}", c as u32)),
+            '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{b}' => out.push_str("\\v"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            ',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\'' | '`' | '"' => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if super::regex_engine::is_space(c) => {
+                if (c as u32) <= 0xFF {
+                    out.push_str(&format!("\\x{:02x}", c as u32));
+                } else {
+                    out.push_str(&format!("\\u{:04x}", c as u32));
+                }
+            }
+            c => out.push(c),
         }
     }
-    Value::String(JsStr::from(out))
+    Ok(Value::String(JsStr::from(out)))
 }

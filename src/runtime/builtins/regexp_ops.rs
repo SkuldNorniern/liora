@@ -16,7 +16,7 @@ fn syntax_error(heap: &mut Heap, message: String) -> BuiltinError {
     BuiltinError::Throw(error::syntax_error(&[Value::String(JsStr::from(message))], heap))
 }
 
-fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
+pub(crate) fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
     BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
 }
 
@@ -170,62 +170,25 @@ pub(crate) fn is_regexp_object(value: &Value, heap: &Heap) -> bool {
     source_of(value, heap).is_some()
 }
 
-/// `IsRegExp(value)`: `value[Symbol.match]` when defined, else whether it is a RegExp.
-fn is_regexp(id: usize, heap: &Heap) -> bool {
-    match heap.get_prop(id, "Symbol.match") {
-        Value::Undefined => source_of(&Value::Object(id), heap).is_some(),
-        Value::Null | Value::Bool(false) => false,
-        Value::Int(n) => n != 0,
-        Value::Number(n) => n != 0.0 && !n.is_nan(),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
-
-pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    // `RegExp(re)` without `new`, with no flags, returns `re` when `re.constructor === RegExp`.
-    let called_without_new = !std::mem::take(&mut ctx.heap.constructing_builtin);
-    if let Some(Value::Object(id)) = args.first()
-        && called_without_new
-        && args.get(1).is_none_or(|v| matches!(v, Value::Undefined))
-        && is_regexp(*id, ctx.heap)
-        && matches!(ctx.heap.get_prop(*id, "constructor"), Value::Object(c) if matches!(ctx.heap.intrinsic("RegExp"), Value::Object(r) if r == c))
-    {
-        return Ok(Value::Object(*id));
-    }
-    let flags_arg = args.get(1).filter(|v| !matches!(v, Value::Undefined));
-    let (pattern, flags) = match source_of(args.first().unwrap_or(&Value::Undefined), ctx.heap) {
-        Some((_, pattern, flags)) => (pattern, flags_arg.map(text_of).unwrap_or(flags)),
-        None => (
-            match args.first() {
-                None | Some(Value::Undefined) => String::new(),
-                Some(value) => text_of(value),
-            },
-            flags_arg.map(text_of).unwrap_or_default(),
-        ),
-    };
-    compiled(&pattern, &flags, ctx.heap)?;
-    let id = ctx.heap.alloc_regexp();
-    install(id, pattern, flags, ctx.heap);
+/// A new RegExp for `pattern` and `flags`, which are text already.
+pub(crate) fn construct_from(pattern: String, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    compiled(&pattern, &flags, heap)?;
+    let id = heap.alloc_regexp();
+    install(id, pattern, flags, heap);
     Ok(Value::Object(id))
 }
 
-/// `RegExp.prototype.compile(pattern, flags)`.
-pub fn recompile(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(Value::Object(id)) = args.first() else {
-        return Err(type_error(ctx.heap, "RegExp.prototype.compile called on incompatible receiver"));
-    };
-    let id = *id;
-    let (pattern, flags) = match source_of(args.get(1).unwrap_or(&Value::Undefined), ctx.heap) {
-        Some((_, pattern, flags)) => (pattern, flags),
-        None => (
-            args.get(1).filter(|v| !matches!(v, Value::Undefined)).map(text_of).unwrap_or_default(),
-            args.get(2).filter(|v| !matches!(v, Value::Undefined)).map(text_of).unwrap_or_default(),
-        ),
-    };
-    compiled(&pattern, &flags, ctx.heap)?;
-    install(id, pattern, flags, ctx.heap);
+/// Gives the RegExp `id` a new pattern and flags (`compile`).
+pub(crate) fn reinitialize(id: usize, pattern: String, flags: String, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    compiled(&pattern, &flags, heap)?;
+    set_last_index(id, Value::Int(0), heap)?;
+    install(id, pattern, flags, heap);
     Ok(Value::Object(id))
+}
+
+/// The pattern and flags a RegExp object was made from.
+pub(crate) fn origin_of(value: &Value, heap: &Heap) -> Option<(String, String)> {
+    source_of(value, heap).map(|(_, pattern, flags)| (pattern, flags))
 }
 
 fn last_index(id: usize, heap: &Heap) -> f64 {
@@ -300,7 +263,17 @@ fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex,
                 None => Value::Undefined,
             })
             .collect();
+        let groups = if regex.names.is_empty() {
+            Value::Undefined
+        } else {
+            let groups = heap.alloc_object_with_prototype(None);
+            for (name, index) in &regex.names {
+                heap.set_prop(groups, name, pairs[*index].clone());
+            }
+            Value::Object(groups)
+        };
         heap.array_splice(indices, pairs);
+        heap.set_array_prop(indices, "groups", groups);
         heap.set_array_prop(id, "indices", Value::Array(indices));
     }
     Value::Array(id)

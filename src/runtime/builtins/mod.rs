@@ -49,6 +49,7 @@ pub(crate) mod regex_engine;
 pub(crate) mod regex_unicode;
 mod regex_unicode_tables;
 mod regexp;
+mod regexp_create;
 mod regexp_ops;
 mod string;
 mod string_args;
@@ -1056,7 +1057,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "RegExp",
         name: "escape",
-        entry: BuiltinEntry::Normal(regexp::escape),
+        entry: BuiltinEntry::Throwing(regexp::escape),
     },
     BuiltinDef {
         category: "RegExp",
@@ -2867,6 +2868,16 @@ pub fn name(id: u16) -> &'static str {
             ("Symbol", "species") => "get [Symbol.species]",
             ("RegExp", "symbol_match") => "[Symbol.match]",
             ("RegExp", "symbol_matchAll") => "[Symbol.matchAll]",
+            ("RegExp", "get_global") => "get global",
+            ("RegExp", "get_ignoreCase") => "get ignoreCase",
+            ("RegExp", "get_multiline") => "get multiline",
+            ("RegExp", "get_dotAll") => "get dotAll",
+            ("RegExp", "get_unicode") => "get unicode",
+            ("RegExp", "get_unicodeSets") => "get unicodeSets",
+            ("RegExp", "get_sticky") => "get sticky",
+            ("RegExp", "get_hasIndices") => "get hasIndices",
+            ("RegExp", "get_source") => "get source",
+            ("RegExp", "get_flags") => "get flags",
             ("RegExp", "symbol_replace") => "[Symbol.replace]",
             ("RegExp", "symbol_search") => "[Symbol.search]",
             ("RegExp", "symbol_split") => "[Symbol.split]",
