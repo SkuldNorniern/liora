@@ -370,6 +370,7 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
         || !is_default(heap.get_prop(*id, "valueOf"), default_value_of)
         // The default `toString` reads the tag.
         || heap.object_has_property(*id, "Symbol.toStringTag")
+        || ["Symbol.toPrimitive", "toString", "valueOf"].iter().any(|key| heap.js_accessor(*id, key).is_some())
         || super::internal::is_arguments_object(heap, *id)
 }
 
@@ -406,20 +407,32 @@ impl After {
     }
 }
 
+/// What a conversion waits for: the result of the call it asked for, or a getter that reads the
+/// method to call.
+#[derive(Clone, Copy)]
+enum Reading {
+    Call,
+    Exotic(Hint),
+    Method,
+}
+
 /// A conversion waiting on `Symbol.toPrimitive` (`order` is `None`) or on one of the methods of
 /// `order`, the first of which has been called.
 struct Conversion {
     value: Value,
     order: Option<&'static [&'static str]>,
     after: After,
+    reading: Reading,
 }
 
 impl Turns for Conversion {
     fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
-        let Self { value, order, after } = *self;
-        match order {
-            None if is_object(&result) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap)),
-            Some(rest) if is_object(&result) => ordinary_after(value, &rest[1..], heap, after),
+        let Self { value, order, after, reading } = *self;
+        match (reading, order) {
+            (Reading::Exotic(hint), _) => exotic_found(value, hint, result, heap, after),
+            (Reading::Method, Some(order)) => method_found(value, order, result, heap, after),
+            (_, None) if is_object(&result) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap)),
+            (_, Some(rest)) if is_object(&result) => ordinary_after(value, &rest[1..], heap, after),
             _ => after.run(result, heap),
         }
     }
@@ -450,7 +463,15 @@ fn to_primitive_after(value: Value, hint: Hint, heap: &mut Heap, then: After) ->
     if !is_object(&value) {
         return then.run(value, heap);
     }
+    if let Some(getter) = getter_of(&value, "Symbol.toPrimitive", heap) {
+        let this_arg = value.clone();
+        return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: Box::new(Conversion { value, order: None, after: then, reading: Reading::Exotic(hint) }) };
+    }
     let exotic = property(&value, "Symbol.toPrimitive", heap);
+    exotic_found(value, hint, exotic, heap, then)
+}
+
+fn exotic_found(value: Value, hint: Hint, exotic: Value, heap: &mut Heap, then: After) -> NativeStep {
     if matches!(exotic, Value::Undefined | Value::Null)
         && let Value::Object(id) = value
         && let Some(symbol @ Value::Symbol(_)) = heap.wrapped_primitive(id)
@@ -470,7 +491,7 @@ fn to_primitive_after(value: Value, hint: Hint, heap: &mut Heap, then: After) ->
             callee: exotic,
             this_arg: value.clone(),
             args: vec![Value::String(JsStr::from(name.to_string()))],
-            then: Box::new(Conversion { value, order: None, after: then }),
+            then: Box::new(Conversion { value, order: None, after: then, reading: Reading::Call }),
         };
     }
     // A date prefers its text unless a number is asked for.
@@ -648,18 +669,26 @@ pub(crate) fn is_object(value: &Value) -> bool {
 }
 
 fn ordinary_after(value: Value, order: &'static [&'static str], heap: &mut Heap, then: After) -> NativeStep {
-    let Some((name, rest)) = order.split_first() else {
+    let Some((name, _)) = order.split_first() else {
         return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
+    if let Some(getter) = getter_of(&value, name, heap) {
+        let this_arg = value.clone();
+        return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: Box::new(Conversion { value, order: Some(order), after: then, reading: Reading::Method }) };
+    }
     let method = property(&value, name, heap);
+    method_found(value, order, method, heap, then)
+}
+
+fn method_found(value: Value, order: &'static [&'static str], method: Value, heap: &mut Heap, then: After) -> NativeStep {
     if !super::is_callable_value(&method, heap) {
-        return ordinary_after(value, rest, heap, then);
+        return ordinary_after(value, &order[1..], heap, then);
     }
     NativeStep::Repeat {
         callee: method,
         this_arg: value.clone(),
         args: Vec::new(),
-        then: Box::new(Conversion { value, order: Some(order), after: then }),
+        then: Box::new(Conversion { value, order: Some(order), after: then, reading: Reading::Call }),
     }
 }
 
