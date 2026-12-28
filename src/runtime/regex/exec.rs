@@ -31,9 +31,19 @@ impl Unit for u16 {
 }
 
 enum Undo {
-    Branch { pc: usize, pos: usize },
-    Slot { slot: usize, old: Option<usize> },
-    Register { register: usize, old: usize },
+    Branch { pc: u32, pos: usize },
+    /// `usize::MAX` is a slot without a position.
+    Slot { slot: u32, old: usize },
+    Register { register: u32, old: usize },
+}
+
+const _: () = assert!(std::mem::size_of::<Undo>() == 16);
+
+impl Undo {
+    #[inline(always)]
+    fn slot(slot: usize, old: Option<usize>) -> Undo {
+        Undo::Slot { slot: slot as u32, old: old.unwrap_or(usize::MAX) }
+    }
 }
 
 struct Run<'a, U> {
@@ -55,7 +65,7 @@ fn is_word(c: u32, extra: bool) -> bool {
 
 impl<U: Unit> Run<'_, U> {
     fn set_slot(&mut self, undo: &mut Vec<Undo>, slot: usize, value: Option<usize>) {
-        undo.push(Undo::Slot { slot, old: self.slots[slot] });
+        undo.push(Undo::slot(slot, self.slots[slot]));
         self.slots[slot] = value;
     }
 
@@ -185,7 +195,7 @@ impl<U: Unit> Run<'_, U> {
                     (before != after) == *yes
                 }
                 Inst::Split(first, second) => {
-                    undo.push(Undo::Branch { pc: *second, pos });
+                    undo.push(Undo::Branch { pc: *second as u32, pos });
                     pc = *first;
                     true
                 }
@@ -226,7 +236,7 @@ impl<U: Unit> Run<'_, U> {
                         } else {
                             for (slot, old) in saved.into_iter().enumerate() {
                                 if self.slots[slot] != old {
-                                    undo.push(Undo::Slot { slot, old });
+                                    undo.push(Undo::slot(slot, old));
                                 }
                             }
                         }
@@ -239,14 +249,14 @@ impl<U: Unit> Run<'_, U> {
                 }
                 Inst::Mark(register) => {
                     let register = *register;
-                    undo.push(Undo::Register { register, old: self.registers[register] });
+                    undo.push(Undo::Register { register: register as u32, old: self.registers[register] });
                     self.registers[register] = pos;
                     pc += 1;
                     true
                 }
                 Inst::Reset(register) => {
                     let register = *register;
-                    undo.push(Undo::Register { register, old: self.registers[register] });
+                    undo.push(Undo::Register { register: register as u32, old: self.registers[register] });
                     self.registers[register] = 0;
                     pc += 1;
                     true
@@ -259,18 +269,18 @@ impl<U: Unit> Run<'_, U> {
                     } else if count >= *max as usize {
                         pc = exit;
                     } else if *greedy {
-                        undo.push(Undo::Branch { pc: exit, pos });
+                        undo.push(Undo::Branch { pc: exit as u32, pos });
                         pc += 1;
                     } else {
-                        undo.push(Undo::Branch { pc: pc + 1, pos });
+                        undo.push(Undo::Branch { pc: pc as u32 + 1, pos });
                         pc = exit;
                     }
                     true
                 }
                 Inst::Enter { counter } => {
                     let (counter, mark) = (*counter as usize, *counter as usize + 1);
-                    undo.push(Undo::Register { register: mark, old: self.registers[mark] });
-                    undo.push(Undo::Register { register: counter, old: self.registers[counter] });
+                    undo.push(Undo::Register { register: mark as u32, old: self.registers[mark] });
+                    undo.push(Undo::Register { register: counter as u32, old: self.registers[counter] });
                     self.registers[mark] = pos;
                     self.registers[counter] += 1;
                     pc += 1;
@@ -297,10 +307,10 @@ impl<U: Unit> Run<'_, U> {
             loop {
                 match undo.pop() {
                     None => return None,
-                    Some(Undo::Slot { slot, old }) => self.slots[slot] = old,
-                    Some(Undo::Register { register, old }) => self.registers[register] = old,
+                    Some(Undo::Slot { slot, old }) => self.slots[slot as usize] = (old != usize::MAX).then_some(old),
+                    Some(Undo::Register { register, old }) => self.registers[register as usize] = old,
                     Some(Undo::Branch { pc: next, pos: at }) => {
-                        pc = next;
+                        pc = next as usize;
                         pos = at;
                         break;
                     }
