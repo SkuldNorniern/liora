@@ -2203,6 +2203,7 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef { category: "Iterator", name: "getLoopIterator", entry: BuiltinEntry::Throwing(iterator::get_loop_iterator) },
     BuiltinDef { category: "Iterator", name: "close", entry: BuiltinEntry::Normal(iterator::close) },
+    BuiltinDef { category: "Iterator", name: "requireObject", entry: BuiltinEntry::Throwing(iterator::require_object) },
     BuiltinDef { category: "Iterator", name: "regExpStringNext", entry: BuiltinEntry::Throwing(iterator::regexp_string_next) },
     BuiltinDef { category: "Symbol", name: "species", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {

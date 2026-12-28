@@ -734,6 +734,15 @@ pub fn constructor(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, 
 
 /// Whether destructuring may read `args[0]` by index: it is an array whose
 /// `Symbol.iterator` is still the builtin `args[1]` (`Array.prototype.values`).
+/// What `return()` gave back when the iterator is closed without a throw: it must be an object.
+pub fn require_object(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.first().cloned().unwrap_or(Value::Undefined);
+    if native_call::is_object(&value) {
+        return Ok(value);
+    }
+    Err(BuiltinError::Throw(type_error_text(ctx.heap, "The result of the iterator's return method is not an object")))
+}
+
 pub fn is_fast_array(args: &[Value], heap: &mut crate::runtime::heap::Heap) -> Value {
     let (Some(Value::Array(id)), Some(Value::Int(expected))) = (args.first(), args.get(1)) else {
         return Value::Bool(false);

@@ -1380,6 +1380,7 @@ fn emit_iterator_close(ctx: &mut LowerCtx<'_>, iter_slot: u32, is_await: bool, s
     if is_await {
         op(ctx, HirOp::Await { span });
     }
+    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "requireObject"), argc: 1, span });
     op(ctx, HirOp::Pop { span });
     set_term(ctx, HirTerminator::Jump { target: join });
     join
@@ -1880,6 +1881,35 @@ fn store_value_to_expression(
     span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
+    store_value_to_target(expr, value_slot, default_init, None, span, ctx)
+}
+
+/// The object and the key slots of a property target, evaluated ahead of the value it takes.
+type PreparedTarget = (u32, Option<u32>);
+
+fn prepare_target(expr: &Expression, span: Span, ctx: &mut LowerCtx<'_>) -> Result<Option<PreparedTarget>, LowerError> {
+    let Expression::Member(m) = expr else { return Ok(None) };
+    if is_super_member(m) {
+        return Ok(None);
+    }
+    compile_expression(&m.object, ctx)?;
+    let object = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: object, span });
+    let MemberProperty::Expression(key) = &m.property else { return Ok(Some((object, None))) };
+    compile_expression(key, ctx)?;
+    let key_slot = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: key_slot, span });
+    Ok(Some((object, Some(key_slot))))
+}
+
+fn store_value_to_target(
+    expr: &Expression,
+    value_slot: u32,
+    default_init: Option<&Expression>,
+    prepared: Option<PreparedTarget>,
+    span: Span,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
     let effective_slot = if let Some(default_expr) = default_init {
         let merge_slot = ctx.next_slot;
         ctx.next_slot += 1;
@@ -1952,7 +1982,10 @@ fn store_value_to_expression(
     match expr {
         Expression::Member(m) if is_super_member(m) => emit_super_store(m, effective_slot, ctx, span)?,
         Expression::Member(m) => {
-            compile_expression(&m.object, ctx)?;
+            match prepared {
+                Some((object, _)) => op(ctx, HirOp::LoadLocal { id: object, span }),
+                None => compile_expression(&m.object, ctx)?,
+            }
             // SetProp takes [value, obj] with the object on top and leaves the
             // value behind; the store is a statement here, so drop it.
             match &m.property {
@@ -1969,7 +2002,10 @@ fn store_value_to_expression(
                     ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
                 }
                 MemberProperty::Expression(key_expr) => {
-                    compile_expression(key_expr, ctx)?;
+                    match prepared {
+                        Some((_, Some(key))) => op(ctx, HirOp::LoadLocal { id: key, span }),
+                        _ => compile_expression(key_expr, ctx)?,
+                    }
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                         id: effective_slot,
                         span,
@@ -2185,6 +2221,10 @@ fn compile_binding_from_slot(
                 continue_target: None,
             });
             for (position, elem) in elems.iter().enumerate() {
+                let prepared = match &elem.binding {
+                    Some(Binding::Target(expr)) => prepare_target(expr, span, ctx)?,
+                    _ => None,
+                };
                 let value_slot = ctx.next_slot;
                 ctx.next_slot += 1;
                 if elem.rest {
@@ -2195,7 +2235,7 @@ fn compile_binding_from_slot(
                 if let Some(binding) = &elem.binding {
                     match binding {
                         Binding::Target(expr) => {
-                            store_value_to_expression(expr, value_slot, elem.default_init.as_deref(), span, ctx)?;
+                            store_value_to_target(expr, value_slot, elem.default_init.as_deref(), prepared, span, ctx)?;
                         }
                         Binding::Ident(name) => {
                             store_name_from_slot(
@@ -2417,6 +2457,7 @@ fn emit_array_close(s: ArrayPatSlots, span: Span, ctx: &mut LowerCtx<'_>) {
     op(ctx, HirOp::LoadLocal { id: s.iter, span });
     op(ctx, HirOp::LoadLocal { id: s.ret, span });
     op(ctx, HirOp::CallMethod { argc: 0, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "requireObject"), argc: 1, span });
     op(ctx, HirOp::Pop { span });
     set_term(ctx, HirTerminator::Jump { target: end });
 
