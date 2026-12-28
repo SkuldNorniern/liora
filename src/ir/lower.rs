@@ -1,5 +1,6 @@
 use crate::diagnostics::Span;
 use crate::frontend::ast::*;
+use crate::ir::bindings::{CONSTANT, Flags, UNREADY};
 use crate::ir::hir::*;
 use crate::runtime::builtins;
 use crate::fast_hash::{HashMap, HashSet};
@@ -776,11 +777,16 @@ fn compile_init_block(
         strict,
         super_name: SUPER_NAME.to_string(),
         scalars: HashMap::default(),
+        needs_init: HashSet::default(),
+        head_names: Vec::new(),
+        pinned: HashSet::default(),
+        pending_params: Vec::new(),
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
     }
     ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span };
+    settle_declarations(&mut ctx.blocks, &ctx.needs_init);
     let init_hir = HirFunction {
         name: Some("__init__".to_string()),
         params: Vec::new(),
@@ -828,6 +834,7 @@ struct Locals {
 struct VisibleSnapshot {
     names: Rc<HashSet<String>>,
     aliases: Rc<HashMap<String, String>>,
+    flags: Flags,
 }
 
 /// The names visible to an inner function: one link per enclosing function
@@ -842,6 +849,7 @@ struct OuterLink {
     names: Rc<HashSet<String>>,
     /// Source name to slot name, over this link and all its parents (innermost wins).
     aliases: Rc<HashMap<String, String>>,
+    flags: Flags,
     parent: Option<Rc<OuterLink>>,
 }
 
@@ -861,6 +869,18 @@ impl OuterNames {
         self.link.as_ref().map(|link| link.aliases.clone()).unwrap_or_default()
     }
 
+    /// The flags of the slot named `name` in the innermost function that has it.
+    fn flags_of(&self, name: &str) -> u8 {
+        let mut current = self.link.as_deref();
+        while let Some(link) = current {
+            if link.names.contains(name) {
+                return link.flags.bits(name);
+            }
+            current = link.parent.as_deref();
+        }
+        0
+    }
+
     /// These names plus `snapshot`'s, the innermost bindings taking precedence.
     fn extended(&self, snapshot: VisibleSnapshot) -> OuterNames {
         if snapshot.names.is_empty() {
@@ -877,6 +897,7 @@ impl OuterNames {
             link: Some(Rc::new(OuterLink {
                 names: snapshot.names,
                 aliases,
+                flags: snapshot.flags,
                 parent: self.link.clone(),
             })),
         }
@@ -952,6 +973,24 @@ impl Locals {
         } else if old != source {
             Rc::make_mut(&mut self.visible.aliases).remove(source);
         }
+    }
+
+    /// The slot name `name` means, when it may be read before its declaration ran.
+    fn is_unready(&self, name: &str) -> bool {
+        self.visible.flags.is_unready(self.resolve(name))
+    }
+
+    fn is_constant(&self, name: &str) -> bool {
+        self.visible.flags.is_constant(self.resolve(name))
+    }
+
+    fn flag(&mut self, slot_name: &str, bits: u8) {
+        self.visible.flags.set(slot_name, bits);
+    }
+
+    fn mark_ready(&mut self, name: &str) {
+        let slot_name = self.resolve(name).to_string();
+        self.visible.flags.clear_unready(&slot_name);
     }
 
     fn push_scope(&mut self) {
@@ -1115,6 +1154,14 @@ struct LowerCtx<'a> {
     /// Object literals replaced by one slot per property: the slot of the binding they were
     /// bound to, and the slot of each key.
     scalars: HashMap<u32, Vec<(String, u32)>>,
+    /// The slots something reads or writes before their declaration may have run.
+    needs_init: HashSet<u32>,
+    /// The source names of the binding the loop head being compiled declares.
+    head_names: Vec<String>,
+    /// Slot names that stay unready: a `switch` runs its cases in any order.
+    pinned: HashSet<String>,
+    /// The parameters a default value being compiled comes before: it cannot read them yet.
+    pending_params: Vec<String>,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -1406,6 +1453,10 @@ fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> 
     ctx.next_slot += 1;
     ctx.locals.insert(name.to_string(), slot);
     let name = ctx.locals.resolve(name).to_string();
+    let bits = ctx.outer_binding_names.flags_of(&name);
+    if bits != 0 {
+        ctx.locals.flag(&name, bits);
+    }
     if !ctx.captured_names.iter().any(|n| *n == name) {
         ctx.captured_names.push(name);
     }
@@ -1452,6 +1503,24 @@ fn lexical_names_of(statements: &[Statement]) -> Vec<String> {
         }
     }
     names.names
+}
+
+/// The names a statement list declares lexically, and whether each is a `const`.
+fn lexical_bindings_of(statements: &[Statement]) -> Vec<(String, bool)> {
+    let mut bindings: Vec<(String, bool)> = Vec::new();
+    for statement in statements {
+        let (is_const, names) = match statement {
+            Statement::LetDecl(_) | Statement::ClassDecl(_) => (false, lexical_names_of(std::slice::from_ref(statement))),
+            Statement::ConstDecl(_) => (true, lexical_names_of(std::slice::from_ref(statement))),
+            _ => continue,
+        };
+        for name in names {
+            if !bindings.iter().any(|(known, _)| *known == name) {
+                bindings.push((name, is_const));
+            }
+        }
+    }
+    bindings
 }
 
 /// Names a loop head declares with `let` or `const`.
@@ -1567,13 +1636,108 @@ fn self_name_store(name: &str, mode: BindingStoreMode, span: Span, ctx: &mut Low
         return false;
     }
     if ctx.strict {
-        op(ctx, HirOp::LoadConst { value: HirConst::String("Assignment to constant variable.".to_string()), span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Error", "TypeError"), argc: 1, span });
-        set_term(ctx, HirTerminator::Throw { span });
-        let next = new_block(ctx, span);
-        ctx.current_block = next as usize;
+        throw_assignment_to_constant(span, ctx);
     }
     true
+}
+
+fn throw_assignment_to_constant(span: Span, ctx: &mut LowerCtx<'_>) {
+    op(ctx, HirOp::LoadConst { value: HirConst::String("Assignment to constant variable.".to_string()), span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Error", "TypeError"), argc: 1, span });
+    set_term(ctx, HirTerminator::Throw { span });
+    let next = new_block(ctx, span);
+    ctx.current_block = next as usize;
+}
+
+fn throw_not_initialized(span: Span, ctx: &mut LowerCtx<'_>) {
+    op(ctx, HirOp::LoadConst { value: HirConst::String("Cannot access a binding before it is initialized".to_string()), span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span });
+    set_term(ctx, HirTerminator::Throw { span });
+    let next = new_block(ctx, span);
+    ctx.current_block = next as usize;
+}
+
+/// A lexical binding of the scope being entered: `uninitialized` until its declaration runs.
+fn note_lexical(name: &str, is_const: bool, ctx: &mut LowerCtx<'_>) {
+    let slot_name = ctx.locals.resolve(name).to_string();
+    ctx.locals.flag(&slot_name, UNREADY | if is_const { CONSTANT } else { 0 });
+}
+
+/// The binding's declaration ran. The bindings of a `switch` stay unready: its cases run in any order.
+fn note_initialized(name: &str, ctx: &mut LowerCtx<'_>) {
+    if !ctx.pinned.contains(ctx.locals.resolve(name)) {
+        ctx.locals.mark_ready(name);
+    }
+}
+
+/// After a read of `name` that is in `slot`: stops when it was not initialized yet.
+fn guard_read(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+    if ctx.pending_params.iter().any(|param| param == name) {
+        throw_not_initialized(span, ctx);
+        op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        return;
+    }
+    if ctx.locals.is_unready(name) {
+        ctx.needs_init.insert(slot);
+        op(ctx, HirOp::CheckInit { span });
+    }
+}
+
+/// Before a store to `name`, which is in `slot`, other than the one that declares it.
+fn guard_write(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+    if ctx.pending_params.iter().any(|param| param == name) {
+        throw_not_initialized(span, ctx);
+        return;
+    }
+    if ctx.locals.is_unready(name) {
+        ctx.needs_init.insert(slot);
+        op(ctx, HirOp::LoadLocal { id: slot, span });
+        op(ctx, HirOp::CheckInit { span });
+        op(ctx, HirOp::Pop { span });
+    }
+    if ctx.locals.is_constant(name) {
+        throw_assignment_to_constant(span, ctx);
+    }
+}
+
+/// A function that sees `captured` was made: it may run before the declarations of those that are not initialized.
+fn note_closure(captured: &[String], ctx: &mut LowerCtx<'_>) {
+    for name in captured {
+        if ctx.locals.visible.flags.is_unready(name)
+            && let Some(&slot) = ctx.locals.slots.get(name.as_str())
+        {
+            ctx.needs_init.insert(slot);
+        }
+    }
+}
+
+/// Whether a read or write of `name` needs more than the plain slot.
+fn is_guarded(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    ctx.locals.is_unready(name) || ctx.locals.is_constant(name)
+}
+
+/// Settles the declarations: those nothing can see before they ran become plain stores or nothing.
+fn settle_declarations(blocks: &mut [HirBlock], needs_init: &HashSet<u32>) {
+    for block in blocks {
+        if !block.ops.iter().any(|o| matches!(o, HirOp::Declare { .. })) {
+            continue;
+        }
+        let ops = std::mem::take(&mut block.ops);
+        for o in ops {
+            let HirOp::Declare { slot, start, span } = o else {
+                block.ops.push(o);
+                continue;
+            };
+            let needed = needs_init.contains(&slot);
+            let value = match (start, needed) {
+                (Start::Entry, false) | (Start::Undefined, true) => HirConst::Undefined,
+                (Start::Entry | Start::Uninitialized, true) => HirConst::Uninit,
+                (Start::Uninitialized | Start::Undefined, _) => continue,
+            };
+            block.ops.push(HirOp::LoadConst { value, span });
+            block.ops.push(HirOp::StoreLocal { id: slot, span });
+        }
+    }
 }
 
 fn store_name_from_slot(
@@ -1601,6 +1765,9 @@ fn store_name_from_slot(
         return Ok(());
     }
     let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
+    if matches!(mode, BindingStoreMode::AssignExisting) {
+        guard_write(name, target_slot, span, ctx);
+    }
     store_binding_value(target_slot, value_slot, default_init, span, ctx)
 }
 
@@ -1826,6 +1993,9 @@ fn compile_binding_from_slot(
         Binding::Ident(name) if self_name_store(name, mode, span, ctx) => {}
         Binding::Ident(name) => {
             let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
+            if matches!(mode, BindingStoreMode::AssignExisting) {
+                guard_write(name, target_slot, span, ctx);
+            }
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                 id: source_slot,
                 span,
@@ -2434,12 +2604,26 @@ fn compile_declarator(
     decl: &crate::frontend::ast::VarDeclarator,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
+    compile_declarator_binding(decl, ctx)?;
+    for name in decl.binding.names() {
+        note_initialized(name, ctx);
+    }
+    Ok(())
+}
+
+fn compile_declarator_binding(
+    decl: &crate::frontend::ast::VarDeclarator,
+    ctx: &mut LowerCtx<'_>,
+) -> Result<(), LowerError> {
     match &decl.binding {
         crate::frontend::ast::Binding::Target(_) => {
             return Err(LowerError::Unsupported("member target in a declaration".to_string(), Some(decl.span)));
         }
         crate::frontend::ast::Binding::Ident(name) => {
             let slot = ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
+            if decl.init.is_none() && ctx.locals.is_unready(name) {
+                op(ctx, HirOp::Declare { slot, start: Start::Undefined, span: decl.span });
+            }
             if let Some(ref init) = decl.init {
                 compile_expression(init, ctx)?;
                 let active_with_slots: Vec<u32> =
@@ -2784,7 +2968,10 @@ fn emit_param_preamble(
             | Param::ObjectPatternDefault(_, default_expr)
             | Param::ArrayPatternDefault(_, default_expr) => {
                 let param_slot = ctx.locals[&param_names[idx]];
-                emit_default_param(param_slot, default_expr, ctx)?;
+                ctx.pending_params = param_names[idx..].to_vec();
+                let emitted = emit_default_param(param_slot, default_expr, ctx);
+                ctx.pending_params.clear();
+                emitted?;
             }
             _ => {}
         }
@@ -2828,6 +3015,10 @@ fn later_function(
             captured.push(slot_name.to_string());
         }
     }
+    let flags: Box<[(crate::runtime::JsStr, u8)]> = captured
+        .iter()
+        .filter_map(|name| Some((crate::runtime::heap::shapes::name(name), outer.flags_of(name))).filter(|(_, bits)| *bits != 0))
+        .collect();
     let text = later.text;
     let place = (span.start.byte_offset, span.end.byte_offset);
     let chunk = super::BytecodeChunk {
@@ -2837,7 +3028,7 @@ fn later_function(
         is_strict: inherited_strict || later.strict,
         length: expected_argument_count(params),
         source_span: Some(super::bytecode::FunctionSource { start: place.0, end: place.1, text: source.clone(), native: false }),
-        later: Some(Box::new(super::bytecode::LaterCode { text, declared, names_itself: false, made: Default::default() })),
+        later: Some(Box::new(super::bytecode::LaterCode { text, declared, names_itself: false, flags, made: Default::default() })),
         ..Default::default()
     };
     HirFunction {
@@ -2875,7 +3066,8 @@ pub(crate) fn compile_later(chunk: &super::BytecodeChunk) -> Result<Vec<HirFunct
             aliases.insert(source_name.to_string(), name.to_string());
         }
     }
-    let outer = OuterNames::default().extended(VisibleSnapshot { names: Rc::new(names), aliases: Rc::new(aliases) });
+    let flags = Flags::from_pairs(later.flags.iter().map(|(name, bits)| (name.as_str(), *bits)));
+    let outer = OuterNames::default().extended(VisibleSnapshot { names: Rc::new(names), aliases: Rc::new(aliases), flags });
     let (no_names, no_expressions) = (HashMap::default(), HashMap::default());
     let mut functions = vec![hir_placeholder()];
     let mut made = if later.declared {
@@ -3003,6 +3195,10 @@ fn compile_function(
         strict: function_is_strict,
         super_name: SUPER_NAME.to_string(),
         scalars: HashMap::default(),
+        needs_init: HashSet::default(),
+        head_names: Vec::new(),
+        pinned: HashSet::default(),
+        pending_params: Vec::new(),
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3052,6 +3248,7 @@ fn compile_function(
     let _ = compile_statement(&f.body, &mut ctx)?;
 
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
+    settle_declarations(&mut ctx.blocks, &ctx.needs_init);
 
     Ok(HirFunction {
         name: Some(f.name.clone()),
@@ -3096,8 +3293,8 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
         return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
     }
     let head_names = loop_head_lexical_names(stmt);
-    let switch_names = match stmt {
-        Statement::Switch(s) => s.cases.iter().flat_map(|case| lexical_names_of(&case.body)).collect(),
+    let switch_names: Vec<(String, bool)> = match stmt {
+        Statement::Switch(s) => s.cases.iter().flat_map(|case| lexical_bindings_of(&case.body)).collect(),
         _ => Vec::new(),
     };
     if head_names.is_empty() && switch_names.is_empty() {
@@ -3105,11 +3302,24 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
     }
     ctx.locals.push_scope();
     let mut slots = Vec::new();
-    for name in head_names.iter().chain(&switch_names) {
-        slots.push(ctx.locals.declare_scoped(name, &mut ctx.next_slot));
+    let head_const = matches!(stmt, Statement::ForIn(ForInStmt { left: ForInOfLeft::ConstDecl(_) | ForInOfLeft::ConstBinding(_), .. }) | Statement::ForOf(ForOfStmt { left: ForInOfLeft::ConstDecl(_) | ForInOfLeft::ConstBinding(_), .. }))
+        || matches!(stmt, Statement::For(f) if matches!(f.init.as_deref(), Some(Statement::ConstDecl(_))));
+    let declared = head_names.iter().map(|name| (name, head_const, false)).chain(switch_names.iter().map(|(name, is_const)| (name, *is_const, true)));
+    let span = stmt.span();
+    for (name, is_const, pinned) in declared {
+        let slot = ctx.locals.declare_scoped(name, &mut ctx.next_slot);
+        note_lexical(name, is_const, ctx);
+        if pinned {
+            let slot_name = ctx.locals.resolve(name).to_string();
+            ctx.pinned.insert(slot_name);
+        }
+        op(ctx, HirOp::Declare { slot, start: Start::Uninitialized, span });
+        slots.push(slot);
     }
+    slots.truncate(head_names.len());
     if !head_names.is_empty() {
         ctx.iteration_bindings = Some(slots);
+        ctx.head_names = head_names;
     }
     let result = compile_statement_in_scope(stmt, ctx);
     ctx.iteration_bindings = None;
@@ -3169,18 +3379,23 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
         }
         Statement::Block(b) => {
             if std::mem::take(&mut ctx.function_body) {
+                for (name, is_const) in lexical_bindings_of(&b.body) {
+                    let slot = ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
+                    note_lexical(&name, is_const, ctx);
+                    op(ctx, HirOp::Declare { slot, start: Start::Uninitialized, span: b.span });
+                }
                 return compile_block(b, ctx);
             }
             ctx.locals.push_scope();
             let mut slots = Vec::new();
-            for name in lexical_names_of(&b.body) {
+            for (name, is_const) in lexical_bindings_of(&b.body) {
                 slots.push(ctx.locals.declare_scoped(&name, &mut ctx.next_slot));
+                note_lexical(&name, is_const, ctx);
             }
             // Entering the block again (a loop) makes its bindings anew.
             renew_bindings(&slots, b.span, ctx);
             for &slot in &slots {
-                ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst { value: HirConst::Undefined, span: b.span });
-                ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span: b.span });
+                op(ctx, HirOp::Declare { slot, start: Start::Entry, span: b.span });
             }
             let result = compile_block(b, ctx);
             ctx.locals.pop_scope();
@@ -3293,11 +3508,12 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                         )?;
                         let nested_captures: Vec<String> = hir.captured_names.clone();
                         functions[*placeholder_index] = hir.seal();
-                        for captured in nested_captures {
-                            if !ctx.locals.contains_key(&captured) {
-                                get_or_alloc_capture_slot(ctx, &captured);
+                        for captured in &nested_captures {
+                            if !ctx.locals.contains_key(captured) {
+                                get_or_alloc_capture_slot(ctx, captured);
                             }
                         }
+                        note_closure(&nested_captures, ctx);
                     }
                 }
 
@@ -3879,6 +4095,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     span: c.span,
                 },
             );
+            note_initialized(&c.name, ctx);
 
             // A top-level class is also published to globalThis so other scripts
             // can reach it by name. A class inside a function stays local to it.
@@ -3906,6 +4123,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
         }
         Statement::For(f) => {
             let iteration_bindings = ctx.iteration_bindings.take().unwrap_or_default();
+            ctx.head_names.clear();
             let cond_slot = ctx.next_slot;
             ctx.next_slot += 1;
             let patch_start = ctx.blocks.len();
@@ -4037,6 +4255,9 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             ctx.next_slot += 1;
 
             compile_expression(&f.right, ctx)?;
+            for name in std::mem::take(&mut ctx.head_names) {
+                note_initialized(&name, ctx);
+            }
             ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
                 id: right_slot,
                 span: f.span,
@@ -4197,6 +4418,9 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
             // Get iterator from iterable, naming the expression for a TypeError
             compile_expression(&f.right, ctx)?;
+            for name in std::mem::take(&mut ctx.head_names) {
+                note_initialized(&name, ctx);
+            }
             push_source_text(&f.right, ctx, f.span);
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                 builtin: b("Iterator", if f.is_await { "getAsyncIterator" } else { "getLoopIterator" }),
@@ -4728,6 +4952,8 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         ctx.locals.push_scope();
         let slot = alloc_slot(ctx);
         ctx.locals.bind_scoped(name, slot);
+        note_lexical(name, true, ctx);
+        op(ctx, HirOp::Declare { slot, start: Start::Uninitialized, span });
         slot
     });
 
@@ -4774,6 +5000,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     let mut ctor_fe = with_instance_fields(ctor_fe, ce, span);
     ctor_fe.name = ce.name.clone();
     ctor_fe.inferred_name = true;
+    if let Some(name) = &ce.name {
+        note_initialized(name, ctx);
+    }
 
     compile_function_expr(&ctor_fe, ctx)?;
     // Stack: [..., ctor_fn]
@@ -5439,12 +5668,14 @@ fn compile_function_expr(fe: &FunctionExprData, ctx: &mut LowerCtx<'_>) -> Resul
             .filter(|n| !ctx.locals.contains_key(*n))
             .cloned()
             .collect();
+        let captured = hir.captured_names.clone();
         taken_funcs[own] = hir.seal();
         let computed_idx = own_index;
         ctx.functions = Some(taken_funcs);
         for cap in nested_captures {
             get_or_alloc_capture_slot(ctx, &cap);
         }
+        note_closure(&captured, ctx);
         computed_idx
     } else {
         *ctx.func_expr_map.get(&fe.id).ok_or_else(|| {
@@ -5547,6 +5778,10 @@ fn compile_function_expr_to_hir(
         strict: function_is_strict,
         super_name: super_name.clone().unwrap_or_else(|| SUPER_NAME.to_string()),
         scalars: HashMap::default(),
+        needs_init: HashSet::default(),
+        head_names: Vec::new(),
+        pinned: HashSet::default(),
+        pending_params: Vec::new(),
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
@@ -5593,6 +5828,7 @@ fn compile_function_expr_to_hir(
     ctx.function_body = true;
     let _ = compile_statement(&fe.body, &mut ctx)?;
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
+    settle_declarations(&mut ctx.blocks, &ctx.needs_init);
     Ok(HirFunction {
         // Only declarations are known by name to the program (and become
         // globals at top level).
@@ -6212,10 +6448,12 @@ fn compile_identifier_default(
                 span: e.span,
             },
         );
+        guard_read(&e.name, slot, e.span, ctx);
     } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&e.name) {
         // An enclosing function's binding wins over the built-in names list.
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &e.name) {
             compile_load_captured(slot, e.span, ctx);
+            guard_read(&e.name, slot, e.span, ctx);
         } else {
             return Err(LowerError::Unsupported(
                 format!("undefined variable '{}'", e.name),
@@ -6311,6 +6549,7 @@ fn compile_identifier_without_capture_alloc(
                 },
             );
         }
+        guard_read(&e.name, slot, e.span, ctx);
     } else if is_global_name(&e.name, ctx) {
         op(
             ctx,
@@ -6331,6 +6570,7 @@ fn compile_identifier_without_capture_alloc(
                     span: e.span,
                 },
             );
+            guard_read(&e.name, slot, e.span, ctx);
         } else {
             return Err(LowerError::Unsupported(
                 format!("undefined variable '{}'", e.name),
@@ -6675,6 +6915,7 @@ fn store_identifier_from_slot_default(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if let Some(&slot) = ctx.locals.get(&id.name) {
+        guard_write(&id.name, slot, span, ctx);
         op(
             ctx,
             HirOp::LoadLocal {
@@ -6712,6 +6953,7 @@ fn store_identifier_from_slot_default(
             .outer_binding_names.contains(&id.name)
     {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
+            guard_write(&id.name, slot, span, ctx);
             op(
                 ctx,
                 HirOp::LoadLocal {
@@ -6761,6 +7003,7 @@ fn store_identifier_from_slot_without_capture_alloc(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if let Some(&slot) = ctx.locals.get(&id.name) {
+        guard_write(&id.name, slot, span, ctx);
         op(
             ctx,
             HirOp::LoadLocal {
@@ -7973,7 +8216,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             let inc = matches!(expr, Expression::PrefixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let Some(&slot) = ctx.locals.get(&id.name) else {
+                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx)) else {
                         return compile_update_as_assignment(p, inc, true, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -7998,7 +8241,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             let inc = matches!(expr, Expression::PostfixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let Some(&slot) = ctx.locals.get(&id.name) else {
+                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx)) else {
                         return compile_update_as_assignment(p, inc, false, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {

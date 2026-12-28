@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn a_use_before_the_declaration_still_throws() {
         let (printed, _) = run("try { p.x; } catch (e) { return e.name; } const p = { x: 1 }; return 'no';");
-        assert_eq!(printed, "TypeError");
+        assert_eq!(printed, "ReferenceError");
         let (printed, _) = run("try { const p = { x: p.x }; return 'no'; } catch (e) { return 'threw'; }");
         assert_eq!(printed, "threw");
     }

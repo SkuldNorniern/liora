@@ -61,6 +61,8 @@ pub struct LaterCode {
     pub declared: bool,
     /// It is a function expression that sees itself under its name.
     pub names_itself: bool,
+    /// Captured variables that were uninitialized or constant where the function was made.
+    pub flags: Box<[(JsStr, u8)]>,
     pub made: OnceCell<std::rc::Rc<BytecodeChunk>>,
 }
 
