@@ -1,5 +1,6 @@
 use crate::diagnostics::Span;
 use crate::frontend::ast::*;
+use crate::ir::annex_b;
 use crate::ir::bindings::{CONSTANT, Flags, UNREADY};
 use crate::ir::hir::*;
 use crate::runtime::builtins;
@@ -781,6 +782,9 @@ fn compile_init_block(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        block_functions: false,
+        in_block: false,
+        annex_b: HashSet::default(),
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
@@ -1162,6 +1166,12 @@ struct LowerCtx<'a> {
     pinned: HashSet<String>,
     /// The parameters a default value being compiled comes before: it cannot read them yet.
     pending_params: Vec<String>,
+    /// Function code: a function declared in a block belongs to the block.
+    block_functions: bool,
+    /// Set just before a block's statements are compiled: they are not a function's body.
+    in_block: bool,
+    /// The functions declared in blocks that also copy their value to the function's `var`.
+    annex_b: HashSet<String>,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -3204,6 +3214,9 @@ fn compile_function(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        block_functions: false,
+        in_block: false,
+        annex_b: HashSet::default(),
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3237,6 +3250,7 @@ fn compile_function(
     for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
+    declare_block_functions(&f.body, &mut ctx);
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
@@ -3277,6 +3291,19 @@ fn compile_function(
         sealed: None,
         calls_by_index: false,
     })
+}
+
+/// Function code: the functions declared in blocks are the blocks'; in sloppy code those a `var`
+/// could replace also get the function's `var` of their name.
+fn declare_block_functions(body: &Statement, ctx: &mut LowerCtx<'_>) {
+    ctx.block_functions = true;
+    if ctx.strict {
+        return;
+    }
+    for name in annex_b::function_names(body) {
+        ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
+        ctx.annex_b.insert(name);
+    }
 }
 
 fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statement> {
@@ -3402,7 +3429,9 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
             for &slot in &slots {
                 op(ctx, HirOp::Declare { slot, start: Start::Entry, span: b.span });
             }
+            ctx.in_block = true;
             let result = compile_block(b, ctx);
+            ctx.in_block = false;
             ctx.locals.pop_scope();
             return result;
         }
@@ -3431,6 +3460,7 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
 }
 
 fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    let scoped_functions = ctx.block_functions && std::mem::take(&mut ctx.in_block);
     {
         {
             // Only a block that declares functions needs its own name map; others use the enclosing one.
@@ -3486,7 +3516,13 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
                     };
 
                     block_func_index.insert(nested_function.name.clone(), function_index);
-                    ctx.locals.slot_or_next(&nested_function.name, &mut ctx.next_slot);
+                    if scoped_functions {
+                        if !preallocated_block_functions.iter().any(|(earlier, _, _)| earlier.name == nested_function.name) {
+                            ctx.locals.declare_scoped(&nested_function.name, &mut ctx.next_slot);
+                        }
+                    } else {
+                        ctx.locals.slot_or_next(&nested_function.name, &mut ctx.next_slot);
+                    }
                     preallocated_block_functions.push((
                         nested_function,
                         function_index,
@@ -3545,7 +3581,15 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             };
             let mut replaced = Vec::new();
             for (index, s) in b.body.iter().enumerate() {
-                if let Statement::FunctionDecl(_) = s {
+                if let Statement::FunctionDecl(declared) = s {
+                    if scoped_functions
+                        && ctx.annex_b.contains(&declared.name)
+                        && let (Some(&inner), Some(&outer)) = (ctx.locals.get(&declared.name), ctx.locals.slots.get(declared.name.as_str()))
+                        && inner != outer
+                    {
+                        op(ctx, HirOp::LoadLocal { id: inner, span: declared.span });
+                        op(ctx, HirOp::StoreLocal { id: outer, span: declared.span });
+                    }
                     continue;
                 }
                 let previous_functions = ctx.functions.take();
@@ -5787,6 +5831,9 @@ fn compile_function_expr_to_hir(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        block_functions: false,
+        in_block: false,
+        annex_b: HashSet::default(),
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
@@ -5806,6 +5853,7 @@ fn compile_function_expr_to_hir(
     for hoisted_var_name in hoisted_var_names.names {
         ctx.locals.slot_or_next(&hoisted_var_name, &mut ctx.next_slot);
     }
+    declare_block_functions(&fe.body, &mut ctx);
     for with_binding_name in ctx.with_binding_names.clone() {
         if let Some(slot) = get_or_alloc_capture_slot(&mut ctx, &with_binding_name) {
             ctx.with_object_slots.push(slot);
