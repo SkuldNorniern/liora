@@ -1630,7 +1630,7 @@ fn run_frames(
         let constants = &chunk.constants;
 
         // The run of simple instructions here, up to the next interrupt check.
-        if simple_loop && heap.remaining_steps.is_none() && state.key_converted != Some((state.frames.len(), pc)) {
+        if simple_loop && heap.remaining_steps.is_none() && (state.key_converted.is_none() || state.key_converted != Some((state.frames.len(), pc))) {
             if native && !std::mem::take(&mut stopped_here) && !state.define_next {
                 match run_native(program, heap, &mut state, &mut fuel) {
                     NativeRun::Idle => {}
@@ -4605,13 +4605,21 @@ fn key_index(state: &RunState, op: u8) -> usize {
 }
 
 /// Whether the key an instruction is about to use is an object whose conversion runs script.
+#[inline(always)]
 fn key_needs_conversion(state: &RunState, op: u8, pc: usize, heap: &Heap) -> bool {
-    state.stack.len() >= 2 && state.key_converted != Some((state.frames.len(), pc)) && {
-        let at = key_index(state, op);
-        let (key, base) = if op == 0x2c { (&state.stack[at], &state.stack[at + 1]) } else { (&state.stack[at], &state.stack[at - 1]) };
-        let reads = if op == 0x2c { builtins::native_call::is_object(base) } else { !matches!(base, Value::Undefined | Value::Null) };
-        reads && !key.is_primitive() && needs_to_primitive(key, heap)
+    let len = state.stack.len();
+    len >= 2 && !state.stack[len - if matches!(op, 0x54 | 0x29) { 1 } else { 2 }].is_primitive() && key_object_needs_conversion(state, op, pc, heap)
+}
+
+#[cold]
+fn key_object_needs_conversion(state: &RunState, op: u8, pc: usize, heap: &Heap) -> bool {
+    if state.key_converted == Some((state.frames.len(), pc)) {
+        return false;
     }
+    let at = key_index(state, op);
+    let (key, base) = if op == 0x2c { (&state.stack[at], &state.stack[at + 1]) } else { (&state.stack[at], &state.stack[at - 1]) };
+    let reads = if op == 0x2c { builtins::native_call::is_object(base) } else { !matches!(base, Value::Undefined | Value::Null) };
+    reads && needs_to_primitive(key, heap)
 }
 
 fn drive_native(
