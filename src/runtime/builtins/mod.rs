@@ -324,6 +324,9 @@ enum BuiltinEntry {
     Numeric(BuiltinFn),
     /// Its arguments are text: objects convert first, which may run script.
     Textual(BuiltinFn),
+    /// The arguments at these positions are integers: objects convert first, which may run script,
+    /// and a symbol or BigInt throws; `length_first` skips that for an empty array.
+    Positions(BuiltinFn, &'static [usize], bool),
 }
 
 impl Builtin for BuiltinEntry {
@@ -333,6 +336,7 @@ impl Builtin for BuiltinEntry {
             Self::Throwing(f) => f(args, ctx),
             Self::Numeric(f) => native_call::with_primitives_if_needed(args, native_call::Hint::Number, *f, ctx.heap),
             Self::Textual(f) => native_call::with_primitives_if_needed(args, native_call::Hint::String, *f, ctx.heap),
+            Self::Positions(f, positions, length_first) => native_call::with_numbers_at(args, positions, *length_first, *f, ctx.heap),
         }
     }
 }
@@ -369,7 +373,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "slice",
-        entry: BuiltinEntry::Normal(array::slice_keeping_subclass),
+        entry: BuiltinEntry::Positions(array::slice_keeping_subclass, &[1, 2], false),
     },
     BuiltinDef {
         category: "Array",
@@ -379,7 +383,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "indexOf",
-        entry: BuiltinEntry::Normal(array::index_of),
+        entry: BuiltinEntry::Positions(array::index_of, &[2], true),
     },
     BuiltinDef {
         category: "Array",
@@ -404,22 +408,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "includes",
-        entry: BuiltinEntry::Normal(array::includes),
+        entry: BuiltinEntry::Positions(array::includes, &[2], true),
     },
     BuiltinDef {
         category: "Array",
         name: "at",
-        entry: BuiltinEntry::Normal(array::at),
+        entry: BuiltinEntry::Positions(array::at, &[1], false),
     },
     BuiltinDef {
         category: "Array",
         name: "fill",
-        entry: BuiltinEntry::Normal(array::fill),
+        entry: BuiltinEntry::Positions(array::fill, &[2, 3], false),
     },
     BuiltinDef {
         category: "Array",
         name: "lastIndexOf",
-        entry: BuiltinEntry::Normal(array::last_index_of),
+        entry: BuiltinEntry::Positions(array::last_index_of, &[2], true),
     },
     BuiltinDef {
         category: "Array",
@@ -464,7 +468,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "splice",
-        entry: BuiltinEntry::Normal(array::splice),
+        entry: BuiltinEntry::Positions(array::splice, &[1, 2], false),
     },
     BuiltinDef {
         category: "Array",
@@ -514,7 +518,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "flat",
-        entry: BuiltinEntry::Normal(array::flat),
+        entry: BuiltinEntry::Positions(array::flat, &[1], false),
     },
     BuiltinDef {
         category: "Array",
@@ -524,7 +528,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "copyWithin",
-        entry: BuiltinEntry::Normal(array::copy_within),
+        entry: BuiltinEntry::Positions(array::copy_within, &[1, 2, 3], false),
     },
     BuiltinDef {
         category: "Array",
@@ -539,12 +543,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "toSpliced",
-        entry: BuiltinEntry::Normal(array::to_spliced),
+        entry: BuiltinEntry::Positions(array::to_spliced, &[1, 2], false),
     },
     BuiltinDef {
         category: "Array",
         name: "with",
-        entry: BuiltinEntry::Normal(array::array_with),
+        entry: BuiltinEntry::Positions(array::array_with, &[1], false),
     },
     BuiltinDef {
         category: "Array",

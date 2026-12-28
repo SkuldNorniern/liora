@@ -336,6 +336,36 @@ pub fn with_primitives_if_needed(args: &[Value], hint: Hint, builtin: fn(&[Value
     run(convert_from(args.to_vec(), 0, hint, builtin, heap), heap)
 }
 
+/// Runs `builtin` with the arguments at `positions` converted to numbers' primitives, in order.
+pub fn with_numbers_at(args: &[Value], positions: &'static [usize], length_first: bool, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    let unusual = |value: &Value| is_object(value) || matches!(value, Value::Symbol(_) | Value::BigInt(_));
+    let empty = length_first && matches!(args.first(), Some(Value::Array(id)) if heap.array_len(*id) == 0);
+    if empty || !positions.iter().any(|&position| args.get(position).is_some_and(unusual)) {
+        return Ok(builtin(args, heap));
+    }
+    run(numbers_from(args.to_vec(), positions, 0, builtin, heap), heap)
+}
+
+fn numbers_from(mut args: Vec<Value>, positions: &'static [usize], from: usize, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
+    let Some(slot) = (from..positions.len()).find(|&slot| positions[slot] < args.len() && (is_object(&args[positions[slot]]) || matches!(args[positions[slot]], Value::Symbol(_) | Value::BigInt(_)))) else {
+        return NativeStep::Done(builtin(&args, heap));
+    };
+    let index = positions[slot];
+    let value = args[index].clone();
+    let after = move |primitive: Value, heap: &mut Heap| {
+        if matches!(primitive, Value::Symbol(_) | Value::BigInt(_)) {
+            return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol or BigInt value to a number".to_string()))], heap));
+        }
+        args[index] = primitive;
+        numbers_from(args, positions, slot + 1, builtin, heap)
+    };
+    if is_object(&value) {
+        to_primitive(value, Hint::Number, heap, Box::new(after))
+    } else {
+        after(value, heap)
+    }
+}
+
 fn convert_from(mut args: Vec<Value>, from: usize, hint: Hint, builtin: fn(&[Value], &mut Heap) -> Value, heap: &mut Heap) -> NativeStep {
     let Some(index) = (from..args.len()).find(|&i| needs_to_primitive(&args[i], heap)) else {
         return NativeStep::Done(builtin(&args, heap));
@@ -575,5 +605,29 @@ fn close_iterator_with(iterator: Value, thrown: Value, heap: &mut Heap, abrupt: 
         args: Vec::new(),
         then: Box::new(move |_, heap| abrupt(heap, thrown)),
         catch: Box::new(move |_, heap| on_catch(heap, again)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn first(args: &[Value], _: &mut Heap) -> Value {
+        args.get(1).cloned().unwrap_or(Value::Undefined)
+    }
+
+    #[test]
+    fn positions_without_objects_call_the_builtin_directly() {
+        let mut heap = Heap::new();
+        let result = with_numbers_at(&[Value::Undefined, Value::Int(3)], &[1], false, first, &mut heap);
+        assert!(matches!(result, Ok(Value::Int(3))));
+    }
+
+    #[test]
+    fn a_symbol_at_a_position_throws() {
+        let mut heap = Heap::new();
+        let symbol = Value::Symbol(heap.alloc_symbol(None));
+        let result = with_numbers_at(&[Value::Undefined, symbol], &[1], false, first, &mut heap);
+        assert!(matches!(result, Err(BuiltinError::Throw(_))));
     }
 }
