@@ -455,8 +455,10 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                         _ => {}
                     }
                 }
-                Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_) => {}
-                _ => return NativeStep::Done(Value::Bool(false)),
+                Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) => {
+                    return NativeStep::Done(Value::Bool(false));
+                }
+                _ => {}
             }
             // A proxy as the receiver has the property defined on it, or on what it stands for.
             let mut receiver = receiver;

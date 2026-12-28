@@ -569,4 +569,22 @@ mod tests {
         .expect("run");
         assert_eq!(result, 63);
     }
+
+    #[test]
+    fn traps_answers_are_checked_and_trap_lookup_rejects_non_callables() {
+        let result = crate::driver::Driver::run(
+            "function main() { let r = 0; const t = {}; Object.defineProperty(t, 'k', { value: 1, configurable: false }); const p = new Proxy(t, { has() { return false; }, get() { return 2; }, deleteProperty() { return true; } }); try { 'k' in p; } catch (e) { if (e instanceof TypeError) r += 1; } try { p.k; } catch (e) { if (e instanceof TypeError) r += 2; } try { delete p.k; } catch (e) { if (e instanceof TypeError) r += 4; } const bad = new Proxy({}, { get: 5 }); try { bad.x; } catch (e) { if (e instanceof TypeError) r += 8; } const none = new Proxy({ x: 9 }, { get: null }); if (none.x === 9) r += 16; return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 31);
+    }
+
+    #[test]
+    fn proxies_construct_through_trap_or_target_with_new_target() {
+        let result = crate::driver::Driver::run(
+            "function main() { let r = 0; class Foo { constructor(a) { this.a = a; } } const P = new Proxy(new Proxy(Foo, {}), { construct: null }); const f = new P(1); if (f instanceof Foo && f.a === 1) r += 1; class Bar extends Foo {} const b = Reflect.construct(P, [2], Bar); if (b instanceof Bar && b.a === 2) r += 2; const Q = new Proxy(function () {}, { construct() { return 1; } }); try { new Q(); } catch (e) { if (e instanceof TypeError) r += 4; } if (Reflect.construct(Array, [1, 2, 3]).length === 3) r += 8; try { new Proxy({}, {})(); } catch (e) { if (e instanceof TypeError) r += 16; } return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 31);
+    }
 }

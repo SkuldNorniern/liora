@@ -458,7 +458,7 @@ pub fn for_each_value_with(
     abrupt: AbruptFn,
 ) -> NativeStep {
     let direct: Option<Vec<Value>> = match &iterable {
-        Value::Array(id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
+        Value::Array(id) if heap.array_attrs_is_empty() || !heap.array_has_accessors(*id) => Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default()),
         Value::String(text) => Some(text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()),
         Value::Set(id) => Some(heap.set_values(*id)),
         Value::Map(id) => Some(
@@ -491,6 +491,7 @@ pub fn for_each_value_with(
         Value::Generator(_) => {
             return iterate_steps(iterable, heap, each, finish, abrupt);
         }
+        Value::Array(_) => crate::vm::props::resolve_get_prop(&iterable, "Symbol.iterator", None, heap),
         _ => Value::Undefined,
     };
     if !super::is_callable_value(&method, heap) {

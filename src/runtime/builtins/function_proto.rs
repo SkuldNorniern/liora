@@ -103,14 +103,18 @@ pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result
     if !native_call::is_object(&value) {
         return Ok(Value::Bool(false));
     }
-    if !native_call::is_object(&crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap)) {
+    let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap);
+    if !native_call::is_object(&prototype) {
         return Err(type_error(ctx.heap, "Function has non-object prototype in instanceof check"));
+    }
+    if super::proxy::is_proxy_object(&value, ctx.heap) {
+        return native_call::run(super::instanceof::on_chain(value, prototype), ctx.heap);
     }
     Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &constructor, ctx.heap)))
 }
 
 /// The `caller` and `arguments` accessors of `Function.prototype`: a TypeError for strict and
-/// other functions that have no such properties, null for sloppy ones.
+/// other functions that have no such properties, undefined for sloppy ones.
 pub fn restricted_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let this = args.first().cloned().unwrap_or(Value::Undefined);
     let restricted = match &this {
@@ -122,7 +126,7 @@ pub fn restricted_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<V
     if restricted {
         return Err(type_error(ctx.heap, "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"));
     }
-    Ok(Value::Null)
+    Ok(Value::Undefined)
 }
 
 /// `Function.prototype()` itself: accepts anything and answers undefined.
@@ -421,5 +425,14 @@ mod tests {
             result,
             Err(BuiltinError::Throw(Value::Object(_)))
         ));
+    }
+
+    #[test]
+    fn function_prototype_is_callable_and_answers_has_instance() {
+        let result = crate::driver::Driver::run(
+            "function main() { let r = 0; if (Function.prototype() === undefined && typeof Function.prototype === 'function') r += 1; function F() {} if (Function.prototype[Symbol.hasInstance].call(F, new F())) r += 2; if (!Function.prototype[Symbol.hasInstance].call(F, 1)) r += 4; const g = new Function('a,b', 'c', 'return a'); if (g.length === 3) r += 8; try { new Function('/*', '*/){'); } catch (e) { if (e instanceof SyntaxError) r += 16; } try { Function.prototype.call.call(undefined); } catch (e) { if (e instanceof TypeError) r += 32; } return r; }",
+        )
+        .expect("run");
+        assert_eq!(result, 63);
     }
 }

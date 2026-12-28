@@ -3489,7 +3489,8 @@ fn run_frames(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.setter_holder(&obj, &key_str)
+                if !define
+                    && let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.
@@ -3674,7 +3675,8 @@ fn run_frames(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.setter_holder(&obj, &key_str)
+                if !define
+                    && let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.
@@ -3890,7 +3892,8 @@ fn run_frames(
                     ProxyOutcome::Handled => continue,
                     ProxyOutcome::Finished(completion) => return Ok(completion),
                 }
-                if let Some(holder) = heap.setter_holder(&obj, &key_str)
+                if !define
+                    && let Some(holder) = heap.setter_holder(&obj, &key_str)
                     && let Some((_, setter)) = heap.js_accessor(holder, &key_str)
                 {
                     // An accessor without a setter: strict code throws.

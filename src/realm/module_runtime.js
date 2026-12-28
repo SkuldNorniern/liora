@@ -135,6 +135,7 @@
 
   var fillDeferred = function (deferred, state) {
     state.names.forEach(function (name) {
+      if (name === 'then') return;
       define(deferred.target, name, { value: undefined, writable: true, enumerable: true, configurable: false });
     });
     preventExtensions(deferred.target);

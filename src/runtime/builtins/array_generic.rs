@@ -45,6 +45,29 @@ fn kind_of(index: usize) -> Option<Kind> {
         .flatten()
 }
 
+/// Builtins that read an array argument's elements as a list.
+fn reads_array_arguments(index: usize) -> bool {
+    static TABLE: OnceLock<Vec<bool>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            BUILTINS
+                .iter()
+                .map(|def| {
+                    matches!(
+                        (def.category, def.name),
+                        ("Function", "apply")
+                            | ("Reflect", "apply" | "construct")
+                            | ("Object", "fromEntries" | "values" | "entries")
+                            | ("Json", "stringify")
+                    ) || def.category == "TypedArray"
+                })
+                .collect()
+        })
+        .get(index)
+        .copied()
+        .unwrap_or(false)
+}
+
 fn lazy_method(index: usize) -> Option<super::array_lazy::Method> {
     static METHODS: OnceLock<Vec<Option<super::array_lazy::Method>>> = OnceLock::new();
     METHODS
@@ -184,6 +207,19 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
         let mut call_args = args.to_vec();
         call_args[0] = Value::Array(temp);
         return Some(BUILTINS[index].entry.call(&call_args, ctx));
+    }
+    if !ctx.heap.array_attrs_is_empty()
+        && reads_array_arguments(index)
+        && let Some(position) = args.iter().position(|arg| matches!(arg, Value::Array(array) if ctx.heap.array_has_accessors(*array)))
+        && let Value::Array(array) = args[position]
+    {
+        let (method, mut call_args, receiver) = (index as u16, args.to_vec(), ctx.heap.builtin_takes_receiver(index as u16));
+        let step = read_accessor_array(array, 0, ctx.heap.array_len(array), None, Vec::new(), ctx.heap, Box::new(move |temp, _| {
+            call_args[position] = temp;
+            let this_arg = if receiver { call_args.remove(0) } else { Value::Undefined };
+            NativeStep::Call { callee: Value::Builtin(method), this_arg, args: call_args, then: Box::new(|result, _| NativeStep::Done(result)) }
+        }));
+        return Some(native_call::run(step, ctx.heap));
     }
     if let Some(method) = lazy_method(index)
         && match args.first() {

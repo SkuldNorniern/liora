@@ -681,6 +681,7 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
     }
     let iterable = match &source {
         Value::Set(_) | Value::Map(_) | Value::Generator(_) | Value::String(_) => true,
+        Value::Array(id) => !ctx.heap.array_attrs_is_empty() && ctx.heap.array_has_accessors(*id),
         Value::Object(id) => !matches!(ctx.heap.get_prop(*id, "Symbol.iterator"), Value::Undefined | Value::Null),
         _ => false,
     };
