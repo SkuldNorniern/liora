@@ -120,9 +120,27 @@ fn ordinary_get(target: &Value, key: &str, heap: &Heap) -> Value {
     }
 }
 
+/// A canonical numeric key set on an object that inherits from a typed array goes nowhere.
+fn inherits_typed_element(id: usize, key: &str, heap: &Heap) -> bool {
+    if heap.typed_view(id).is_some() || crate::runtime::heap::buffers::numeric_key(key).is_none() {
+        return false;
+    }
+    let mut current = heap.get_proto(id);
+    while let Some(proto) = current {
+        if heap.typed_view(proto).is_some() {
+            return true;
+        }
+        current = heap.get_proto(proto);
+    }
+    false
+}
+
 pub(crate) fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut Heap) -> bool {
     match target {
         Value::Object(id) => {
+            if inherits_typed_element(*id, key, heap) {
+                return true;
+            }
             heap.set_prop(*id, key, value);
             true
         }
