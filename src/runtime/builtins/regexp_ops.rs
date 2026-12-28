@@ -236,6 +236,7 @@ fn exec_once(id: usize, regex: &Regex, text: &Text, read: Option<f64>, heap: &mu
     let start = start as usize;
     match regex.exec_at(text.subject(), start) {
         Some(captures) => {
+            super::regexp_legacy::matched(id, &text.input, &captures, heap);
             if tracks {
                 let end = captures[0].map(|(_, e)| e).unwrap_or(start);
                 set_last_index(id, index_value(end), heap)?;
@@ -346,6 +347,9 @@ fn all_matches(id: usize, regex: &Regex, text: &Text, heap: &mut Heap) -> Vec<Ca
         }
     }
     heap.set_prop(id, "lastIndex", Value::Int(0));
+    if let Some(last) = found.last() {
+        super::regexp_legacy::matched(id, &text.input, last, heap);
+    }
     found
 }
 
@@ -405,9 +409,12 @@ pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap)
 /// `String.prototype.search`.
 pub fn string_search(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
     let text = Text::of(input);
-    let (_, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
+    let (id, regex) = pattern_regex(pattern.unwrap_or(&Value::Undefined), "", heap)?;
     Ok(match regex.exec_at(text.subject(), 0) {
-        Some(captures) => index_value(captures[0].map(|(s, _)| s).unwrap_or(0)),
+        Some(captures) => {
+            super::regexp_legacy::matched(id, &text.input, &captures, heap);
+            index_value(captures[0].map(|(s, _)| s).unwrap_or(0))
+        }
         None => Value::Int(-1),
     })
 }

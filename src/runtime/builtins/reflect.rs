@@ -43,33 +43,6 @@ fn builtin_prop_value(id: u16, key: &str) -> Option<Value> {
     }
 }
 
-fn legacy_regexp_getter_id(key: &str) -> Option<u16> {
-    match key {
-        "$1" => super::resolve("RegExp", "legacy_get_paren1"),
-        "$2" => super::resolve("RegExp", "legacy_get_paren2"),
-        "$3" => super::resolve("RegExp", "legacy_get_paren3"),
-        "$4" => super::resolve("RegExp", "legacy_get_paren4"),
-        "$5" => super::resolve("RegExp", "legacy_get_paren5"),
-        "$6" => super::resolve("RegExp", "legacy_get_paren6"),
-        "$7" => super::resolve("RegExp", "legacy_get_paren7"),
-        "$8" => super::resolve("RegExp", "legacy_get_paren8"),
-        "$9" => super::resolve("RegExp", "legacy_get_paren9"),
-        "input" | "$_" => super::resolve("RegExp", "legacy_get_input"),
-        "lastMatch" | "$&" => super::resolve("RegExp", "legacy_get_last_match"),
-        "lastParen" | "$+" => super::resolve("RegExp", "legacy_get_last_paren"),
-        "leftContext" | "$`" => super::resolve("RegExp", "legacy_get_left_context"),
-        "rightContext" | "$'" => super::resolve("RegExp", "legacy_get_right_context"),
-        _ => None,
-    }
-}
-
-fn legacy_regexp_setter_id(key: &str) -> Option<u16> {
-    match key {
-        "input" | "$_" => super::resolve("RegExp", "legacy_set_input"),
-        _ => None,
-    }
-}
-
 /// A property key as a trap gets it: a string or a symbol.
 fn key_argument(key: Value, heap: &mut Heap) -> Value {
     if matches!(key, Value::String(_)) {
@@ -131,17 +104,6 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                         return NativeStep::Done(Value::Undefined);
                     }
                     return NativeStep::call_held(getter, receiver, Vec::new(), Vec::new(), Box::new(|value, _| NativeStep::Done(value)));
-                }
-                if let Some(getter_id) = legacy_regexp_getter_id(&key) {
-                    let is_regexp_constructor = matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
-                    if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
-                        let mut ctx = BuiltinContext { heap, program: None };
-                        return match super::dispatch(getter_id, &[receiver], &mut ctx) {
-                            Ok(value) => NativeStep::Done(value),
-                            Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
-                            Err(_) => NativeStep::Done(Value::Undefined),
-                        };
-                    }
                 }
                 return NativeStep::Done(heap.get_prop(*id, &key));
             }
@@ -454,16 +416,6 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                         return NativeStep::Done(Value::Bool(false));
                     }
                     return NativeStep::call_held(setter, receiver, vec![value], Vec::new(), Box::new(|_, _| NativeStep::Done(Value::Bool(true))));
-                }
-                if let Some(setter_id) = legacy_regexp_setter_id(&key) {
-                    let is_regexp_constructor = matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == *id);
-                    if is_regexp_constructor && heap.object_has_own_property(*id, &key) {
-                        let mut ctx = BuiltinContext { heap, program: None };
-                        return match super::dispatch(setter_id, &[receiver, value], &mut ctx) {
-                            Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
-                            _ => NativeStep::Done(Value::Bool(true)),
-                        };
-                    }
                 }
             }
             if let Value::Object(id) = &target {

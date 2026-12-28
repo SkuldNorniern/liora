@@ -734,171 +734,31 @@ impl Heap {
         self.set_prop(regexp_proto_id, "constructor", Value::Object(regexp_id));
         self.set_prop(regexp_id, "escape", Value::Builtin(b("RegExp", "escape")));
         self.set_prop(regexp_id, "__call__", Value::Builtin(b("RegExp", "create")));
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren1",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren2",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren3",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren4",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren5",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren6",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren7",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren8",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_paren9",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_input",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_last_match",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_last_paren",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_left_context",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "__legacy_regexp_right_context",
-            Value::String(JsStr::from(String::new())),
-        );
-        self.set_prop(
-            regexp_id,
-            "$1",
-            Value::Builtin(b("RegExp", "legacy_get_paren1")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$2",
-            Value::Builtin(b("RegExp", "legacy_get_paren2")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$3",
-            Value::Builtin(b("RegExp", "legacy_get_paren3")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$4",
-            Value::Builtin(b("RegExp", "legacy_get_paren4")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$5",
-            Value::Builtin(b("RegExp", "legacy_get_paren5")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$6",
-            Value::Builtin(b("RegExp", "legacy_get_paren6")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$7",
-            Value::Builtin(b("RegExp", "legacy_get_paren7")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$8",
-            Value::Builtin(b("RegExp", "legacy_get_paren8")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$9",
-            Value::Builtin(b("RegExp", "legacy_get_paren9")),
-        );
-        self.set_prop(
-            regexp_id,
-            "input",
-            Value::Builtin(b("RegExp", "legacy_get_input")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$_",
-            Value::Builtin(b("RegExp", "legacy_get_input")),
-        );
-        self.set_prop(
-            regexp_id,
-            "lastMatch",
-            Value::Builtin(b("RegExp", "legacy_get_last_match")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$&",
-            Value::Builtin(b("RegExp", "legacy_get_last_match")),
-        );
-        self.set_prop(
-            regexp_id,
-            "lastParen",
-            Value::Builtin(b("RegExp", "legacy_get_last_paren")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$+",
-            Value::Builtin(b("RegExp", "legacy_get_last_paren")),
-        );
-        self.set_prop(
-            regexp_id,
-            "leftContext",
-            Value::Builtin(b("RegExp", "legacy_get_left_context")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$`",
-            Value::Builtin(b("RegExp", "legacy_get_left_context")),
-        );
-        self.set_prop(
-            regexp_id,
-            "rightContext",
-            Value::Builtin(b("RegExp", "legacy_get_right_context")),
-        );
-        self.set_prop(
-            regexp_id,
-            "$'",
-            Value::Builtin(b("RegExp", "legacy_get_right_context")),
-        );
+        for (key, getter, setter) in [
+            ("$1", "legacy_get_paren1", None),
+            ("$2", "legacy_get_paren2", None),
+            ("$3", "legacy_get_paren3", None),
+            ("$4", "legacy_get_paren4", None),
+            ("$5", "legacy_get_paren5", None),
+            ("$6", "legacy_get_paren6", None),
+            ("$7", "legacy_get_paren7", None),
+            ("$8", "legacy_get_paren8", None),
+            ("$9", "legacy_get_paren9", None),
+            ("input", "legacy_get_input", Some("legacy_set_input")),
+            ("$_", "legacy_get_input", Some("legacy_set_input")),
+            ("lastMatch", "legacy_get_last_match", None),
+            ("$&", "legacy_get_last_match", None),
+            ("lastParen", "legacy_get_last_paren", None),
+            ("$+", "legacy_get_last_paren", None),
+            ("leftContext", "legacy_get_left_context", None),
+            ("$`", "legacy_get_left_context", None),
+            ("rightContext", "legacy_get_right_context", None),
+            ("$'", "legacy_get_right_context", None),
+        ] {
+            let setter = setter.map_or(Value::Undefined, |name| Value::Builtin(b("RegExp", name)));
+            self.define_js_accessor(regexp_id, key, Some(Value::Builtin(b("RegExp", getter))), Some(setter));
+            self.set_own_property_attrs(regexp_id, key, super::property_map::attr::CONFIGURABLE);
+        }
         self.set_prop(global_id, "RegExp", Value::Object(regexp_id));
 
         // Map, Set, WeakMap and WeakSet: constructors called through

@@ -41,48 +41,12 @@ fn create_accessor_descriptor(
     Value::Object(descriptor_id)
 }
 
-fn is_regexp_constructor_object(object_id: usize, heap: &Heap) -> bool {
-    matches!(heap.intrinsic("RegExp"), Value::Object(regexp_id) if regexp_id == object_id)
-}
-
 fn is_iterator_prototype_object(object_id: usize, heap: &Heap) -> bool {
     match heap.intrinsic("Iterator") {
         Value::Object(iterator_constructor_id) => {
             matches!(heap.get_prop(iterator_constructor_id, "prototype"), Value::Object(iterator_prototype_id) if iterator_prototype_id == object_id)
         }
         _ => false,
-    }
-}
-
-fn regexp_legacy_accessor_ids(key: &str) -> Option<(u16, Option<u16>)> {
-    match key {
-        "$1" => builtins::resolve("RegExp", "legacy_get_paren1").map(|id| (id, None)),
-        "$2" => builtins::resolve("RegExp", "legacy_get_paren2").map(|id| (id, None)),
-        "$3" => builtins::resolve("RegExp", "legacy_get_paren3").map(|id| (id, None)),
-        "$4" => builtins::resolve("RegExp", "legacy_get_paren4").map(|id| (id, None)),
-        "$5" => builtins::resolve("RegExp", "legacy_get_paren5").map(|id| (id, None)),
-        "$6" => builtins::resolve("RegExp", "legacy_get_paren6").map(|id| (id, None)),
-        "$7" => builtins::resolve("RegExp", "legacy_get_paren7").map(|id| (id, None)),
-        "$8" => builtins::resolve("RegExp", "legacy_get_paren8").map(|id| (id, None)),
-        "$9" => builtins::resolve("RegExp", "legacy_get_paren9").map(|id| (id, None)),
-        "input" | "$_" => {
-            let getter_id = builtins::resolve("RegExp", "legacy_get_input")?;
-            let setter_id = builtins::resolve("RegExp", "legacy_set_input")?;
-            Some((getter_id, Some(setter_id)))
-        }
-        "lastMatch" | "$&" => {
-            builtins::resolve("RegExp", "legacy_get_last_match").map(|id| (id, None))
-        }
-        "lastParen" | "$+" => {
-            builtins::resolve("RegExp", "legacy_get_last_paren").map(|id| (id, None))
-        }
-        "leftContext" | "$`" => {
-            builtins::resolve("RegExp", "legacy_get_left_context").map(|id| (id, None))
-        }
-        "rightContext" | "$'" => {
-            builtins::resolve("RegExp", "legacy_get_right_context").map(|id| (id, None))
-        }
-        _ => None,
     }
 }
 
@@ -146,14 +110,6 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                     true,
                     heap,
                 );
-            }
-            if is_regexp_constructor_object(*id, heap)
-                && heap.object_has_own_property(*id, &key)
-                && let Some((getter_id, setter_id)) = regexp_legacy_accessor_ids(&key)
-            {
-                let getter = Value::Builtin(getter_id);
-                let setter = setter_id.map(Value::Builtin).unwrap_or(Value::Undefined);
-                return create_accessor_descriptor(getter, setter, false, true, heap);
             }
             if !heap.object_has_own_property(*id, &key) {
                 return Value::Undefined;
