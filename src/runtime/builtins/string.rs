@@ -139,7 +139,7 @@ pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
 
 /// Calls a pattern's `Symbol.replace`, `Symbol.match`, ... method: the native ones at once,
 /// anything else through the VM.
-fn call_hook(callee: Value, this_arg: Value, args: Vec<Value>, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+pub(super) fn call_hook(callee: Value, this_arg: Value, args: Vec<Value>, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if let Value::Builtin(id) = callee {
         let mut all = Vec::with_capacity(args.len() + 1);
         all.push(this_arg);
@@ -147,147 +147,6 @@ fn call_hook(callee: Value, this_arg: Value, args: Vec<Value>, ctx: &mut Builtin
         return super::dispatch(id, &all, ctx);
     }
     Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
-}
-
-fn match_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    super::regexp_ops::string_match(receiver, regexp, heap)
-}
-
-pub fn match_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let regexp_val = args.get(1);
-    if let Some(Value::Object(reg_id)) = regexp_val {
-        let matcher = ctx.heap.get_prop(*reg_id, "Symbol.match");
-        let callable = matches!(
-            matcher,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(matcher, Value::Undefined) && callable {
-            return call_hook(matcher, Value::Object(*reg_id), vec![receiver], ctx);
-        }
-    }
-    match_impl(&receiver, regexp_val, ctx.heap)
-}
-
-pub fn match_all_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let regexp_val = args.get(1);
-    if let Some(Value::Object(reg_id)) = regexp_val {
-        if super::regexp_ops::lacks_global(*reg_id, ctx.heap) {
-            return Err(BuiltinError::Throw(super::error::type_error(
-                &[Value::String(JsStr::from("String.prototype.matchAll called with a non-global RegExp argument"))],
-                ctx.heap,
-            )));
-        }
-        let matcher = ctx.heap.get_prop(*reg_id, "Symbol.matchAll");
-        let callable = matches!(
-            matcher,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(matcher, Value::Undefined) && callable {
-            return call_hook(matcher, Value::Object(*reg_id), vec![receiver], ctx);
-        }
-    }
-    super::regexp_ops::string_match_all(&receiver, regexp_val, ctx.heap)
-}
-
-fn search_impl(receiver: &Value, regexp: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    super::regexp_ops::string_search(receiver, regexp, heap)
-}
-
-pub fn search_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let regexp_val = args.get(1);
-    if let Some(Value::Object(reg_id)) = regexp_val {
-        let searcher = ctx.heap.get_prop(*reg_id, "Symbol.search");
-        let callable = matches!(
-            searcher,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(searcher, Value::Undefined) && callable {
-            return call_hook(searcher, Value::Object(*reg_id), vec![receiver], ctx);
-        }
-    }
-    search_impl(&receiver, regexp_val, ctx.heap)
-}
-
-fn replace_impl(receiver: &Value, search_val: Option<&Value>, replace_val: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    super::regexp_ops::string_replace(receiver, search_val, replace_val, false, heap)
-}
-
-fn replace_all_impl(receiver: &Value, search_val: Option<&Value>, replace_val: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    super::regexp_ops::string_replace(receiver, search_val, replace_val, true, heap)
-}
-
-pub fn replace_all_throwing(
-    args: &[Value],
-    ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let search_val = args.get(1);
-    let replace_val = args.get(2).cloned();
-    if let Some(Value::Object(search_id)) = search_val {
-        if super::regexp_ops::lacks_global(*search_id, ctx.heap) {
-            return Err(BuiltinError::Throw(super::error::type_error(
-                &[Value::String(JsStr::from("replaceAll must be called with a global RegExp"))],
-                ctx.heap,
-            )));
-        }
-        let replacer = ctx.heap.get_prop(*search_id, "Symbol.replace");
-        let callable = matches!(
-            replacer,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(replacer, Value::Undefined) && callable {
-            let mut repl_args = vec![receiver];
-            if let Some(r) = &replace_val {
-                repl_args.push(r.clone());
-            }
-            return call_hook(replacer, Value::Object(*search_id), repl_args, ctx);
-        }
-    }
-    replace_all_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
-}
-
-pub fn replace_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let search_val = args.get(1);
-    let replace_val = args.get(2).cloned();
-    if let Some(Value::Object(search_id)) = search_val {
-        let replacer = ctx.heap.get_prop(*search_id, "Symbol.replace");
-        let callable = matches!(
-            replacer,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(replacer, Value::Undefined) && callable {
-            let mut repl_args = vec![receiver];
-            if let Some(r) = &replace_val {
-                repl_args.push(r.clone());
-            }
-            return call_hook(replacer, Value::Object(*search_id), repl_args, ctx);
-        }
-    }
-    replace_impl(&receiver, search_val, replace_val.as_ref(), ctx.heap)
 }
 
 pub fn at(args: &[Value], _heap: &mut Heap) -> Value {
@@ -335,7 +194,7 @@ pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
     Value::Int(pair.map_or(i32::from(first), |character| character as i32))
 }
 
-fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
+pub(super) fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
     let s = text_of(receiver);
     let parts: Vec<Value> = match sep_val {
         None | Some(Value::Undefined) => vec![Value::String(s)],
@@ -351,39 +210,6 @@ fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mu
     let new_id = heap.alloc_array();
     heap.array_splice(new_id, if limit == 0 { Vec::new() } else { parts });
     Value::Array(new_id)
-}
-
-pub fn split_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let receiver = args.first().cloned().unwrap_or(Value::Undefined);
-    let sep_val = args.get(1);
-    if let Some(Value::Object(sep_id)) = sep_val {
-        let splitter = ctx.heap.get_prop(*sep_id, "Symbol.split");
-        let callable = matches!(
-            splitter,
-            Value::Function(_)
-                | Value::DynamicFunction(_)
-                | Value::Builtin(_)
-                | Value::BoundBuiltin(_, _, _)
-                | Value::BoundFunction(_)
-        );
-        if !matches!(splitter, Value::Undefined) && callable {
-            let limit = args.get(2).cloned().unwrap_or(Value::Undefined);
-            return call_hook(splitter, Value::Object(*sep_id), vec![receiver, limit], ctx);
-        }
-    }
-    // The limit is ToUint32 of the second argument; undefined means no limit.
-    let limit = match args.get(2) {
-        None | Some(Value::Undefined) => usize::MAX,
-        Some(v) => {
-            let n = to_number(v);
-            if n.is_finite() {
-                (n.trunc() as i64).rem_euclid(1 << 32) as usize
-            } else {
-                0
-            }
-        }
-    };
-    Ok(split_impl(&receiver, sep_val, limit, ctx.heap))
 }
 
 pub fn anchor(args: &[Value], _heap: &mut Heap) -> Value {
@@ -469,64 +295,36 @@ pub fn sup(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn substr(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    let start = args.get(1).map(to_number).unwrap_or(0.0);
-    let len_val = args.get(2).map(to_number);
-    let len_i = s.units() as i32;
-    let start_i = if start.is_nan() || start.is_infinite() {
-        0
-    } else {
-        start as i32
+    let size = s.units() as f64;
+    let start = integer_of(args.get(1));
+    let from = if start < 0.0 { (size + start).max(0.0) } else { start.min(size) };
+    let length = match args.get(2) {
+        None | Some(Value::Undefined) => size,
+        Some(value) => integer_of(Some(value)),
     };
-    let from = if start_i >= 0 {
-        start_i.min(len_i).max(0) as usize
-    } else {
-        (len_i + start_i).max(0) as usize
-    };
-    let count = len_val
-        .map(|l| {
-            if l.is_nan() || l.is_infinite() || l < 0.0 {
-                len_i
-            } else {
-                l as i32
-            }
-        })
-        .unwrap_or(len_i);
-    let take_count = (count as usize).min(s.units().saturating_sub(from));
-    Value::String(s.slice_units(from, from + take_count))
+    let to = (from + length.clamp(0.0, size)).min(size);
+    if from >= to {
+        return Value::String(JsStr::default());
+    }
+    Value::String(s.slice_units(from as usize, to as usize))
+}
+
+/// `ToIntegerOrInfinity` of an argument that is already a primitive.
+fn integer_of(value: Option<&Value>) -> f64 {
+    let n = value.map_or(0.0, to_number);
+    if n.is_nan() { 0.0 } else { n.trunc() }
 }
 
 pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
     let text = this_text(args);
-    let string_length = text.units() as i32;
-
-    let start_number = args.get(1).map(to_number).unwrap_or(0.0);
-    let end_number = args.get(2).map(to_number);
-
-    let start_index = if start_number.is_nan() || start_number.is_infinite() {
-        0
-    } else {
-        start_number as i32
-    }
-    .clamp(0, string_length);
-
-    let end_index = end_number
-        .map(|number| {
-            if number.is_nan() || number.is_infinite() {
-                0
-            } else {
-                number as i32
-            }
-            .clamp(0, string_length)
-        })
-        .unwrap_or(string_length);
-
-    let (from_index, to_index) = if start_index <= end_index {
-        (start_index, end_index)
-    } else {
-        (end_index, start_index)
+    let size = text.units() as f64;
+    let start = integer_of(args.get(1)).clamp(0.0, size);
+    let end = match args.get(2) {
+        None | Some(Value::Undefined) => size,
+        Some(value) => integer_of(Some(value)).clamp(0.0, size),
     };
-
-    Value::String(text.slice_units(from_index as usize, to_index as usize))
+    let (from, to) = if start <= end { (start, end) } else { (end, start) };
+    Value::String(text.slice_units(from as usize, to as usize))
 }
 
 pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
@@ -672,18 +470,28 @@ mod tests {
 }
 
 /// `String(value)` called as a function: objects convert through
-/// `ToPrimitive` with the string hint, which may run script.
+/// `ToPrimitive` with the string hint, which may run script. Under `new`, the object `new` made
+/// wraps the text.
 pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = args.first().cloned();
+    let wrapper = if ctx.heap.constructing_builtin { ctx.heap.constructing_receiver } else { None };
     match value {
         Some(value) if super::native_call::needs_to_primitive(&value, ctx.heap) => {
-            let step = super::native_call::to_primitive_with(
-                value,
-                super::native_call::Hint::String,
-                ctx.heap,
-                Vec::new(),
-                |_, primitive, heap| super::native_call::NativeStep::Done(string(&[primitive], heap)),
-            );
+            let state = wrapper.map(Value::Object).into_iter().collect();
+            let step = super::native_call::to_primitive_with(value, super::native_call::Hint::String, ctx.heap, state, |state, primitive, heap| {
+                if matches!(primitive, Value::Symbol(_)) && !state.is_empty() {
+                    let message = Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()));
+                    return super::native_call::NativeStep::Throw(super::error::type_error(&[message], heap));
+                }
+                let text = string(&[primitive], heap);
+                match state.first() {
+                    Some(Value::Object(id)) => {
+                        heap.install_wrapped_primitive(*id, text);
+                        super::native_call::NativeStep::Done(Value::Object(*id))
+                    }
+                    _ => super::native_call::NativeStep::Done(text),
+                }
+            });
             super::native_call::run(step, ctx.heap)
         }
         _ => Ok(string(args, ctx.heap)),
@@ -804,6 +612,7 @@ pub fn this_string_value(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         Some(Value::Object(id)) if matches!(ctx.heap.wrapped_primitive(*id), Some(Value::String(_))) => {
             Ok(ctx.heap.wrapped_primitive(*id).unwrap_or(Value::Undefined))
         }
+        Some(Value::Object(id)) if ctx.heap.string_prototype() == Some(*id) => Ok(Value::String(JsStr::default())),
         _ => Err(BuiltinError::Throw(super::error::type_error(
             &[Value::String("String.prototype.valueOf requires that 'this' be a String".into())],
             ctx.heap,
@@ -846,33 +655,11 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     super::iterator::get_iterator(&[text], ctx)
 }
 
-/// `String.raw`, reading `template.raw` and its elements through the property protocol.
+/// `String.raw` of the strings of a tagged template; any other template runs `generic.js`.
 pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let template = match args.first() {
-        // A tagged template's strings.
-        Some(Value::Array(strings)) => {
-            let raw = ctx.heap.get_array_prop(*strings, "raw");
-            return Ok(compose_raw(&raw, args.get(1..).unwrap_or_default(), ctx.heap));
-        }
-        Some(Value::Object(template)) => *template,
-        _ => return Ok(Value::String(JsStr::from(String::new()))),
-    };
-    let substitutions: Vec<Value> = args.iter().skip(1).cloned().collect();
-    let step = super::array_generic::read_value(
-        template,
-        "raw",
-        ctx.heap,
-        Box::new(move |raw, heap| match raw {
-            Value::Object(id) => super::array_generic::read_array_like(
-                id,
-                heap,
-                Box::new(move |values, heap| super::native_call::NativeStep::Done(compose_raw(&values, &substitutions, heap))),
-            ),
-            Value::Array(_) => super::native_call::NativeStep::Done(compose_raw(&raw, &substitutions, heap)),
-            _ => super::native_call::NativeStep::Done(Value::String(JsStr::from(String::new()))),
-        }),
-    );
-    super::native_call::run(step, ctx.heap)
+    let Some(Value::Array(strings)) = args.first() else { return Ok(Value::String(JsStr::default())) };
+    let raw = ctx.heap.get_array_prop(*strings, "raw");
+    Ok(compose_raw(&raw, args.get(1..).unwrap_or_default(), ctx.heap))
 }
 
 fn compose_raw(raw: &Value, substitutions: &[Value], heap: &Heap) -> Value {

@@ -51,6 +51,8 @@ mod regex_unicode_tables;
 mod regexp;
 mod regexp_ops;
 mod string;
+mod string_args;
+mod string_regexp;
 mod stubs;
 mod symbol;
 pub(crate) mod temporal;
@@ -59,6 +61,7 @@ mod typed_array;
 mod typed_kernel;
 
 use crate::runtime::{Heap, Value};
+use string_args::{Arg, Method};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub struct BuiltinContext<'a> {
@@ -339,6 +342,8 @@ enum BuiltinEntry {
     Positions(BuiltinFn, &'static [usize], bool),
     /// The arguments at these positions are property keys: objects convert first, which may run script.
     Keys(BuiltinFn, &'static [usize]),
+    /// A `String` method whose receiver (when `bool`) and arguments convert as `string_args` says.
+    Coerced(string_args::Method, &'static [string_args::Arg], bool),
 }
 
 impl Builtin for BuiltinEntry {
@@ -349,6 +354,7 @@ impl Builtin for BuiltinEntry {
             Self::Numeric(f) => native_call::with_primitives_if_needed(args, native_call::Hint::Number, *f, ctx.heap),
             Self::Textual(f) => native_call::with_primitives_if_needed(args, native_call::Hint::String, *f, ctx.heap),
             Self::Keys(f, positions) => native_call::with_keys_at(args, positions, *f, ctx.heap),
+            Self::Coerced(method, kinds, this) => string_args::call(*method, kinds, *this, args, ctx),
             Self::Positions(f, positions, length_first) => native_call::with_numbers_at(args, positions, *length_first, *f, ctx.heap),
         }
     }
@@ -893,152 +899,152 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "symbol_iterator",
-        entry: BuiltinEntry::Throwing(string::symbol_iterator),
+        entry: BuiltinEntry::Coerced(Method::Throwing(string::symbol_iterator), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "split",
-        entry: BuiltinEntry::Throwing(string::split_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::split),
     },
     BuiltinDef {
         category: "String",
         name: "match",
-        entry: BuiltinEntry::Throwing(string::match_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::match_),
     },
     BuiltinDef {
         category: "String",
         name: "matchAll",
-        entry: BuiltinEntry::Throwing(string::match_all_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::match_all),
     },
     BuiltinDef {
         category: "String",
         name: "search",
-        entry: BuiltinEntry::Throwing(string::search_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::search),
     },
     BuiltinDef {
         category: "String",
         name: "replace",
-        entry: BuiltinEntry::Throwing(string::replace_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::replace),
     },
     BuiltinDef {
         category: "String",
         name: "replaceAll",
-        entry: BuiltinEntry::Throwing(string::replace_all_throwing),
+        entry: BuiltinEntry::Throwing(string_regexp::replace_all),
     },
     BuiltinDef {
         category: "String",
         name: "includes",
-        entry: BuiltinEntry::Normal(string::includes),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::includes), &[Arg::Pattern, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "padStart",
-        entry: BuiltinEntry::Normal(string::pad_start),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::pad_start), &[Arg::Length, Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "padEnd",
-        entry: BuiltinEntry::Normal(string::pad_end),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::pad_end), &[Arg::Length, Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "trim",
-        entry: BuiltinEntry::Normal(string::trim),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::trim), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "startsWith",
-        entry: BuiltinEntry::Normal(string::starts_with),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::starts_with), &[Arg::Pattern, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "endsWith",
-        entry: BuiltinEntry::Normal(string::ends_with),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::ends_with), &[Arg::Pattern, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "toLowerCase",
-        entry: BuiltinEntry::Normal(string::to_lower_case),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::to_lower_case), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "toUpperCase",
-        entry: BuiltinEntry::Normal(string::to_upper_case),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::to_upper_case), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "charAt",
-        entry: BuiltinEntry::Normal(string::char_at),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::char_at), &[Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "charCodeAt",
-        entry: BuiltinEntry::Normal(string::char_code_at),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::char_code_at), &[Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "codePointAt",
-        entry: BuiltinEntry::Normal(string::code_point_at),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::code_point_at), &[Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "at",
-        entry: BuiltinEntry::Normal(string::at),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::at), &[Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "repeat",
-        entry: BuiltinEntry::Throwing(string::repeat),
+        entry: BuiltinEntry::Coerced(Method::Throwing(string::repeat), &[Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "fromCharCode",
-        entry: BuiltinEntry::Numeric(string::from_char_code),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::from_char_code), &[Arg::NumberRest], false),
     },
     BuiltinDef {
         category: "String",
         name: "anchor",
-        entry: BuiltinEntry::Normal(string::anchor),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::anchor), &[Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "big",
-        entry: BuiltinEntry::Normal(string::big),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::big), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "blink",
-        entry: BuiltinEntry::Normal(string::blink),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::blink), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "bold",
-        entry: BuiltinEntry::Normal(string::bold),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::bold), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "fixed",
-        entry: BuiltinEntry::Normal(string::fixed),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::fixed), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "fontcolor",
-        entry: BuiltinEntry::Normal(string::fontcolor),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::fontcolor), &[Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "fontsize",
-        entry: BuiltinEntry::Normal(string::fontsize),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::fontsize), &[Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "italics",
-        entry: BuiltinEntry::Normal(string::italics),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::italics), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "link",
-        entry: BuiltinEntry::Normal(string::link),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::link), &[Arg::Text], true),
     },
     // Error 0 (isError)
     BuiltinDef {
@@ -1367,62 +1373,62 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "small",
-        entry: BuiltinEntry::Normal(string::small),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::small), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "strike",
-        entry: BuiltinEntry::Normal(string::strike),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::strike), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "sub",
-        entry: BuiltinEntry::Normal(string::sub),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::sub), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "sup",
-        entry: BuiltinEntry::Normal(string::sup),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::sup), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "slice",
-        entry: BuiltinEntry::Normal(string::slice),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::slice), &[Arg::Integer, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "indexOf",
-        entry: BuiltinEntry::Normal(string::index_of),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::index_of), &[Arg::Text, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "lastIndexOf",
-        entry: BuiltinEntry::Normal(string::last_index_of),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::last_index_of), &[Arg::Text, Arg::Number], true),
     },
     BuiltinDef {
         category: "String",
         name: "concat",
-        entry: BuiltinEntry::Normal(string::concat),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::concat), &[Arg::TextRest], true),
     },
     BuiltinDef {
         category: "String",
         name: "localeCompare",
-        entry: BuiltinEntry::Normal(string::locale_compare),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::locale_compare), &[Arg::Text], true),
     },
     BuiltinDef {
         category: "String",
         name: "normalize",
-        entry: BuiltinEntry::Throwing(string::normalize),
+        entry: BuiltinEntry::Coerced(Method::Throwing(string::normalize), &[Arg::OptionalText], true),
     },
     BuiltinDef {
         category: "String",
         name: "isWellFormed",
-        entry: BuiltinEntry::Normal(string::is_well_formed),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::is_well_formed), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "toWellFormed",
-        entry: BuiltinEntry::Normal(string::to_well_formed),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::to_well_formed), &[], true),
     },
     BuiltinDef {
         category: "String",
@@ -1437,7 +1443,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "fromCodePoint",
-        entry: BuiltinEntry::Throwing(string::from_code_point),
+        entry: BuiltinEntry::Coerced(Method::Throwing(string::from_code_point), &[Arg::NumberRest], false),
     },
     BuiltinDef {
         category: "String",
@@ -1447,22 +1453,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "String",
         name: "substring",
-        entry: BuiltinEntry::Normal(string::substring),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::substring), &[Arg::Integer, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "substr",
-        entry: BuiltinEntry::Normal(string::substr),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::substr), &[Arg::Integer, Arg::Integer], true),
     },
     BuiltinDef {
         category: "String",
         name: "trimStart",
-        entry: BuiltinEntry::Normal(string::trim_left),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::trim_left), &[], true),
     },
     BuiltinDef {
         category: "String",
         name: "trimEnd",
-        entry: BuiltinEntry::Normal(string::trim_right),
+        entry: BuiltinEntry::Coerced(Method::Plain(string::trim_right), &[], true),
     },
     // Date 0..4
     BuiltinDef {
@@ -2981,6 +2987,7 @@ pub fn length(id: u16) -> i32 {
         ("TypedArray", "setFloat16") => 2,
         ("TypedArray", n) if n.starts_with("getBigInt") || n.starts_with("getInt") || n.starts_with("getUint")
             || n.starts_with("getFloat") => 1,
+        ("Type", "String" | "Number" | "Boolean") => 1,
         ("TypedArray", _) => 1,
         ("Host", "timeout") => 2,
         ("Host", _) => 1,

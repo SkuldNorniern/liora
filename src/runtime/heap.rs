@@ -207,6 +207,8 @@ pub struct Heap {
     pub(crate) pending_construct_target: Option<Value>,
     /// Set while a builtin runs from a `new` expression (read by `RegExp`).
     pub(crate) constructing_builtin: bool,
+    /// The object `new` made for the builtin constructor now running.
+    pub(crate) constructing_receiver: Option<usize>,
     /// `new.target` for the collection constructor about to run.
     pub(crate) collection_target: Option<Value>,
     /// Script names by their text's address, for stack frames.
@@ -342,6 +344,7 @@ impl Default for Heap {
             pending_error_frames: None,
             pending_construct_target: None,
             constructing_builtin: false,
+            constructing_receiver: None,
             collection_target: None,
             script_names_by_text: HashMap::default(),
             script_texts: Vec::new(),

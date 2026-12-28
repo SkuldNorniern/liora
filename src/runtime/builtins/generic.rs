@@ -26,6 +26,8 @@ enum Kind {
     Subarray,
     /// `at` of a typed array.
     TypedAt,
+    /// `String.raw`, native for the strings of a tagged template.
+    StringRaw,
 }
 
 fn kind_of(index: usize) -> Option<Kind> {
@@ -46,6 +48,7 @@ fn kind_of(index: usize) -> Option<Kind> {
                         ("RegExp", "symbol_matchAll" | "symbol_split") => Kind::RegExpSpecies,
                         ("TypedArray", "subarray") => Kind::Subarray,
                         ("TypedArray", "at") => Kind::TypedAt,
+                        ("String", "raw") => Kind::StringRaw,
                         ("Promise", "then" | "catch" | "finally") => Kind::Promise,
                         ("Promise", "resolve_static" | "reject_static" | "all" | "allSettled" | "race" | "any" | "withResolvers") => Kind::PromiseStatic,
                         _ => return None,
@@ -147,7 +150,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
     let Some(kind) = kind_of(index) else { return Route::Native(args) };
     let heap: &mut Heap = ctx.heap;
     let Some(this) = args.first() else { return Route::Native(args) };
-    let mut receiver = this.clone();
+    let receiver = this.clone();
     let native = match (kind, this) {
         (Kind::Array, Value::Array(id)) => {
             is_plain_array(*id, index, heap) && !(BUILTINS[index].name == "concat" && args.iter().any(|value| is_proxy(value, heap)))
@@ -189,7 +192,16 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             heap.typed_view(*id).is_some_and(|view| heap.typed_length_checked(view).is_some()) && matches!(args.get(1), None | Some(Value::Undefined | Value::Int(_) | Value::Number(_)))
         }
         (Kind::TypedAt, _) => false,
+        (Kind::StringRaw, _) => true,
     };
+    if kind == Kind::StringRaw {
+        let native = matches!(this, Value::Array(id) if matches!(heap.get_array_prop(*id, "raw"), Value::Array(_)))
+            && args[1..].iter().all(|value| !super::native_call::is_object(value) && !matches!(value, Value::Symbol(_)));
+        if !native && let Some(callee) = heap.generic_builtin("raw") {
+            return Route::Generic(BuiltinError::Invoke { callee, this_arg: Value::Undefined, args: args.to_vec(), new_object: None });
+        }
+        return Route::Native(args);
+    }
     let is_static = matches!(kind, Kind::ArrayStatic | Kind::PromiseStatic);
     let name = match (kind, BUILTINS[index].name) {
         (Kind::ArrayRead, "toString") => "Array.toString",

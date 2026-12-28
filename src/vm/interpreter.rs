@@ -3255,8 +3255,10 @@ fn run_frames(
                             note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             ctx.heap.constructing_builtin = true;
+                            ctx.heap.constructing_receiver = if let Value::Object(id) = &receiver { Some(*id) } else { None };
                             let outcome = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc + usize::from(with_receiver));
                             ctx.heap.constructing_builtin = false;
+                            ctx.heap.constructing_receiver = None;
                             match outcome
                             {
                                 Ok(BuiltinResult::Push(v)) => {

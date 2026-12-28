@@ -141,7 +141,10 @@ pub(crate) fn canonical_flags(stored: &str) -> String {
     "dgimsuvy".chars().filter(|c| stored.contains(*c)).collect()
 }
 
-/// `RegExp(pattern, flags)` and `/pattern/flags`.
+pub(crate) fn is_regexp_object(value: &Value, heap: &Heap) -> bool {
+    source_of(value, heap).is_some()
+}
+
 /// `IsRegExp(value)`: `value[Symbol.match]` when defined, else whether it is a RegExp.
 fn is_regexp(id: usize, heap: &Heap) -> bool {
     match heap.get_prop(id, "Symbol.match") {
@@ -440,14 +443,23 @@ fn assemble(replacement: &Replacement, pieces: impl IntoIterator<Item = String>)
 
 /// `String.prototype.replace` and `replaceAll`.
 pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Value>, all: bool, heap: &mut Heap) -> Result<Value, BuiltinError> {
-    let replacement = replacement_matches(input, pattern, all, heap)?;
-    let with = with.cloned().unwrap_or(Value::Undefined);
+    let step = replace_step(input, pattern.unwrap_or(&Value::Undefined), with.unwrap_or(&Value::Undefined), all, heap);
+    native_call::run(step, heap)
+}
+
+pub(crate) fn replace_step(input: &Value, pattern: &Value, with: &Value, all: bool, heap: &mut Heap) -> native_call::NativeStep {
+    let replacement = match replacement_matches(input, Some(pattern), all, heap) {
+        Ok(replacement) => replacement,
+        Err(BuiltinError::Throw(thrown)) => return native_call::NativeStep::Throw(thrown),
+        Err(_) => return native_call::NativeStep::Done(Value::Undefined),
+    };
+    let with = with.clone();
     if !is_callable_value(&with, heap) {
         let template = text_of(&with);
         let names = replacement.regex.as_ref().map(|r| r.names.clone()).unwrap_or_default();
         // One at a time: together they may be far longer than any text.
         let pieces = replacement.matches.iter().map(|captures| regex_engine::expand_replacement(&template, &replacement.text, captures, &names));
-        return Ok(Value::String(JsStr::from(assemble(&replacement, pieces))));
+        return native_call::NativeStep::Done(Value::String(JsStr::from(assemble(&replacement, pieces))));
     }
     let replacement = Rc::new(replacement);
     let shared = replacement.clone();
@@ -475,7 +487,12 @@ pub fn string_replace(input: &Value, pattern: Option<&Value>, with: Option<&Valu
         }),
         finish: Rc::new(move |_, pieces| Value::String(JsStr::from(assemble(&replacement, pieces)))),
     };
-    native_call::run(each.start(Vec::new(), heap), heap)
+    each.start(Vec::new(), heap)
+}
+
+/// A new RegExp from `pattern` (`undefined` is the empty one) with these flags.
+pub(crate) fn regexp_of(pattern: &Value, flags: &str, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    pattern_regex(pattern, flags, heap).map(|(id, _)| Value::Object(id))
 }
 
 /// `String.prototype.split` with a RegExp separator: captures are spliced

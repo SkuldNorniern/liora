@@ -229,6 +229,19 @@
       + (regexp.unicodeSets ? 'v' : '') + (regexp.sticky ? 'y' : '');
   };
 
+  // String
+  generic.raw = function (template) {
+    var cooked = objectOf(template), raw = objectOf(cooked.raw), count = toLength(raw.length);
+    if (count <= 0) return '';
+    var out = '', i = 0;
+    for (;;) {
+      out += `${raw[i]}`;
+      if (i + 1 === count) return out;
+      if (i + 1 < arguments.length) out += `${arguments[i + 1]}`;
+      i++;
+    }
+  };
+
   // Array
   function objectOf(value) {
     if (value === undefined || value === null) throw new TypeError('Array method called on null or undefined');
