@@ -580,6 +580,15 @@ fn sort_step(mut sort: MergeSort, comparator: Value, undefined: usize, finish: F
     }
 }
 
+fn decided(mut sort: MergeSort, comparator: Value, undefined: usize, finish: Finish, order: Value, heap: &mut Heap) -> NativeStep {
+    if matches!(order, Value::Symbol(_) | Value::BigInt(_)) {
+        return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert the comparison result to a number".to_string()))], heap));
+    }
+    let order = to_number(&order);
+    sort.decide(if order.is_nan() { 0.0 } else { order });
+    sort_step(sort, comparator, undefined, finish, heap)
+}
+
 struct Comparing {
     sort: MergeSort,
     comparator: Value,
@@ -589,19 +598,15 @@ struct Comparing {
 
 impl native_call::Turns for Comparing {
     fn turn(self: Box<Self>, order: Value, heap: &mut Heap) -> NativeStep {
-        let Comparing { mut sort, comparator, undefined, finish } = *self;
+        let Comparing { sort, comparator, undefined, finish } = *self;
+        if !native_call::is_object(&order) {
+            return decided(sort, comparator, undefined, finish, order, heap);
+        }
         native_call::to_primitive(
             order,
             native_call::Hint::Number,
             heap,
-            Box::new(move |order, heap| {
-                if matches!(order, Value::Symbol(_) | Value::BigInt(_)) {
-                    return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert the comparison result to a number".to_string()))], heap));
-                }
-                let order = to_number(&order);
-                sort.decide(if order.is_nan() { 0.0 } else { order });
-                sort_step(sort, comparator, undefined, finish, heap)
-            }),
+            Box::new(move |order, heap| decided(sort, comparator, undefined, finish, order, heap)),
         )
     }
 
