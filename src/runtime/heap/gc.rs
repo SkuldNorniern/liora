@@ -623,6 +623,7 @@ impl Heap {
                 Walk::Map(map) => marks.push(&Value::Map(*map)),
                 Walk::Set(set) => marks.push(&Value::Set(*set)),
                 Walk::Ready(array) => marks.push(&Value::Array(*array)),
+                Walk::Matches { matcher, .. } => marks.push(&Value::Object(*matcher)),
             }
         }
         if let Some(accessors) = self.js_accessors.get(&id) {

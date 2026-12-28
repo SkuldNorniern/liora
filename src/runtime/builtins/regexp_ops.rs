@@ -392,18 +392,38 @@ pub fn string_match(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> 
 /// `String.prototype.matchAll`: an iterator over every match array.
 pub fn string_match_all(input: &Value, pattern: Option<&Value>, heap: &mut Heap) -> Result<Value, BuiltinError> {
     let pattern = pattern.unwrap_or(&Value::Undefined);
-    if let Some((_, _, flags)) = source_of(pattern, heap)
-        && !flags.contains('g')
-    {
-        return Err(type_error(heap, "String.prototype.matchAll called with a non-global RegExp argument"));
+    let text = text_of(input);
+    let from = source_of(pattern, heap).map(|(id, _, _)| heap.get_prop(id, "lastIndex"));
+    let (_, regex) = pattern_regex(pattern, "g", heap)?;
+    let matcher = heap.alloc_regexp();
+    let (source, flags) = match source_of(pattern, heap) {
+        Some((_, source, flags)) => (source, flags),
+        None => (match pattern { Value::Undefined => JsStr::default(), other => text_of(other) }, "g".to_string()),
+    };
+    install(matcher, source, flags, heap);
+    if let Some(from) = from {
+        heap.set_prop(matcher, "lastIndex", Value::Int(last_index_of(&from) as i32));
     }
-    let text = Text::of(input);
-    let (id, regex) = pattern_regex(pattern, "g", heap)?;
-    let found = all_matches(id, &regex, &text, heap);
-    let values: Vec<Value> = found.iter().map(|captures| match_array(&text, captures, &regex, heap)).collect();
-    let array = heap.alloc_array();
-    heap.array_splice(array, values);
-    Ok(super::iterator::make(IteratorKind::RegExpString, Walk::Ready(array), Yields::Values, heap))
+    let walk = Walk::Matches { matcher, text, global: regex.flags.global, unicode: regex.flags.unicode };
+    Ok(super::iterator::make(IteratorKind::RegExpString, walk, Yields::Values, heap))
+}
+
+/// The next match of a `matchAll` iterator over a plain RegExp, or `None` at the end.
+pub(crate) fn match_next(matcher: usize, text: &JsStr, global: bool, unicode: bool, heap: &mut Heap) -> Result<Option<Value>, BuiltinError> {
+    let Some((_, source, flags)) = source_of(&Value::Object(matcher), heap) else { return Ok(None) };
+    let regex = compiled(&source, &flags, heap)?;
+    let text = Text::of(&Value::String(text.clone()));
+    let Some(captures) = exec_once(matcher, &regex, &text, None, heap)? else { return Ok(None) };
+    if global && captures[0].is_some_and(|(from, to)| from == to) {
+        let at = advance(&text, last_index(matcher, heap) as usize, unicode);
+        set_last_index(matcher, index_value(at), heap)?;
+    }
+    Ok(Some(match_array(&text, &captures, &regex, heap)))
+}
+
+fn last_index_of(value: &Value) -> f64 {
+    let n = to_number(value);
+    if n.is_nan() { 0.0 } else { n.trunc().clamp(0.0, 2147483647.0) }
 }
 
 /// `String.prototype.search`.

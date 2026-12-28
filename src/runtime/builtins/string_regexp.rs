@@ -100,7 +100,7 @@ fn replaced_plainly(hook: Hook, args: &[Value]) -> Option<Value> {
 
 /// The method `Symbol.<hook>` of a RegExp object that nothing but the engine has touched.
 fn plain_hook(hook: Hook, id: usize, heap: &mut Heap) -> Option<Value> {
-    if !super::regexp_ops::is_regexp_object(&Value::Object(id), heap) || heap.own_property_total(id) != 3 {
+    if !super::generic::is_plain_regexp(id, false, heap) {
         return None;
     }
     if hook.checks_flags() && super::regexp_ops::lacks_global(id, heap) {

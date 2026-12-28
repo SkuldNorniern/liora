@@ -163,7 +163,7 @@ fn species_untouched(heap: &Heap) -> bool {
 }
 
 /// A RegExp with nothing of its own but its state, whose prototype is as the engine made it.
-fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
+pub(super) fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
     let _ = species;
     heap.own_property_total(id) == 3
         && !heap.has_own_accessors(id)

@@ -178,6 +178,12 @@
     });
     return iterator;
   };
+  generic.matchNext = function (matcher, text, global, unicode) {
+    var result = run(matcher, text);
+    if (result === null) return { value: undefined, done: true };
+    if (global && `${result[0]}` === '') matcher.lastIndex = advance(text, toLength(matcher.lastIndex), unicode);
+    return { value: result, done: false };
+  };
   generic.symbol_search = function (string) {
     var regexp = receiver(this, '[Symbol.search]'), text = `${string}`, before = regexp.lastIndex;
     if (!is(before, 0)) regexp.lastIndex = 0;

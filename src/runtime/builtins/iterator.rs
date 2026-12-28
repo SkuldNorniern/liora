@@ -263,6 +263,8 @@ pub(crate) enum Walk {
     Set(usize),
     /// Values made beforehand, by index into the array holding them.
     Ready(usize),
+    /// The matches of a RegExp over a string, found as `next` asks.
+    Matches { matcher: usize, text: JsStr, global: bool, unicode: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +322,9 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
         return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(text.into())], heap)));
     };
     let Some(walk) = state.walk else { return Ok(result(Value::Undefined, true, heap)) };
+    if let Walk::Matches { matcher, text, global, unicode } = walk {
+        return step_matches(id, matcher, text, global, unicode, heap);
+    }
     let (at, yields) = (state.at, state.yields);
     let mut next_at = at + 1;
     let found = match &walk {
@@ -355,6 +360,7 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
             if yields == Yields::Entries { pair(key.clone(), key, heap) } else { key }
         }),
         Walk::Ready(array) => heap.array_elements(*array).and_then(|values| values.get(at).cloned()),
+        Walk::Matches { .. } => None,
     };
     advance(id, found.is_some().then_some(next_at), heap);
     let done = found.is_none();
@@ -418,6 +424,33 @@ fn advance(id: usize, at: Option<usize>, heap: &mut Heap) {
             None => state.walk = None,
         }
     }
+}
+
+/// A step of a `matchAll` iterator: native while the RegExp and its prototype are untouched,
+/// the specification's own steps once script changed either.
+fn step_matches(id: usize, matcher: usize, text: JsStr, global: bool, unicode: bool, heap: &mut Heap) -> Result<Value, BuiltinError> {
+    if super::generic::is_plain_regexp(matcher, false, heap) {
+        let found = super::regexp_ops::match_next(matcher, &text, global, unicode, heap)?;
+        if found.is_none() || !global {
+            advance(id, None, heap);
+        }
+        let done = found.is_none();
+        return Ok(result(found.unwrap_or(Value::Undefined), done, heap));
+    }
+    let Some(callee) = heap.generic_builtin("matchNext") else { return Ok(result(Value::Undefined, true, heap)) };
+    let step = NativeStep::Call {
+        callee,
+        this_arg: Value::Undefined,
+        args: vec![Value::Object(matcher), Value::String(text), Value::Bool(global), Value::Bool(unicode)],
+        then: Box::new(move |found, heap| {
+            let done = matches!(&found, Value::Object(object) if heap.get_prop(*object, "done") == Value::Bool(true));
+            if done || !global {
+                advance(id, None, heap);
+            }
+            NativeStep::Done(found)
+        }),
+    };
+    native_call::run(step, heap)
 }
 
 /// A step over an array whose element `at` is an accessor.
