@@ -201,12 +201,6 @@ pub(super) fn run(
                 stack.swap(len - 1, len - 2);
                 pc += 1;
             }
-            0x70 => {
-                if stack.len() <= floor || matches!(stack.last(), Some(Value::Uninit)) {
-                    break;
-                }
-                pc += 1;
-            }
             0x10 => arithmetic!(int_add, add_values),
             0x11 => arithmetic!(int_sub, sub_values),
             0x12 => arithmetic!(int_mul, mul_values),
