@@ -1,11 +1,14 @@
-//! Calendars. Only `iso8601` exists; every calendar operation goes through this enum.
+//! Calendars. Only `iso8601` has arithmetic; the other identifiers parse so argument checks run in spec order, then fail where calendar code would run.
 use super::cx::{R, range, type_error};
 use super::iso::{self, Date, DateUnit, Overflow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Calendar {
     Iso8601,
+    Other(&'static str),
 }
+
+const KNOWN: &[&str] = &["buddhist", "chinese", "coptic", "dangi", "ethioaa", "ethiopic", "gregory", "hebrew", "indian", "islamic-civil", "islamic-tbla", "islamic-umalqura", "japanese", "persian", "roc"];
 
 /// Calendar fields as read from a property bag, each only when it was present.
 #[derive(Clone, Debug, Default)]
@@ -33,22 +36,49 @@ impl Calendar {
     pub fn id(self) -> &'static str {
         match self {
             Calendar::Iso8601 => "iso8601",
+            Calendar::Other(id) => id,
         }
     }
 
     /// `CanonicalizeCalendar`.
-    pub fn parse(id: &str) -> R<Calendar> {
+    pub fn canonical(id: &str) -> R<Calendar> {
         if id.eq_ignore_ascii_case("iso8601") {
             return Ok(Calendar::Iso8601);
         }
-        range("unsupported calendar")
+        match KNOWN.iter().find(|known| known.eq_ignore_ascii_case(id)) {
+            Some(known) => Ok(Calendar::Other(known)),
+            None => range("unknown calendar"),
+        }
     }
 
+    pub fn supported(self) -> R<Calendar> {
+        match self {
+            Calendar::Iso8601 => Ok(self),
+            Calendar::Other(_) => range("calendar is not supported yet"),
+        }
+    }
+
+    pub fn parse(id: &str) -> R<Calendar> {
+        Calendar::canonical(id)?.supported()
+    }
+
+    fn has_eras(self) -> bool {
+        matches!(self, Calendar::Other(id) if id != "chinese" && id != "dangi")
+    }
+
+    fn check_other(self, fields: &Fields) -> R<()> {
+        if self.has_eras() && fields.era.is_some() != fields.era_year.is_some() {
+            return type_error("era and eraYear go together");
+        }
+        range("calendar is not supported yet")
+    }
     /// The calendar fields of `kind` by name, in the order they are read.
     pub fn field_names(self, kind: Kind) -> &'static [&'static str] {
-        match kind {
-            Kind::Date | Kind::MonthDay => &["day", "month", "monthCode", "year"],
-            Kind::YearMonth => &["month", "monthCode", "year"],
+        match (kind, self.has_eras()) {
+            (Kind::Date | Kind::MonthDay, false) => &["day", "month", "monthCode", "year"],
+            (Kind::YearMonth, false) => &["month", "monthCode", "year"],
+            (Kind::Date | Kind::MonthDay, true) => &["day", "era", "eraYear", "month", "monthCode", "year"],
+            (Kind::YearMonth, true) => &["era", "eraYear", "month", "monthCode", "year"],
         }
     }
 
@@ -133,6 +163,9 @@ impl Calendar {
 
     /// `CalendarDateFromFields`.
     pub fn date_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
+        if self != Calendar::Iso8601 {
+            self.check_other(fields)?;
+        }
         let (Some(day), Some(year)) = (fields.day, fields.year) else { return type_error("date needs year, month and day") };
         let Some(month) = self.resolve_month(fields)? else { return type_error("date needs year, month and day") };
         let date = iso::regulate(year, month, day, overflow)?;
@@ -144,6 +177,9 @@ impl Calendar {
 
     /// `CalendarYearMonthFromFields`: the day is the first.
     pub fn year_month_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
+        if self != Calendar::Iso8601 {
+            self.check_other(fields)?;
+        }
         let Some(year) = fields.year else { return type_error("year-month needs year and month") };
         let Some(month) = self.resolve_month(fields)? else { return type_error("year-month needs year and month") };
         let regulated = iso::regulate(year, month, 1, overflow)?;
@@ -155,6 +191,12 @@ impl Calendar {
 
     /// `CalendarMonthDayFromFields`: the year is the reference year 1972.
     pub fn month_day_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
+        if self != Calendar::Iso8601 {
+            if fields.month_code.is_none() && fields.year.is_none() && fields.era.is_none() && fields.era_year.is_none() {
+                return type_error("month-day needs monthCode or year");
+            }
+            self.check_other(fields)?;
+        }
         let Some(day) = fields.day else { return type_error("month-day needs month and day") };
         let month = self.resolve_month(fields)?;
         let Some(month) = month else { return type_error("month-day needs month and day") };

@@ -23,12 +23,12 @@ fn text_of(value: &Value) -> Option<&str> {
 pub fn parse_calendar_string(text: &str) -> R<Calendar> {
     let is_name = (3..=8).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_alphanumeric()) || text.contains('-') && text.split('-').all(|part| (3..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     if is_name && !text.bytes().all(|byte| byte.is_ascii_digit()) && !looks_like_date(text) {
-        return Calendar::parse(text);
+        return Calendar::canonical(text);
     }
     for goal in [Goal::DateTime, Goal::Instant, Goal::Time, Goal::MonthDay, Goal::YearMonth] {
         if let Ok(parsed) = parse::parse_iso_date_time(text, goal) {
             return match parsed.calendar {
-                Some(id) => Calendar::parse(&id),
+                Some(id) => Calendar::canonical(&id),
                 None => Ok(Calendar::Iso8601),
             };
         }
@@ -49,6 +49,10 @@ pub fn calendar_of_record(record: &Record) -> Option<Calendar> {
 
 /// `ToTemporalCalendarIdentifier`.
 pub fn to_calendar_identifier(cx: &Cx, value: &Value) -> R<Calendar> {
+    to_calendar_identifier_deferred(cx, value)?.supported()
+}
+
+fn to_calendar_identifier_deferred(cx: &Cx, value: &Value) -> R<Calendar> {
     if let Some(calendar) = record(cx.heap(), value).as_ref().and_then(calendar_of_record) {
         return Ok(calendar);
     }
@@ -67,7 +71,7 @@ pub async fn calendar_with_iso_default(cx: &Cx, item: &Value) -> R<Calendar> {
     if matches!(calendar, Value::Undefined) {
         return Ok(Calendar::Iso8601);
     }
-    to_calendar_identifier(cx, &calendar)
+    to_calendar_identifier_deferred(cx, &calendar)
 }
 
 /// `ToMonthCode`.
