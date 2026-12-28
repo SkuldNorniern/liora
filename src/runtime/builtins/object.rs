@@ -496,9 +496,10 @@ pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
     let result = match args.first() {
         Some(Value::Object(id)) => object_own_property_is_enumerable(*id, &key, heap),
         Some(Value::Array(id)) => key != "length" && heap.array_has_own_property(*id, &key) && heap.array_key_enumerable(*id, &key),
-        Some(Value::Function(function_index)) => {
-            key != "name" && heap.function_has_own_property(*function_index, &key)
+        Some(Value::Function(index)) => {
+            key != "name" && heap.function_has_own_property(*index, &key) && heap.function_object(false, *index).is_some_and(|id| object_own_property_is_enumerable(id, &key, heap))
         }
+        Some(Value::DynamicFunction(index)) => heap.function_object(true, *index).is_some_and(|id| object_own_property_is_enumerable(id, &key, heap)),
         Some(other) => heap.exotic_object(other).is_some_and(|id| object_own_property_is_enumerable(id, &key, heap)),
         None => false,
     };
