@@ -3659,6 +3659,7 @@ fn run_frames(
                 let key = state.stack.pop().ok_or_else(underflow)?;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 if let Value::String(key) = &key
+                    && !key.has_lone()
                     && let Some(value) = heap.cached_read(&obj, key)
                 {
                     state.frames[frame_idx].pc = pc;

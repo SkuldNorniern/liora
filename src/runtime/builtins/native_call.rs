@@ -729,7 +729,7 @@ pub fn direct_values(iterable: &Value, heap: &mut Heap) -> Option<Vec<Value>> {
         {
             Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default())
         }
-        Value::String(text) => Some(text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect()),
+        Value::String(text) => Some(text.code_point_texts().map(Value::String).collect()),
         Value::Set(id) => Some(heap.set_values(*id)),
         Value::Map(id) => Some(
             heap.map_table(*id)

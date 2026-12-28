@@ -323,7 +323,7 @@ pub(super) fn run(
             0x54 => {
                 let (object, key) = pair!();
                 let value = match key {
-                    Value::String(name) => heap.cached_read(object, name),
+                    Value::String(name) if !name.has_lone() => heap.cached_read(object, name),
                     _ => heap.element(object, key),
                 };
                 let Some(value) = value else { break };

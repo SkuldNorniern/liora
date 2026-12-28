@@ -152,7 +152,7 @@ pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut 
     unsafe {
         let heap = &*(*context).heap;
         let value = match &*key {
-            Value::String(name) => heap.cached_read(&*object, name),
+            Value::String(name) if !name.has_lone() => heap.cached_read(&*object, name),
             _ => heap.element(&*object, &*key),
         };
         let Some(value) = value else { return 0 };

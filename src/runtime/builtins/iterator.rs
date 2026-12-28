@@ -338,9 +338,9 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
             let length = super::to_number(&crate::vm::props::resolve_get_prop(value, "length", None, heap));
             ((at as f64) < length).then(|| shaped(yields, at, |heap| crate::vm::props::resolve_get_prop(value, &at.to_string(), None, heap), heap))
         }
-        Walk::Text(text) => text.get(at..).and_then(|rest| rest.chars().next()).map(|c| {
-            next_at = at + c.len_utf8();
-            Value::String(JsStr::from(c.to_string()))
+        Walk::Text(text) => text.code_point_text_at_byte(at).map(|(character, after)| {
+            next_at = after;
+            Value::String(character)
         }),
         Walk::Map(map) => heap.map_table(*map).and_then(|t| t.next_from(at)).map(|(found, k, v)| (found, k.clone(), v.clone())).map(|(found, key, value)| {
             next_at = found + 1;

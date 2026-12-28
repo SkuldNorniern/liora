@@ -254,7 +254,7 @@ pub fn to_sorted(args: &[Value], heap: &mut Heap) -> Value {
         .map(|e| e.to_vec())
         .unwrap_or_default();
     let mut sorted: Vec<Value> = elements.to_vec();
-    sorted.sort_by_key(|a| a.to_string());
+    sorted.sort_by_cached_key(Value::text);
     let new_id = heap.alloc_array();
     for v in sorted {
         heap.array_push(new_id, v);
@@ -528,7 +528,7 @@ fn index_of_impl(args: &[Value], heap: &Heap) -> Value {
     let idx = if let Value::String(s) = receiver {
         let len = s.units() as f64;
         let from = from_val.map_or(0.0, |v| to_number(v).trunc().clamp(0.0, len));
-        s.find_units(&search.to_string(), if from.is_nan() { 0 } else { from as usize }).map_or(-1, |i| i as i32)
+        s.find_units(&search.text(), if from.is_nan() { 0 } else { from as usize }).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
         let elements: Vec<Value> = heap
             .array_elements(*id)
@@ -572,7 +572,7 @@ fn last_index_of_impl(args: &[Value], heap: &Heap) -> Value {
     let idx = if let Value::String(s) = receiver {
         let from = from_val.map_or(f64::NAN, to_number);
         let from = if from.is_nan() { s.units() } else { from.clamp(0.0, s.units() as f64) as usize };
-        s.rfind_units(&search.to_string(), from).map_or(-1, |i| i as i32)
+        s.rfind_units(&search.text(), from).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
         let elements: Vec<Value> = heap
             .array_elements(*id)
@@ -633,15 +633,15 @@ pub fn join(args: &[Value], heap: &mut Heap) -> Value {
         None => return Value::Undefined,
     };
     let sep = match args.get(1) {
-        None | Some(Value::Undefined) => ",".to_string(),
-        Some(v) => v.to_string(),
+        None | Some(Value::Undefined) => JsStr::from(","),
+        Some(v) => v.text(),
     };
     let Value::Array(id) = arr else {
         return Value::Undefined;
     };
     let mut text = TextBuilder::default();
     join_elements(heap, *id, &sep, &mut Vec::new(), &mut text);
-    Value::String(JsStr::from(text.finish()))
+    Value::String(text.finish_js())
 }
 
 /// Whether joining the array runs no script: it holds primitives and arrays of them.
@@ -665,7 +665,7 @@ pub(crate) fn joins_natively(heap: &Heap, id: usize) -> bool {
 
 /// `join`: `undefined` and `null` are empty, nested arrays join with
 /// commas, and an array met again inside itself is empty (no cycles).
-pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<usize>, text: &mut TextBuilder) {
+pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &JsStr, open: &mut Vec<usize>, text: &mut TextBuilder) {
     if open.len() > DEEPEST {
         refuse_depth();
         return;
@@ -679,12 +679,12 @@ pub(crate) fn join_elements(heap: &Heap, id: usize, sep: &str, open: &mut Vec<us
             break;
         }
         if index > 0 {
-            text.push(sep);
+            text.push_js(sep);
         }
         match value {
             Value::Undefined | Value::Null => {}
-            Value::Array(inner) => join_elements(heap, *inner, ",", open, text),
-            Value::String(piece) => text.push(piece),
+            Value::Array(inner) => join_elements(heap, *inner, &JsStr::from(","), open, text),
+            Value::String(piece) => text.push_js(piece),
             Value::BigInt(digits) => text.push(&digits.to_string()),
             other => text.push(&other.to_string()),
         }
@@ -761,7 +761,7 @@ pub fn sort(args: &[Value], heap: &mut Heap) -> Value {
         .collect();
     let present_count = present.len();
     let (undefined, mut defined): (Vec<Value>, Vec<Value>) = present.into_iter().partition(|v| matches!(v, Value::Undefined));
-    defined.sort_by_key(|a| a.to_string());
+    defined.sort_by_cached_key(Value::text);
     let undefined_count = undefined.len();
     defined.extend(undefined);
     defined.resize(elements.len(), Value::Undefined);
@@ -890,8 +890,8 @@ pub fn array_from(args: &[Value], heap: &mut Heap) -> Value {
                 }
             }
             Value::String(s) => {
-                for c in s.chars() {
-                    heap.array_push(arr_id, Value::String(JsStr::from(c.to_string())));
+                for c in s.code_point_texts() {
+                    heap.array_push(arr_id, Value::String(c));
                 }
             }
             Value::Object(obj_id) => {

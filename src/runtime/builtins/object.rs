@@ -37,9 +37,10 @@ pub(super) fn own_enumerable_entries(heap: &Heap, value: &Value) -> Vec<(String,
             indexed.chain(expandos).collect()
         }
         Value::String(text) => text
-            .encode_utf16()
+            .to_units()
+            .into_iter()
             .enumerate()
-            .map(|(index, unit)| (index.to_string(), Value::String(JsStr::from(String::from_utf16_lossy(&[unit])))))
+            .map(|(index, unit)| (index.to_string(), Value::String(JsStr::from_unit(unit))))
             .collect(),
         // A function's own enumerable properties (`length` and `name` are not).
         Value::Function(index) => heap
@@ -146,7 +147,7 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
         None => Vec::new(),
     };
     for key in keys {
-        heap.array_push(arr_id, Value::String(JsStr::from(key)));
+        heap.array_push(arr_id, Value::String(JsStr::from_carrier(&key)));
     }
     Value::Array(arr_id)
 }
@@ -173,7 +174,7 @@ fn values_or_entries(args: &[Value], ctx: &mut super::BuiltinContext, entries: b
 
 fn entry_pair(heap: &mut Heap, key: String, value: Value) -> Value {
     let pair_id = heap.alloc_array();
-    heap.array_push(pair_id, Value::String(JsStr::from(key)));
+    heap.array_push(pair_id, Value::String(JsStr::from_carrier(&key)));
     heap.array_push(pair_id, value);
     Value::Array(pair_id)
 }

@@ -59,6 +59,14 @@ pub enum Value {
 const _: () = assert!(std::mem::size_of::<Value>() == 16 && std::mem::size_of::<Option<Value>>() == 16);
 
 impl Value {
+    /// The text of a string, or what `Display` writes for any other value.
+    pub fn text(&self) -> JsStr {
+        match self {
+            Value::String(text) | Value::BigInt(text) => text.clone(),
+            other => JsStr::from(other.to_string()),
+        }
+    }
+
     pub fn to_i64(&self) -> i64 {
         match self {
             Value::Int(n) => *n as i64,

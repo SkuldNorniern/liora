@@ -1,5 +1,6 @@
 use crate::runtime::JsStr;
-use super::{BuiltinContext, BuiltinError, to_number, to_prop_key};
+use crate::runtime::js_str::TextBuilder;
+use super::{BuiltinContext, BuiltinError, to_number, to_text};
 use crate::runtime::{Heap, Value};
 
 fn html_escape(s: &str) -> String {
@@ -9,7 +10,7 @@ fn html_escape(s: &str) -> String {
 fn string_html_receiver(args: &[Value]) -> JsStr {
     match args.first() {
         Some(Value::String(text)) => text.clone(),
-        other => other.map(to_prop_key).unwrap_or_default().into(),
+        other => other.map(to_text).unwrap_or_default().into(),
     }
 }
 
@@ -28,8 +29,9 @@ pub fn template_strings(args: &[Value], heap: &mut Heap) -> Value {
 pub fn string(args: &[Value], heap: &mut Heap) -> Value {
     let arg = match args.first() {
         Some(Value::BigInt(digits)) => digits.to_string(),
+        Some(Value::String(text)) => return Value::String(text.clone()),
         Some(Value::Symbol(id)) => match heap.symbol_description(*id) {
-            Some(description) => format!("Symbol({})", description),
+            Some(description) => return Value::String(JsStr::from("Symbol(").append(&JsStr::from_carrier(description)).append_str(")")),
             None => "Symbol()".to_string(),
         },
         Some(value) => value.to_string(),
@@ -46,24 +48,24 @@ pub fn includes(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn trim(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(JsStr::from(s.trim_matches(super::regex_engine::is_space).to_string()))
+    Value::String(s.trim_by(true, true, super::regex_engine::is_space))
 }
 
 pub fn to_lower_case(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(JsStr::from(s.to_lowercase()))
+    Value::String(s.map_text(|part| part.to_lowercase()))
 }
 
 pub fn to_upper_case(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(JsStr::from(s.to_uppercase()))
+    Value::String(s.map_text(|part| part.to_uppercase()))
 }
 
 pub fn starts_with(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
     let from = search_position(args, s.units(), 0);
     let needle = needle(args);
-    Value::Bool(if from == 0 { s.starts_with(needle.as_str()) } else { s.slice_units(from, from + needle.units()) == needle })
+    Value::Bool(s.matches_at(&needle, from))
 }
 
 pub fn ends_with(args: &[Value], _heap: &mut Heap) -> Value {
@@ -123,8 +125,9 @@ pub fn from_char_code(args: &[Value], _heap: &mut Heap) -> Value {
         let n = super::to_number(v);
         if n.is_finite() { (n.trunc() % 65536.0) as i32 as u16 } else { 0 }
     });
-    let s: String = char::decode_utf16(units).map(|unit| unit.unwrap_or('\u{FFFD}')).collect();
-    Value::String(JsStr::from(s))
+    let mut text = TextBuilder::default();
+    units.for_each(|unit| text.push_unit(unit));
+    Value::String(text.finish_js())
 }
 
 /// Calls a pattern's `Symbol.replace`, `Symbol.match`, ... method: the native ones at once,
@@ -179,9 +182,8 @@ pub fn char_code_at(args: &[Value], _heap: &mut Heap) -> Value {
 pub fn code_point_at(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
     let Some(index) = position(args) else { return Value::Undefined };
-    let Some(first) = s.unit_at(index) else { return Value::Undefined };
-    let pair = s.unit_at(index + 1).and_then(|second| char::decode_utf16([first, second]).next()?.ok());
-    Value::Int(pair.map_or(i32::from(first), |character| character as i32))
+    let Some((point, _)) = s.code_point_at(index) else { return Value::Undefined };
+    Value::Int(point as i32)
 }
 
 pub(super) fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize, heap: &mut Heap) -> Value {
@@ -192,6 +194,8 @@ pub(super) fn split_impl(receiver: &Value, sep_val: Option<&Value>, limit: usize
             let sep = text_of(v);
             if sep.is_empty() {
                 (0..s.units().min(limit)).filter_map(|index| s.char_at(index)).map(Value::String).collect()
+            } else if s.has_lone() || sep.has_lone() {
+                s.split_units(&sep).into_iter().take(limit).map(Value::String).collect()
             } else {
                 s.split(sep.as_str()).take(limit).map(|part| Value::String(JsStr::from(part))).collect()
             }
@@ -206,7 +210,7 @@ pub fn anchor(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
     let name = args
         .get(1)
-        .map(|v| html_escape(&to_prop_key(v)))
+        .map(|v| html_escape(&to_text(v)))
         .unwrap_or_default();
     Value::String(JsStr::from(format!(r#"<a name="{}">{}</a>"#, name, s)))
 }
@@ -235,7 +239,7 @@ pub fn fontcolor(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
     let color = args
         .get(1)
-        .map(|v| html_escape(&to_prop_key(v)))
+        .map(|v| html_escape(&to_text(v)))
         .unwrap_or_default();
     Value::String(JsStr::from(format!(r#"<font color="{}">{}</font>"#, color, s)))
 }
@@ -244,7 +248,7 @@ pub fn fontsize(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
     let size = args
         .get(1)
-        .map(|v| html_escape(&to_prop_key(v)))
+        .map(|v| html_escape(&to_text(v)))
         .unwrap_or_default();
     Value::String(JsStr::from(format!(r#"<font size="{}">{}</font>"#, size, s)))
 }
@@ -258,7 +262,7 @@ pub fn link(args: &[Value], _heap: &mut Heap) -> Value {
     let s = string_html_receiver(args);
     let url = args
         .get(1)
-        .map(|v| html_escape(&to_prop_key(v)))
+        .map(|v| html_escape(&to_text(v)))
         .unwrap_or_default();
     Value::String(JsStr::from(format!(r#"<a href="{}">{}</a>"#, url, s)))
 }
@@ -319,12 +323,12 @@ pub fn substring(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub fn trim_left(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(JsStr::from(s.trim_start_matches(super::regex_engine::is_space).to_string()))
+    Value::String(s.trim_by(true, false, super::regex_engine::is_space))
 }
 
 pub fn trim_right(args: &[Value], _heap: &mut Heap) -> Value {
     let s = this_text(args);
-    Value::String(JsStr::from(s.trim_end_matches(super::regex_engine::is_space).to_string()))
+    Value::String(s.trim_by(false, true, super::regex_engine::is_space))
 }
 
 #[cfg(test)]
@@ -556,8 +560,10 @@ pub fn concat(args: &[Value], _heap: &mut Heap) -> Value {
 
 /// Compares by code points (no locale data): negative, zero or positive.
 pub fn locale_compare(args: &[Value], _heap: &mut Heap) -> Value {
-    let that = args.get(1).map(|v| v.to_string()).unwrap_or_else(|| "undefined".into());
-    Value::Int(match this_text(args).as_str().cmp(that.as_str()) {
+    use unicode_normalization::UnicodeNormalization;
+    let that = args.get(1).map(text_of).unwrap_or_else(|| "undefined".into());
+    let compose = |text: JsStr| text.map_text(|part| part.nfc().collect());
+    Value::Int(match compose(this_text(args)).cmp(&compose(that)) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
         std::cmp::Ordering::Greater => 1,
@@ -571,11 +577,11 @@ pub fn normalize(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         None | Some(Value::Undefined) => "NFC".to_string(),
         Some(v) => v.to_string(),
     };
-    let normalized: String = match form.as_str() {
-        "NFC" => text.nfc().collect(),
-        "NFD" => text.nfd().collect(),
-        "NFKC" => text.nfkc().collect(),
-        "NFKD" => text.nfkd().collect(),
+    let normalized = match form.as_str() {
+        "NFC" => text.map_text(|part| part.nfc().collect()),
+        "NFD" => text.map_text(|part| part.nfd().collect()),
+        "NFKC" => text.map_text(|part| part.nfkc().collect()),
+        "NFKD" => text.map_text(|part| part.nfkd().collect()),
         _ => {
             return Err(BuiltinError::Throw(super::error::range_error(
                 &[Value::String("The normalization form should be one of NFC, NFD, NFKC, NFKD.".into())],
@@ -583,16 +589,15 @@ pub fn normalize(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
             )));
         }
     };
-    Ok(Value::String(JsStr::from(normalized)))
+    Ok(Value::String(normalized))
 }
 
-/// Strings here are always well-formed Unicode (no lone surrogates).
-pub fn is_well_formed(_args: &[Value], _heap: &mut Heap) -> Value {
-    Value::Bool(true)
+pub fn is_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
+    Value::Bool(!this_text(args).has_lone())
 }
 
 pub fn to_well_formed(args: &[Value], _heap: &mut Heap) -> Value {
-    Value::String(this_text(args))
+    Value::String(this_text(args).to_well_formed())
 }
 
 /// `String.prototype.toString` / `valueOf`.
@@ -612,12 +617,12 @@ pub fn this_string_value(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 
 /// `String.fromCodePoint(...codePoints)`.
 pub fn from_code_point(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let mut text = String::new();
+    let mut text = TextBuilder::default();
     for arg in args {
         let n = super::to_number(arg);
         match (n.fract() == 0.0 && (0.0..=1114111.0).contains(&n)).then(|| char::from_u32(n as u32)).flatten() {
-            Some(c) => text.push(c),
-            None if n.fract() == 0.0 && (0xD800 as f64..=0xDFFF as f64).contains(&n) => text.push('\u{FFFD}'),
+            Some(c) => text.push(c.encode_utf8(&mut [0; 4])),
+            None if n.fract() == 0.0 && (0xD800 as f64..=0xDFFF as f64).contains(&n) => text.push_unit(n as u16),
             None => {
                 return Err(BuiltinError::Throw(super::error::range_error(
                     &[Value::String(JsStr::from(format!("Invalid code point {}", arg)))],
@@ -626,9 +631,8 @@ pub fn from_code_point(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             }
         }
     }
-    Ok(Value::String(JsStr::from(text)))
+    Ok(Value::String(text.finish_js()))
 }
-
 
 /// `String.prototype[Symbol.iterator]()`: an iterator over the code points of `this`.
 pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -640,7 +644,7 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
                 ctx.heap,
             )));
         }
-        Some(other) => Value::String(JsStr::from(other.to_string())),
+        Some(other) => Value::String(other.text()),
     };
     super::iterator::get_iterator(&[text], ctx)
 }
@@ -653,16 +657,16 @@ pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
 }
 
 fn compose_raw(raw: &Value, substitutions: &[Value], heap: &Heap) -> Value {
-    let parts: Vec<String> = match raw {
-        Value::Array(id) => heap.array_elements(*id).map(|e| e.iter().map(|v| v.to_string()).collect()).unwrap_or_default(),
+    let parts: Vec<JsStr> = match raw {
+        Value::Array(id) => heap.array_elements(*id).map(|e| e.iter().map(Value::text).collect()).unwrap_or_default(),
         _ => Vec::new(),
     };
-    let mut text = String::new();
+    let mut text = TextBuilder::default();
     for (i, part) in parts.iter().enumerate() {
-        text.push_str(part);
+        text.push_js(part);
         if i + 1 < parts.len() && let Some(sub) = substitutions.get(i) {
-            text.push_str(&sub.to_string());
+            text.push_js(&sub.text());
         }
     }
-    Value::String(JsStr::from(text))
+    Value::String(text.finish_js())
 }

@@ -303,7 +303,7 @@ pub fn get_own_property_descriptor(
         }
     }
     Ok(super::object::get_own_property_descriptor(
-        &[target, Value::String(JsStr::from(key))],
+        &[target, Value::String(JsStr::from_carrier(&key))],
         ctx.heap,
     ))
 }
@@ -325,7 +325,7 @@ pub fn define_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             });
         }
     }
-    let _ = super::object::define_property(&[target, Value::String(JsStr::from(key)), descriptor], ctx.heap);
+    let _ = super::object::define_property(&[target, Value::String(JsStr::from_carrier(&key)), descriptor], ctx.heap);
     Ok(Value::Bool(true))
 }
 

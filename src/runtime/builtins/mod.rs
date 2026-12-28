@@ -224,9 +224,18 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
     }
 }
 
+/// The text of a value as a plain `String`: a lone surrogate in it is U+FFFD.
+pub(crate) fn to_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.as_str().to_string(),
+        other => to_prop_key(other),
+    }
+}
+
+/// The name a value gives a property, which keeps lone surrogates apart (see `JsStr::carrier`).
 pub(crate) fn to_prop_key(v: &Value) -> String {
     match v {
-        Value::String(s) => s.to_string().into(),
+        Value::String(s) => s.carrier().into_owned(),
         Value::Int(n) => n.to_string(),
         Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
         Value::BigInt(s) => s.to_string(),
@@ -1900,7 +1909,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "encodeURI",
-        entry: BuiltinEntry::Normal(encode::encode_uri_builtin),
+        entry: BuiltinEntry::Throwing(encode::encode_uri_builtin),
     },
     BuiltinDef {
         category: "Global",
@@ -1910,7 +1919,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "encodeURIComponent",
-        entry: BuiltinEntry::Normal(encode::encode_uri_component_builtin),
+        entry: BuiltinEntry::Throwing(encode::encode_uri_component_builtin),
     },
     BuiltinDef {
         category: "Global",

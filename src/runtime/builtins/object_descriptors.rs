@@ -209,7 +209,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                         let value = heap.get_prop(holder, "name");
                         return create_data_descriptor(value, false, false, true, heap);
                     }
-                    get_own_property_descriptor(&[Value::Object(holder), Value::String(JsStr::from(key))], heap)
+                    get_own_property_descriptor(&[Value::Object(holder), Value::String(JsStr::from_carrier(&key))], heap)
                 }
                 _ => Value::Undefined,
             }
@@ -222,7 +222,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 create_data_descriptor(Value::Int(len), false, false, true, heap)
             } else if key == "name" {
                 let name = builtins::name(*id);
-                create_data_descriptor(Value::String(JsStr::from(name.to_string())), false, false, true, heap)
+                create_data_descriptor(Value::String(JsStr::from_carrier(&name)), false, false, true, heap)
             } else {
                 Value::Undefined
             }
@@ -233,7 +233,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
             None => Value::Undefined,
         },
         other => match heap.exotic_object(other) {
-            Some(own) => get_own_property_descriptor(&[Value::Object(own), Value::String(JsStr::from(key))], heap),
+            Some(own) => get_own_property_descriptor(&[Value::Object(own), Value::String(JsStr::from_carrier(&key))], heap),
             None => Value::Undefined,
         },
     }
@@ -299,7 +299,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         other => heap.exotic_object(other).map(|id| visible_object_property_names(heap, id)).unwrap_or_default(),
     };
     for name in names {
-        heap.array_push(names_array_id, Value::String(JsStr::from(name)));
+        heap.array_push(names_array_id, Value::String(JsStr::from_carrier(&name)));
     }
     Value::Array(names_array_id)
 }
@@ -624,7 +624,7 @@ pub(crate) fn define_property_step(target: Value, key: String, descriptor: Value
         if matches!(target, Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_)) {
             return throw_message(heap, "Object.defineProperty called on non-object".into());
         }
-        return NativeStep::Done(define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap));
+        return NativeStep::Done(define_property(&[target, Value::String(JsStr::from_carrier(&key)), descriptor], heap));
     }
     match property_descriptor::read_plain(&descriptor, heap) {
         Some(Ok(desc)) if !is_array_length_object(&target, &key, &desc) => return applied(&target, &key, desc, report, heap),
@@ -775,7 +775,7 @@ pub fn get_own_property_descriptors(
         .collect();
     let result = ctx.heap.alloc_object();
     for name in names {
-        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from(name.clone()))], ctx.heap);
+        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from_carrier(&name))], ctx.heap);
         if !matches!(descriptor, Value::Undefined) {
             ctx.heap.set_prop(result, &name, descriptor);
         }

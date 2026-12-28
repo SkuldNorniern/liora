@@ -1,5 +1,5 @@
 use crate::runtime::JsStr;
-use super::{number_to_value, to_number, to_prop_key};
+use super::{number_to_value, to_number, to_text};
 use crate::runtime::{Heap, Value};
 
 #[inline(always)]
@@ -18,7 +18,7 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
     let n = match value {
         Value::Array(id) => {
             let mut text = crate::runtime::js_str::TextBuilder::default();
-            super::array::join_elements(heap, *id, ",", &mut Vec::new(), &mut text);
+            super::array::join_elements(heap, *id, &JsStr::from(","), &mut Vec::new(), &mut text);
             let text = text.finish();
             to_number(&Value::String(JsStr::from(text)))
         }
@@ -29,7 +29,7 @@ pub fn number(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn parse_int(args: &[Value], _heap: &mut Heap) -> Value {
-    let input = args.first().map(to_prop_key).unwrap_or_default();
+    let input = args.first().map(to_text).unwrap_or_default();
     let input = input.trim_start_matches(super::regex_engine::is_space);
 
     let (input, sign) = if let Some(stripped) = input.strip_prefix('-') {
@@ -101,7 +101,7 @@ pub fn global_is_finite(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn parse_float(args: &[Value], _heap: &mut Heap) -> Value {
-    let input = args.first().map(to_prop_key).unwrap_or_default();
+    let input = args.first().map(to_text).unwrap_or_default();
     let input = input.trim_start_matches(super::regex_engine::is_space);
 
     if input.starts_with("-Infinity") {
@@ -195,7 +195,7 @@ pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> R
         let text = match args.first() {
             Some(Value::Int(n)) => crate::runtime::value::number_to_js_string(f64::from(*n)),
             Some(Value::Number(n)) => crate::runtime::value::number_to_js_string(*n),
-            other => other.map(to_prop_key).unwrap_or_default(),
+            other => other.map(to_text).unwrap_or_default(),
         };
         return Ok(Value::String(JsStr::from(text)));
     }

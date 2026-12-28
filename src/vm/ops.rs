@@ -177,7 +177,7 @@ pub(crate) fn value_to_prop_key_with_heap(v: &Value, heap: &crate::runtime::Heap
 
 fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> String {
     match v {
-        Value::String(s) => s.to_string().into(),
+        Value::String(s) => s.carrier().into_owned(),
         Value::Int(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
@@ -205,9 +205,9 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
     }
     match (a, b) {
         (Value::String(x), Value::String(y) | Value::BigInt(y)) => Value::String(x.append(y)),
-        (Value::String(x), y) => Value::String(x.append(&y.to_string())),
+        (Value::String(x), y) => Value::String(x.append_str(&y.to_string())),
         (Value::BigInt(x), Value::String(y)) => Value::String(x.append(y)),
-        (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
+        (x, Value::String(y)) => Value::String(JsStr::from(x.to_string()).append(y)),
         (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
         (Value::Int(x), Value::Number(y)) => Value::Number(*x as f64 + y),

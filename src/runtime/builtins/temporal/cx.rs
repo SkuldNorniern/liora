@@ -190,7 +190,7 @@ pub fn primitive_text(primitive: &Value) -> R<String> {
         Value::Null => Ok("null".into()),
         Value::Bool(flag) => Ok(flag.to_string()),
         Value::BigInt(digits) => Ok(digits.as_str().to_string()),
-        other => Ok(crate::runtime::builtins::to_prop_key(other)),
+        other => Ok(crate::runtime::builtins::to_text(other)),
     }
 }
 

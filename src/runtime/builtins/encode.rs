@@ -1,6 +1,7 @@
 //! encodeURI, encodeURIComponent, decodeURI, decodeURIComponent - percent-encode/decode URI.
 use crate::runtime::JsStr;
-use super::{BuiltinError, to_prop_key};
+use super::BuiltinError;
+use crate::runtime::js_str::TextBuilder;
 use crate::runtime::Value;
 
 const DECODE_URI_RESERVED: &[u8] = b";,/?:@&=+$#";
@@ -81,14 +82,24 @@ fn encode_uri(s: &str) -> String {
     out
 }
 
-pub fn encode_uri_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    Value::String(JsStr::from(encode_uri(&s)))
+fn malformed(ctx: &mut super::BuiltinContext) -> BuiltinError {
+    BuiltinError::Throw(super::error::uri_error(&[Value::String(JsStr::from("URI malformed".to_string()))], ctx.heap))
 }
 
-pub fn encode_uri_component_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    Value::String(JsStr::from(encode_uri_component(&s)))
+pub fn encode_uri_builtin(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, BuiltinError> {
+    let text = args.first().map(Value::text).unwrap_or_default();
+    if text.has_lone() {
+        return Err(malformed(ctx));
+    }
+    Ok(Value::String(JsStr::from(encode_uri(&text))))
+}
+
+pub fn encode_uri_component_builtin(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, BuiltinError> {
+    let text = args.first().map(Value::text).unwrap_or_default();
+    if text.has_lone() {
+        return Err(malformed(ctx));
+    }
+    Ok(Value::String(JsStr::from(encode_uri_component(&text))))
 }
 
 fn hex_digit(b: u8) -> Option<u8> {
@@ -100,58 +111,67 @@ fn hex_digit(b: u8) -> Option<u8> {
     }
 }
 
-fn decode_uri_impl(s: &str, decode_reserved: bool) -> Result<String, ()> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
+fn decode_uri_impl(text: &JsStr, decode_reserved: bool) -> Result<JsStr, ()> {
+    if !text.contains('%') {
+        return Ok(text.clone());
+    }
+    let units = text.to_units();
+    let escaped = |at: usize| -> Result<u8, ()> {
+        if units.get(at) != Some(&u16::from(b'%')) {
+            return Err(());
+        }
+        let digit = |at: usize| units.get(at).and_then(|&unit| u8::try_from(unit).ok()).and_then(hex_digit).ok_or(());
+        Ok((digit(at + 1)? << 4) | digit(at + 2)?)
+    };
+    let mut out = TextBuilder::default();
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return Err(());
-            }
-            let hi = hex_digit(bytes[i + 1]).ok_or(())?;
-            let lo = hex_digit(bytes[i + 2]).ok_or(())?;
-            let b = (hi << 4) | lo;
-            if !decode_reserved && DECODE_URI_RESERVED.contains(&b) {
-                out.push(bytes[i]);
-                out.push(bytes[i + 1]);
-                out.push(bytes[i + 2]);
+    while i < units.len() {
+        if units[i] != u16::from(b'%') {
+            out.push_unit(units[i]);
+            i += 1;
+            continue;
+        }
+        let first = escaped(i)?;
+        if first < 0x80 {
+            if !decode_reserved && DECODE_URI_RESERVED.contains(&first) {
+                (i..i + 3).for_each(|at| out.push_unit(units[at]));
             } else {
-                out.push(b);
+                out.push(&char::from(first).to_string());
             }
             i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
+            continue;
         }
+        let extra = match first {
+            0xC0..=0xDF => 1,
+            0xE0..=0xEF => 2,
+            0xF0..=0xF7 => 3,
+            _ => return Err(()),
+        };
+        let mut bytes = vec![first];
+        for k in 1..=extra {
+            bytes.push(escaped(i + 3 * k)?);
+        }
+        let character = std::str::from_utf8(&bytes).map_err(|_| ())?;
+        out.push(character);
+        i += 3 * (extra + 1);
     }
-    String::from_utf8(out).map_err(|_| ())
+    Ok(out.finish_js())
 }
 
 pub fn decode_uri_builtin(
     args: &[Value],
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    decode_uri_impl(&s, false).map(|x| Value::String(x.into())).map_err(|_| {
-        BuiltinError::Throw(super::error::uri_error(
-            &[Value::String(JsStr::from("URI malformed".to_string()))],
-            ctx.heap,
-        ))
-    })
+    let s = args.first().map(Value::text).unwrap_or_default();
+    decode_uri_impl(&s, false).map(Value::String).map_err(|_| malformed(ctx))
 }
 
 pub fn decode_uri_component_builtin(
     args: &[Value],
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, BuiltinError> {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    decode_uri_impl(&s, true).map(|x| Value::String(x.into())).map_err(|_| {
-        BuiltinError::Throw(super::error::uri_error(
-            &[Value::String(JsStr::from("URI malformed".to_string()))],
-            ctx.heap,
-        ))
-    })
+    let s = args.first().map(Value::text).unwrap_or_default();
+    decode_uri_impl(&s, true).map(Value::String).map_err(|_| malformed(ctx))
 }
 
 #[inline(always)]
@@ -160,10 +180,10 @@ fn is_legacy_escape_unescaped_ascii(b: u8) -> bool {
 }
 
 pub fn escape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
+    let s = args.first().map(Value::text).unwrap_or_default();
     let mut out = String::with_capacity(s.len() * 3);
 
-    for unit in s.encode_utf16() {
+    for unit in s.to_units() {
         if unit <= 0xFF {
             let b = unit as u8;
             if is_legacy_escape_unescaped_ascii(b) {
@@ -185,49 +205,29 @@ pub fn escape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value
 }
 
 pub fn unescape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let s = args.first().map(to_prop_key).unwrap_or_default();
-    let bytes = s.as_bytes();
-    let mut out_units: Vec<u16> = Vec::with_capacity(bytes.len());
-
+    let units = args.first().map(Value::text).unwrap_or_default().to_units();
+    let digit = |at: usize| units.get(at).and_then(|&unit| u8::try_from(unit).ok()).and_then(hex_digit);
+    let mut out_units: Vec<u16> = Vec::with_capacity(units.len());
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 5 < bytes.len() && (bytes[i + 1] == b'u' || bytes[i + 1] == b'U') {
-                let d0 = hex_digit(bytes[i + 2]);
-                let d1 = hex_digit(bytes[i + 3]);
-                let d2 = hex_digit(bytes[i + 4]);
-                let d3 = hex_digit(bytes[i + 5]);
-                if let (Some(a), Some(b), Some(c), Some(d)) = (d0, d1, d2, d3) {
-                    let unit =
-                        ((a as u16) << 12) | ((b as u16) << 8) | ((c as u16) << 4) | (d as u16);
-                    out_units.push(unit);
-                    i += 6;
-                    continue;
-                }
+    while i < units.len() {
+        if units[i] == u16::from(b'%') {
+            if matches!(units.get(i + 1), Some(0x75 | 0x55))
+                && let (Some(a), Some(b), Some(c), Some(d)) = (digit(i + 2), digit(i + 3), digit(i + 4), digit(i + 5))
+            {
+                out_units.push((u16::from(a) << 12) | (u16::from(b) << 8) | (u16::from(c) << 4) | u16::from(d));
+                i += 6;
+                continue;
             }
-
-            if i + 2 < bytes.len() {
-                let hi = hex_digit(bytes[i + 1]);
-                let lo = hex_digit(bytes[i + 2]);
-                if let (Some(hi), Some(lo)) = (hi, lo) {
-                    out_units.push(((hi << 4) | lo) as u16);
-                    i += 3;
-                    continue;
-                }
+            if let (Some(hi), Some(lo)) = (digit(i + 1), digit(i + 2)) {
+                out_units.push(u16::from((hi << 4) | lo));
+                i += 3;
+                continue;
             }
         }
-
-        let ch = match s[i..].chars().next() {
-            Some(c) => c,
-            None => break,
-        };
-        let mut buf = [0u16; 2];
-        let encoded = ch.encode_utf16(&mut buf);
-        out_units.extend_from_slice(encoded);
-        i += ch.len_utf8();
+        out_units.push(units[i]);
+        i += 1;
     }
-
-    Value::String(JsStr::from(String::from_utf16_lossy(&out_units)))
+    Value::String(JsStr::from_units(&out_units))
 }
 
 #[cfg(test)]
@@ -236,15 +236,17 @@ mod tests {
 
     #[test]
     fn decode_percent_throws() {
-        assert!(decode_uri_impl("%", true).is_err());
-        assert!(decode_uri_impl("%A", true).is_err());
-        assert!(decode_uri_impl("%1", true).is_err());
+        for text in ["%", "%A", "%1", "%ED%A0%80", "%C3"] {
+            assert!(decode_uri_impl(&JsStr::from(text), true).is_err(), "{text}");
+        }
     }
 
     #[test]
     fn decode_valid() {
-        assert_eq!(decode_uri_impl("%41", true).unwrap(), "A");
-        assert_eq!(decode_uri_impl("a%42c", true).unwrap(), "aBc");
+        assert_eq!(decode_uri_impl(&JsStr::from("%41"), true).unwrap(), "A");
+        assert_eq!(decode_uri_impl(&JsStr::from("a%42c"), true).unwrap(), "aBc");
+        assert_eq!(decode_uri_impl(&JsStr::from("%E2%82%AC"), true).unwrap(), "€");
+        assert_eq!(decode_uri_impl(&JsStr::from("%2F"), false).unwrap(), "%2F");
     }
 
     #[test]

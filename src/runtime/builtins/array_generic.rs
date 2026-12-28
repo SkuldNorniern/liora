@@ -203,7 +203,7 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
             return Some(BUILTINS[index].entry.call(&call_args, ctx));
         }
         let temp = heap.alloc_array();
-        heap.array_splice(temp, text.chars().map(|c| Value::String(JsStr::from(c.to_string()))).collect());
+        heap.array_splice(temp, (0..text.units()).filter_map(|at| text.char_at(at)).map(Value::String).collect());
         let mut call_args = args.to_vec();
         call_args[0] = Value::Array(temp);
         return Some(BUILTINS[index].entry.call(&call_args, ctx));

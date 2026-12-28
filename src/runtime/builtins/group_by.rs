@@ -85,7 +85,7 @@ fn group(heap: &mut Heap, pairs: Vec<(Value, Value)>, keying: Keying) -> Value {
     let table = heap.alloc_map();
     for (element, key) in pairs {
         let key = match keying {
-            Keying::Property => Value::String(JsStr::from(value_to_prop_key_with_heap(&key, heap))),
+            Keying::Property => Value::String(JsStr::from_carrier(&value_to_prop_key_with_heap(&key, heap))),
             Keying::Value => match key {
                 Value::Number(n) if n == 0.0 => Value::Int(0),
                 other => other,

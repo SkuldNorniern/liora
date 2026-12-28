@@ -31,7 +31,7 @@ pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
         _ => return Value::Undefined,
     };
     heap.symbol_key_for(id)
-        .map(|s| Value::String(JsStr::from(s.to_string())))
+        .map(|s| Value::String(JsStr::from_carrier(s)))
         .unwrap_or(Value::Undefined)
 }
 
@@ -39,7 +39,7 @@ pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
 pub fn symbol_to_string(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         Some(Value::Symbol(id)) => {
-            Value::String(JsStr::from(format!("Symbol({})", heap.symbol_description(*id).unwrap_or_default())))
+            Value::String(JsStr::from("Symbol(").append(&JsStr::from_carrier(heap.symbol_description(*id).unwrap_or_default())).append_str(")"))
         }
         _ => Value::String(JsStr::from("Symbol()".to_string())),
     }

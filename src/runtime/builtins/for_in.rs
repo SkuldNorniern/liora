@@ -47,7 +47,7 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
     }
     let list = heap.alloc_array();
     for key in found {
-        heap.array_push(list, Value::String(JsStr::from(key)));
+        heap.array_push(list, Value::String(JsStr::from_carrier(&key)));
     }
     Value::Array(list)
 }
@@ -55,6 +55,7 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
 /// Whether a key found at the start of the loop is still there.
 pub fn live(args: &[Value], heap: &mut Heap) -> Value {
     let (Some(value), Some(Value::String(key))) = (args.first(), args.get(1)) else { return Value::Bool(true) };
+    let key = &*key.carrier();
     Value::Bool(match value {
         Value::Object(id) => is_proxy_object(value, heap) || heap.object_has_property(*id, key),
         Value::Array(id) => {

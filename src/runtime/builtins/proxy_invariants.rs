@@ -18,7 +18,7 @@ struct TargetDescriptor {
 }
 
 fn target_descriptor(target: &Value, key: &str, heap: &mut Heap) -> Option<TargetDescriptor> {
-    let found = super::object::get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from(key.to_string()))], heap);
+    let found = super::object::get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from_carrier(&key))], heap);
     let Value::Object(id) = found else { return None };
     let flag = |name: &str, heap: &Heap| is_truthy(&heap.get_prop(id, name));
     let accessor = heap.object_has_own_property(id, "get");

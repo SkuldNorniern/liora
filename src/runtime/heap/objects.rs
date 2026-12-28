@@ -272,10 +272,10 @@ impl Heap {
     pub fn install_wrapped_primitive(&mut self, object_id: usize, primitive: Value) {
         use super::property_map::attr;
         if let Value::String(text) = &primitive {
-            let units: Vec<u16> = text.encode_utf16().collect();
+            let units = text.to_units();
             for (index, unit) in units.iter().enumerate() {
                 let key = index.to_string();
-                self.set_prop(object_id, &key, Value::String(JsStr::from(String::from_utf16_lossy(&[*unit]))));
+                self.set_prop(object_id, &key, Value::String(JsStr::from_unit(*unit)));
                 self.set_own_property_attrs(object_id, &key, attr::ENUMERABLE);
             }
             self.set_prop(object_id, "length", Value::Int(units.len() as i32));

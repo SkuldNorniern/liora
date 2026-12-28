@@ -342,7 +342,7 @@ pub(crate) fn resolve_get_prop(
             "valueOf" => Value::Builtin(b("Symbol", "valueOf")),
             "description" => heap
                 .symbol_description(*id)
-                .map(|text| Value::String(JsStr::from(text.to_string())))
+                .map(|text| Value::String(JsStr::from_carrier(text)))
                 .unwrap_or(Value::Undefined),
             _ => or_prototype(|| Value::Undefined, "Symbol", key, heap),
         },

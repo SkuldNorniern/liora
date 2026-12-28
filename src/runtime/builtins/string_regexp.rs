@@ -87,7 +87,7 @@ pub fn call(hook: Hook, args: &[Value], ctx: &mut BuiltinContext) -> Result<Valu
 /// The result of replacing text by text, when the replacement refers to nothing in the match.
 fn replaced_plainly(hook: Hook, args: &[Value]) -> Option<Value> {
     let [Value::String(text), Value::String(from), Value::String(to), ..] = args else { return None };
-    if hook != Hook::Replace || to.contains('$') {
+    if hook != Hook::Replace || to.contains('$') || text.has_lone() || from.has_lone() || to.has_lone() {
         return None;
     }
     let Some(at) = text.find(&**from) else { return Some(args[0].clone()) };
