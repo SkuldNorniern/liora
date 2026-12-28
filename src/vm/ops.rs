@@ -183,7 +183,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
         Value::Bool(b) => b.to_string(),
         Value::BigInt(s) => s.to_string(),
         Value::Null => "null".to_string(),
-        Value::Undefined => "undefined".to_string(),
+        Value::Undefined | Value::Uninit => "undefined".to_string(),
         Value::Symbol(id) => heap.map(|h| h.symbol_property_key(*id)).unwrap_or_else(|| format!("Symbol.{}", id)),
         Value::Object(_) | Value::Array(_) | Value::Map(_) | Value::Set(_) | Value::Date(_) => {
             "[object Object]".to_string()
@@ -628,7 +628,7 @@ fn get_constructor_name(constructor: &Value, heap: &Heap) -> Option<String> {
 /// The type of a value, as `typeof` names it.
 pub(crate) fn type_name(value: &Value, heap: &Heap) -> &'static str {
     match value {
-        Value::Undefined => "undefined",
+        Value::Undefined | Value::Uninit => "undefined",
         Value::Null => "object",
         Value::Bool(_) => "boolean",
         Value::Int(_) | Value::Number(_) => "number",

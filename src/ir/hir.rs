@@ -310,6 +310,27 @@ pub enum HirOp {
     Await {
         span: Span,
     },
+    /// Throws a ReferenceError when the top value is a binding that was not initialized yet.
+    CheckInit {
+        span: Span,
+    },
+    /// Lowering only: how a lexical binding starts, settled into stores once it is known whether
+    /// anything can see it before its declaration.
+    Declare {
+        slot: u32,
+        start: Start,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// Where the scope is entered: `uninitialized` when needed, `undefined` otherwise.
+    Entry,
+    /// `uninitialized` when needed, nothing otherwise.
+    Uninitialized,
+    /// A declaration without an initializer: `undefined`, when the binding was `uninitialized`.
+    Undefined,
 }
 
 
@@ -386,6 +407,8 @@ impl HirOp {
             Self::ResumeIsReturn { span, .. } |
             Self::YieldDelegate { span, .. } |
             Self::MakeGenerator { span, .. } |
+            Self::CheckInit { span } |
+            Self::Declare { span, .. } |
             Self::Await { span, .. } => *span,
         }
     }
@@ -402,6 +425,7 @@ pub enum HirConst {
     String(String),
     Function(u32),
     Global(String),
+    Uninit,
 }
 
 #[derive(Debug, Clone)]

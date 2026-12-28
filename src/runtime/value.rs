@@ -43,6 +43,8 @@ pub enum Value {
     Promise(usize),
     /// Only in a frame's local slots: the variable lives in this capture cell.
     Cell(usize),
+    /// Only in a variable's slot: a `let`, `const` or `class` binding that has not been initialized.
+    Uninit,
     String(JsStr),
     /// Its decimal digits.
     BigInt(JsStr),
@@ -151,7 +153,7 @@ impl Value {
 
     pub fn type_name_for_error(&self) -> &'static str {
         match self {
-            Value::Undefined => "undefined",
+            Value::Undefined | Value::Uninit => "undefined",
             Value::Null => "null",
             Value::Bool(_) => "boolean",
             Value::Int(_) | Value::Number(_) => "number",
@@ -177,7 +179,7 @@ impl Value {
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Value::Undefined => write!(f, "undefined"),
+            Value::Undefined | Value::Uninit => write!(f, "undefined"),
             Value::Null => write!(f, "null"),
             Value::Bool(b) => write!(f, "{}", b),
             Value::Int(n) => write!(f, "{}", n),

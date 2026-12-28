@@ -122,6 +122,7 @@ pub(super) fn run(
                     Some(ConstEntry::String(text)) => Value::String(text.clone()),
                     Some(ConstEntry::Bool(b)) => Value::Bool(*b),
                     Some(ConstEntry::Undefined) => Value::Undefined,
+                    Some(ConstEntry::Uninit) => Value::Uninit,
                     Some(ConstEntry::Null) => Value::Null,
                     Some(ConstEntry::Float(n)) => Value::Number(*n),
                     Some(ConstEntry::Global(name)) => match heap.quick_read(&Value::Object(heap.global_object()), name) {
@@ -198,6 +199,12 @@ pub(super) fn run(
                     break;
                 }
                 stack.swap(len - 1, len - 2);
+                pc += 1;
+            }
+            0x70 => {
+                if stack.len() <= floor || matches!(stack.last(), Some(Value::Uninit)) {
+                    break;
+                }
                 pc += 1;
             }
             0x10 => arithmetic!(int_add, add_values),

@@ -35,9 +35,10 @@ pub(super) mod tag {
     pub const OBJECT: i64 = 6;
     pub const BUILTIN: i64 = 13;
     pub const CELL: i64 = 16;
-    pub const STRING: i64 = 17;
-    pub const BIGINT: i64 = 18;
-    pub const LAST: i64 = 20;
+    pub const UNINIT: i64 = 17;
+    pub const STRING: i64 = 18;
+    pub const BIGINT: i64 = 19;
+    pub const LAST: i64 = 21;
 }
 
 /// The variants a value may be, as bits.
@@ -73,6 +74,7 @@ enum Operand {
     Local(usize),
     This,
     Undefined,
+    Uninit,
     Null,
     Bool(bool),
     Int(i32),
@@ -121,7 +123,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
         0x07 => (1, 2, 2),
         0x10..=0x17 | 0x19..=0x1c | 0x1e | 0x1f | 0x23..=0x26 | 0x28..=0x2c | 0x54 | 0x5a | 0x6c => (1, 2, 1),
         0x5b => (1, 1, 2),
-        0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x61 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e => (1, 1, 1),
+        0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x61 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e | 0x70 => (1, 1, 1),
         0x20 => (1, 0, 0),
         0x21 => (1, 1, 0),
         0x22 => (2, 0, 0),
@@ -183,7 +185,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
         0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a..=0x5c => false,
-        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e => false,
+        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x70 => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
@@ -504,6 +506,7 @@ impl Compiler<'_> {
             Operand::Local(slot) => self.state.kinds[slot],
             Operand::This => ANY & !COUNTED & !NUMERIC & !BOOL,
             Operand::Undefined => 1 << tag::UNDEFINED,
+            Operand::Uninit => 1 << tag::UNINIT,
             Operand::Null => 1 << tag::NULL,
             Operand::Bool(_) | Operand::Flag(_) => BOOL,
             Operand::Int(_) => INT,
@@ -573,6 +576,7 @@ impl Compiler<'_> {
     fn store(&mut self, operand: Operand, base: u32, offset: i16) {
         match operand {
             Operand::Undefined => self.emit.store(Int::Is(tag::UNDEFINED), base, offset),
+            Operand::Uninit => self.emit.store(Int::Is(tag::UNINIT), base, offset),
             Operand::Null => self.emit.store(Int::Is(tag::NULL), base, offset),
             Operand::Bool(value) => self.emit.store(Int::Is(tag::BOOL | i64::from(value) << 8), base, offset),
             Operand::Int(value) => self.emit.store(Int::Is(i64::from(value) << 32 | tag::INT), base, offset),
@@ -1415,6 +1419,7 @@ impl Compiler<'_> {
             ConstEntry::String(_) => Operand::Text(index),
             ConstEntry::Null => Operand::Null,
             ConstEntry::Undefined => Operand::Undefined,
+            ConstEntry::Uninit => Operand::Uninit,
             ConstEntry::Global(name) => {
                 self.get_global(Int::Is(name as *const JsStr as i64), false);
                 return Some(());
@@ -1435,6 +1440,36 @@ impl Compiler<'_> {
             _ => return None,
         };
         self.push(operand);
+        Some(())
+    }
+
+    /// `CheckInit`: stops before the instruction when the top operand is an uninitialized binding.
+    fn check_init(&mut self) -> Option<()> {
+        let depth = self.state.stack.len();
+        let top = *self.state.stack.last()?;
+        let bit = 1 << tag::UNINIT;
+        if self.kinds(top) & bit == 0 {
+            return Some(());
+        }
+        let out = self.bail();
+        match self.place(top, depth - 1) {
+            Some((base, offset)) => {
+                let (tag, is) = (self.tag_of(base, offset), self.int());
+                self.emit.compare(IntCmpOp::Ne, is, Int::Reg(tag), Int::Is(tag::UNINIT));
+                self.need(is, out);
+            }
+            None => {
+                self.emit.jump(out);
+                let dead = self.emit.label();
+                self.emit.start(dead);
+                return Some(());
+            }
+        }
+        match top {
+            Operand::Home(kinds) => self.state.stack[depth - 1] = Operand::Home(kinds & !bit),
+            Operand::Local(slot) => self.state.kinds[slot] &= !bit,
+            _ => {}
+        }
         Some(())
     }
 
@@ -1512,6 +1547,7 @@ impl Compiler<'_> {
                 }
                 self.push(Operand::This);
             }
+            0x70 => self.check_init()?,
             0x06 => {
                 let depth = self.state.stack.len();
                 let top = *self.state.stack.last()?;
@@ -1750,9 +1786,10 @@ mod tests {
             (Value::Object(1), tag::OBJECT),
             (Value::Builtin(1), tag::BUILTIN),
             (Value::Cell(1), tag::CELL),
+            (Value::Uninit, tag::UNINIT),
             (Value::String("a".into()), tag::STRING),
             (Value::BigInt("1".into()), tag::BIGINT),
-            (Value::BoundBuiltin(1, false, Box::new(Value::Null)), 19),
+            (Value::BoundBuiltin(1, false, Box::new(Value::Null)), 20),
         ];
         for (value, expected) in pairs {
             assert_eq!(tag(value.clone()), expected, "{value:?}");

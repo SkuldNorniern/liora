@@ -1096,7 +1096,7 @@ fn has_repeating_cycle_hashes(hashes: &VecDeque<u64>) -> bool {
 #[inline(always)]
 fn value_fingerprint(value: &Value) -> u64 {
     match value {
-        Value::Undefined => 0,
+        Value::Undefined | Value::Uninit => 0,
         Value::Null => 1,
         Value::Bool(b) => 2 + u64::from(*b),
         Value::Int(n) => (*n as i64 as u64).wrapping_mul(0x9E37_79B1),
@@ -4117,6 +4117,17 @@ fn run_frames(
                 state.stack.push(yielded);
             }
 
+            0x70 => {
+                if matches!(state.stack.last(), Some(Value::Uninit)) {
+                    state.frames[frame_idx].pc = pc;
+                    let thrown = create_native_error(heap, "ReferenceError", "Cannot access a binding before it is initialized".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+            }
+
             // ---- ResumeIsReturn ----
             0x6f => {
                 let is_return = std::mem::take(&mut state.resume_return);
@@ -5289,6 +5300,7 @@ impl ConstEntry {
             ConstEntry::Undefined => Value::Undefined,
             ConstEntry::Function(i) => Value::Function(*i),
             ConstEntry::DynamicFunction(i) => Value::DynamicFunction(*i),
+            ConstEntry::Uninit => Value::Uninit,
             ConstEntry::Global(_) | ConstEntry::Code(_) => Value::Undefined,
         }
     }

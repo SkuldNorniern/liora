@@ -204,6 +204,7 @@ pub enum ConstEntry {
     /// A function made with this code, on its own.
     Code(std::rc::Rc<BytecodeChunk>),
     Global(JsStr),
+    Uninit,
 }
 
 // A large script has a million of them.
@@ -320,6 +321,8 @@ pub enum Opcode {
     /// Pushes whether the generator was resumed by `return` (not `next`),
     /// right after a `yield`.
     ResumeIsReturn = 0x6f,
+    /// Throws a ReferenceError when the value on top is a binding that was not initialized yet.
+    CheckInit = 0x70,
 }
 
 #[cfg(test)]

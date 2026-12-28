@@ -634,7 +634,7 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Bool(_)) => "Boolean",
         Some(Value::Symbol(_)) => "Symbol",
         Some(Value::Null) => "Null",
-        Some(Value::Undefined) => "Undefined",
+        Some(Value::Undefined | Value::Uninit) => "Undefined",
         Some(Value::Generator(_)) => "Generator",
         Some(Value::Promise(_) | Value::Cell(_)) => "Promise",
         None => "Object",

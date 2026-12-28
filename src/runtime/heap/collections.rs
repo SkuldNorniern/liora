@@ -60,7 +60,7 @@ fn hash_of(value: &Value) -> usize {
             hasher.write_usize(*id);
         }
         // Few of these are keys: they meet in one place.
-        Value::Undefined | Value::Null | Value::Bool(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => {
+        Value::Undefined | Value::Uninit | Value::Null | Value::Bool(_) | Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => {
             std::mem::discriminant(value).hash(&mut hasher)
         }
     }
