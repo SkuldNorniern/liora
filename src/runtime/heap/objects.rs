@@ -118,6 +118,8 @@ impl Heap {
             set = set.or(Some(host_set));
         }
         self.charge(Self::ACCESSOR_BYTES + Self::PROP_BYTES + key.len());
+        let (word, bit) = accessor_name_bit(key);
+        self.accessor_names[word] |= bit;
         if let Some(object) = self.objects.get_mut(object_id) {
             object.props.remove(key);
         }
@@ -517,6 +519,49 @@ impl Heap {
         }
     }
 
+    /// The first own or inherited property `key` of an ordinary object, in one walk of its chain.
+    pub(crate) fn find_slot(&self, object_id: usize, key: &str) -> Option<Slot> {
+        if self.typed_views.contains_key(&object_id) {
+            return self.object_has_property(object_id, key).then(|| match self.accessor_getter(object_id, key) {
+                Some(getter) => Slot::Getter(getter),
+                None => Slot::Data(self.get_prop(object_id, key)),
+            });
+        }
+        let mut current = Some(object_id);
+        let mut steps = 0usize;
+        while let Some(id) = current {
+            let object = self.objects.get(id)?;
+            if let Some(value) = object.props.get(key) {
+                return Some(Slot::Data(value.clone()));
+            }
+            if let Some((getter, _)) = self.js_accessors.get(&id).and_then(|keys| keys.get(key)) {
+                return Some(Slot::Getter(getter.clone()));
+            }
+            if self.host_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) || self.standin_array(id).is_some_and(|array| self.array_has_own_property(array, key)) {
+                return Some(Slot::Data(self.get_prop(object_id, key)));
+            }
+            steps += 1;
+            if steps > self.objects.len() {
+                return None;
+            }
+            current = object.prototype.id();
+        }
+        None
+    }
+
+    /// False when no accessor named `key` was ever defined on any object.
+    #[inline]
+    pub(crate) fn may_have_accessor_named(&self, key: &str) -> bool {
+        let (word, bit) = accessor_name_bit(key);
+        self.accessor_names[word] & bit != 0
+    }
+
+    /// The attributes of an own data property stored in the property map.
+    #[inline]
+    pub(crate) fn data_attrs(&self, object_id: usize, key: &str) -> Option<u8> {
+        self.objects.get(object_id).and_then(|object| object.props.attrs(key))
+    }
+
     /// Whether `key` is an own writable data property that no host accessor covers.
     pub(crate) fn has_plain_writable(&self, object_id: usize, key: &str) -> bool {
         self.objects.get(object_id).and_then(|object| object.props.attrs(key)).is_some_and(|attrs| attrs & super::property_map::attr::WRITABLE != 0)
@@ -665,4 +710,16 @@ impl Heap {
     pub fn own_host_accessor(&self, object_id: usize, key: &str) -> Option<HostAccessor> {
         self.host_accessors.get(&object_id).and_then(|keys| keys.get(key)).copied()
     }
+}
+
+fn accessor_name_bit(key: &str) -> (usize, u64) {
+    let hash = key.bytes().fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3));
+    let slot = (hash >> 24) as usize & 255;
+    (slot >> 6, 1 << (slot & 63))
+}
+
+/// What `find_slot` found: a value, or the getter of an accessor.
+pub(crate) enum Slot {
+    Data(Value),
+    Getter(Value),
 }

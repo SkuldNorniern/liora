@@ -24,6 +24,7 @@ pub mod collections;
 mod diagnostics;
 mod execution;
 mod objects;
+pub(crate) use objects::Slot;
 mod subclass;
 mod symbols;
 
@@ -131,6 +132,7 @@ pub struct Heap {
     /// Script getters and setters (`get x()`, `defineProperty`): per object
     /// and property, the getter and setter, `Undefined` when absent.
     js_accessors: HashMap<usize, property_map::AccessorMap>,
+    accessor_names: [u64; 4],
     /// Accessor attributes (enumerable, configurable) where they differ from
     /// an object literal's (both).
     accessor_attrs: HashMap<usize, HashMap<String, u8>>,
@@ -283,6 +285,7 @@ impl Default for Heap {
             arguments_keys: Default::default(),
             homes: Default::default(),
             js_accessors: HashMap::default(),
+            accessor_names: [0; 4],
             accessor_attrs: HashMap::default(),
             static_function_lengths: Vec::new(),
             arrays: Vec::new(),

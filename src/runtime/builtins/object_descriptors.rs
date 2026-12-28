@@ -592,14 +592,21 @@ pub(crate) fn define_property_step(target: Value, key: String, descriptor: Value
         }
         return NativeStep::Done(define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap));
     }
-    let kept = vec![target.clone()];
-    property_descriptor::read(descriptor, kept, heap, Box::new(move |desc, heap| {
-        let object_length = matches!(target, Value::Array(_)) && key == "length" && desc.value.as_ref().is_some_and(native_call::is_object);
-        if object_length {
+    match property_descriptor::read_plain(&descriptor, heap) {
+        Some(Ok(desc)) if !is_array_length_object(&target, &key, &desc) => return applied(&target, &key, desc, report, heap),
+        Some(Err(message)) => return throw_message(heap, message),
+        _ => {}
+    }
+    property_descriptor::read(descriptor, target.clone(), heap, Box::new(move |desc, heap| {
+        if is_array_length_object(&target, &key, &desc) {
             return length_converted(target, key, desc, report, heap);
         }
         applied(&target, &key, desc, report, heap)
     }))
+}
+
+fn is_array_length_object(target: &Value, key: &str, desc: &Descriptor) -> bool {
+    matches!(target, Value::Array(_)) && key == "length" && desc.value.as_ref().is_some_and(native_call::is_object)
 }
 
 /// `ArraySetLength` converts the new length twice, once with `ToUint32` and once with `ToNumber`.
