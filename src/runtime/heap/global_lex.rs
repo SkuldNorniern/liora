@@ -96,6 +96,15 @@ impl Heap {
     /// The object a store to the global `name` goes to, or the error of the store.
     pub(crate) fn global_target(&mut self, name: &JsStr, mode: u8) -> Result<Value, (&'static str, String)> {
         let global = self.global_object();
+        if mode == 4 {
+            if self.has_lexical_binding(name) {
+                return Ok(Value::Object(self.global_lex.object.unwrap_or(global)));
+            }
+            if self.own_property_attrs(global, name).is_some_and(|attrs| attrs & attr::CONFIGURABLE != 0) {
+                self.global_lex.var_names.remove(&**name);
+            }
+            return Ok(Value::Object(global));
+        }
         match self.lex_lookup(name) {
             Lex::Uninit if mode == 3 => Ok(Value::Object(self.alloc_object())),
             Lex::Uninit => Err(("ReferenceError", format!("Cannot access '{name}' before initialization"))),

@@ -345,6 +345,8 @@ pub enum GlobalMode {
     Loose = 2,
     /// An Annex B copy of a block function: it goes nowhere when the name has no `var` to take it.
     Copy = 3,
+    /// The holder `delete` works on: the record's constants and lets cannot be deleted.
+    Delete = 4,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

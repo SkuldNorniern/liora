@@ -8176,6 +8176,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::Delete { span: e.span });
+                } else if let Expression::Identifier(id) = e.argument.as_ref() {
+                    if is_bound(&id.name, ctx) {
+                        op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span: e.span });
+                    } else {
+                        op(ctx, HirOp::GlobalTarget { key: id.name.clone(), mode: GlobalMode::Delete, span: e.span });
+                        op(ctx, HirOp::LoadConst { value: HirConst::String(id.name.clone()), span: e.span });
+                        op(ctx, HirOp::Delete { span: e.span });
+                    }
                 } else {
                     compile_expression(&e.argument, ctx)?;
                     ctx.blocks[ctx.current_block]
