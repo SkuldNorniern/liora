@@ -2007,6 +2007,11 @@ fn compile_binding_from_slot(
         }
         Binding::ObjectPattern(props) => {
             use crate::frontend::ast::ObjectPatternTarget;
+            if props.is_empty() {
+                op(ctx, HirOp::LoadLocal { id: source_slot, span });
+                op(ctx, HirOp::CallBuiltin { builtin: b("Object", "requireObjectCoercible"), argc: 1, span });
+                op(ctx, HirOp::Pop { span });
+            }
             for (index, prop) in props.iter().enumerate() {
                 if prop.rest {
                     // The source's own properties except the keys listed before:
