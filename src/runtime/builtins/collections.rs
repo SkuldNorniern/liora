@@ -53,7 +53,11 @@ fn fill_with_script(made: &Value, source: &Value, heap: &mut Heap) -> Option<Bui
     let (key, fill) = if matches!(made, Value::Map(_)) { ("set", "fillMap") } else { ("add", "fillSet") };
     let adder = crate::vm::props::resolve_get_prop(made, key, None, heap);
     let native = matches!(adder, Value::Builtin(id) if [super::resolve("Map", key), super::resolve("Set", key), super::resolve("WeakMap", key), super::resolve("WeakSet", key)].contains(&Some(id)));
-    if native && (key == "add" || !matches!(source, Value::Object(_) | Value::Generator(_))) {
+    let by_script = match source {
+        Value::Object(id) => heap.get_proto(*id).is_none_or(|proto| Some(proto) != heap.iterator_prototype(super::iterator::IteratorKind::Map)),
+        source => matches!(source, Value::Generator(_)),
+    };
+    if native && (key == "add" || !by_script) {
         return None;
     }
     let callee = heap.generic_builtin(fill)?;
