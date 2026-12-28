@@ -361,7 +361,7 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
     let default_to_string = super::resolve("Object", "toString");
     let default_value_of = super::resolve("Object", "valueOf");
     let is_default = |found: Value, default: Option<u16>| match found {
-        Value::Undefined => true,
+        Value::Undefined => false,
         Value::Builtin(id) => Some(id) == default,
         _ => false,
     };
