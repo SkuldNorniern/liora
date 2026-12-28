@@ -785,6 +785,7 @@ fn compile_init_block(
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
+        plain_block: false,
     };
     for s in &block.body {
         let _ = compile_statement(s, &mut ctx)?;
@@ -1171,7 +1172,9 @@ struct LowerCtx<'a> {
     /// Set just before a block's statements are compiled: they are not a function's body.
     in_block: bool,
     /// The functions declared in blocks that also copy their value to the function's `var`.
-    annex_b: HashSet<String>,
+    annex_b: HashSet<NodeId>,
+    /// The next block compiled is the one a labelled function was wrapped in.
+    plain_block: bool,
 }
 
 fn get_func_index<'a>(ctx: &'a LowerCtx<'a>) -> &'a HashMap<String, u32> {
@@ -3217,6 +3220,7 @@ fn compile_function(
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
+        plain_block: false,
     };
     inherit_outer_aliases(&mut ctx);
 
@@ -3300,9 +3304,9 @@ fn declare_block_functions(body: &Statement, ctx: &mut LowerCtx<'_>) {
     if ctx.strict {
         return;
     }
-    for name in annex_b::function_names(body) {
+    for (name, id) in annex_b::functions(body) {
         ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
-        ctx.annex_b.insert(name);
+        ctx.annex_b.insert(id);
     }
 }
 
@@ -3363,6 +3367,7 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
     match stmt {
         Statement::Labeled(l) => {
             if let Some(wrapped_body) = wrap_annex_b_function_clause(&l.body, ctx.strict) {
+                ctx.plain_block = true;
                 return compile_statement(&wrapped_body, ctx);
             }
             let is_loop = matches!(
@@ -3429,7 +3434,7 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
             for &slot in &slots {
                 op(ctx, HirOp::Declare { slot, start: Start::Entry, span: b.span });
             }
-            ctx.in_block = true;
+            ctx.in_block = !std::mem::take(&mut ctx.plain_block);
             let result = compile_block(b, ctx);
             ctx.in_block = false;
             ctx.locals.pop_scope();
@@ -3583,7 +3588,7 @@ fn compile_block(b: &BlockStmt, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerErr
             for (index, s) in b.body.iter().enumerate() {
                 if let Statement::FunctionDecl(declared) = s {
                     if scoped_functions
-                        && ctx.annex_b.contains(&declared.name)
+                        && ctx.annex_b.contains(&declared.id)
                         && let (Some(&inner), Some(&outer)) = (ctx.locals.get(&declared.name), ctx.locals.slots.get(declared.name.as_str()))
                         && inner != outer
                     {
@@ -5834,6 +5839,7 @@ fn compile_function_expr_to_hir(
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
+        plain_block: false,
     };
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
