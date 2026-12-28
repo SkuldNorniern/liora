@@ -302,6 +302,8 @@ pub enum HirOp {
     },
     EvalScope {
         aliases: Vec<(String, String)>,
+        /// What the code around a direct `eval` allows its code (`EVAL_*`).
+        flags: u8,
         span: Span,
     },
     /// Names the next call instruction by its callee source text, for

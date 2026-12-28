@@ -13,13 +13,14 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     let direct = std::mem::take(&mut ctx.heap.direct_eval);
     let strict = std::mem::take(&mut ctx.heap.eval_strict) && direct;
     let in_global = std::mem::take(&mut ctx.heap.eval_in_global);
-    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global)
+    let flags = if direct { std::mem::take(&mut ctx.heap.eval_flags) } else { 0 };
+    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags)
 }
 
 /// `$262.evalScript`: the text runs as a script of the realm.
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let source = if args.len() >= 2 { &args[1..] } else { args };
-    run(source, ctx, Kind::Script, false, false)
+    run(source, ctx, Kind::Script, false, false, 0)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,6 +47,15 @@ fn returns(statement: &Statement) -> bool {
         Statement::Switch(switch) => switch.cases.iter().any(|case| case.body.iter().any(returns)),
         _ => false,
     }
+}
+
+/// Whether the eval code declares a variable or function of this name outside any function of its own.
+fn declares_var(script: &crate::frontend::ast::Script, name: &str) -> bool {
+    let Some(Statement::FunctionDecl(main)) = script.body.first() else { return false };
+    let Statement::Block(block) = main.body.as_ref() else { return false };
+    let mut names = crate::fast_hash::HashSet::default();
+    block.body.iter().for_each(|statement| crate::realm::module::hoisted_names_of(statement, &mut names));
+    names.contains(name)
 }
 
 /// A name of the calling function's scope, which the code of a direct eval reads and writes as a
@@ -75,7 +85,8 @@ fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: String) -> super::
     super::BuiltinError::Throw(error)
 }
 
-fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool) -> Result<Value, super::BuiltinError> {
+fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
+    use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
     let global = !direct || in_global;
     let code = match args.first() {
@@ -101,8 +112,12 @@ fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_gl
     {
         return Err(throw_error(ctx, "SyntaxError", "Illegal return statement".to_string()));
     }
-    if check_with(&script, CheckOptions { allow_unknown_private_names: true, strict }).is_err() {
+    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0 };
+    if check_with(&script, options).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
+    }
+    if flags & EVAL_IN_PARAMS != 0 && flags & EVAL_ARGUMENTS_BINDING != 0 && !strict && declares_var(&script, "arguments") {
+        return Err(throw_error(ctx, "SyntaxError", "Cannot declare 'arguments' in a parameter expression".to_string()));
     }
     // An indirect eval's declarations belong to the global object; a direct
     // eval's belong to the calling function (the interpreter sets the flag).

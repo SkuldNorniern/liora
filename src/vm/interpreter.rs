@@ -2607,10 +2607,11 @@ fn run_frames(
                             chunk
                                 .eval_scopes
                                 .iter()
-                                .find(|(pc, _)| *pc as usize == call_pc)
-                                .map(|(_, aliases)| aliases.as_slice())
+                                .find(|(pc, _, _)| *pc as usize == call_pc)
+                                .map(|(_, _, aliases)| aliases.as_slice())
                                 .unwrap_or(&[]),
                         );
+                    heap.eval_flags = chunk.eval_scopes.iter().find(|(pc, _, _)| *pc as usize == call_pc).map_or(0, |(_, flags, _)| *flags);
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
                     heap.eval_strict = chunk.is_strict;

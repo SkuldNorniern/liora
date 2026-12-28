@@ -60,6 +60,8 @@ pub struct CheckOptions {
     pub allow_unknown_private_names: bool,
     /// The code is strict from the outside, as eval code is when its caller is.
     pub strict: bool,
+    /// Eval code inside a method may use `super.name`.
+    pub allow_super: bool,
 }
 
 pub fn check(script: &Script) -> Result<(), Vec<EarlyError>> {
@@ -889,7 +891,8 @@ fn check_expression(
 fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyError>) {
     let mut scope = Scope::new();
     let script_strict = options.strict || script_is_strict(script);
-    let ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
+    let mut ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
+    ctx.allow_super = options.allow_super;
     for stmt in &script.body {
         check_statement(stmt, &mut scope, &ctx, errors);
     }
@@ -1065,7 +1068,7 @@ fn check_statement(
                     unique_params: false,
                     is_generator: f.is_generator,
                     is_async: f.is_async,
-                    allow_super: false,
+                    allow_super: !ctx.in_function && ctx.allow_super,
                     allow_super_call: false,
                 },
                 scope,

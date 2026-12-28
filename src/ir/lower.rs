@@ -782,6 +782,7 @@ fn compile_init_block(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        arguments_parameter: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -1169,6 +1170,8 @@ struct LowerCtx<'a> {
     pinned: HashSet<String>,
     /// The parameters a default value being compiled comes before: it cannot read them yet.
     pending_params: Vec<String>,
+    /// A parameter of this function is named `arguments`.
+    arguments_parameter: bool,
     /// Function code: a function declared in a block belongs to the block.
     block_functions: bool,
     /// Set just before a block's statements are compiled: they are not a function's body.
@@ -1589,9 +1592,22 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
             aliases.push((source.clone(), scoped.clone()));
         }
     }
-    if !aliases.is_empty() {
-        ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, span });
+    use super::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_NEW_TARGET, EVAL_SUPER_PROPERTY};
+    let mut flags = 0;
+    if ctx.super_name != SUPER_NAME {
+        flags |= EVAL_SUPER_PROPERTY;
     }
+    let sees_new_target = if ctx.is_arrow { ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME) } else { !ctx.global_code };
+    if sees_new_target {
+        flags |= EVAL_NEW_TARGET;
+    }
+    if !ctx.pending_params.is_empty() {
+        flags |= EVAL_IN_PARAMS;
+    }
+    if (!ctx.is_arrow && !ctx.global_code) || ctx.arguments_parameter {
+        flags |= EVAL_ARGUMENTS_BINDING;
+    }
+    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, flags, span });
 }
 
 /// A fresh binding for each slot: closures made so far keep the old one.
@@ -3027,6 +3043,7 @@ fn emit_param_preamble(
     span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
+    ctx.arguments_parameter = param_names.iter().any(|name| name == "arguments");
     for (idx, param) in params.iter().enumerate() {
         match param {
             Param::Default(_, default_expr)
@@ -3265,6 +3282,7 @@ fn compile_function(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        arguments_parameter: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -5996,6 +6014,7 @@ fn compile_function_expr_to_hir(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        arguments_parameter: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),

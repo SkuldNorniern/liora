@@ -30,7 +30,7 @@ pub struct BytecodeChunk {
     pub positions: Positions,
     /// For each direct `eval` call (by pc): the block-scoped bindings
     /// visible there, as (source name, slot name).
-    pub eval_scopes: Box<[(u32, Vec<(String, String)>)]>,
+    pub eval_scopes: Box<[(u32, u8, Vec<(String, String)>)]>,
     /// For each call instruction (by pc): its callee's source text, for errors.
     pub callee_names: Box<[(u32, JsStr)]>,
     /// Strict mode code: failed assignments and deletions throw.
@@ -52,6 +52,13 @@ pub struct BytecodeChunk {
     /// Its machine code, once it runs often.
     pub native: crate::vm::native::Native,
 }
+
+/// What the code around a direct `eval` lets its code use.
+pub const EVAL_SUPER_PROPERTY: u8 = 1;
+pub const EVAL_NEW_TARGET: u8 = 2;
+pub const EVAL_IN_PARAMS: u8 = 4;
+/// The function has an `arguments` binding of its own: its object, or a parameter of that name.
+pub const EVAL_ARGUMENTS_BINDING: u8 = 8;
 
 /// A function whose code is made when it is first called.
 #[derive(Debug, Clone)]

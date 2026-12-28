@@ -104,7 +104,7 @@ pub const META_PARAMETER: &str = "__liora_meta";
 
 pub const DEFAULT_BINDING: &str = "__liora_default";
 
-pub(super) fn hoisted_names_of(statement: &Statement, out: &mut HashSet<String>) {
+pub(crate) fn hoisted_names_of(statement: &Statement, out: &mut HashSet<String>) {
     hoisted_names(statement, out);
 }
 
