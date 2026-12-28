@@ -15,6 +15,38 @@ pub fn push(args: &[Value], heap: &mut Heap) -> Value {
     Value::Int(new_len)
 }
 
+/// A mutating method on an array whose `length` cannot be written throws before it changes anything.
+fn length_locked(args: &[Value], method: &str, ctx: &mut super::BuiltinContext) -> Result<(), super::BuiltinError> {
+    if let Some(Value::Array(id)) = args.first()
+        && !ctx.heap.array_attrs_is_empty()
+        && !ctx.heap.array_length_writable(*id)
+    {
+        let message = format!("Cannot assign to read only property 'length' of object in Array.prototype.{method}");
+        return Err(super::BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
+    }
+    Ok(())
+}
+
+pub fn push_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    length_locked(args, "push", ctx)?;
+    Ok(push(args, ctx.heap))
+}
+
+pub fn pop_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    length_locked(args, "pop", ctx)?;
+    Ok(pop(args, ctx.heap))
+}
+
+pub fn shift_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    length_locked(args, "shift", ctx)?;
+    Ok(shift(args, ctx.heap))
+}
+
+pub fn unshift_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    length_locked(args, "unshift", ctx)?;
+    Ok(unshift(args, ctx.heap))
+}
+
 pub fn pop(args: &[Value], heap: &mut Heap) -> Value {
     let arr = match args.first() {
         Some(v) => v,

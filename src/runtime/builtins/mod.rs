@@ -361,12 +361,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "push",
-        entry: BuiltinEntry::Normal(array::push),
+        entry: BuiltinEntry::Throwing(array::push_checked),
     },
     BuiltinDef {
         category: "Array",
         name: "pop",
-        entry: BuiltinEntry::Normal(array::pop),
+        entry: BuiltinEntry::Throwing(array::pop_checked),
     },
     BuiltinDef {
         category: "Array",
@@ -396,12 +396,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "shift",
-        entry: BuiltinEntry::Normal(array::shift),
+        entry: BuiltinEntry::Throwing(array::shift_checked),
     },
     BuiltinDef {
         category: "Array",
         name: "unshift",
-        entry: BuiltinEntry::Normal(array::unshift),
+        entry: BuiltinEntry::Throwing(array::unshift_checked),
     },
     BuiltinDef {
         category: "Array",
