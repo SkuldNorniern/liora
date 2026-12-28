@@ -4,6 +4,7 @@
 //! See submodules: host, object, array, string, number, boolean, error, math, json, map, set.
 use crate::runtime::JsStr;
 
+mod accessor_legacy;
 mod array;
 mod array_callbacks;
 mod array_generic;
@@ -217,7 +218,7 @@ pub(crate) fn to_prop_key(v: &Value) -> String {
     match v {
         Value::String(s) => s.to_string().into(),
         Value::Int(n) => n.to_string(),
-        Value::Number(n) => n.to_string(),
+        Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
         Value::BigInt(s) => s.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Null => "null".to_string(),
@@ -747,6 +748,26 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Object",
         name: "isPrototypeOf",
         entry: BuiltinEntry::Throwing(object::is_prototype_of_op),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "__defineGetter__",
+        entry: BuiltinEntry::Throwing(accessor_legacy::define_getter),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "__defineSetter__",
+        entry: BuiltinEntry::Throwing(accessor_legacy::define_setter),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "__lookupGetter__",
+        entry: BuiltinEntry::Throwing(accessor_legacy::lookup_getter),
+    },
+    BuiltinDef {
+        category: "Object",
+        name: "__lookupSetter__",
+        entry: BuiltinEntry::Throwing(accessor_legacy::lookup_setter),
     },
     BuiltinDef {
         category: "Object",
@@ -2825,7 +2846,7 @@ pub fn length(id: u16) -> i32 {
         ("Json", "stringify") => 3,
         ("Arguments", _) => 0,
         ("Object", "create" | "setPrototypeOf" | "assign" | "hasOwn" | "is" | "getOwnPropertyDescriptor"
-            | "defineProperties" | "groupBy") => 2,
+            | "defineProperties" | "groupBy" | "__defineGetter__" | "__defineSetter__") => 2,
         ("Object", "defineProperty") => 3,
         ("Object", "toString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
         ("Object", _) => 1,
@@ -3021,6 +3042,13 @@ mod tests {
         }
         assert!(MAX_BUILTIN_ID > 255, "ids past one byte stay reachable");
         assert!(by_category("TypedArray").any(|(id, def)| id > 255 && def.name == "isView"));
+    }
+
+    #[test]
+    fn a_number_key_is_its_javascript_string() {
+        assert_eq!(to_prop_key(&Value::Number(1e21)), "1e+21");
+        assert_eq!(to_prop_key(&Value::Number(-0.0)), "0");
+        assert_eq!(to_prop_key(&Value::Number(0.5)), "0.5");
     }
 
     #[test]

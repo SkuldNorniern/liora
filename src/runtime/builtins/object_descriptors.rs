@@ -547,7 +547,7 @@ fn throw_message(heap: &mut Heap, message: String) -> NativeStep {
     NativeStep::Throw(crate::runtime::builtins::error::type_error(&[Value::String(JsStr::from(message))], heap))
 }
 
-fn apply_descriptor(target: &Value, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), crate::runtime::builtins::BuiltinError> {
+pub(crate) fn apply_descriptor(target: &Value, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), crate::runtime::builtins::BuiltinError> {
     use crate::runtime::builtins::BuiltinError;
     match target {
         Value::Object(id) => define_own_property(*id, key, desc, heap).map_err(|message| type_error(heap, message)),
@@ -593,15 +593,47 @@ pub(crate) fn define_property_step(target: Value, key: String, descriptor: Value
         return NativeStep::Done(define_property(&[target, Value::String(JsStr::from(key)), descriptor], heap));
     }
     let kept = vec![target.clone()];
-    property_descriptor::read(descriptor, kept, heap, Box::new(move |desc, heap| applied(&target, &key, desc, report, heap)))
+    property_descriptor::read(descriptor, kept, heap, Box::new(move |desc, heap| {
+        let object_length = matches!(target, Value::Array(_)) && key == "length" && desc.value.as_ref().is_some_and(native_call::is_object);
+        if object_length {
+            return length_converted(target, key, desc, report, heap);
+        }
+        applied(&target, &key, desc, report, heap)
+    }))
+}
+
+/// `ArraySetLength` converts the new length twice, once with `ToUint32` and once with `ToNumber`.
+fn length_converted(target: Value, key: String, mut desc: Descriptor, report: bool, heap: &mut Heap) -> NativeStep {
+    let Some(value) = desc.value.clone() else { return applied(&target, &key, desc, report, heap) };
+    let again = value.clone();
+    native_call::to_primitive(value, native_call::Hint::Number, heap, Box::new(move |first, heap| {
+        native_call::to_primitive(again, native_call::Hint::Number, heap, Box::new(move |second, heap| {
+            if matches!(first, Value::Symbol(_) | Value::BigInt(_)) || matches!(second, Value::Symbol(_) | Value::BigInt(_)) {
+                return throw_message(heap, "Cannot convert the array length to a number".into());
+            }
+            let number = crate::runtime::builtins::to_number(&second);
+            let first = crate::runtime::builtins::to_number(&first);
+            if crate::runtime::heap::buffers::to_uint32(first) as f64 != number {
+                let message = "Invalid array length".to_string();
+                return NativeStep::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(message))], heap));
+            }
+            desc.value = Some(Value::Number(number));
+            applied(&target, &key, desc, report, heap)
+        }))
+    }))
 }
 
 /// `Object.defineProperty(target, key, descriptor)`.
 pub fn define_property_checked(args: &[Value], ctx: &mut crate::runtime::builtins::BuiltinContext) -> Result<Value, crate::runtime::builtins::BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    let key = args.get(1).map(|v| to_prop_key_with_heap(v, ctx.heap)).unwrap_or_default();
+    let key = args.get(1).cloned().unwrap_or(Value::Undefined);
     let descriptor = args.get(2).cloned().unwrap_or(Value::Undefined);
-    let step = define_property_step(target, key, descriptor, false, ctx.heap);
+    let step = if native_call::is_object(&target) && native_call::is_object(&key) {
+        native_call::to_property_key(key, ctx.heap, Box::new(move |key, heap| define_property_step(target, key, descriptor, false, heap)))
+    } else {
+        let key = to_prop_key_with_heap(&key, ctx.heap);
+        define_property_step(target, key, descriptor, false, ctx.heap)
+    };
     native_call::run(step, ctx.heap)
 }
 
