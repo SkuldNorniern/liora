@@ -7,10 +7,7 @@
 //! callbacks and the underlying iterator can be script.
 use crate::runtime::JsStr;
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use super::native_call::{self, NativeStep};
+use super::native_call::{self, NativeStep, Turns};
 use super::set_methods::close_then;
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, to_number};
 use crate::runtime::{Heap, Value};
@@ -25,9 +22,12 @@ const FLAT_MAP: i32 = 4;
 const STARTED: i32 = 0;
 const COMPLETED: i32 = 2;
 
-type Cont = Box<dyn FnOnce(&mut Heap) -> NativeStep>;
-type Body = Rc<dyn Fn(Value, usize, Value, Cont, &mut Heap) -> NativeStep>;
-type Finish = Rc<dyn Fn(&mut Heap) -> NativeStep>;
+/// What `pull` does with the value it read.
+const YIELD: i32 = 0;
+const MAP_VALUE: i32 = 1;
+const FILTER_VALUE: i32 = 2;
+const DROP_AGAIN: i32 = 3;
+const FLAT_MAP_VALUE: i32 = 4;
 
 fn is_object(value: &Value) -> bool {
     matches!(
@@ -228,18 +228,23 @@ pub fn helper_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     complete(h, heap);
     let outer = slot(heap, h, "__ih_iter");
     let inner = slot(heap, h, "__ih_inner");
-    let step = if slot_int(heap, h, "__ih_kind") == FLAT_MAP && !matches!(inner, Value::Undefined) {
-        close_then(
-            inner,
-            Box::new(move |heap: &mut Heap| {
-                close_then(outer, Box::new(|heap: &mut Heap| NativeStep::Done(iter_result(heap, Value::Undefined, true))), heap)
-            }),
-            heap,
-        )
-    } else {
-        close_then(outer, Box::new(|heap: &mut Heap| NativeStep::Done(iter_result(heap, Value::Undefined, true))), heap)
-    };
+    let mut open = vec![outer];
+    if slot_int(heap, h, "__ih_kind") == FLAT_MAP && !matches!(inner, Value::Undefined) {
+        open.push(inner);
+    }
+    let step = close_all(open, heap);
     run(step, ctx.heap)
+}
+
+/// `IteratorClose` on each of `open`, the last first, then the done result.
+fn close_all(mut open: Vec<Value>, heap: &mut Heap) -> NativeStep {
+    while let Some(iterator) = open.pop() {
+        let ret = resolve_get_prop(&iterator, "return", None, heap);
+        if is_callable_value(&ret, heap) {
+            return NativeStep::call_with(ret, iterator, Vec::new(), open, |open, _, heap| close_all(open, heap));
+        }
+    }
+    NativeStep::Done(iter_result(heap, Value::Undefined, true))
 }
 
 /// Produces the helper's next result.
@@ -248,48 +253,61 @@ fn step(h: usize, heap: &mut Heap) -> NativeStep {
         return NativeStep::Done(iter_result(heap, Value::Undefined, true));
     }
     match slot_int(heap, h, "__ih_kind") {
-        MAP => pull(h, heap, Box::new(move |value, heap| map_value(h, value, heap))),
-        FILTER => pull(h, heap, Box::new(move |value, heap| filter_value(h, value, heap))),
+        MAP => pull(h, heap, MAP_VALUE),
+        FILTER => pull(h, heap, FILTER_VALUE),
         TAKE => take_step(h, heap),
         DROP => drop_step(h, heap),
         _ => flat_map_step(h, heap),
     }
 }
 
+fn hold(state: &[Value], at: usize) -> Value {
+    state.get(at).cloned().unwrap_or(Value::Undefined)
+}
+
+fn helper_in(state: &[Value]) -> usize {
+    match state.first() {
+        Some(Value::Object(h)) => *h,
+        _ => usize::MAX,
+    }
+}
+
 /// Calls `next` on the underlying iterator. A done result completes the
-/// helper; otherwise `k` gets the value.
-fn pull(h: usize, heap: &mut Heap, k: Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>) -> NativeStep {
+/// helper; otherwise `after` says what happens to the value.
+fn pull(h: usize, heap: &mut Heap, after: i32) -> NativeStep {
     let iterator = slot(heap, h, "__ih_iter");
     let next = slot(heap, h, "__ih_next");
-    NativeStep::Call {
-        callee: next,
-        this_arg: iterator,
-        args: Vec::new(),
-        then: Box::new(move |result, heap| {
-            let Value::Object(result_id) = result else {
+    NativeStep::call_with(next, iterator, Vec::new(), vec![Value::Object(h), Value::Int(after)], |state, result, heap| {
+        let h = helper_in(&state);
+        if !matches!(result, Value::Object(_)) {
+            complete(h, heap);
+            return throw_type_error(heap, "iterator result is not an object");
+        }
+        let (held_h, after) = (hold(&state, 0), hold(&state, 1));
+        native_call::get_with(result.clone(), "done", heap, vec![held_h, after, result], |state, done, heap| {
+            let h = helper_in(&state);
+            if is_truthy(&done) {
                 complete(h, heap);
-                return throw_type_error(heap, "iterator result is not an object");
-            };
-            let result = Value::Object(result_id);
-            let on_throw: native_call::AbruptFn = Rc::new(move |heap, thrown| {
-                complete(h, heap);
-                NativeStep::Throw(thrown)
-            });
-            let value_throw = on_throw.clone();
-            native_call::get_step(
-                result.clone(),
-                "done",
-                heap,
-                Box::new(move |done, heap| {
-                    if is_truthy(&done) {
-                        complete(h, heap);
-                        return NativeStep::Done(iter_result(heap, Value::Undefined, true));
-                    }
-                    native_call::get_step(result, "value", heap, Box::new(move |value, heap| k(value, heap)), value_throw)
-                }),
-                on_throw,
-            )
-        }),
+                return NativeStep::Done(iter_result(heap, Value::Undefined, true));
+            }
+            native_call::get_with(hold(&state, 2), "value", heap, state[..2].to_vec(), arrived, pull_threw)
+        }, pull_threw)
+    })
+}
+
+fn pull_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    complete(helper_in(&state), heap);
+    NativeStep::Throw(thrown)
+}
+
+fn arrived(state: Vec<Value>, value: Value, heap: &mut Heap) -> NativeStep {
+    let h = helper_in(&state);
+    match hold(&state, 1) {
+        Value::Int(MAP_VALUE) => map_value(h, value, heap),
+        Value::Int(FILTER_VALUE) => filter_value(h, value, heap),
+        Value::Int(DROP_AGAIN) => drop_step(h, heap),
+        Value::Int(FLAT_MAP_VALUE) => flat_map_value(h, value, heap),
+        _ => NativeStep::Done(iter_result(heap, value, false)),
     }
 }
 
@@ -297,43 +315,64 @@ fn pull(h: usize, heap: &mut Heap, k: Box<dyn FnOnce(Value, &mut Heap) -> Native
 /// iterator, and rethrow.
 fn close_and_throw(h: usize, iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
     complete(h, heap);
-    close_then(iterator, Box::new(move |_: &mut Heap| NativeStep::Throw(thrown)), heap)
+    native_call::close_iterator(iterator, thrown, heap)
+}
+
+/// `[helper, iterator, count]` and the callback's throw.
+fn callback_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    close_and_throw(helper_in(&state), hold(&state, 1), thrown, heap)
+}
+
+fn counted(state: &[Value], heap: &mut Heap) -> usize {
+    let h = helper_in(state);
+    if let Value::Int(count) = hold(state, 2) {
+        heap.set_prop(h, "__ih_count", Value::Int(count + 1));
+    }
+    h
 }
 
 fn map_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
     let callback = slot(heap, h, "__ih_fn");
     let count = slot_int(heap, h, "__ih_count");
     let iterator = slot(heap, h, "__ih_iter");
-    NativeStep::Try {
-        callee: callback,
-        this_arg: Value::Undefined,
-        args: vec![value, Value::Int(count)],
-        then: Box::new(move |mapped, heap| {
-            heap.set_prop(h, "__ih_count", Value::Int(count + 1));
+    NativeStep::try_with(
+        callback,
+        Value::Undefined,
+        vec![value, Value::Int(count)],
+        vec![Value::Object(h), iterator, Value::Int(count)],
+        |state, mapped, heap| {
+            counted(&state, heap);
+            let h = helper_in(&state);
             NativeStep::Done(iter_result(heap, mapped, false))
-        }),
-        catch: Box::new(move |thrown, heap| close_and_throw(h, iterator, thrown, heap)),
-    }
+        },
+        callback_threw,
+    )
 }
 
 fn filter_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
     let callback = slot(heap, h, "__ih_fn");
     let count = slot_int(heap, h, "__ih_count");
     let iterator = slot(heap, h, "__ih_iter");
-    NativeStep::Try {
-        callee: callback,
-        this_arg: Value::Undefined,
-        args: vec![value.clone(), Value::Int(count)],
-        then: Box::new(move |selected, heap| {
-            heap.set_prop(h, "__ih_count", Value::Int(count + 1));
+    NativeStep::try_with(
+        callback,
+        Value::Undefined,
+        vec![value.clone(), Value::Int(count)],
+        vec![Value::Object(h), iterator, Value::Int(count), value],
+        |state, selected, heap| {
+            let h = counted(&state, heap);
             if is_truthy(&selected) {
-                NativeStep::Done(iter_result(heap, value, false))
+                NativeStep::Done(iter_result(heap, hold(&state, 3), false))
             } else {
                 step(h, heap)
             }
-        }),
-        catch: Box::new(move |thrown, heap| close_and_throw(h, iterator, thrown, heap)),
-    }
+        },
+        callback_threw,
+    )
+}
+
+/// `IteratorClose` after the helper is spent, then the done result.
+fn close_spent(iterator: Value, heap: &mut Heap) -> NativeStep {
+    close_all(vec![iterator], heap)
 }
 
 fn take_step(h: usize, heap: &mut Heap) -> NativeStep {
@@ -341,12 +380,12 @@ fn take_step(h: usize, heap: &mut Heap) -> NativeStep {
     if remaining <= 0.0 {
         complete(h, heap);
         let iterator = slot(heap, h, "__ih_iter");
-        return close_then(iterator, Box::new(|heap: &mut Heap| NativeStep::Done(iter_result(heap, Value::Undefined, true))), heap);
+        return close_spent(iterator, heap);
     }
     if remaining.is_finite() {
         heap.set_prop(h, "__ih_remaining", Value::Number(remaining - 1.0));
     }
-    pull(h, heap, Box::new(move |value, heap| NativeStep::Done(iter_result(heap, value, false))))
+    pull(h, heap, YIELD)
 }
 
 fn drop_step(h: usize, heap: &mut Heap) -> NativeStep {
@@ -355,51 +394,47 @@ fn drop_step(h: usize, heap: &mut Heap) -> NativeStep {
         if remaining.is_finite() {
             heap.set_prop(h, "__ih_remaining", Value::Number(remaining - 1.0));
         }
-        return pull(h, heap, Box::new(move |_, heap| drop_step(h, heap)));
+        return pull(h, heap, DROP_AGAIN);
     }
-    pull(h, heap, Box::new(move |value, heap| NativeStep::Done(iter_result(heap, value, false))))
+    pull(h, heap, YIELD)
 }
 
 fn flat_map_step(h: usize, heap: &mut Heap) -> NativeStep {
     let inner = slot(heap, h, "__ih_inner");
     if !matches!(inner, Value::Undefined) {
         let inner_next = slot(heap, h, "__ih_inner_next");
-        return NativeStep::Call {
-            callee: inner_next,
-            this_arg: inner,
-            args: Vec::new(),
-            then: Box::new(move |result, heap| {
-                let Value::Object(result_id) = result else {
-                    complete(h, heap);
-                    return throw_type_error(heap, "iterator result is not an object");
-                };
-                if is_truthy(&heap.get_prop(result_id, "done")) {
-                    heap.set_prop(h, "__ih_inner", Value::Undefined);
-                    return flat_map_step(h, heap);
-                }
-                let value = heap.get_prop(result_id, "value");
-                NativeStep::Done(iter_result(heap, value, false))
-            }),
-        };
+        return NativeStep::call_with(inner_next, inner, Vec::new(), vec![Value::Object(h)], |state, result, heap| {
+            let h = helper_in(&state);
+            let Value::Object(result_id) = result else {
+                complete(h, heap);
+                return throw_type_error(heap, "iterator result is not an object");
+            };
+            if is_truthy(&heap.get_prop(result_id, "done")) {
+                heap.set_prop(h, "__ih_inner", Value::Undefined);
+                return flat_map_step(h, heap);
+            }
+            let value = heap.get_prop(result_id, "value");
+            NativeStep::Done(iter_result(heap, value, false))
+        });
     }
-    pull(h, heap, Box::new(move |value, heap| flat_map_value(h, value, heap)))
+    pull(h, heap, FLAT_MAP_VALUE)
 }
 
 fn flat_map_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
     let callback = slot(heap, h, "__ih_fn");
     let count = slot_int(heap, h, "__ih_count");
     let outer = slot(heap, h, "__ih_iter");
-    let outer_for_catch = outer.clone();
-    NativeStep::Try {
-        callee: callback,
-        this_arg: Value::Undefined,
-        args: vec![value, Value::Int(count)],
-        then: Box::new(move |mapped, heap| {
-            heap.set_prop(h, "__ih_count", Value::Int(count + 1));
-            flattenable(h, outer, mapped, heap)
-        }),
-        catch: Box::new(move |thrown, heap| close_and_throw(h, outer_for_catch, thrown, heap)),
-    }
+    NativeStep::try_with(
+        callback,
+        Value::Undefined,
+        vec![value, Value::Int(count)],
+        vec![Value::Object(h), outer, Value::Int(count)],
+        |state, mapped, heap| {
+            let h = counted(&state, heap);
+            flattenable(h, hold(&state, 1), mapped, heap)
+        },
+        callback_threw,
+    )
 }
 
 /// GetIteratorFlattenable for `flatMap`: the mapped value must be an object,
@@ -413,18 +448,14 @@ fn flattenable(h: usize, outer: Value, mapped: Value, heap: &mut Heap) -> Native
         let next = resolve_get_prop(&mapped, "next", None, heap);
         return adopt_inner(h, mapped, next, heap);
     }
-    NativeStep::Call {
-        callee: method,
-        this_arg: mapped,
-        args: Vec::new(),
-        then: Box::new(move |iterator, heap| {
-            if !is_object(&iterator) {
-                return close_and_throw(h, outer, type_error_value(heap, "flatMap inner iterator is not an object"), heap);
-            }
-            let next = resolve_get_prop(&iterator, "next", None, heap);
-            adopt_inner(h, iterator, next, heap)
-        }),
-    }
+    NativeStep::call_with(method, mapped, Vec::new(), vec![Value::Object(h), outer], |state, iterator, heap| {
+        let h = helper_in(&state);
+        if !is_object(&iterator) {
+            return close_and_throw(h, hold(&state, 1), type_error_value(heap, "flatMap inner iterator is not an object"), heap);
+        }
+        let next = resolve_get_prop(&iterator, "next", None, heap);
+        adopt_inner(h, iterator, next, heap)
+    })
 }
 
 fn adopt_inner(h: usize, iterator: Value, next: Value, heap: &mut Heap) -> NativeStep {
@@ -433,177 +464,216 @@ fn adopt_inner(h: usize, iterator: Value, next: Value, heap: &mut Heap) -> Nativ
     flat_map_step(h, heap)
 }
 
-/// Drives the receiver's iterator for a consuming method: `body` sees each
-/// value with its index and the continuation for the next one, and `finish`
-/// makes the result once the iterator is done.
-fn consume(iterator: Value, next: Value, counter: usize, body: Body, finish: Finish) -> NativeStep {
-    NativeStep::Call {
-        callee: next.clone(),
-        this_arg: iterator.clone(),
-        args: Vec::new(),
-        then: Box::new(move |result, heap| {
-            let Value::Object(result_id) = result else {
-                return throw_type_error(heap, "iterator result is not an object");
-            };
-            let result = Value::Object(result_id);
-            let rethrow: native_call::AbruptFn = Rc::new(|_, thrown| NativeStep::Throw(thrown));
-            let value_rethrow = rethrow.clone();
-            native_call::get_step(
-                result.clone(),
-                "done",
-                heap,
-                Box::new(move |done, heap| {
-                    if is_truthy(&done) {
-                        return finish(heap);
+/// What a consuming method does with each value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Reduce,
+    ToArray,
+    ForEach,
+    Some,
+    Every,
+    Find,
+}
+
+enum Stage {
+    Next,
+    Done,
+    Value,
+    Callback,
+    /// Waiting for `return()` after the answer is known.
+    Closing,
+}
+
+/// A consuming method on its way, as a continuation: everything it holds is in these fields.
+struct Consuming {
+    op: Op,
+    stage: Stage,
+    iterator: Value,
+    next: Value,
+    callback: Value,
+    accumulator: Option<Value>,
+    items: Vec<Value>,
+    index: usize,
+    /// The result object being read, then the value being handled.
+    current: Value,
+    answer: Value,
+}
+
+impl Consuming {
+    fn again(mut self: Box<Self>) -> NativeStep {
+        self.stage = Stage::Next;
+        NativeStep::Repeat { callee: self.next.clone(), this_arg: self.iterator.clone(), args: Vec::new(), then: self }
+    }
+
+    fn read(mut self: Box<Self>, key: &str, stage: Stage, heap: &mut Heap) -> NativeStep {
+        let result = self.current.clone();
+        self.stage = stage;
+        match native_call::getter_of(&result, key, heap) {
+            Some(getter) => NativeStep::Repeat { callee: getter, this_arg: result, args: Vec::new(), then: self },
+            None => {
+                let value = resolve_get_prop(&result, key, None, heap);
+                self.turn(value, heap)
+            }
+        }
+    }
+
+    fn call(mut self: Box<Self>, args: Vec<Value>) -> NativeStep {
+        self.stage = Stage::Callback;
+        NativeStep::Repeat { callee: self.callback.clone(), this_arg: Value::Undefined, args, then: self }
+    }
+
+    fn finish(self: Box<Self>, heap: &mut Heap) -> NativeStep {
+        match self.op {
+            Op::Reduce => match self.accumulator {
+                Some(result) => NativeStep::Done(result),
+                None => throw_type_error(heap, "Reduce of empty iterator with no initial value"),
+            },
+            Op::ToArray => {
+                let id = heap.alloc_array();
+                heap.array_splice(id, self.items);
+                NativeStep::Done(Value::Array(id))
+            }
+            Op::ForEach => NativeStep::Done(Value::Undefined),
+            Op::Some => NativeStep::Done(Value::Bool(false)),
+            Op::Every => NativeStep::Done(Value::Bool(true)),
+            Op::Find => NativeStep::Done(Value::Undefined),
+        }
+    }
+
+    /// Closes the iterator because the answer is known.
+    fn close(mut self: Box<Self>, answer: Value, heap: &mut Heap) -> NativeStep {
+        let ret = resolve_get_prop(&self.iterator, "return", None, heap);
+        if !is_callable_value(&ret, heap) {
+            return NativeStep::Done(answer);
+        }
+        self.answer = answer;
+        self.stage = Stage::Closing;
+        NativeStep::Repeat { callee: ret, this_arg: self.iterator.clone(), args: Vec::new(), then: self }
+    }
+}
+
+impl Turns for Consuming {
+    fn turn(mut self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
+        match self.stage {
+            Stage::Next => {
+                if !matches!(result, Value::Object(_)) {
+                    return throw_type_error(heap, "iterator result is not an object");
+                }
+                self.current = result;
+                self.read("done", Stage::Done, heap)
+            }
+            Stage::Done => {
+                if is_truthy(&result) {
+                    return self.finish(heap);
+                }
+                self.read("value", Stage::Value, heap)
+            }
+            Stage::Value => {
+                let index = Value::Int(self.index as i32);
+                match self.op {
+                    Op::ToArray => {
+                        self.items.push(result);
+                        self.again()
                     }
-                    native_call::get_step(
-                        result,
-                        "value",
-                        heap,
-                        Box::new(move |value, heap| {
-                            let (next_iterator, next_next) = (iterator.clone(), next.clone());
-                            let (next_body, next_finish) = (body.clone(), finish.clone());
-                            let cont: Cont = Box::new(move |_: &mut Heap| {
-                                consume(next_iterator, next_next, counter + 1, next_body, next_finish)
-                            });
-                            body(value, counter, iterator, cont, heap)
-                        }),
-                        value_rethrow,
-                    )
-                }),
-                rethrow,
-            )
-        }),
+                    Op::Reduce => match self.accumulator.take() {
+                        None => {
+                            self.accumulator = Some(result);
+                            self.again()
+                        }
+                        Some(previous) => self.call(vec![previous, result, index]),
+                    },
+                    _ => {
+                        self.current = result.clone();
+                        self.call(vec![result, index])
+                    }
+                }
+            }
+            Stage::Callback => {
+                let element = std::mem::replace(&mut self.current, Value::Undefined);
+                self.index += 1;
+                match self.op {
+                    Op::Reduce => {
+                        self.accumulator = Some(result);
+                        self.again()
+                    }
+                    Op::Some if is_truthy(&result) => self.close(Value::Bool(true), heap),
+                    Op::Every if !is_truthy(&result) => self.close(Value::Bool(false), heap),
+                    Op::Find if is_truthy(&result) => self.close(element, heap),
+                    _ => self.again(),
+                }
+            }
+            Stage::Closing => NativeStep::Done(self.answer),
+        }
+    }
+
+    fn catches(&self) -> bool {
+        true
+    }
+
+    fn caught(self: Box<Self>, thrown: Value, heap: &mut Heap) -> NativeStep {
+        match self.stage {
+            Stage::Callback => native_call::close_iterator(self.iterator, thrown, heap),
+            _ => NativeStep::Throw(thrown),
+        }
+    }
+
+    fn held(&self, out: &mut Vec<Value>) -> bool {
+        out.extend([self.iterator.clone(), self.next.clone(), self.callback.clone(), self.current.clone(), self.answer.clone()]);
+        out.extend(self.accumulator.iter().cloned());
+        out.extend(self.items.iter().cloned());
+        true
     }
 }
 
 /// Validates the receiver and callback, then runs the consuming loop.
-fn consumer(args: &[Value], ctx: &mut BuiltinContext, method: &str, callback: bool, body: Body, finish: Finish) -> Result<Value, BuiltinError> {
+fn consumer(args: &[Value], ctx: &mut BuiltinContext, method: &str, op: Op) -> Result<Value, BuiltinError> {
     let this = receiver_object(args, ctx.heap, method)?;
-    if callback {
-        let function = args.get(1).cloned().unwrap_or(Value::Undefined);
-        if !is_callable_value(&function, ctx.heap) {
-            let step = close_then(
-                this,
-                Box::new(move |heap: &mut Heap| throw_type_error(heap, "Iterator helper callback is not a function")),
-                ctx.heap,
-            );
-            return run(step, ctx.heap);
-        }
+    let callback = if op == Op::ToArray { Value::Undefined } else { args.get(1).cloned().unwrap_or(Value::Undefined) };
+    if op != Op::ToArray && !is_callable_value(&callback, ctx.heap) {
+        let step = close_then(
+            this,
+            Box::new(move |heap: &mut Heap| throw_type_error(heap, "Iterator helper callback is not a function")),
+            ctx.heap,
+        );
+        return run(step, ctx.heap);
     }
     let (iterator, next) = direct(&this, ctx.heap);
-    run(consume(iterator, next, 0, body, finish), ctx.heap)
+    let accumulator = (op == Op::Reduce && args.len() >= 3).then(|| args[2].clone());
+    let walk = Box::new(Consuming {
+        op,
+        stage: Stage::Next,
+        iterator,
+        next,
+        callback,
+        accumulator,
+        items: Vec::new(),
+        index: 0,
+        current: Value::Undefined,
+        answer: Value::Undefined,
+    });
+    run(walk.again(), ctx.heap)
 }
 
 pub fn reduce(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let accumulator: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(args.get(2).cloned().filter(|_| args.len() >= 3)));
-    let acc_body = accumulator.clone();
-    let body: Body = Rc::new(move |value, index, iterator, cont, heap| {
-        let current = acc_body.borrow_mut().take();
-        match current {
-            None => {
-                *acc_body.borrow_mut() = Some(value);
-                cont(heap)
-            }
-            Some(previous) => {
-                let store = acc_body.clone();
-                let catch_iterator = iterator.clone();
-                NativeStep::Try {
-                    callee: callback.clone(),
-                    this_arg: Value::Undefined,
-                    args: vec![previous, value, Value::Int(index as i32)],
-                    then: Box::new(move |result, heap| {
-                        *store.borrow_mut() = Some(result);
-                        cont(heap)
-                    }),
-                    catch: Box::new(move |thrown, heap| {
-                        close_then(catch_iterator, Box::new(move |_: &mut Heap| NativeStep::Throw(thrown)), heap)
-                    }),
-                }
-            }
-        }
-    });
-    let finish_acc = accumulator.clone();
-    let finish: Finish = Rc::new(move |heap| match finish_acc.borrow_mut().take() {
-        Some(result) => NativeStep::Done(result),
-        None => throw_type_error(heap, "Reduce of empty iterator with no initial value"),
-    });
-    consumer(args, ctx, "reduce", true, body, finish)
+    consumer(args, ctx, "reduce", Op::Reduce)
 }
 
 pub fn to_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let items: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
-    let push = items.clone();
-    let body: Body = Rc::new(move |value, _, _, cont, heap| {
-        push.borrow_mut().push(value);
-        cont(heap)
-    });
-    let finish: Finish = Rc::new(move |heap| {
-        let id = heap.alloc_array();
-        let values = std::mem::take(&mut *items.borrow_mut());
-        heap.array_splice(id, values);
-        NativeStep::Done(Value::Array(id))
-    });
-    consumer(args, ctx, "toArray", false, body, finish)
+    consumer(args, ctx, "toArray", Op::ToArray)
 }
 
 pub fn for_each(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let body: Body = Rc::new(move |value, index, iterator, cont, heap| {
-        let catch_iterator = iterator.clone();
-        NativeStep::Try {
-            callee: callback.clone(),
-            this_arg: Value::Undefined,
-            args: vec![value, Value::Int(index as i32)],
-            then: Box::new(move |_, heap| cont(heap)),
-            catch: Box::new(move |thrown, heap| {
-                close_then(catch_iterator, Box::new(move |_: &mut Heap| NativeStep::Throw(thrown)), heap)
-            }),
-        }
-    });
-    let finish: Finish = Rc::new(|_| NativeStep::Done(Value::Undefined));
-    consumer(args, ctx, "forEach", true, body, finish)
-}
-
-/// Shared shape of `some`, `every` and `find`: `stop_when` is the predicate
-/// result that ends the loop, `on_stop` the value it ends with (given the
-/// element), and `on_end` the value when the iterator runs out.
-fn search(args: &[Value], ctx: &mut BuiltinContext, method: &str, stop_when: bool, on_stop: fn(Value) -> Value, on_end: Value) -> Result<Value, BuiltinError> {
-    let callback = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let body: Body = Rc::new(move |value, index, iterator, cont, heap| {
-        let catch_iterator = iterator.clone();
-        let element = value.clone();
-        NativeStep::Try {
-            callee: callback.clone(),
-            this_arg: Value::Undefined,
-            args: vec![value, Value::Int(index as i32)],
-            then: Box::new(move |result, heap| {
-                if is_truthy(&result) == stop_when {
-                    let answer = on_stop(element);
-                    close_then(iterator, Box::new(move |_: &mut Heap| NativeStep::Done(answer)), heap)
-                } else {
-                    cont(heap)
-                }
-            }),
-            catch: Box::new(move |thrown, heap| {
-                close_then(catch_iterator, Box::new(move |_: &mut Heap| NativeStep::Throw(thrown)), heap)
-            }),
-        }
-    });
-    let end = on_end.clone();
-    let finish: Finish = Rc::new(move |_| NativeStep::Done(end.clone()));
-    consumer(args, ctx, method, true, body, finish)
+    consumer(args, ctx, "forEach", Op::ForEach)
 }
 
 pub fn some(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "some", true, |_| Value::Bool(true), Value::Bool(false))
+    consumer(args, ctx, "some", Op::Some)
 }
 
 pub fn every(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "every", false, |_| Value::Bool(false), Value::Bool(true))
+    consumer(args, ctx, "every", Op::Every)
 }
 
 pub fn find(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    search(args, ctx, "find", true, |element| element, Value::Undefined)
+    consumer(args, ctx, "find", Op::Find)
 }

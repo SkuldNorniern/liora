@@ -705,14 +705,7 @@ impl Iteration {
     /// Reads `key` of the result: a script getter is a call, anything else is read now.
     fn read(self: Box<Self>, key: &str, stage: Stage, heap: &mut Heap) -> NativeStep {
         let result = self.result.clone();
-        let holder = match &result {
-            Value::Object(id) => Some(*id),
-            _ => None,
-        };
-        if let Some(id) = holder
-            && let (getter, _) = heap.js_accessor(id, key).unwrap_or((Value::Undefined, Value::Undefined))
-            && super::is_callable_value(&getter, heap)
-        {
+        if let Some(getter) = getter_of(&result, key, heap) {
             let mut this = self;
             this.stage = stage;
             return NativeStep::Repeat { callee: getter, this_arg: result, args: Vec::new(), then: this };
@@ -806,6 +799,28 @@ fn rethrow(state: Vec<Value>, _: Value, _: &mut Heap) -> NativeStep {
 }
 
 pub type AbruptFn = Rc<dyn Fn(&mut Heap, Value) -> NativeStep>;
+
+/// The script getter `key` of `target` that a `Get` has to call, if there is one.
+pub fn getter_of(target: &Value, key: &str, heap: &mut Heap) -> Option<Value> {
+    let holder = match target {
+        Value::Object(id) => Some(*id),
+        Value::Function(index) => heap.function_object(false, *index),
+        Value::DynamicFunction(index) => heap.function_object(true, *index),
+        _ => None,
+    }?;
+    let (getter, _) = heap.js_accessor(holder, key).unwrap_or((Value::Undefined, Value::Undefined));
+    super::is_callable_value(&getter, heap).then_some(getter)
+}
+
+/// `get_step` whose continuations hold only `state`: `then` gets the value, `abrupt` what a
+/// getter threw.
+pub fn get_with(target: Value, key: &str, heap: &mut Heap, state: Vec<Value>, then: Resume, abrupt: Resume) -> NativeStep {
+    if let Some(getter) = getter_of(&target, key, heap) {
+        return NativeStep::try_with(getter, target, Vec::new(), state, then, abrupt);
+    }
+    let value = crate::vm::props::resolve_get_prop(&target, key, None, heap);
+    then(state, value, heap)
+}
 
 /// `Get(target, key)` for one step of an iteration: a script getter runs as
 /// a call whose throw goes to `abrupt`.
