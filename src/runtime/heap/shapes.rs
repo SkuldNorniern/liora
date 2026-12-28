@@ -140,6 +140,23 @@ impl Heap {
         }
     }
 
+    /// What the global record says of `name`, when that is remembered for its kind.
+    #[inline(always)]
+    pub(super) fn lex_known(&self, id: usize, name: &JsStr) -> Option<super::global_lex::Lex> {
+        use super::global_lex::Lex;
+        let object = self.objects.get(id)?;
+        let shapes = self.shapes.borrow();
+        let entry = shapes.get(object.props.keys_id(), name, false)?;
+        match entry.found {
+            Found::Own { at, writable } => Some(match object.props.at(at as usize)? {
+                Value::Uninit => Lex::Uninit,
+                value => Lex::Bound { writable, value: value.clone() },
+            }),
+            Found::Nowhere if entry.count as usize == object.props.len() && entry.prototype == object.prototype && entry.epoch == self.chain_epoch => Some(Lex::Absent),
+            _ => None,
+        }
+    }
+
     /// A read by a name in compiled code, when it needs no checks and runs no script.
     #[inline(always)]
     pub(crate) fn quick_read(&self, value: &Value, name: &JsStr) -> Option<Value> {

@@ -17,6 +17,7 @@ mod bootstrap;
 pub mod buffers;
 pub mod property_map;
 pub(crate) mod shapes;
+pub mod global_lex;
 mod callable;
 pub mod gc;
 pub(crate) use callable::refuses_function_write;
@@ -266,6 +267,7 @@ pub struct Heap {
     /// WebAssembly instances, memories, tables, and globals of this realm.
     pub(crate) wasm: crate::wasm::exec::Store,
     eval_scope_bindings: Vec<(String, Value)>,
+    pub(crate) global_lex: global_lex::GlobalLex,
 }
 
 impl Default for Heap {
@@ -370,6 +372,7 @@ impl Default for Heap {
             rejection_events: Vec::new(),
             wasm: Default::default(),
             eval_scope_bindings: Vec::new(),
+            global_lex: Default::default(),
         };
         heap.init_globals();
         heap.name_global_constructors();

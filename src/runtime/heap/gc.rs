@@ -407,6 +407,9 @@ impl Heap {
         }
         self.template_strings.values().chain(self.roots.values()).chain(&self.running).for_each(|value| marks.push(value));
         self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
+        if let Some(id) = self.global_lex.object {
+            marks.push(&Value::Object(id));
+        }
         for job in &self.jobs {
             match job {
                 Job::Reaction { reaction, argument } => {
