@@ -378,8 +378,12 @@ pub(crate) fn held_by(target: &Expression, id: NodeId) -> Expression {
     }
 }
 
+/// Starts the engine's own scripts, whose RegExp literals do not show in the legacy properties.
+pub const SELF_HOSTED_MARK: &str = "// liora:self-hosted\n";
+
 pub struct Parser {
     source: std::rc::Rc<str>,
+    self_hosted: bool,
     tokens: super::token_list::TokenList,
     pos: usize,
     next_id: u32,
@@ -467,8 +471,11 @@ impl Parser {
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
             tokens.push(token);
         }
+        let head = &source.as_bytes()[..source.len().min(128)];
+        let self_hosted = head.windows(SELF_HOSTED_MARK.len()).any(|window| window == SELF_HOSTED_MARK.as_bytes());
         Self {
             source,
+            self_hosted,
             tokens,
             pos: 0,
             next_id: 0,
@@ -4454,13 +4461,17 @@ impl Parser {
                     });
                 }
                 self.advance();
+                let mut flags = flags.clone();
+                if self.self_hosted {
+                    flags.push(crate::runtime::builtins::INTERNAL_REGEXP_FLAG);
+                }
                 (
                     Expression::Literal(LiteralExpr {
                         id: self.next_id(),
                         span,
                         value: LiteralValue::RegExp {
                             pattern: pattern.clone(),
-                            flags: flags.clone(),
+                            flags,
                         },
                         legacy_octal: false,
                     }),

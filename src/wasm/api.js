@@ -1,3 +1,4 @@
+// liora:self-hosted
 // The WebAssembly JavaScript API, over the native primitives in liora_wasm.
 // Values cross as [tag, value] pairs: 0 i32, 1 i64 (decimal text), 2 f32,
 // 3 f64, 4 function reference (a function address, or null), 5 extern reference

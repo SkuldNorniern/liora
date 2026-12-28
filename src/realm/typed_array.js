@@ -1,3 +1,4 @@
+// liora:self-hosted
 // The typed array, ArrayBuffer, SharedArrayBuffer and DataView API, step by step as the
 // specification has it, on the byte-level primitives of `builtins/typed_kernel.rs`.
 (function () {

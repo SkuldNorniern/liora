@@ -1,3 +1,4 @@
+// liora:self-hosted
 // Array.fromAsync, self-hosted.
 (function () {
   'use strict';

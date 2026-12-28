@@ -665,6 +665,7 @@ impl Heap {
         }
         self.released.clear();
         self.iterators.retain(|id, _| marks.objects.has(*id));
+        self.legacy_regexp.internal.retain(|id| marks.objects.has(*id));
         for walk in self.iterators.values().filter_map(|iterator| iterator.walk.as_ref()) {
             use crate::runtime::builtins::iterator::Walk;
             match walk {

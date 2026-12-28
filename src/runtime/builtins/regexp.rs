@@ -6,6 +6,16 @@ use crate::runtime::{Heap, Value};
 use super::{BuiltinContext, BuiltinError, error};
 
 pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if let Some(Value::String(flags)) = args.get(1)
+        && let Some(plain) = flags.strip_suffix(super::INTERNAL_REGEXP_FLAG)
+    {
+        let args = [args[0].clone(), Value::String(JsStr::from(plain.to_string()))];
+        let made = super::regexp_create::create(&args, ctx)?;
+        if let Value::Object(id) = made {
+            ctx.heap.legacy_regexp.internal.insert(id);
+        }
+        return Ok(made);
+    }
     super::regexp_create::create(args, ctx)
 }
 

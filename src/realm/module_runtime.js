@@ -1,3 +1,4 @@
+// liora:self-hosted
 (function () {
   var define = Object.defineProperty;
   var PromiseCtor = Promise;

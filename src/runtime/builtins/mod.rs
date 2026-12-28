@@ -48,7 +48,7 @@ mod set_methods;
 mod regexp;
 mod regexp_create;
 mod regexp_legacy;
-pub(crate) use regexp_legacy::LegacyRegExp;
+pub(crate) use regexp_legacy::{INTERNAL_REGEXP_FLAG, LegacyRegExp};
 mod regexp_ops;
 mod string;
 mod string_args;

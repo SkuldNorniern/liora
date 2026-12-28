@@ -5,8 +5,13 @@ use super::{BuiltinContext, BuiltinError, error};
 use crate::runtime::regex::Captures;
 use crate::runtime::{Heap, JsStr, Value};
 
+/// Ends the flags of a RegExp literal in the engine's own scripts, whose matches the legacy
+/// properties do not show.
+pub(crate) const INTERNAL_REGEXP_FLAG: char = '\u{FDD0}';
+
 #[derive(Default)]
 pub(crate) struct LegacyRegExp {
+    pub(crate) internal: std::collections::HashSet<usize>,
     invalid: bool,
     input: JsStr,
     matched: Option<(JsStr, Captures)>,
@@ -85,6 +90,9 @@ pub fn legacy_get_right_context(args: &[Value], ctx: &mut BuiltinContext) -> Res
 
 /// The RegExp `id` has matched: updates what the legacy properties show.
 pub(crate) fn matched(id: usize, text: &JsStr, captures: &Captures, heap: &mut Heap) {
+    if heap.legacy_regexp.internal.contains(&id) {
+        return;
+    }
     if heap.get_proto(id) == heap.regexp_prototype_id() {
         heap.legacy_regexp.record(text, captures);
     } else {

@@ -1,3 +1,4 @@
+// liora:self-hosted
 // ECMA-402 internationalization, self-hosted. Formats follow English (and
 // Korean where they differ) conventions.
 (function () {

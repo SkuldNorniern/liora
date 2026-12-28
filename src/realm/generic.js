@@ -1,3 +1,4 @@
+// liora:self-hosted
 // Spec-exact versions of builtins, for receivers the native ones do not cover: a RegExp with
 // its own `exec` or flags, an array or promise whose `constructor` is not the default, and the
 // statics of Array and Promise called on a subclass. `builtins/generic.rs` decides which runs.
