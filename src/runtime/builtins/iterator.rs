@@ -581,16 +581,20 @@ pub fn receiver(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
+/// The TypeError for a value that has no iterator; the second argument, the text of the
+/// iterated expression, names it when there is one.
+fn not_iterable(heap: &mut Heap, args: &[Value], fallback: String) -> BuiltinError {
+    let text = match args.get(1) {
+        Some(Value::String(name)) => format!("{name} is not iterable"),
+        _ => fallback.strip_prefix("TypeError: ").map(str::to_string).unwrap_or(fallback),
+    };
+    BuiltinError::Throw(type_error_text(heap, &text))
+}
+
 /// `GetIterator(value)`. The optional second argument is the source text of the
 /// iterated expression (`e.searchParams`), which names it in the TypeError.
 pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let val = args.first().cloned().unwrap_or(Value::Undefined);
-    let not_iterable = |fallback: String| {
-        BuiltinError::Throw(Value::String(match args.get(1) {
-            Some(Value::String(name)) => format!("TypeError: {name} is not iterable").into(),
-            _ => fallback.into(),
-        }))
-    };
     if let Some(callee) = super::generic::proxy_iterate(&val, ctx.heap) {
         return Err(BuiltinError::Invoke { callee, this_arg: val, args: Vec::new(), new_object: None });
     }
@@ -601,7 +605,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))) => {
             let method = ctx.heap.get_array_prop(arr_id, "Symbol.iterator");
             if !is_callable_value(&method, ctx.heap) {
-                return Err(not_iterable("object is not iterable".to_string()));
+                return Err(not_iterable(ctx.heap, args, "object is not iterable".to_string()));
             }
             let step = NativeStep::call_with(method, Value::Array(arr_id), Vec::new(), Vec::new(), iterator_checked);
             native_call::run(step, ctx.heap)
@@ -614,7 +618,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             let iterator_method = ctx.heap.get_prop(obj_id, "Symbol.iterator");
             if !matches!(iterator_method, Value::Undefined | Value::Null) {
                 if !super::is_callable_value(&iterator_method, ctx.heap) {
-                    return Err(not_iterable("TypeError: object is not iterable".to_string()));
+                    return Err(not_iterable(ctx.heap, args, "TypeError: object is not iterable".to_string()));
                 }
                 // `GetIterator`: call `obj[Symbol.iterator]()`; it must return an object.
                 let step = NativeStep::call_with(iterator_method, Value::Object(obj_id), Vec::new(), Vec::new(), iterator_checked);
@@ -622,14 +626,11 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             }
             let next_method = ctx.heap.get_prop(obj_id, "next");
             if !super::is_callable_value(&next_method, ctx.heap) {
-                return Err(not_iterable("TypeError: object is not iterable".to_string()));
+                return Err(not_iterable(ctx.heap, args, "TypeError: object is not iterable".to_string()));
             }
             Ok(Value::Object(obj_id))
         }
-        other => Err(not_iterable(format!(
-            "TypeError: {} is not iterable",
-            other.type_name_for_error()
-        ))),
+        other => Err(not_iterable(ctx.heap, args, format!("{} is not iterable", other.type_name_for_error()))),
     }
 }
 
