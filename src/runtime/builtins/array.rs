@@ -511,7 +511,7 @@ pub fn concat(args: &[Value], heap: &mut Heap) -> Value {
     }
 }
 
-fn same_value_zero(a: &Value, b: &Value) -> bool {
+pub(super) fn same_value_zero(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) if x.is_nan() && y.is_nan() => true,
         _ => strict_eq(a, b),

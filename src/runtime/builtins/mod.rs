@@ -24,6 +24,7 @@ mod function_proto;
 pub(crate) mod generic;
 pub(crate) mod generator;
 mod group_by;
+mod iterator_includes;
 mod object_from_entries;
 mod host;
 mod html_comments;
@@ -2779,6 +2780,11 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Iterator",
         name: "find",
         entry: BuiltinEntry::Throwing(iterator_helpers::find),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "includes",
+        entry: BuiltinEntry::Throwing(iterator_includes::includes),
     },
     BuiltinDef {
         category: "Iterator",

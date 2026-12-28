@@ -1244,7 +1244,7 @@ impl Heap {
         let iterator_proto_id = self.alloc_object();
         for helper_name in [
             "map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some",
-            "every", "find",
+            "every", "find", "includes",
         ] {
             self.set_prop(iterator_proto_id, helper_name, Value::Builtin(b("Iterator", helper_name)));
         }
