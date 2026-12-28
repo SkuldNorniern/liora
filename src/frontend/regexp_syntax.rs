@@ -2,6 +2,7 @@
 //! additions for patterns without the `u` and `v` flags. The engine matches; this only judges.
 
 use super::lexer::Lexer;
+use crate::runtime::builtins::regex_engine::DEEPEST_GROUP;
 use crate::runtime::builtins::regex_unicode;
 
 const STRING_PROPERTIES: [&str; 7] = [
@@ -45,7 +46,7 @@ pub fn check(pattern: &str, flags: &str) -> Check {
     let (total_groups, has_names) = count_groups(&chars);
     let sets = flags.contains('v');
     let unicode = sets || flags.contains('u');
-    let mut checker = Checker { chars: &chars, at: 0, unicode, sets, named: unicode || has_names, total_groups, names: Vec::new(), references: Vec::new() };
+    let mut checker = Checker { chars: &chars, at: 0, unicode, sets, named: unicode || has_names, total_groups, names: Vec::new(), references: Vec::new(), open: 0 };
     let mut scope = Vec::new();
     checker.disjunction(&mut scope)?;
     if checker.at < chars.len() {
@@ -91,6 +92,8 @@ struct Checker<'a> {
     total_groups: usize,
     names: Vec<String>,
     references: Vec<String>,
+    /// The groups and classes open here.
+    open: usize,
 }
 
 /// What an atom inside a class stands for.
@@ -230,7 +233,17 @@ impl Checker<'_> {
         Ok(())
     }
 
+    /// One more group or class opens, unless too many are.
+    fn enter(&mut self) -> Check {
+        if self.open >= DEEPEST_GROUP {
+            return fail("Groups nest too deeply");
+        }
+        self.open += 1;
+        Ok(())
+    }
+
     fn group(&mut self, path: &mut Vec<String>) -> Check {
+        self.enter()?;
         self.at += 1;
         let mut quantifiable = true;
         if self.eat('?') {
@@ -263,6 +276,7 @@ impl Checker<'_> {
         if !self.eat(')') {
             return fail("Unterminated group");
         }
+        self.open -= 1;
         if quantifiable { self.quantifier() } else { Ok(()) }
     }
 
@@ -621,7 +635,9 @@ impl Checker<'_> {
         match c {
             '[' => {
                 let negated = self.eat('^');
+                self.enter()?;
                 let strings = self.class_set()?;
+                self.open -= 1;
                 if negated && strings {
                     return fail("Negated character class may contain strings");
                 }

@@ -18,7 +18,7 @@ const STEP_LIMIT: u64 = 50_000_000;
 /// Instructions a compiled pattern may have (bounds `{n,m}` expansion).
 const PROGRAM_LIMIT: usize = 200_000;
 /// Groups inside each other.
-const DEEPEST_GROUP: usize = 250;
+pub(crate) const DEEPEST_GROUP: usize = 250;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Flags {

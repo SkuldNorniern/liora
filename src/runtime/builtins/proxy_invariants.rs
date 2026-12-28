@@ -1,7 +1,11 @@
 //! What a proxy's trap result must satisfy against its target, and how a trap's answer reads.
 use super::native_call::NativeStep;
 use super::{error, is_truthy, to_prop_key_with_heap};
+use crate::fast_hash::HashSet;
 use crate::runtime::{Heap, JsStr, Value};
+
+/// The longest `ownKeys` answer that gets read: a trap can claim any length.
+const MOST_KEYS: usize = 1 << 24;
 
 struct TargetDescriptor {
     value: Value,
@@ -238,21 +242,23 @@ fn own_keys(target: &Value, result: Value, heap: &mut Heap) -> NativeStep {
         Value::Array(id) => heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default(),
         Value::Object(id) => {
             let length = super::to_number(&heap.get_prop(*id, "length"));
-            let length = if length.is_finite() && length > 0.0 { length as usize } else { 0 };
+            let length = if length > 0.0 { length as usize } else { 0 };
+            if length > MOST_KEYS {
+                return NativeStep::Throw(error::range_error(&[Value::String(JsStr::from("'ownKeys' on proxy: the result is too long"))], heap));
+            }
             (0..length).map(|index| heap.get_prop(*id, &index.to_string())).collect()
         }
         _ => return violation(heap, "ownKeys", "the result must be an array-like object"),
     };
-    let mut keys: Vec<String> = Vec::with_capacity(listed.len());
+    let mut keys: HashSet<String> = HashSet::default();
     for value in &listed {
         if !matches!(value, Value::String(_) | Value::Symbol(_)) {
             return violation(heap, "ownKeys", "every key must be a string or a symbol");
         }
         let key = to_prop_key_with_heap(value, heap);
-        if keys.contains(&key) {
+        if !keys.insert(key) {
             return violation(heap, "ownKeys", "the result must not repeat a key");
         }
-        keys.push(key);
     }
     let own = own_key_list(target, heap);
     let closed = !extensible(target, heap);
@@ -262,7 +268,7 @@ fn own_keys(target: &Value, result: Value, heap: &mut Heap) -> NativeStep {
             return violation(heap, "ownKeys", "the result must list every non-configurable key of the target");
         }
     }
-    if closed && keys.iter().any(|key| !own.contains(key)) {
+    if closed && keys.len() > own.iter().filter(|key| keys.contains(*key)).count() {
         return violation(heap, "ownKeys", "the result must not add keys to a non-extensible target");
     }
     NativeStep::Done(result)

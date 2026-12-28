@@ -16,6 +16,10 @@ fn array_like_to_values(arr: &Value, heap: &crate::runtime::Heap) -> Option<Vec<
         }
         _ => return None,
     };
+    // A script can claim any length.
+    if len > 1 << 24 {
+        return None;
+    }
     let mut out = Vec::with_capacity(len);
     for i in 0..len {
         let key = i.to_string();

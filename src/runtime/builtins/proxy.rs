@@ -172,17 +172,26 @@ pub(crate) fn is_constructor_proxy(id: usize, heap: &Heap) -> bool {
 
 /// `[[Construct]]` of a proxy: the `construct` trap, else the target constructed with the same new target.
 pub(crate) fn construct(proxy_id: usize, args: Vec<Value>, new_target: Value, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
-    let Some(Value::Object(handler_id)) = ctx.heap.proxy_handler_value(proxy_id) else {
-        let message = "Cannot perform 'construct' on a proxy that has been revoked".to_string();
-        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
+    let mut proxy_id = proxy_id;
+    // Proxies without the trap pass the call on: a loop, since a page may nest any number.
+    let (target, handler_id, trap) = loop {
+        let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
+        let Some(Value::Object(handler_id)) = ctx.heap.proxy_handler_value(proxy_id) else {
+            let message = "Cannot perform 'construct' on a proxy that has been revoked".to_string();
+            return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
+        };
+        let trap = get_trap(ctx.heap, handler_id, "construct")?;
+        match &target {
+            Value::Object(inner) if trap.is_none() && ctx.heap.is_proxy_object(*inner) => proxy_id = *inner,
+            _ => break (target, handler_id, trap),
+        }
     };
     let list = ctx.heap.alloc_array();
     for value in &args {
         ctx.heap.array_push(list, value.clone());
     }
     let list = Value::Array(list);
-    let Some(trap) = get_trap(ctx.heap, handler_id, "construct")? else {
+    let Some(trap) = trap else {
         return super::reflect::reflect_construct(&[target, list, new_target], ctx);
     };
     let step = native_call::NativeStep::Call {
@@ -418,48 +427,41 @@ fn trapped(
     finish: Option<(Finish, Value)>,
     operation: &dyn Fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>,
 ) -> Result<Value, BuiltinError> {
-    let Some(Value::Object(proxy_id)) = args.first() else {
-        return operation(args, ctx);
-    };
-    let proxy_id = *proxy_id;
-    if !ctx.heap.is_proxy_object(proxy_id) {
-        return operation(args, ctx);
-    }
-    let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
-    match ctx.heap.proxy_handler_value(proxy_id) {
-        Some(Value::Null) => {
+    let mut args = std::borrow::Cow::Borrowed(args);
+    // Proxies without the trap pass the operation on: a loop, since a page may nest any number.
+    while let Some(Value::Object(proxy_id)) = args.first()
+        && ctx.heap.is_proxy_object(*proxy_id)
+    {
+        let proxy_id = *proxy_id;
+        let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
+        let handler = ctx.heap.proxy_handler_value(proxy_id);
+        if matches!(handler, Some(Value::Null)) {
             let message = format!("Cannot perform '{trap}' on a proxy that has been revoked");
-            Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)))
+            return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
         }
-        Some(handler @ Value::Object(handler_id)) => {
-            if let Some(callee) = get_trap(ctx.heap, handler_id, trap)? {
-                let mut trap_args = vec![target];
-                trap_args.extend(args[1..].iter().cloned());
-                let trap_name = trap.to_string();
-                let step = native_call::NativeStep::Call {
-                    callee,
-                    this_arg: handler,
-                    args: trap_args.clone(),
-                    then: Box::new(move |result, heap| match super::proxy_invariants::check(&trap_name, &trap_args, result, heap) {
-                        native_call::NativeStep::Done(answer) => match finish {
-                            Some((finish, outer)) => finish(answer, &outer, &trap_name, heap),
-                            None => native_call::NativeStep::Done(answer),
-                        },
-                        other => other,
-                    }),
-                };
-                return native_call::run(step, ctx.heap);
-            }
-            let mut forwarded = args.to_vec();
-            forwarded[0] = target;
-            trapped(&forwarded, ctx, trap, finish, operation)
+        if let Some(handler @ Value::Object(handler_id)) = handler
+            && let Some(callee) = get_trap(ctx.heap, handler_id, trap)?
+        {
+            let mut trap_args = vec![target];
+            trap_args.extend(args[1..].iter().cloned());
+            let trap_name = trap.to_string();
+            let step = native_call::NativeStep::Call {
+                callee,
+                this_arg: handler,
+                args: trap_args.clone(),
+                then: Box::new(move |result, heap| match super::proxy_invariants::check(&trap_name, &trap_args, result, heap) {
+                    native_call::NativeStep::Done(answer) => match finish {
+                        Some((finish, outer)) => finish(answer, &outer, &trap_name, heap),
+                        None => native_call::NativeStep::Done(answer),
+                    },
+                    other => other,
+                }),
+            };
+            return native_call::run(step, ctx.heap);
         }
-        _ => {
-            let mut forwarded = args.to_vec();
-            forwarded[0] = target;
-            trapped(&forwarded, ctx, trap, finish, operation)
-        }
+        args.to_mut()[0] = target;
     }
+    operation(&args, ctx)
 }
 
 /// `Object.keys` / `Object.getOwnPropertyNames` / `Reflect.ownKeys` on a proxy.
@@ -552,6 +554,21 @@ pub fn reflect_delete_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn any_number_of_nested_proxies_and_any_claimed_length_are_handled() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                let object = {}, made = function () { this.own = 5; };
+                for (let i = 0; i < 20000; i++) { object = new Proxy(object, {}); made = new Proxy(made, {}); }
+                const tried = run => { try { run(); return 'fine'; } catch (e) { return e.name; } };
+                const long = new Proxy({}, { ownKeys() { return { length: 1e15 }; } });
+                return [Object.keys(object).length, object instanceof Object, Object.isExtensible(object), new made().own,
+                    tried(() => Object.keys(long)), tried(() => Reflect.construct(Array, { length: 1e15 }))].join();
+            }",
+        );
+        assert_eq!(result.unwrap(), "0,true,true,5,RangeError,TypeError");
+    }
+
     #[test]
     fn strict_code_throws_when_a_trap_refuses_and_sloppy_code_does_not() {
         let result = crate::driver::Driver::run(
