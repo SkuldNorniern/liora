@@ -1088,6 +1088,7 @@ impl Heap {
             "toString",
             Value::Builtin(b("Function", "toString")),
         );
+        self.set_prop(func_proto_id, "__call__", Value::Builtin(b("Function", "prototypeCall")));
         let func_id = self.alloc_object();
         self.set_prop(func_id, "prototype", Value::Object(func_proto_id));
         self.set_prop(func_id, "__call__", Value::Builtin(b("Global", "Function")));
@@ -1100,6 +1101,8 @@ impl Heap {
         self.set_prop(func_proto_id, "constructor", Value::Object(func_id));
         self.set_own_property_attrs(func_proto_id, "constructor", super::property_map::attr::WRITABLE | super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "Function", Value::Object(func_id));
+        self.define_own_data(func_proto_id, "Symbol.hasInstance", Value::Builtin(b("Function", "[Symbol.hasInstance]")), 0);
+        super::property_map::clear_has_instance();
         for constructor_name in [
             "Object",
             "Array",

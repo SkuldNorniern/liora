@@ -129,7 +129,7 @@ pub fn is_constructor(value: &Value, program: Option<&crate::vm::Program>, heap:
         Value::BoundBuiltin(..) => false,
         Value::BoundFunction(bound) => is_constructor(&bound.target, program, heap),
         Value::Object(id) if heap.is_proxy_object(*id) => proxy::is_constructor_proxy(*id, heap),
-        Value::Object(_) => is_callable_value(value, heap),
+        Value::Object(id) => is_callable_value(value, heap) && !matches!(heap.get_prop(*id, "__call__"), Value::Builtin(call) if name(call) == "prototypeCall"),
         _ => false,
     }
 }
@@ -2112,6 +2112,16 @@ const BUILTINS: &[BuiltinDef] = &[
         category: "Function",
         name: "toString",
         entry: BuiltinEntry::Throwing(function_proto::function_to_string),
+    },
+    BuiltinDef {
+        category: "Function",
+        name: "[Symbol.hasInstance]",
+        entry: BuiltinEntry::Throwing(function_proto::function_has_instance),
+    },
+    BuiltinDef {
+        category: "Function",
+        name: "prototypeCall",
+        entry: BuiltinEntry::Throwing(function_proto::prototype_call),
     },
     BuiltinDef {
         category: "Function",

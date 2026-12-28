@@ -9,6 +9,10 @@ use super::{BuiltinContext, BuiltinError, is_callable_value, to_length};
 use crate::runtime::value::BoundFunction;
 use crate::runtime::{Heap, Value};
 
+fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
+    BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap))
+}
+
 fn callable_name(value: &Value, heap: &Heap) -> String {
     match value {
         Value::Builtin(id) => super::name(*id).to_string(),
@@ -55,9 +59,7 @@ fn array_like_to_values(arr: &Value, heap: &Heap) -> Option<Vec<Value>> {
 
 pub fn function_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if args.is_empty() {
-        return Err(BuiltinError::Throw(Value::String(
-            JsStr::from("Function.prototype.call requires at least one argument".to_string(),
-        ))));
+        return Err(type_error(ctx.heap, "Function.prototype.call requires a callable this"));
     }
     let target = &args[0];
     let this_arg = args.get(1).cloned().unwrap_or(Value::Undefined);
@@ -84,26 +86,42 @@ pub fn function_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             args: actual_args,
             new_object: None,
         }),
-        _ => Err(BuiltinError::Throw(Value::String(JsStr::from(format!(
-            "Function.prototype.call target must be callable (got {})",
-            target.type_name_for_error()
-        ))))),
+        _ => Err(type_error(ctx.heap, &format!("Function.prototype.call target must be callable (got {})", target.type_name_for_error()))),
     }
+}
+
+/// `Function.prototype[Symbol.hasInstance]`: OrdinaryHasInstance(this, value).
+pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let constructor = args.first().cloned().unwrap_or(Value::Undefined);
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if !is_callable_value(&constructor, ctx.heap) {
+        return Ok(Value::Bool(false));
+    }
+    if let Value::BoundFunction(bound) = &constructor {
+        return function_has_instance(&[bound.target.clone(), value], ctx);
+    }
+    if !native_call::is_object(&value) {
+        return Ok(Value::Bool(false));
+    }
+    if !native_call::is_object(&crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap)) {
+        return Err(type_error(ctx.heap, "Function has non-object prototype in instanceof check"));
+    }
+    Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &constructor, ctx.heap)))
+}
+
+/// `Function.prototype()` itself: accepts anything and answers undefined.
+pub fn prototype_call(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    Ok(Value::Undefined)
 }
 
 pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if args.is_empty() {
-        return Err(BuiltinError::Throw(Value::String(
-            JsStr::from("Function.prototype.apply requires at least one argument".to_string(),
-        ))));
+        return Err(type_error(ctx.heap, "Function.prototype.apply requires a callable this"));
     }
     let target = &args[0];
     let is_callable = is_callable_value(target, ctx.heap);
     if !is_callable {
-        return Err(BuiltinError::Throw(Value::String(JsStr::from(format!(
-            "TypeError: Function.prototype.apply target is not callable (got {})",
-            target.type_name_for_error()
-        )))));
+        return Err(type_error(ctx.heap, &format!("Function.prototype.apply target is not callable (got {})", target.type_name_for_error())));
     }
     let this_arg = args.get(1).cloned().unwrap_or(Value::Undefined);
     let args_array = args.get(2).cloned().unwrap_or(Value::Undefined);
@@ -126,11 +144,10 @@ pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
     let apply_args = if matches!(args_array, Value::Null | Value::Undefined) {
         vec![]
     } else {
-        array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
-            BuiltinError::Throw(Value::String(
-                JsStr::from("TypeError: Function.prototype.apply argumentsList must be an object".to_string(),
-            )))
-        })?
+        match array_like_to_values(&args_array, ctx.heap) {
+            Some(values) => values,
+            None => return Err(type_error(ctx.heap, "Function.prototype.apply argumentsList must be an object")),
+        }
     };
     Err(BuiltinError::Invoke {
         callee: target.clone(),
@@ -143,9 +160,7 @@ pub fn function_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
 pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&target, ctx.heap) {
-        return Err(BuiltinError::Throw(Value::String(
-            JsStr::from("TypeError: Function.prototype.toString target must be callable".to_string(),
-        ))));
+        return Err(type_error(ctx.heap, "Function.prototype.toString target must be callable"));
     }
     // Functions from source text show that text; the rest are native.
     let chunk = match &target {
@@ -170,9 +185,7 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
 
 pub fn function_bind(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if args.is_empty() {
-        return Err(BuiltinError::Throw(Value::String(
-            JsStr::from("Function.prototype.bind requires at least one argument".to_string(),
-        ))));
+        return Err(type_error(ctx.heap, "Function.prototype.bind requires a callable this"));
     }
     let target = &args[0];
     if !is_callable_value(target, ctx.heap) {
@@ -318,8 +331,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(BuiltinError::Throw(Value::String(msg)))
-                if msg.contains("target must be callable")
+            Err(BuiltinError::Throw(Value::Object(_)))
         ));
     }
 
@@ -371,8 +383,7 @@ mod tests {
         );
         assert!(matches!(
             result,
-            Err(BuiltinError::Throw(Value::String(msg)))
-                if msg.contains("argumentsList must be an object")
+            Err(BuiltinError::Throw(Value::Object(_)))
         ));
     }
 
@@ -392,8 +403,7 @@ mod tests {
         let result = function_to_string(&[Value::Int(1)], &mut ctx);
         assert!(matches!(
             result,
-            Err(BuiltinError::Throw(Value::String(msg)))
-                if msg.contains("target must be callable")
+            Err(BuiltinError::Throw(Value::Object(_)))
         ));
     }
 }

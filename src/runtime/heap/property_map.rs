@@ -176,6 +176,11 @@ fn note_key(key: &str) {
     }
 }
 
+/// Forgets keys set while the built-ins were made: `Function.prototype[Symbol.hasInstance]` cannot be changed.
+pub(crate) fn clear_has_instance() {
+    HAS_INSTANCE.set(false);
+}
+
 /// Whether `instanceof` has to look for `Symbol.hasInstance`.
 pub(crate) fn has_instance_used() -> bool {
     HAS_INSTANCE.get()

@@ -65,7 +65,6 @@ fn sanitize_duplicate_parameters(parameter_list: &str) -> String {
 
 fn init_dynamic_function_metadata(
     dynamic_index: usize,
-    parameter_count: usize,
     ctx: &mut BuiltinContext,
 ) {
     ctx.heap.set_dynamic_function_prop(
@@ -73,9 +72,6 @@ fn init_dynamic_function_metadata(
         "name",
         Value::String(JsStr::from("anonymous".to_string())),
     );
-    let clamped_length = parameter_count.min(i32::MAX as usize) as i32;
-    ctx.heap
-        .set_dynamic_function_prop(dynamic_index, "length", Value::Int(clamped_length));
 }
 
 /// Functions inside the new one outlive the program that makes it: their
@@ -170,6 +166,11 @@ fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut Builti
         "function main() {{ return ({keyword}({}) {{\n{}\n}}); }}\n",
         effective_param_list, body
     );
+    for apart in [format!("function main() {{ ({keyword}({effective_param_list}\n) {{}}); }}\n"), format!("function main() {{ ({keyword}() {{\n{body}\n}}); }}\n")] {
+        if let Err(error) = Parser::new(&apart).parse() {
+            return Err(syntax_error(error, ctx.heap));
+        }
+    }
     let script = match Parser::new(&wrapped).parse() {
         Ok(s) => s,
         Err(error) => return Err(syntax_error(error, ctx.heap)),
@@ -200,11 +201,10 @@ fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut Builti
     ctx.heap.keep_script_text(text);
     keep_functions(&funcs, &mut chunks, entry, ctx.heap);
     let program = Program::nested(ctx.program, NestedCode { init: None, entry: std::rc::Rc::new(std::mem::take(&mut chunks[entry])) });
-    let parameter_count = params.len();
     match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
         Ok(Completion::Return(v)) => {
             if let Value::DynamicFunction(fresh) = v {
-                init_dynamic_function_metadata(fresh, parameter_count, ctx);
+                init_dynamic_function_metadata(fresh, ctx);
                 return Ok(v);
             }
             Ok(v)
