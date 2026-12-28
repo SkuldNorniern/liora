@@ -122,11 +122,7 @@ pub fn async_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 
 /// The builtin `name` makes a function that starts with `keyword` from text.
 fn construct(name: &'static str, keyword: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let actual: &[Value] = if !args.is_empty() && args.last().is_some_and(|v| v.is_object()) {
-        &args[..args.len() - 1]
-    } else {
-        args
-    };
+    let actual = args;
     if let Some(index) = actual.iter().position(|value| needs_to_primitive(value, ctx.heap)) {
         let mut converted = actual.to_vec();
         let step = to_primitive(actual[index].clone(), Hint::String, ctx.heap, Box::new(move |text, _| {
