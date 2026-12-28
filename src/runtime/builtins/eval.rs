@@ -29,6 +29,25 @@ enum Kind {
     Script,
 }
 
+/// Whether `return` appears in the statement outside any function: eval code is not a function body.
+fn returns(statement: &Statement) -> bool {
+    match statement {
+        Statement::Return(_) => true,
+        Statement::Block(block) => block.body.iter().any(returns),
+        Statement::Labeled(labeled) => returns(&labeled.body),
+        Statement::If(branches) => returns(&branches.then_branch) || branches.else_branch.as_deref().is_some_and(returns),
+        Statement::With(with) => returns(&with.body),
+        Statement::While(looping) => returns(&looping.body),
+        Statement::DoWhile(looping) => returns(&looping.body),
+        Statement::For(looping) => returns(&looping.body),
+        Statement::ForIn(looping) => returns(&looping.body),
+        Statement::ForOf(looping) => returns(&looping.body),
+        Statement::Try(attempt) => returns(&attempt.body) || attempt.catch_body.as_deref().is_some_and(returns) || attempt.finally_body.as_deref().is_some_and(returns),
+        Statement::Switch(switch) => switch.cases.iter().any(|case| case.body.iter().any(returns)),
+        _ => false,
+    }
+}
+
 /// A name of the calling function's scope, which the code of a direct eval reads and writes as a
 /// global: where the realm's record has the name, that is where it goes.
 fn scope_binding(heap: &crate::runtime::Heap, name: &str) -> Value {
@@ -76,6 +95,12 @@ fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_gl
         Ok(s) => s,
         Err(_) => return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string())),
     };
+    if let Some(Statement::FunctionDecl(main)) = script.body.first()
+        && let Statement::Block(block) = main.body.as_ref()
+        && block.body.iter().any(returns)
+    {
+        return Err(throw_error(ctx, "SyntaxError", "Illegal return statement".to_string()));
+    }
     if check_with(&script, CheckOptions { allow_unknown_private_names: true, strict }).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
     }
