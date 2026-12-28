@@ -429,6 +429,18 @@ mod tests {
     }
 
     #[test]
+    fn extreme_years_tile_without_gaps() {
+        for (name, id) in NAMES {
+            let model = id.model();
+            for year in (-272_000..-271_700).chain(271_700..272_000).chain([-50_000, 123_457, 500_001]) {
+                let length: i64 = (1..=model.months_in_year(year)).map(|month| model.days_in_month(year, month)).sum();
+                assert_eq!(model.year_start(year + 1) - model.year_start(year), length, "{name} year {year}");
+                assert!((12..=13).contains(&model.months_in_year(year)), "{name} year {year}");
+            }
+        }
+    }
+
+    #[test]
     fn extreme_years_stay_cheap() {
         for (_, id) in NAMES {
             let model = id.model();

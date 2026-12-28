@@ -3,12 +3,15 @@ use super::lunisolar::Layout;
 
 const JD_EPOCH: f64 = 2_440_587.5;
 
+/// The quadratic and higher terms are fits for a few centuries around 2000; past this many centuries they stay put, so months and solar terms keep one pace at any year.
+const SECULAR_LIMIT: f64 = 100.0;
+
 fn sin(degrees: f64) -> f64 {
     degrees.to_radians().sin()
 }
 
 fn new_moon_jd(k: f64) -> f64 {
-    let t = k / 1236.85;
+    let t = (k / 1236.85).clamp(-SECULAR_LIMIT, SECULAR_LIMIT);
     let jde = 2_451_550.097_66 + 29.530_588_861 * k + 0.000_154_37 * t * t - 0.000_000_15 * t.powi(3) + 0.000_000_000_73 * t.powi(4);
     let e = 1.0 - 0.002_516 * t - 0.000_007_4 * t * t;
     let m = 2.5534 + 29.105_356_7 * k - 0.000_001_4 * t * t;
