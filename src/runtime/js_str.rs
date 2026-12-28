@@ -696,14 +696,14 @@ impl PartialEq for JsStr {
         if self.address() == other.address() {
             return true;
         }
-        if self.as_str() != other.as_str() {
-            return false;
-        }
-        match (self.has_lone(), other.has_lone()) {
-            (false, false) => true,
-            (true, true) => self.with_lone(|mine| other.with_lone(|theirs| mine == theirs)),
-            _ => false,
-        }
+        self.as_str() == other.as_str() && (!(self.has_lone() || other.has_lone()) || self.same_lone(other))
+    }
+}
+
+impl JsStr {
+    #[cold]
+    fn same_lone(&self, other: &JsStr) -> bool {
+        self.has_lone() && other.has_lone() && self.with_lone(|mine| other.with_lone(|theirs| mine == theirs))
     }
 }
 
@@ -739,9 +739,6 @@ impl Ord for JsStr {
 impl Hash for JsStr {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.as_str().hash(state);
-        if self.has_lone() {
-            self.with_lone(|lone| lone.hash(state));
-        }
     }
 }
 
