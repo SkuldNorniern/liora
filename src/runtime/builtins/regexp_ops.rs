@@ -267,8 +267,8 @@ fn match_array(text: &[char], input: &JsStr, captures: &Captures, regex: &Regex,
             Value::Undefined
         } else {
             let groups = heap.alloc_object_with_prototype(None);
-            for (name, index) in &regex.names {
-                heap.set_prop(groups, name, pairs[*index].clone());
+            for (name, index) in regex_engine::named_groups(&regex.names, captures) {
+                heap.set_prop(groups, name, pairs[index].clone());
             }
             Value::Object(groups)
         };
@@ -284,8 +284,8 @@ fn groups_object(text: &[char], captures: &Captures, regex: &Regex, heap: &mut H
         return Value::Undefined;
     }
     let groups = heap.alloc_object_with_prototype(None);
-    for (name, index) in &regex.names {
-        heap.set_prop(groups, name, span_text(text, captures[*index]));
+    for (name, index) in regex_engine::named_groups(&regex.names, captures) {
+        heap.set_prop(groups, name, span_text(text, captures[index]));
     }
     Value::Object(groups)
 }
@@ -550,7 +550,7 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
     if text.is_empty() {
         // An empty input splits into nothing only when the separator
         // matches the empty string.
-        if regex.exec_at(&text, 0).is_none() {
+        if regex.search_from(&text, 0).is_none() {
             out.push(Value::String(JsStr::from(String::new())));
         }
         let array = heap.alloc_array();
@@ -560,7 +560,7 @@ pub fn string_split(input: &Value, separator: &Value, limit: Option<&Value>, hea
     let mut last = 0;
     let mut at = 0;
     while at < text.len() {
-        let Some(captures) = regex.exec_at(&text, at) else { break };
+        let Some(captures) = regex.search_from(&text, at) else { break };
         let (start, end) = captures[0].unwrap_or((at, at));
         if start >= text.len() {
             break;

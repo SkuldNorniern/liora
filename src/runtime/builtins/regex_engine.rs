@@ -17,6 +17,7 @@ use std::rc::Rc;
 const STEP_LIMIT: u64 = 50_000_000;
 /// Instructions a compiled pattern may have (bounds `{n,m}` expansion).
 const PROGRAM_LIMIT: usize = 200_000;
+const UNROLLED_COUNT: u32 = 8;
 /// Groups inside each other.
 pub(crate) const DEEPEST_GROUP: usize = 250;
 
@@ -86,6 +87,8 @@ enum Node {
     Repeat { node: Box<Node>, min: u32, max: Option<u32>, greedy: bool },
     Concat(Vec<Node>),
     Alt(Vec<Node>),
+    /// A group whose modifiers change `i`, `m` or `s` inside it.
+    Scoped(Flags, Box<Node>),
 }
 
 struct Parser<'a> {
@@ -303,23 +306,31 @@ impl<'a> Parser<'a> {
                 Some('<') => {
                     self.pos += 1;
                     let name = self.group_name()?;
-                    if self.names.iter().any(|(existing, _)| *existing == name) {
-                        return Err(syntax("Duplicate capture group name"));
-                    }
                     self.groups += 1;
                     let index = self.groups;
                     self.names.push((name, index));
                     Node::Group(Box::new(self.disjunction()?), Some(index))
                 }
                 Some(c) if c.is_ascii_alphabetic() || c == '-' => {
-                    // Modifiers `(?i:...)`: the group matches as non-capturing.
-                    while self.peek().is_some_and(|c| c.is_ascii_alphabetic() || c == '-') {
+                    let mut scoped = self.flags;
+                    let mut enable = true;
+                    while let Some(c) = self.peek().filter(|c| c.is_ascii_alphabetic() || *c == '-') {
+                        match c {
+                            '-' => enable = false,
+                            'i' => scoped.ignore_case = enable,
+                            'm' => scoped.multiline = enable,
+                            's' => scoped.dot_all = enable,
+                            _ => return Err(syntax("Invalid flags in group")),
+                        }
                         self.pos += 1;
                     }
                     if !self.eat(':') {
                         return Err(syntax("Invalid group"));
                     }
-                    Node::Group(Box::new(self.disjunction()?), None)
+                    let outer = std::mem::replace(&mut self.flags, scoped);
+                    let inner = self.disjunction();
+                    self.flags = outer;
+                    Node::Scoped(scoped, Box::new(inner?))
                 }
                 _ => return Err(syntax("Invalid group")),
             }
@@ -691,6 +702,8 @@ enum Inst {
     Jmp(usize),
     Save(usize),
     Backref(usize),
+    /// A reference to a name shared by groups in different alternatives: the one that took part.
+    BackrefOf(Box<[usize]>),
     /// Lookaround whose body is `[pc + 1, end)`, ending in `Match`.
     Look { behind: bool, negate: bool, end: usize },
     /// Remember the position for an empty-iteration check.
@@ -699,10 +712,21 @@ enum Inst {
     Progress(usize),
     /// Reset the captures `[from, to)` at the start of an iteration.
     ClearCaptures(usize, usize),
+    /// From here on, match with these flags.
+    Flags(Flags),
+    /// Start a counted loop: its counter is zero.
+    Reset(usize),
+    /// Head of a counted loop with its body at `pc + 1`: enter it again or leave to `exit`.
+    Loop { counter: usize, min: u32, max: u32, greedy: bool, exit: usize },
+    /// Start of one iteration of a counted loop.
+    Enter { counter: usize, mark: usize },
+    /// End of an iteration: an optional one that consumed nothing fails.
+    LoopEnd { counter: usize, mark: usize, min: u32, head: usize },
     Match,
 }
 
 struct Compiler {
+    flags: Flags,
     program: Vec<Inst>,
     classes: Vec<Class>,
     registers: usize,
@@ -717,7 +741,7 @@ fn captures_in(node: &Node, out: &mut (usize, usize)) {
             }
             captures_in(inner, out);
         }
-        Node::Look { node, .. } | Node::Repeat { node, .. } => captures_in(node, out),
+        Node::Look { node, .. } | Node::Repeat { node, .. } | Node::Scoped(_, node) => captures_in(node, out),
         Node::Concat(nodes) | Node::Alt(nodes) => nodes.iter().for_each(|n| captures_in(n, out)),
         _ => {}
     }
@@ -773,12 +797,15 @@ impl Compiler {
                 self.emit(Inst::Backref(*index))?;
             }
             Node::NamedBackref(name) => {
-                let index = names
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, i)| *i)
-                    .ok_or_else(|| syntax("Invalid named capture referenced"))?;
-                self.emit(Inst::Backref(index))?;
+                let mut indices: Vec<usize> = names.iter().filter(|(n, _)| n == name).map(|(_, i)| *i).collect();
+                match indices.len() {
+                    0 => return Err(syntax("Invalid named capture referenced")),
+                    1 => self.emit(Inst::Backref(indices[0]))?,
+                    _ => {
+                        indices.shrink_to_fit();
+                        self.emit(Inst::BackrefOf(indices.into_boxed_slice()))?
+                    }
+                };
             }
             Node::Concat(nodes) => {
                 for node in nodes {
@@ -803,6 +830,13 @@ impl Compiler {
                     self.program[jump] = Inst::Jmp(end);
                 }
             }
+            Node::Scoped(scoped, inner) => {
+                let outer = std::mem::replace(&mut self.flags, *scoped);
+                self.emit(Inst::Flags(*scoped))?;
+                self.compile(inner, names)?;
+                self.emit(Inst::Flags(outer))?;
+                self.flags = outer;
+            }
             Node::Repeat { node, min, max, greedy } => self.repeat(node, *min, *max, *greedy, names)?,
         }
         Ok(())
@@ -815,9 +849,26 @@ impl Compiler {
         self.compile(node, names)
     }
 
+    fn counted(&mut self, node: &Node, captures: (usize, usize), min: u32, max: Option<u32>, greedy: bool, names: &[(String, usize)]) -> Result<(), String> {
+        let counter = self.registers;
+        let mark = counter + 1;
+        self.registers += 2;
+        self.emit(Inst::Reset(counter))?;
+        let head = self.emit(Inst::Loop { counter, min, max: max.unwrap_or(u32::MAX), greedy, exit: 0 })?;
+        self.emit(Inst::Enter { counter, mark })?;
+        self.iteration(node, captures, names)?;
+        self.emit(Inst::LoopEnd { counter, mark, min, head })?;
+        let exit = self.program.len();
+        self.program[head] = Inst::Loop { counter, min, max: max.unwrap_or(u32::MAX), greedy, exit };
+        Ok(())
+    }
+
     fn repeat(&mut self, node: &Node, min: u32, max: Option<u32>, greedy: bool, names: &[(String, usize)]) -> Result<(), String> {
         let mut captures = (usize::MAX, 0);
         captures_in(node, &mut captures);
+        if min > UNROLLED_COUNT || max.is_some_and(|max| max > UNROLLED_COUNT) {
+            return self.counted(node, captures, min, max, greedy, names);
+        }
         for _ in 0..min {
             self.iteration(node, captures, names)?;
         }
@@ -873,6 +924,7 @@ enum Undo {
     Branch { pc: usize, pos: usize },
     Slot { slot: usize, old: Option<usize> },
     Register { register: usize, old: usize },
+    Flags(Flags),
 }
 
 struct Run<'a> {
@@ -880,6 +932,7 @@ struct Run<'a> {
     text: &'a [char],
     slots: Vec<Option<usize>>,
     registers: Vec<usize>,
+    flags: Flags,
     steps: u64,
 }
 
@@ -890,7 +943,7 @@ impl Run<'_> {
     }
 
     fn char_eq(&self, a: char, b: char) -> bool {
-        a == b || self.regex.flags.ignore_case && fold(a) == fold(b)
+        a == b || self.flags.ignore_case && fold(a) == fold(b)
     }
 
     fn word_at(&self, pos: usize) -> bool {
@@ -901,8 +954,8 @@ impl Run<'_> {
     /// counts (lookbehind bodies). Returns the end of the match.
     fn run(&mut self, mut pc: usize, mut pos: usize, end_at: Option<usize>) -> Option<usize> {
         let mut undo: Vec<Undo> = Vec::new();
-        let flags = self.regex.flags;
         loop {
+            let flags = self.flags;
             self.steps += 1;
             if self.steps > STEP_LIMIT {
                 return None;
@@ -975,7 +1028,12 @@ impl Run<'_> {
                     pc += 1;
                     true
                 }
-                Inst::Backref(index) => {
+                Inst::Backref(_) | Inst::BackrefOf(_) => {
+                    let index = match &self.regex.program[pc] {
+                        Inst::BackrefOf(list) => list.iter().copied().find(|i| self.slots[i * 2].is_some() && self.slots[i * 2 + 1].is_some()).unwrap_or(list[0]),
+                        Inst::Backref(index) => *index,
+                        _ => 0,
+                    };
                     let span = match (self.slots[index * 2], self.slots[index * 2 + 1]) {
                         (Some(start), Some(end)) if start <= end => Some((start, end)),
                         _ => None,
@@ -1032,6 +1090,51 @@ impl Run<'_> {
                     pc += 1;
                     true
                 }
+                Inst::Flags(next) => {
+                    undo.push(Undo::Flags(self.flags));
+                    self.flags = *next;
+                    pc += 1;
+                    true
+                }
+                Inst::Reset(register) => {
+                    let register = *register;
+                    undo.push(Undo::Register { register, old: self.registers[register] });
+                    self.registers[register] = 0;
+                    pc += 1;
+                    true
+                }
+                Inst::Loop { counter, min, max, greedy, exit } => {
+                    let count = self.registers[*counter];
+                    if count < *min as usize {
+                        pc += 1;
+                    } else if count >= *max as usize {
+                        pc = *exit;
+                    } else if *greedy {
+                        undo.push(Undo::Branch { pc: *exit, pos });
+                        pc += 1;
+                    } else {
+                        undo.push(Undo::Branch { pc: pc + 1, pos });
+                        pc = *exit;
+                    }
+                    true
+                }
+                Inst::Enter { counter, mark } => {
+                    let (counter, mark) = (*counter, *mark);
+                    undo.push(Undo::Register { register: mark, old: self.registers[mark] });
+                    undo.push(Undo::Register { register: counter, old: self.registers[counter] });
+                    self.registers[mark] = pos;
+                    self.registers[counter] += 1;
+                    pc += 1;
+                    true
+                }
+                Inst::LoopEnd { counter, mark, min, head } => {
+                    if self.registers[*counter] > *min as usize && self.registers[*mark] == pos {
+                        false
+                    } else {
+                        pc = *head;
+                        true
+                    }
+                }
                 Inst::Progress(register) => {
                     pc += 1;
                     self.registers[*register] != pos
@@ -1052,6 +1155,7 @@ impl Run<'_> {
                     None => return None,
                     Some(Undo::Slot { slot, old }) => self.slots[slot] = old,
                     Some(Undo::Register { register, old }) => self.registers[register] = old,
+                    Some(Undo::Flags(old)) => self.flags = old,
                     Some(Undo::Branch { pc: next, pos: at }) => {
                         pc = next;
                         pos = at;
@@ -1074,7 +1178,7 @@ impl Regex {
         if parser.pos < chars.len() {
             return Err(syntax(if chars[parser.pos] == ')' { "Unmatched ')'" } else { "unexpected character" }));
         }
-        let mut compiler = Compiler { program: Vec::new(), classes: Vec::new(), registers: 0 };
+        let mut compiler = Compiler { flags, program: Vec::new(), classes: Vec::new(), registers: 0 };
         compiler.compile(&tree, &parser.names)?;
         compiler.emit(Inst::Match)?;
         Ok(Self {
@@ -1090,8 +1194,17 @@ impl Regex {
     /// The first match starting at or after `start` (exactly at `start`
     /// when sticky), as capture spans.
     pub fn exec_at(&self, text: &[char], start: usize) -> Option<Captures> {
-        let mut run = Run { regex: self, text, slots: vec![None; (self.groups + 1) * 2], registers: vec![usize::MAX; self.registers], steps: 0 };
-        let last = if self.flags.sticky { start } else { text.len() };
+        self.find(text, start, self.flags.sticky)
+    }
+
+    /// The first match starting at or after `start`, whatever the sticky flag says.
+    pub fn search_from(&self, text: &[char], start: usize) -> Option<Captures> {
+        self.find(text, start, false)
+    }
+
+    fn find(&self, text: &[char], start: usize, sticky: bool) -> Option<Captures> {
+        let mut run = Run { regex: self, text, slots: vec![None; (self.groups + 1) * 2], registers: vec![usize::MAX; self.registers], flags: self.flags, steps: 0 };
+        let last = if sticky { start } else { text.len() };
         let first_char = match self.program.first() {
             Some(Inst::Char(c)) if !self.flags.ignore_case => Some(*c),
             _ => None,
@@ -1147,6 +1260,24 @@ pub fn compile(pattern: &str, flags: &str) -> Result<Rc<Regex>, String> {
 }
 
 /// Expands a replacement template (`$&`, `$1`, `$<name>`, `` $` ``, `$'`, `$$`).
+/// The group a name stands for: of those sharing it, the one that took part.
+pub(crate) fn named_index(names: &[(String, usize)], name: &str, captures: &Captures) -> Option<usize> {
+    let mut sharing = names.iter().filter(|(n, _)| n == name).map(|(_, i)| *i);
+    let first = sharing.next()?;
+    Some(std::iter::once(first).chain(sharing).find(|i| captures[*i].is_some()).unwrap_or(first))
+}
+
+/// Names in order of first appearance, each with the group that took part.
+pub(crate) fn named_groups<'a>(names: &'a [(String, usize)], captures: &Captures) -> Vec<(&'a str, usize)> {
+    let mut out: Vec<(&str, usize)> = Vec::new();
+    for (name, _) in names {
+        if !out.iter().any(|(seen, _)| seen == name) {
+            out.push((name, named_index(names, name, captures).unwrap_or(0)));
+        }
+    }
+    out
+}
+
 pub fn expand_replacement(template: &str, text: &[char], captures: &Captures, names: &[(String, usize)]) -> String {
     let template: Vec<char> = template.chars().collect();
     let (start, end) = captures[0].unwrap_or((0, 0));
@@ -1199,8 +1330,8 @@ pub fn expand_replacement(template: &str, text: &[char], captures: &Captures, na
             '<' if !names.is_empty() => match template[i + 2..].iter().position(|c| *c == '>') {
                 Some(close) => {
                     let name: String = template[i + 2..i + 2 + close].iter().collect();
-                    if let Some((_, index)) = names.iter().find(|(n, _)| *n == name) {
-                        out.push_str(&slice(captures[*index]));
+                    if let Some(index) = named_index(names, &name, captures) {
+                        out.push_str(&slice(captures[index]));
                     }
                     i += close + 3;
                 }
@@ -1226,6 +1357,32 @@ mod tests {
         let chars: Vec<char> = text.chars().collect();
         let regex = Regex::new(pattern, flags).unwrap();
         regex.exec_at(&chars, 0).map(|caps| caps.into_iter().map(|span| span.map(|(s, e)| chars[s..e].iter().collect())).collect())
+    }
+
+    #[test]
+    fn modifiers_change_flags_inside_their_group() {
+        assert_eq!(whole("(?i:a)b", "", "Ab").as_deref(), Some("Ab"));
+        assert_eq!(whole("(?i:a)b", "", "AB"), None);
+        assert_eq!(whole("(?-i:a)b", "i", "aB").as_deref(), Some("aB"));
+        assert_eq!(whole("(?-i:a)b", "i", "AB"), None);
+        assert_eq!(whole("(?s:.)", "", "\n").as_deref(), Some("\n"));
+        assert_eq!(whole("(?-s:.)", "s", "\n"), None);
+    }
+
+    #[test]
+    fn names_may_repeat_across_alternatives() {
+        let caps = find("(?<x>a)|(?<x>b)", "", "b").unwrap();
+        assert_eq!(caps[2].as_deref(), Some("b"));
+        assert_eq!(whole("(?:(?<x>a)|(?<x>b))\\k<x>", "", "bb").as_deref(), Some("bb"));
+        assert_eq!(whole("(?:(?<x>a)|(?<x>b))\\k<x>", "", "ba"), None);
+    }
+
+    #[test]
+    fn huge_counts_are_looped_not_unrolled() {
+        assert!(Regex::new("b{9007199254740991}", "u").is_ok());
+        assert_eq!(whole("a{100}", "", &"a".repeat(120)).map(|m| m.len()), Some(100));
+        assert_eq!(whole("(?:ab?){2,20}?c", "", "abaabac").as_deref(), Some("abaabac"));
+        assert_eq!(whole("(?:a*){3,}b", "", "aab").as_deref(), Some("aab"));
     }
 
     fn whole(pattern: &str, flags: &str, text: &str) -> Option<String> {
