@@ -817,8 +817,9 @@ mod tests {
             assert_eq!(text.unit_at(index), units.get(index).copied(), "unit {index}");
             for size in [0, 1, 2, 7, 90] {
                 let end = (index + size).min(units.len());
-                let expected = if index < end { String::from_utf16_lossy(&units[index..end]) } else { String::new() };
-                assert_eq!(text.slice_units(index, end), expected.as_str(), "slice {index}..{end}");
+                let slice = text.slice_units(index, end);
+                let found: Vec<u16> = (0..slice.units()).filter_map(|at| slice.unit_at(at)).collect();
+                assert_eq!(found, units[index.min(end)..end], "slice {index}..{end}");
             }
         }
         assert_eq!(text.find_units(&JsStr::from("글"), 4), Some(10));
@@ -826,5 +827,42 @@ mod tests {
         assert_eq!(text.rfind_units(&JsStr::from("한"), 8), Some(2));
         assert_eq!(text.rfind_units(&JsStr::from("한"), 9), Some(9));
         assert_eq!(text.find_units(&JsStr::from(""), 3), Some(3));
+    }
+
+    #[test]
+    fn lone_surrogates_compare_hash_and_order_by_units() {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let hash = |text: &JsStr| BuildHasherDefault::<DefaultHasher>::default().hash_one(text);
+        let (high, low) = (JsStr::from_units(&[0xD83D]), JsStr::from_units(&[0xDE00]));
+        assert!(high.has_lone() && low.has_lone());
+        assert_ne!(high, low);
+        assert_ne!(high, JsStr::from("\u{FFFD}"));
+        assert_eq!(high, JsStr::from_units(&[0xD83D]));
+        assert_eq!(hash(&high), hash(&JsStr::from_units(&[0xD83D])));
+        assert!(high < low);
+        assert!(JsStr::from_units(&[0xD83D, 0x61]) < JsStr::from("\u{1F600}"));
+        assert!(JsStr::from("\u{E000}") > JsStr::from("\u{1F600}"));
+    }
+
+    #[test]
+    fn lone_halves_join_into_a_pair_when_appended() {
+        let joined = JsStr::from_units(&[0x61, 0xD83D]).append(&JsStr::from_units(&[0xDE00, 0x62]));
+        assert!(!joined.has_lone());
+        assert_eq!(joined.as_str(), "a\u{1F600}b");
+        assert_eq!(joined.units(), 4);
+        let apart = JsStr::from_units(&[0xDE00]).append(&JsStr::from_units(&[0xD83D]));
+        assert!(apart.has_lone());
+        assert_eq!(apart.units(), 2);
+        assert_eq!((apart.unit_at(0), apart.unit_at(1)), (Some(0xDE00), Some(0xD83D)));
+    }
+
+    #[test]
+    fn slicing_keeps_lone_halves_and_splits_pairs() {
+        let text = JsStr::from("a\u{1F600}b");
+        let (head, tail) = (text.slice_units(0, 2), text.slice_units(2, 4));
+        assert_eq!((head.unit_at(1), tail.unit_at(0)), (Some(0xD83D), Some(0xDE00)));
+        assert!(head.has_lone() && tail.has_lone());
+        assert_eq!(head.append(&tail), text);
+        assert_eq!(JsStr::from_units(&[0x61, 0xDC00, 0x62]).find_units(&JsStr::from_units(&[0xDC00]), 0), Some(1));
     }
 }

@@ -102,8 +102,8 @@ mod tests {
         let mut text = TextBuilder::default();
         text.push("a\u{10FFFF}b\u{FFFD}");
         text.push_unit(0xD800);
-        text.push_unit(0xDFFF);
         text.push("\u{E000}");
+        text.push_unit(0xDFFF);
         let text = text.finish_js();
         assert!(text.has_lone());
         let carrier = encode(&text).into_owned();
