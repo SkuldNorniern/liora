@@ -119,6 +119,8 @@ struct RunState<'a> {
     /// Set by resuming a generator with `return`; read by the `ResumeIsReturn`
     /// op that follows the `yield` it resumes.
     resume_return: bool,
+    /// The next `yield` passes its operand on as the iterator result.
+    yield_raw: bool,
     jit_report: Option<&'a mut JitTieringStats>,
 }
 
@@ -1513,6 +1515,7 @@ fn run_frames(
         intercepted: None,
         pending_throw: None,
         resume_return: false,
+        yield_raw: false,
         jit_report,
     };
 
@@ -4103,6 +4106,7 @@ fn run_frames(
             // ---- Yield ----
             0x60 => {
                 let yielded = state.stack.pop().ok_or_else(underflow)?;
+                let raw = std::mem::take(&mut state.yield_raw);
                 if let Some(gen_id) = state.frames[frame_idx].generator_id {
                     let frame = &state.frames[frame_idx];
                     let stack_base = frame.stack_base;
@@ -4139,9 +4143,15 @@ fn run_frames(
                         }
                         continue;
                     }
-                    let result_obj = heap.alloc_object();
-                    heap.set_prop(result_obj, "value", yielded);
-                    heap.set_prop(result_obj, "done", Value::Bool(false));
+                    let result = match yielded {
+                        Value::Object(_) if raw => yielded,
+                        yielded => {
+                            let result_obj = heap.alloc_object();
+                            heap.set_prop(result_obj, "value", yielded);
+                            heap.set_prop(result_obj, "done", Value::Bool(false));
+                            Value::Object(result_obj)
+                        }
+                    };
                     if let Some(chain) = state.native_chains.remove(frame_id)
                         && let Some(caller) = state.frames.last()
                     {
@@ -4154,13 +4164,13 @@ fn run_frames(
                             caller_chunk.as_chunk(),
                             caller_pc.saturating_sub(1),
                             chain,
-                            Next::Value(Value::Object(result_obj)),
+                            Next::Value(result),
                         )? {
                             return Ok(completion);
                         }
                         continue;
                     }
-                    state.stack.push(Value::Object(result_obj));
+                    state.stack.push(result);
                     continue;
                 }
                 state.stack.push(yielded);
@@ -4204,11 +4214,8 @@ fn run_frames(
                 state.stack.push(Value::Bool(is_return));
             }
 
-            // ---- YieldDelegate ----
-            0x61 => {
-                let _iterable = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(Value::Undefined);
-            }
+            // ---- YieldResult ----
+            0x61 => state.yield_raw = true,
 
             // ---- RenewBinding ----
             0x2d => {

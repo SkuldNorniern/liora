@@ -318,7 +318,7 @@ pub enum HirOp {
     ResumeIsReturn {
         span: Span,
     },
-    YieldDelegate {
+    YieldResult {
         span: Span,
     },
     MakeGenerator {
@@ -433,7 +433,7 @@ impl HirOp {
             Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |
             Self::ResumeIsReturn { span, .. } |
-            Self::YieldDelegate { span, .. } |
+            Self::YieldResult { span, .. } |
             Self::MakeGenerator { span, .. } |
             Self::GlobalTarget { span, .. } |
             Self::InitGlobal { span, .. } |

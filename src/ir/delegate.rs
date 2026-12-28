@@ -212,7 +212,15 @@ pub(super) fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
         op(ctx, HirOp::LoadLocal { id: result, span });
         op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "checkResult"), argc: 1, span });
         op(ctx, HirOp::StoreLocal { id: result, span });
-        read_done_and_value(ctx, result, done, value, span);
+        op(ctx, HirOp::LoadLocal { id: result, span });
+        op(ctx, HirOp::GetProp { key: "done".to_string(), span });
+        op(ctx, HirOp::StoreLocal { id: done, span });
+        let read_value = new_block(ctx, span);
+        set_term(ctx, HirTerminator::Branch { cond: done, then_block: read_value, else_block: have_parts });
+        ctx.current_block = read_value as usize;
+        op(ctx, HirOp::LoadLocal { id: result, span });
+        op(ctx, HirOp::GetProp { key: "value".to_string(), span });
+        op(ctx, HirOp::StoreLocal { id: value, span });
         set_term(ctx, HirTerminator::Jump { target: have_parts });
     }
 
@@ -224,7 +232,12 @@ pub(super) fn compile_yield_delegate(span: Span, ctx: &mut LowerCtx<'_>) {
     set_term(ctx, HirTerminator::Branch { cond: done, then_block: finished, else_block: yield_block });
 
     ctx.current_block = yield_block as usize;
-    op(ctx, HirOp::LoadLocal { id: value, span });
+    if is_async {
+        op(ctx, HirOp::LoadLocal { id: value, span });
+    } else {
+        op(ctx, HirOp::YieldResult { span });
+        op(ctx, HirOp::LoadLocal { id: result, span });
+    }
     op(ctx, HirOp::Yield { span });
     op(ctx, HirOp::StoreLocal { id: received, span });
     op(ctx, HirOp::ResumeIsReturn { span });

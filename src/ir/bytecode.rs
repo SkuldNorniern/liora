@@ -300,7 +300,8 @@ pub enum Opcode {
     Jump = 0x31,
     Return = 0x20,
     Yield = 0x60,
-    YieldDelegate = 0x61,
+    /// Makes the next `Yield` pass its operand, an iterator result, on as it is.
+    YieldResult = 0x61,
     MakeGenerator = 0x62,
     Await = 0x63,
     /// Rebinds `this` to the result of a `super(...)` call.
