@@ -2101,7 +2101,12 @@ impl Parser {
         };
         let superclass = if self.optional(TokenType::Extends) {
             let first = self.current().map(|t| t.span.start);
-            let heritage = self.parse_postfix()?;
+            let heritage = if self.current().is_some_and(|t| t.token_type == TokenType::New) {
+                let made = self.parse_new_operand()?;
+                self.parse_postfix_continued(made)?
+            } else {
+                self.parse_postfix()?
+            };
             let bare_arrow = matches!(&heritage, Expression::ArrowFunction(arrow) if Some(arrow.span.start) == first);
             if bare_arrow || matches!(heritage, Expression::PostfixIncrement(_) | Expression::PostfixDecrement(_)) {
                 return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "a class heritage is a left-hand-side expression".to_string(), span: Some(heritage.span()) });
