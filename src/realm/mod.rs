@@ -2461,6 +2461,16 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn functions_have_their_own_keys_from_the_start() {
+        assert_eq!(run(&[include_str!("tests/function_keys.js")]), [
+            "length+name+prototype has, length+name lacks, length+name+prototype+m has, length+name+prototype has, length+name lacks, length+name lacks",
+            "true,false,false false,false,false true,false,false",
+            "true true",
+            "TypeError",
+        ]);
+    }
+
+    #[test]
     fn variables_win_over_the_names_of_builtins() {
         let expected = [
             "2,mine,1,text,floor,parsed,object 11 12 13 27 1",

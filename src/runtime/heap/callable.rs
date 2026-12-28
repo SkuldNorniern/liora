@@ -278,6 +278,16 @@ impl Heap {
         prototype_id
     }
 
+    /// Makes the `prototype` a closure has from its start, before its own keys are looked at.
+    pub(crate) fn settle_prototype(&mut self, value: &Value) {
+        if let Value::DynamicFunction(index) = *value
+            && self.dynamic_chunks.get(index).is_some_and(|chunk| chunk.has_prototype())
+            && !self.dynamic_function_has_own_property(index, "prototype")
+        {
+            self.ensure_dynamic_function_prototype(index);
+        }
+    }
+
     /// Points a function's new prototype object and the function at each other.
     fn link_prototype(&mut self, dynamic: bool, index: usize, prototype_id: usize, constructor: Value) {
         use super::property_map::attr;
@@ -327,14 +337,24 @@ impl Heap {
     }
 
     pub fn function_keys(&self, function_index: usize) -> Vec<String> {
-        self.function_object(false, function_index).map(|id| self.object_property_names(id)).unwrap_or_default()
+        let keys = self.function_object(false, function_index).map(|id| self.object_property_names(id)).unwrap_or_default();
+        self.with_length(false, function_index, keys)
     }
 
     pub fn dynamic_function_keys(&self, index: usize) -> Vec<String> {
-        match self.function_object(true, index) {
+        let keys = match self.function_object(true, index) {
             Some(id) => self.object_property_names(id),
             None => self.declared_name(true, index).map(|_| "name".to_string()).into_iter().collect(),
+        };
+        self.with_length(true, index, keys)
+    }
+
+    /// `length` is computed until it is redefined, so the stored keys lack it.
+    fn with_length(&self, dynamic: bool, index: usize, mut keys: Vec<String>) -> Vec<String> {
+        if !self.function_prop_deleted(dynamic, index, "length") && !keys.iter().any(|key| key == "length") {
+            keys.insert(0, "length".to_string());
         }
+        keys
     }
 
     /// A deleted `name` or `length` leaves a marker in the function's property object: reads then

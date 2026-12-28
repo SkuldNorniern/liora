@@ -200,6 +200,9 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
             if dynamic && key == "name" {
                 heap.function_object_mut(true, *index);
             }
+            if key == "prototype" {
+                heap.settle_prototype(target);
+            }
             match heap.function_object(dynamic, *index) {
                 Some(holder) if heap.object_has_own_property(holder, &key) => {
                     if key == "name" {
@@ -261,6 +264,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         Some(value) => value,
         None => return Value::Array(names_array_id),
     };
+    heap.settle_prototype(target);
     let names: Vec<String> = match target {
         Value::Object(id) => visible_object_property_names(heap, *id),
         Value::Function(function_index) => heap.function_keys(*function_index),
@@ -579,6 +583,9 @@ pub(crate) fn apply_descriptor(target: &Value, key: &str, desc: Descriptor, heap
     match target {
         Value::Object(id) => define_own_property(*id, key, desc, heap).map_err(|message| type_error(heap, message)),
         Value::Function(index) | Value::DynamicFunction(index) => {
+            if key == "prototype" {
+                heap.settle_prototype(target);
+            }
             let holder = heap.function_object_mut(matches!(target, Value::DynamicFunction(_)), *index);
             // `length` and `name` are virtual until redefined: store them with
             // their default attributes (configurable, read-only) first.

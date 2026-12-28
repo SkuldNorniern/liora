@@ -440,6 +440,9 @@ pub fn has_own_property(args: &[Value], heap: &mut Heap) -> Value {
     if internal::is_internal_property_name(&key) {
         return Value::Bool(false);
     }
+    if key == "prototype" && let Some(target) = args.first() {
+        heap.settle_prototype(target);
+    }
     let result = has_own_property_for_target(args.first(), &key, heap);
     Value::Bool(result)
 }
@@ -708,6 +711,10 @@ pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
                 heap.set_own_property_attrs(*id, &key, attr::HIDDEN);
             }
         }
+        // A class's `prototype` is fixed.
+        if named.is_some_and(|names| names.iter().any(|name| name == "prototype")) {
+            heap.set_own_property_attrs(*id, "prototype", 0);
+        }
     }
     Value::Undefined
 }
@@ -758,6 +765,9 @@ pub fn has_own(args: &[Value], heap: &mut Heap) -> Value {
         .unwrap_or_default();
     if internal::is_internal_property_name(&key) {
         return Value::Bool(false);
+    }
+    if key == "prototype" && let Some(target) = args.first() {
+        heap.settle_prototype(target);
     }
     let result = has_own_property_for_target(args.first(), &key, heap);
     Value::Bool(result)
