@@ -560,62 +560,6 @@ fn operate(op: u8, a: &Value, b: &Value, heap: &mut Heap, run: impl FnOnce(&Valu
     }
 }
 
-/// Builtins the compiler calls for a method name alone (`x.add(v)` becomes
-/// `Set.add(x, v)`), with the method name each stands for.
-const METHOD_SHORTCUTS: &[(&str, &str)] = &[
-    ("Set", "add"), ("Map", "get"), ("Map", "set"), ("Collection", "has"), ("Date", "getTime"),
-    ("Date", "toString"), ("Date", "toISOString"), ("Object", "hasOwnProperty"),
-    ("Object", "propertyIsEnumerable"), ("String", "charAt"), ("String", "repeat"),
-    ("String", "split"), ("String", "toLowerCase"), ("String", "toUpperCase"), ("String", "trim"),
-    ("Array", "concat"), ("Array", "fill"), ("Array", "includes"), ("Array", "indexOf"),
-    ("Array", "join"), ("Array", "reverse"), ("Array", "shift"), ("Array", "slice"),
-    ("Array", "unshift"),
-];
-
-/// The compiler turns some method calls into builtins by name alone
-/// (`x.get(k)` into `Map.get`). That is only a fast path: when the receiver's
-/// own method of that name is something else (a user `get`, a DOM
-/// `classList.add`, `Symbol.prototype.toString`), the call goes there.
-pub(super) fn own_method_for_shortcut(builtin_id: u16, receiver: &Value, heap: &Heap) -> Option<Value> {
-    static SHORTCUTS: std::sync::OnceLock<HashMap<u16, &'static str>> = std::sync::OnceLock::new();
-    let shortcuts = SHORTCUTS.get_or_init(|| {
-        METHOD_SHORTCUTS
-            .iter()
-            .filter_map(|(category, name)| builtins::resolve(category, name).map(|id| (id, *name)))
-            .collect()
-    });
-    let name = shortcuts.get(&builtin_id)?;
-    thread_local! {
-        static NAMES: std::cell::RefCell<HashMap<u16, JsStr>> = Default::default();
-    }
-    let shared = NAMES.with_borrow_mut(|names| names.entry(builtin_id).or_insert_with(|| crate::runtime::heap::shapes::name(name)).clone());
-    if heap.quick_method(receiver, &shared) == Some(Value::Builtin(builtin_id)) {
-        return None;
-    }
-    // The method itself has to be read by script: through a trap or a getter.
-    if let Value::Object(object) = receiver
-        && (heap.is_proxy_object(*object) || heap.js_accessor(*object, name).is_some())
-        && let Some(caller) = heap.generic_builtin(&format!("call.{name}"))
-    {
-        return Some(caller);
-    }
-    let callee = match receiver {
-        Value::Object(object) => heap.get_prop(*object, name),
-        Value::Undefined | Value::Null => return None,
-        other => super::props::resolve_get_prop(other, name, None, heap),
-    };
-    let callable = match &callee {
-        Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(..) | Value::BoundBuiltin(..) => true,
-        Value::Builtin(id) => *id != builtin_id,
-        Value::Object(id) => heap.get_prop(*id, "__call__") != Value::Undefined,
-        // An object without the method: calling it must throw, not run the
-        // builtin on a receiver it was never meant for.
-        Value::Undefined => matches!(receiver, Value::Object(_)),
-        _ => false,
-    };
-    callable.then_some(callee)
-}
-
 /// Where the prototype chain of an array or primitive read starts, when the
 /// key is not an own property of the value (`None` for other values).
 fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<usize> {
@@ -2577,18 +2521,9 @@ fn run_frames(
                     heap.eval_strict = chunk.is_strict;
                     eval_scope_writeback_targets = Some(writeback_targets);
                 }
-                let own_method = (argc >= 1)
-                    .then(|| own_method_for_shortcut(builtin_id, &state.stack[state.stack.len() - argc], heap))
-                    .flatten();
-                let builtin_result = if let Some(callee) = own_method {
-                    let args = state.stack.split_off(state.stack.len() - argc + 1);
-                    let this_arg = state.stack.pop().ok_or_else(underflow)?;
-                    Ok(BuiltinResult::Invoke { callee, this_arg, args, new_object: None })
-                } else {
-                    note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
-                    let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                    execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx)
-                };
+                note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
+                let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
+                let builtin_result = execute_builtin(builtin_id, argc, &mut state.stack, &mut ctx);
                 if let Some(writeback_targets) = &eval_scope_writeback_targets {
                     let updated_eval_bindings = heap.eval_scope_bindings();
                     sync_eval_scope_bindings_to_stack(

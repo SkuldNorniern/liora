@@ -66,33 +66,11 @@ const GLOBAL_NAMES: &[&str] = &[
     "parseFloat",
     "isNaN",
     "isFinite",
-    "assert",
-    "Test262Error",
-    "$DONOTEVALUATE",
     "Function",
     "Promise",
-    "global",
-    "timeout",
     "Temporal",
     "Proxy",
     "Intl",
-    "isSameValue",
-    "testResult",
-    "__isArray",
-    "__defineProperty",
-    "__getOwnPropertyDescriptor",
-    "__getOwnPropertyNames",
-    "__join",
-    "__push",
-    "__hasOwnProperty",
-    "__propertyIsEnumerable",
-    "nonIndexNumericPropertyName",
-    "verifyProperty",
-    "verifyCallableProperty",
-    "isConfigurable",
-    "isEnumerable",
-    "isSameValue",
-    "isWritable",
 ];
 
 #[derive(Debug)]
@@ -5811,39 +5789,6 @@ fn call_arg_items(args: &[CallArg]) -> impl Iterator<Item = Option<(bool, &Expre
     })
 }
 
-/// The builtin tried first for a method call with that name and number of arguments. The receiver's
-/// own method, when it is another one, gets the same arguments (see `own_method_for_shortcut`).
-fn method_shortcut(name: &str, given: usize) -> Option<(&'static str, &'static str)> {
-    let (category, name, most) = match name {
-        "set" if given == 2 => ("Map", "set", 2),
-        "get" if given == 1 => ("Map", "get", 1),
-        "has" if given == 1 => ("Collection", "has", 1),
-        "add" if given == 1 => ("Set", "add", 1),
-        "getTime" => ("Date", "getTime", 0),
-        "toString" => ("Date", "toString", 0),
-        "toISOString" => ("Date", "toISOString", 0),
-        "slice" => ("Array", "slice", 2),
-        "concat" => ("Array", "concat", usize::MAX),
-        "indexOf" => ("Array", "indexOf", 2),
-        "includes" => ("Array", "includes", 2),
-        "join" => ("Array", "join", 1),
-        "shift" => ("Array", "shift", 0),
-        "unshift" => ("Array", "unshift", usize::MAX),
-        "reverse" => ("Array", "reverse", 0),
-        "fill" => ("Array", "fill", 3),
-        "split" => ("String", "split", 2),
-        "trim" => ("String", "trim", 0),
-        "toLowerCase" => ("String", "toLowerCase", 0),
-        "toUpperCase" => ("String", "toUpperCase", 0),
-        "charAt" => ("String", "charAt", 1),
-        "repeat" => ("String", "repeat", 1),
-        "hasOwnProperty" if given == 1 => ("Object", "hasOwnProperty", 1),
-        "propertyIsEnumerable" if given == 1 => ("Object", "propertyIsEnumerable", 1),
-        _ => return None,
-    };
-    (given <= most).then_some((category, name))
-}
-
 fn args_has_spread(args: &[CallArg]) -> bool {
     args.iter().any(|a| matches!(a, CallArg::Spread(_)))
 }
@@ -6176,13 +6121,27 @@ fn set_term(ctx: &mut LowerCtx<'_>, t: HirTerminator) {
     ctx.blocks[ctx.current_block].terminator = t;
 }
 
+/// Whether a variable of this code or of a function around it has this name.
+fn is_bound(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    ctx.locals.contains_key(name) || (ctx.allow_function_captures && ctx.outer_binding_names.contains(name))
+}
+
+/// Whether `name` is one the engine's own globals have here.
+fn is_global_name(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    GLOBAL_NAMES.contains(&name) && !is_bound(name, ctx)
+}
+
+fn means_builtin(id: &IdentifierExpr, name: &str, ctx: &LowerCtx<'_>) -> bool {
+    id.name == name && !is_bound(name, ctx)
+}
+
 /// Whether `compile_identifier_default` would have to look `e` up on the
 /// global object at run time (or give up): no local, capture, builtin or
 /// function of that name.
 fn identifier_is_unbound(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> bool {
     e.name != "undefined"
         && !ctx.locals.contains_key(&e.name)
-        && !GLOBAL_NAMES.contains(&e.name.as_str())
+        && !is_global_name(&e.name, ctx)
         && !(ctx.allow_function_captures
             && ctx
                 .outer_binding_names.contains(&e.name))
@@ -6254,7 +6213,7 @@ fn compile_identifier_default(
                 Some(e.span),
             ));
         }
-    } else if GLOBAL_NAMES.contains(&e.name.as_str()) {
+    } else if is_global_name(&e.name, ctx) {
         op(
             ctx,
             HirOp::LoadConst {
@@ -6343,7 +6302,7 @@ fn compile_identifier_without_capture_alloc(
                 },
             );
         }
-    } else if GLOBAL_NAMES.contains(&e.name.as_str()) {
+    } else if is_global_name(&e.name, ctx) {
         op(
             ctx,
             HirOp::LoadConst {
@@ -6715,7 +6674,7 @@ fn store_identifier_from_slot_default(
             },
         );
         op(ctx, HirOp::StoreLocal { id: slot, span });
-    } else if GLOBAL_NAMES.contains(&id.name.as_str()) {
+    } else if is_global_name(&id.name, ctx) {
         op(
             ctx,
             HirOp::LoadConst {
@@ -6756,7 +6715,7 @@ fn store_identifier_from_slot_default(
         }
         // Not capturable here (top-level code): the store goes to the global.
         return store_undeclared_from_slot(id, value_slot, span, ctx);
-    } else if ctx.allow_function_captures && !(ctx.strict && !GLOBAL_NAMES.contains(&id.name.as_str())) {
+    } else if ctx.allow_function_captures && !(ctx.strict && !is_global_name(&id.name, ctx)) {
         op(
             ctx,
             HirOp::LoadConst {
@@ -6804,10 +6763,10 @@ fn store_identifier_from_slot_without_capture_alloc(
         return Ok(());
     }
 
-    if ctx.strict && !GLOBAL_NAMES.contains(&id.name.as_str()) {
+    if ctx.strict && !is_global_name(&id.name, ctx) {
         return store_undeclared_from_slot(id, value_slot, span, ctx);
     }
-    if GLOBAL_NAMES.contains(&id.name.as_str()) || ctx.allow_function_captures {
+    if is_global_name(&id.name, ctx) || ctx.allow_function_captures {
         op(
             ctx,
             HirOp::LoadConst {
@@ -8278,447 +8237,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         });
                     }
                 } else {
-                    let (obj_name, prop) = match (&m.object.as_ref(), &m.property) {
-                        (Expression::Identifier(obj), MemberProperty::Identifier(p)) => {
-                            (Some(&obj.name), p.as_str())
-                        }
-                        (_, MemberProperty::Identifier(p)) => (None, p.as_str()),
-                        _ => (None, ""),
-                    };
+                    let MemberProperty::Identifier(prop) = &m.property else { unreachable!("the other kind is above") };
                     if args_has_spread(&e.args) {
-                        compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
-                    } else if matches!(obj_name, Some(s) if s == "console") && prop == "log" {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Host", "print"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "floor"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "floor"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "abs"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "abs"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math") && prop == "min" {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "min"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math") && prop == "max" {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "max"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "pow"
-                        && e.args.len() == 2
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "pow"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "ceil"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "ceil"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "round"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "round"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "sqrt"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "sqrt"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "sign"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "sign"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "trunc"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "trunc"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math") && prop == "sumPrecise" {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "sumPrecise"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Math")
-                        && prop == "random"
-                        && e.args.is_empty()
-                    {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Math", "random"),
-                            argc: 0,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "JSON")
-                        && prop == "parse"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Json", "parse"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "JSON")
-                        && prop == "stringify"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Json", "stringify"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "create"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "create"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "keys"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "keys"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "values"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "values"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "entries"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "entries"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "assign"
-                        && !e.args.is_empty()
-                    {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "assign"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "preventExtensions"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "preventExtensions"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "seal"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "seal"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "setPrototypeOf"
-                        && e.args.len() == 2
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "setPrototypeOf"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "propertyIsEnumerable"
-                        && e.args.len() == 2
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "propertyIsEnumerable"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "getPrototypeOf"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "getPrototypeOf"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "freeze"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "freeze"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "isExtensible"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "isExtensible"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "isFrozen"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "isFrozen"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "isSealed"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "isSealed"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "hasOwn"
-                        && e.args.len() == 2
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "hasOwn"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "is"
-                        && e.args.len() == 2
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        compile_call_arg(&e.args[1], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "is"),
-                            argc: 2,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "fromEntries"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "fromEntries"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Object")
-                        && prop == "getOwnPropertyNames"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "getOwnPropertyNames"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Number")
-                        && prop == "isInteger"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Number", "isInteger"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Number")
-                        && prop == "isSafeInteger"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Number", "isSafeInteger"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Number")
-                        && prop == "isFinite"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Number", "isFinite"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Number")
-                        && prop == "isNaN"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Number", "isNaN"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "String") && prop == "fromCharCode"
-                    {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("String", "fromCharCode"),
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Array")
-                        && prop == "isArray"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Array", "isArray"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Error")
-                        && prop == "isError"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Error", "isError"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "Date")
-                        && prop == "now"
-                        && e.args.is_empty()
-                    {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Date", "now"),
-                            argc: 0,
-                            span: e.span,
-                        });
-                    } else if matches!(obj_name, Some(s) if s == "RegExp")
-                        && prop == "escape"
-                        && e.args.len() == 1
-                    {
-                        compile_call_arg(&e.args[0], ctx, e.span)?;
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("RegExp", "escape"),
-                            argc: 1,
-                            span: e.span,
-                        });
-                    } else if let Some((category, name)) = method_shortcut(prop, e.args.len()) {
-                        compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b(category, name),
-                            argc: (1 + e.args.len()) as u32,
-                            span: e.span,
-                        });
-                    } else if args_has_spread(&e.args) {
                         compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
@@ -8783,107 +8303,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             Expression::Identifier(_) if args_has_spread(&e.args) => {
                 compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
             }
-            Expression::Identifier(id) if id.name == "String" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Type", "String"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "Error" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Type", "Error"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "ReferenceError" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Error", "ReferenceError"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "TypeError" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Error", "TypeError"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "RangeError" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Error", "RangeError"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "SyntaxError" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Error", "SyntaxError"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "Number" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Type", "Number"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "Boolean" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Type", "Boolean"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "Symbol" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Symbol", "create"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "print" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Host", "print"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "eval" => {
+            Expression::Identifier(id) if means_builtin(id, "eval", ctx) => {
                 for arg in &e.args {
                     compile_call_arg(arg, ctx, e.span)?;
                 }
@@ -8894,17 +8314,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     span: e.span,
                 });
             }
-            Expression::Identifier(id) if id.name == "encodeURI" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "encodeURI"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "__liora_template" => {
+            Expression::Identifier(id) if means_builtin(id, "__liora_template", ctx) => {
                 for arg in &e.args {
                     compile_call_arg(arg, ctx, e.span)?;
                 }
@@ -8914,247 +8324,27 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     span: e.span,
                 });
             }
-            Expression::Identifier(id) if id.name == "encodeURIComponent" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "encodeURIComponent"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "decodeURI" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "decodeURI"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "decodeURIComponent" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "decodeURIComponent"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "escape" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "escape"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "unescape" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "unescape"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "RegExp" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("RegExp", "create"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "parseInt" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "parseInt"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
-            Expression::Identifier(id) if id.name == "parseFloat" => {
-                for arg in &e.args {
-                    compile_call_arg(arg, ctx, e.span)?;
-                }
-                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                    builtin: b("Global", "parseFloat"),
-                    argc: e.args.len() as u32,
-                    span: e.span,
-                });
-            }
             Expression::Identifier(id) => {
-                if let Some(&slot) = ctx.locals.get(&id.name) {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Undefined,
-                        span: e.span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
-                        id: slot,
-                        span: id.span,
-                    });
+                // A direct call carries the function index in one byte.
+                let direct = (!is_bound(&id.name, ctx) && !ctx.allow_function_captures).then(|| func_index.get(&id.name).copied()).flatten();
+                if let Some(func_index) = direct.filter(|index| *index <= u32::from(u8::MAX)) {
                     for arg in &e.args {
                         compile_call_arg(arg, ctx, e.span)?;
                     }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if let Some(&idx) = func_index.get(&id.name) {
-                    // A direct call carries the function index in one byte.
-                    if ctx.allow_function_captures || idx > u32::from(u8::MAX) {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                            value: HirConst::Undefined,
-                            span: e.span,
-                        });
-                        compile_expression(&Expression::Identifier(id.clone()), ctx)?;
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    } else {
-                        for arg in &e.args {
-                            compile_call_arg(arg, ctx, e.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::Call {
-                            func_index: idx,
-                            argc: e.args.len() as u32,
-                            span: e.span,
-                        });
-                    }
-                } else if id.name == "Function" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "Function"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "isNaN" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "isNaN"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "isFinite" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "isFinite"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "parseInt" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "parseInt"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "parseFloat" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "parseFloat"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "eval" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    emit_eval_scope(ctx, e.span);
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "eval"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "escape" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "escape"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if id.name == "unescape" {
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Global", "unescape"),
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if GLOBAL_NAMES.contains(&id.name.as_str()) {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global("globalThis".to_string()),
-                        span: e.span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global(id.name.clone()),
-                        span: id.span,
-                    });
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else if ctx.allow_function_captures {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Undefined,
-                        span: e.span,
-                    });
-                    compile_expression(&Expression::Identifier(id.clone()), ctx)?;
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
-                } else {
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global("globalThis".to_string()),
-                        span: e.span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                        value: HirConst::Global(id.name.clone()),
-                        span: id.span,
-                    });
-                    for arg in &e.args {
-                        compile_call_arg(arg, ctx, e.span)?;
-                    }
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
-                        argc: e.args.len() as u32,
-                        span: e.span,
-                    });
+                    op(ctx, HirOp::Call { func_index, argc: e.args.len() as u32, span: e.span });
+                    return Ok(());
                 }
+                let known = ctx.allow_function_captures || is_bound(&id.name, ctx) || func_index.contains_key(&id.name);
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: e.span });
+                if known {
+                    compile_expression(&e.callee, ctx)?;
+                } else {
+                    op(ctx, HirOp::LoadConst { value: HirConst::Global(id.name.clone()), span: id.span });
+                }
+                for arg in &e.args {
+                    compile_call_arg(arg, ctx, e.span)?;
+                }
+                op(ctx, HirOp::CallMethod { argc: e.args.len() as u32, span: e.span });
             }
             Expression::Super(s) => {
                 // super(...args) in a constructor: calls SuperClass.call(this, ...args)
@@ -9183,199 +8373,24 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             if args_has_spread(&n.args) {
                 compile_new_with_spread(n.callee.as_ref(), &n.args, ctx, n.span)?;
             } else {
-                match n.callee.as_ref() {
-                    Expression::Identifier(id) if id.name == "Error" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Type", "Error"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
+                let direct = match n.callee.as_ref() {
+                    Expression::Identifier(id) if !ctx.allow_function_captures && !is_bound(&id.name, ctx) => {
+                        get_func_index(ctx).get(&id.name).or_else(|| ctx.func_index.get(&id.name)).copied()
                     }
-                    Expression::Identifier(id) if id.name == "Proxy" && n.args.len() == 2 => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Proxy", "create"),
-                            argc: 2,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Date" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Date", "create"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Error" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Type", "Error"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "ReferenceError" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Error", "ReferenceError"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "TypeError" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Error", "TypeError"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "RangeError" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Error", "RangeError"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "SyntaxError" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Error", "SyntaxError"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Symbol" => {
-                        return Err(LowerError::Unsupported(
-                            "Symbol is not a constructor".to_string(),
-                            Some(n.span),
-                        ));
-                    }
-                    Expression::Identifier(id) if id.name == "Int32Array" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("TypedArray", "Int32Array"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Uint8Array" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("TypedArray", "Uint8Array"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "Uint8ClampedArray" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("TypedArray", "Uint8ClampedArray"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "ArrayBuffer" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("TypedArray", "ArrayBuffer"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "DataView" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("TypedArray", "DataView"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) if id.name == "RegExp" => {
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("RegExp", "construct"),
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
-                    Expression::Identifier(id) => {
-                        if let Some(&idx) = get_func_index(ctx)
-                            .get(&id.name)
-                            .or_else(|| ctx.func_index.get(&id.name))
-                        {
-                            if ctx.allow_function_captures || idx > u32::from(u8::MAX) {
-                                compile_expression(&Expression::Identifier(id.clone()), ctx)?;
-                                for arg in &n.args {
-                                    compile_call_arg(arg, ctx, n.span)?;
-                                }
-                                ctx.blocks[ctx.current_block].ops.push(HirOp::NewMethod {
-                                    argc: n.args.len() as u32,
-                                    span: n.span,
-                                });
-                            } else {
-                                for arg in &n.args {
-                                    compile_call_arg(arg, ctx, n.span)?;
-                                }
-                                ctx.blocks[ctx.current_block].ops.push(HirOp::New {
-                                    func_index: idx,
-                                    argc: n.args.len() as u32,
-                                    span: n.span,
-                                });
-                            }
-                        } else {
-                            compile_expression(&Expression::Identifier(id.clone()), ctx)?;
-                            for arg in &n.args {
-                                compile_call_arg(arg, ctx, n.span)?;
-                            }
-                            ctx.blocks[ctx.current_block].ops.push(HirOp::NewMethod {
-                                argc: n.args.len() as u32,
-                                span: n.span,
-                            });
-                        }
-                    }
-                    _ => {
-                        compile_expression(n.callee.as_ref(), ctx)?;
-                        for arg in &n.args {
-                            compile_call_arg(arg, ctx, n.span)?;
-                        }
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::NewMethod {
-                            argc: n.args.len() as u32,
-                            span: n.span,
-                        });
-                    }
+                    _ => None,
+                };
+                let direct = direct.filter(|index| *index <= u32::from(u8::MAX));
+                if direct.is_none() {
+                    compile_expression(&n.callee, ctx)?;
                 }
+                for arg in &n.args {
+                    compile_call_arg(arg, ctx, n.span)?;
+                }
+                let argc = n.args.len() as u32;
+                op(ctx, match direct {
+                    Some(func_index) => HirOp::New { func_index, argc, span: n.span },
+                    None => HirOp::NewMethod { argc, span: n.span },
+                });
             }
         }
         Expression::ObjectLiteral(e) => {
@@ -11104,60 +10119,7 @@ if (result !== true) { throw new Test262Error("fail"); }
             "{}function __test__() {{\n{}\n}}\nfunction main() {{\n  __test__();\n  return 0;\n}}\n",
             prelude, body
         );
-        let script = crate::driver::Driver::ast(&wrapped).expect("parse");
-        let funcs = script_to_hir(&script).expect("lower");
-        let test_fn = funcs
-            .iter()
-            .find(|f| f.name.as_deref() == Some("__test__"))
-            .expect("__test__ exists");
-        assert!(
-            !test_fn.exception_regions.is_empty(),
-            "__test__ should have exception regions for try/catch"
-        );
-        let cf = crate::ir::hir_to_bytecode(test_fn);
-        assert!(
-            !cf.chunk.handlers.is_empty(),
-            "__test__ chunk should have handlers"
-        );
-        let code = &cf.chunk.code;
-        let mut call_builtin_pcs: Vec<(usize, u16)> = Vec::new();
-        let mut pc = 0;
-        while pc + 2 < code.len() {
-            if code[pc] == 0x41 {
-                call_builtin_pcs.push((pc, u16::from(code[pc + 1])));
-            } else if code[pc] == 0x45 && pc + 3 < code.len() {
-                // Builtins past 255 use the 16-bit form.
-                call_builtin_pcs.push((pc, u16::from_le_bytes([code[pc + 1], code[pc + 2]])));
-            }
-            pc += 1;
-        }
-        let decode_builtin_id = crate::runtime::builtins::resolve("Global", "decodeURIComponent")
-            .expect("decodeURIComponent");
-        let mut found_decode_call = false;
-        for (call_pc, builtin_id) in &call_builtin_pcs {
-            if *builtin_id == decode_builtin_id {
-                found_decode_call = true;
-                let in_range = cf
-                    .chunk
-                    .handlers
-                    .iter()
-                    .any(|h| (*call_pc as u32) >= h.try_start && (*call_pc as u32) < h.try_end);
-                assert!(
-                    in_range,
-                    "decodeURIComponent call at pc {} should be in handler range; handlers: {:?}",
-                    call_pc,
-                    cf.chunk
-                        .handlers
-                        .iter()
-                        .map(|h| (h.try_start, h.try_end))
-                        .collect::<Vec<_>>()
-                );
-            }
-        }
-        assert!(
-            found_decode_call,
-            "should find decodeURIComponent CallBuiltin"
-        );
+        assert_eq!(crate::driver::Driver::run(&wrapped).expect("run"), 0);
     }
 }
 

@@ -9,7 +9,7 @@ use super::{Asked, Context};
 use crate::ir::bytecode::ConstEntry;
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
-use crate::vm::interpreter::{make_closure, own_method_for_shortcut};
+use crate::vm::interpreter::make_closure;
 use crate::runtime::{JsStr, Value};
 
 /// Bits for the operands a helper takes over; it drops them when it succeeds.
@@ -314,7 +314,8 @@ pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value
         let (id, heap) = (id as u16, &*(*context).heap);
         let operands = std::slice::from_raw_parts_mut(at, count as usize);
         if let Some(receiver) = operands.first()
-            && (is_nullish(receiver) && heap.builtin_is_method(id) || own_method_for_shortcut(id, receiver, heap).is_some())
+            && is_nullish(receiver)
+            && heap.builtin_is_method(id)
         {
             return 0;
         }

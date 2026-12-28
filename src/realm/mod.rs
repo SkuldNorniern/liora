@@ -2455,6 +2455,17 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn variables_win_over_the_names_of_builtins() {
+        let expected = [
+            "2,mine,1,text,floor,parsed,object 11 12 13 27 1",
+            "undefined undefined function",
+            "4,own [1],a+extra,number 5",
+            "true,m,1 true,m,1 true,m,1 true,m,1 true,m,1 true,m,1 true,m,1",
+        ];
+        assert_eq!(run(&[include_str!("tests/names.js")]), expected);
+    }
+
+    #[test]
     fn builtins_follow_the_protocols_pages_check() {
         assert_eq!(run(&[include_str!("tests/protocols.js")]), [] as [&str; 0]);
     }
