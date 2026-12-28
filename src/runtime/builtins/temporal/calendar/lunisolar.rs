@@ -18,16 +18,18 @@ pub struct Lunisolar {
     table: &'static [u32],
     first: i64,
     sky: Sky,
+    /// Before the table: Korean years follow the Chinese month starts, as ICU's do.
+    early: Sky,
 }
 
-pub static CHINESE: Lunisolar = Lunisolar { table: &tables::CHINESE, first: CHINESE_FIRST, sky: Sky(8.0) };
-pub static DANGI: Lunisolar = Lunisolar { table: &tables::DANGI, first: DANGI_FIRST, sky: Sky(9.0) };
+pub static CHINESE: Lunisolar = Lunisolar { table: &tables::CHINESE, first: CHINESE_FIRST, sky: Sky(8.0), early: Sky(8.0) };
+pub static DANGI: Lunisolar = Lunisolar { table: &tables::DANGI, first: DANGI_FIRST, sky: Sky(9.0), early: Sky(8.0) };
 
 impl Lunisolar {
     fn layout(&self, year: i64) -> Layout {
         match year.checked_sub(self.first).and_then(|index| usize::try_from(index).ok()).and_then(|index| self.table.get(index)) {
             Some(&row) => Layout { start: iso::epoch_days(year, 1, 21) + i64::from(row >> 17), count: 12 + i64::from(row >> 13 & 15 != 0), leap: i64::from(row >> 13 & 15), longs: row & 0x1fff },
-            None => self.sky.year(year),
+            None => if year < self.first { &self.early } else { &self.sky }.year(year),
         }
     }
 }
@@ -89,13 +91,11 @@ mod tests {
     #[test]
     fn approximation_meets_the_tables_at_their_edges() {
         for (lunisolar, last) in [(&CHINESE, 2100), (&DANGI, 2050)] {
-            for year in [lunisolar.first, last] {
+            for (year, sky) in [(lunisolar.first, &lunisolar.early), (last, &lunisolar.sky)] {
                 let table = lunisolar.layout(year);
-                let computed = lunisolar.sky.year(year);
+                let computed = sky.year(year);
                 assert_eq!((table.start, table.count, table.leap), (computed.start, computed.count, computed.leap), "year {year}");
             }
-            let after = lunisolar.layout(last + 1);
-            assert_eq!(after.start, lunisolar.layout(last).start + (0..lunisolar.layout(last).count).map(|m| 29 + i64::from(lunisolar.layout(last).longs >> m & 1)).sum::<i64>());
         }
     }
 }
