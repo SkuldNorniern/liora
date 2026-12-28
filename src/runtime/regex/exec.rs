@@ -100,6 +100,7 @@ impl<U: Unit> Run<'_, U> {
     }
 
     /// Where the text at `pos` stops repeating what the group captured, or `None` when it differs.
+    #[inline(never)]
     fn backref(&self, (from, to): (u32, u32), ignore_case: bool, back: bool, pos: usize) -> Option<usize> {
         let taken = self.regex.shared[from as usize..to as usize].iter().find_map(|index| match (self.slots[index * 2], self.slots[index * 2 + 1]) {
             (Some(start), Some(end)) if start <= end => Some(&self.text[start..end]),
@@ -136,6 +137,19 @@ impl<U: Unit> Run<'_, U> {
 
     fn word_before(&self, pos: usize, extra: bool) -> bool {
         self.previous(pos).is_some_and(|(c, _)| is_word(c, extra))
+    }
+
+    /// Whether the lookaround with its body at `pc` holds. The captures of a positive one stay, undoably.
+    #[inline(never)]
+    fn look(&mut self, pc: usize, pos: usize, negate: bool, undo: &mut Vec<Undo>) -> bool {
+        let saved = self.slots.clone();
+        let found = self.run(pc, pos).is_some();
+        if found && !negate {
+            undo.extend(saved.into_iter().enumerate().filter(|(slot, old)| self.slots[*slot] != *old).map(|(slot, old)| Undo::slot(slot, old)));
+        } else {
+            self.slots = saved;
+        }
+        found != negate
     }
 
     /// Runs from `pc` at `pos` up to a `Match`. Returns where it ended.
@@ -227,25 +241,9 @@ impl<U: Unit> Run<'_, U> {
                     None => false,
                 },
                 Inst::Look { negate, end } => {
-                    let (negate, end) = (*negate, *end);
-                    let saved = self.slots.clone();
-                    let found = self.run(pc + 1, pos).is_some();
-                    if found != negate {
-                        if negate {
-                            self.slots = saved;
-                        } else {
-                            for (slot, old) in saved.into_iter().enumerate() {
-                                if self.slots[slot] != old {
-                                    undo.push(Undo::slot(slot, old));
-                                }
-                            }
-                        }
-                        pc = end;
-                        true
-                    } else {
-                        self.slots = saved;
-                        false
-                    }
+                    let holds = self.look(pc + 1, pos, *negate, &mut undo);
+                    pc = *end;
+                    holds
                 }
                 Inst::Mark(register) => {
                     let register = *register;
