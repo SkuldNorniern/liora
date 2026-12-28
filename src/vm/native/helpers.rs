@@ -117,13 +117,25 @@ pub(super) unsafe extern "C" fn get_property(context: *mut Context, object: *mut
 pub(super) unsafe extern "C" fn get_global(context: *mut Context, name: *const JsStr, defined: i64, out: *mut Value) -> i64 {
     unsafe {
         let heap = &*(*context).heap;
-        match heap.quick_read(&Value::Object(heap.global_object()), &*name) {
+        match heap.quick_global(&*name) {
             Some(Value::Undefined) if defined != 0 => 0,
             Some(value) => {
                 out.write(value);
                 1
             }
             None => 0,
+        }
+    }
+}
+
+pub(super) unsafe extern "C" fn global_target(context: *mut Context, name: *const JsStr, mode: i64, out: *mut Value) -> i64 {
+    unsafe {
+        match (*(*context).heap).global_target(&*name, mode as u8) {
+            Ok(target) => {
+                out.write(target);
+                1
+            }
+            Err(_) => 0,
         }
     }
 }

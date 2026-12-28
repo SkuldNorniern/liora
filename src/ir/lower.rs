@@ -6574,7 +6574,7 @@ fn compile_load_global_identifier(
     if throw_on_missing {
         op(ctx, HirOp::CheckGlobal { key: name.to_string(), span });
     } else {
-        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
+        op(ctx, HirOp::GlobalTarget { key: name.to_string(), mode: GlobalMode::Loose, span });
     }
     op(ctx, HirOp::GetProp { key: name.to_string(), span });
 }
@@ -6975,82 +6975,18 @@ fn store_identifier_from_slot_default(
 ) -> Result<(), LowerError> {
     if let Some(&slot) = ctx.locals.get(&id.name) {
         guard_write(&id.name, slot, span, ctx);
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: value_slot,
-                span,
-            },
-        );
+        op(ctx, HirOp::LoadLocal { id: value_slot, span });
         op(ctx, HirOp::StoreLocal { id: slot, span });
-    } else if is_global_name(&id.name, ctx) {
-        op(
-            ctx,
-            HirOp::LoadConst {
-                value: HirConst::Global("globalThis".to_string()),
-                span,
-            },
-        );
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: value_slot,
-                span,
-            },
-        );
-        op(ctx, HirOp::Swap { span });
-        op(
-            ctx,
-            HirOp::SetProp {
-                key: id.name.clone(),
-                span,
-            },
-        );
-        op(ctx, HirOp::Pop { span });
-    } else if ctx.allow_function_captures
-        && ctx
-            .outer_binding_names.contains(&id.name)
-    {
+    } else if ctx.allow_function_captures && ctx.outer_binding_names.contains(&id.name) {
         if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
             guard_write(&id.name, slot, span, ctx);
-            op(
-                ctx,
-                HirOp::LoadLocal {
-                    id: value_slot,
-                    span,
-                },
-            );
+            op(ctx, HirOp::LoadLocal { id: value_slot, span });
             op(ctx, HirOp::StoreLocal { id: slot, span });
             return Ok(());
         }
-        // Not capturable here (top-level code): the store goes to the global.
-        return store_undeclared_from_slot(id, value_slot, span, ctx);
-    } else if ctx.allow_function_captures && !(ctx.strict && !is_global_name(&id.name, ctx)) {
-        op(
-            ctx,
-            HirOp::LoadConst {
-                value: HirConst::Global("globalThis".to_string()),
-                span,
-            },
-        );
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: value_slot,
-                span,
-            },
-        );
-        op(ctx, HirOp::Swap { span });
-        op(
-            ctx,
-            HirOp::SetProp {
-                key: id.name.clone(),
-                span,
-            },
-        );
-        op(ctx, HirOp::Pop { span });
+        store_global_from_slot(id, value_slot, span, ctx);
     } else {
-        return store_undeclared_from_slot(id, value_slot, span, ctx);
+        store_global_from_slot(id, value_slot, span, ctx);
     }
     Ok(())
 }
@@ -7063,98 +6999,22 @@ fn store_identifier_from_slot_without_capture_alloc(
 ) -> Result<(), LowerError> {
     if let Some(&slot) = ctx.locals.get(&id.name) {
         guard_write(&id.name, slot, span, ctx);
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: value_slot,
-                span,
-            },
-        );
+        op(ctx, HirOp::LoadLocal { id: value_slot, span });
         op(ctx, HirOp::StoreLocal { id: slot, span });
         return Ok(());
     }
-
-    if ctx.strict && !is_global_name(&id.name, ctx) {
-        return store_undeclared_from_slot(id, value_slot, span, ctx);
-    }
-    if is_global_name(&id.name, ctx) || ctx.allow_function_captures {
-        op(
-            ctx,
-            HirOp::LoadConst {
-                value: HirConst::Global("globalThis".to_string()),
-                span,
-            },
-        );
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: value_slot,
-                span,
-            },
-        );
-        op(ctx, HirOp::Swap { span });
-        op(
-            ctx,
-            HirOp::SetProp {
-                key: id.name.clone(),
-                span,
-            },
-        );
-        op(ctx, HirOp::Pop { span });
-        return Ok(());
-    }
-
-    store_undeclared_from_slot(id, value_slot, span, ctx)
+    store_global_from_slot(id, value_slot, span, ctx);
+    Ok(())
 }
 
-/// Assigns to a name no scope declares: sloppy code creates a global
-/// property; strict code throws a ReferenceError when the store runs.
-fn store_undeclared_from_slot(
-    id: &IdentifierExpr,
-    value_slot: u32,
-    span: Span,
-    ctx: &mut LowerCtx<'_>,
-) -> Result<(), LowerError> {
-    if ctx.strict {
-        // A global that exists is set; otherwise the store throws.
-        let cond_slot = alloc_slot(ctx);
-        op(ctx, HirOp::LoadConst { value: HirConst::String(id.name.clone()), span });
-        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
-        op(ctx, HirOp::In { span });
-        op(ctx, HirOp::StoreLocal { id: cond_slot, span });
-        let found_block = new_block(ctx, span);
-        let miss_block = new_block(ctx, span);
-        let merge_block = new_block(ctx, span);
-        set_term(ctx, HirTerminator::Branch { cond: cond_slot, then_block: found_block, else_block: miss_block });
-
-        ctx.current_block = found_block as usize;
-        op(ctx, HirOp::LoadConst { value: HirConst::Global("globalThis".to_string()), span });
-        op(ctx, HirOp::LoadLocal { id: value_slot, span });
-        op(ctx, HirOp::Swap { span });
-        op(ctx, HirOp::SetProp { key: id.name.clone(), span });
-        op(ctx, HirOp::Pop { span });
-        set_term(ctx, HirTerminator::Jump { target: merge_block });
-
-        ctx.current_block = miss_block as usize;
-        op(ctx, HirOp::LoadConst { value: HirConst::String(format!("{} is not defined", id.name)), span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span });
-        set_term(ctx, HirTerminator::Throw { span });
-
-        ctx.current_block = merge_block as usize;
-        return Ok(());
-    }
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Global("globalThis".to_string()),
-            span,
-        },
-    );
+/// Assigns to a name no scope of the code declares: the global record's binding, else a property of
+/// the global object, which sloppy code creates and strict code needs to find.
+fn store_global_from_slot(id: &IdentifierExpr, value_slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
     op(ctx, HirOp::LoadLocal { id: value_slot, span });
-    op(ctx, HirOp::Swap { span });
+    let mode = if ctx.strict { GlobalMode::Strict } else { GlobalMode::Sloppy };
+    op(ctx, HirOp::GlobalTarget { key: id.name.clone(), mode, span });
     op(ctx, HirOp::SetProp { key: id.name.clone(), span });
     op(ctx, HirOp::Pop { span });
-    Ok(())
 }
 
 fn compile_identifier_assignment_with(

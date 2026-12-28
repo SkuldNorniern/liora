@@ -325,6 +325,10 @@ pub enum Opcode {
     ResumeIsReturn = 0x6f,
     /// Throws a ReferenceError when the value on top is a binding that was not initialized yet.
     CheckInit = 0x70,
+    /// A global binding's holder (see `HirOp::GlobalTarget`): a 32-bit name constant and a mode byte.
+    GlobalTarget = 0x71,
+    /// Initializes a global lexical binding: a 32-bit name constant.
+    InitGlobal = 0x72,
 }
 
 #[cfg(test)]

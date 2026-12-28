@@ -125,7 +125,7 @@ pub(super) fn run(
                     Some(ConstEntry::Uninit) => Value::Uninit,
                     Some(ConstEntry::Null) => Value::Null,
                     Some(ConstEntry::Float(n)) => Value::Number(*n),
-                    Some(ConstEntry::Global(name)) => match heap.quick_read(&Value::Object(heap.global_object()), name) {
+                    Some(ConstEntry::Global(name)) => match heap.quick_global(name) {
                         Some(value) => value,
                         None => break,
                     },
@@ -282,7 +282,7 @@ pub(super) fn run(
                     Some(0x57) => 3,
                     _ => 5,
                 };
-                match heap.quick_read(&Value::Object(heap.global_object()), name) {
+                match heap.quick_global(name) {
                     Some(value) if !matches!(value, Value::Undefined) => stack.push(value),
                     _ => break,
                 }

@@ -147,6 +147,8 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
             };
             (1 + size + read, 0, 1)
         }
+        0x71 if byte(pc + 5)? == 2 => (6, 0, 1),
+        0x71 => (6, 1, 2),
         0x52 => (2, 1, 1),
         0x57 => (3, 1, 1),
         0x48 => (5, 1, 1),
@@ -190,6 +192,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
         op @ 0x4a..=0x4c => named(operand(code, pc + 1, 1 << (op - 0x4a))),
+        0x71 => named(operand(code, pc + 1, 4)),
         _ => true,
     }
 }
@@ -1411,6 +1414,13 @@ impl Compiler<'_> {
         self.need(ok, out);
     }
 
+    fn global_target(&mut self, name: Int, mode: i64) {
+        let out = self.bail();
+        let (to, ok) = (self.result(), self.int());
+        self.emit.call(helpers::global_target as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(mode), to], ok);
+        self.need(ok, out);
+    }
+
     fn push_constant(&mut self, index: usize) -> Option<()> {
         let operand = match self.chunk.constants.get(index)? {
             ConstEntry::Bool(value) => Operand::Bool(*value),
@@ -1676,6 +1686,10 @@ impl Compiler<'_> {
             0x4a..=0x4c => {
                 let name = self.name(operand(code, pc + 1, 1 << (op - 0x4a)))?;
                 self.get_global(name, true);
+            }
+            0x71 => {
+                let name = self.name(operand(code, pc + 1, 4))?;
+                self.global_target(name, i64::from(code[pc + 5]));
             }
             0x52 => self.get_property(self.name(operand(code, pc + 1, 1))?)?,
             0x57 => self.get_property(self.name(operand(code, pc + 1, 2))?)?,

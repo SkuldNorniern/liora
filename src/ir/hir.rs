@@ -215,6 +215,21 @@ pub enum HirOp {
         key: String,
         span: Span,
     },
+    /// Pushes the object that holds the global binding `key`: the global record's when it has one,
+    /// else the global object. With `Sloppy` or `Strict` the value to store is below it and is left
+    /// there for the `SetProp` that follows; `Strict` throws a ReferenceError for a name nothing has.
+    /// A constant or an uninitialized binding throws. With `Loose`, which stores nothing, a missing
+    /// name is not an error.
+    GlobalTarget {
+        key: String,
+        mode: GlobalMode,
+        span: Span,
+    },
+    /// Initializes the global lexical binding `key` with the value on top, which is popped.
+    InitGlobal {
+        key: String,
+        span: Span,
+    },
     GetProp {
         key: String,
         span: Span,
@@ -324,6 +339,15 @@ pub enum HirOp {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlobalMode {
+    Sloppy = 0,
+    Strict = 1,
+    Loose = 2,
+    /// An Annex B copy of a block function: it goes nowhere when the name has no `var` to take it.
+    Copy = 3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     /// Where the scope is entered: `uninitialized` when needed, `undefined` otherwise.
     Entry,
@@ -407,6 +431,8 @@ impl HirOp {
             Self::ResumeIsReturn { span, .. } |
             Self::YieldDelegate { span, .. } |
             Self::MakeGenerator { span, .. } |
+            Self::GlobalTarget { span, .. } |
+            Self::InitGlobal { span, .. } |
             Self::CheckInit { span } |
             Self::Declare { span, .. } |
             Self::Await { span, .. } => *span,

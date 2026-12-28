@@ -883,6 +883,30 @@ fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Val
     invalid.then(|| create_native_error(heap, "RangeError", "Invalid array length".to_string()))
 }
 
+/// The record's reading of a global: its value, or what to throw; `None` when it has no such binding.
+#[inline(never)]
+fn lexical_global(heap: &Heap, name: &JsStr) -> Option<Result<Value, String>> {
+    use crate::runtime::heap::global_lex::Lex;
+    match heap.lex_lookup(name) {
+        Lex::Absent => None,
+        Lex::Bound { value, .. } => Some(Ok(value)),
+        Lex::Uninit => Some(Err(format!("Cannot access '{name}' before initialization"))),
+    }
+}
+
+/// `GlobalTarget` and `InitGlobal` on the operand stack.
+#[inline(never)]
+fn global_binding_op(heap: &mut Heap, name: &JsStr, mode: u8, stack: &mut Vec<Value>) -> Result<(), (&'static str, String)> {
+    if mode == u8::MAX {
+        if let Some(value) = stack.pop() {
+            heap.initialize_lexical(name, value);
+        }
+        return Ok(());
+    }
+    stack.push(heap.global_target(name, mode)?);
+    Ok(())
+}
+
 fn create_native_error(heap: &mut Heap, constructor_name: &str, message: String) -> Value {
     let prototype = match heap.intrinsic(constructor_name) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
@@ -3344,6 +3368,29 @@ fn run_frames(
                 let Some(ConstEntry::String(name)) = constants.get(key_idx) else {
                     return Err(VmError::InvalidConstIndex(key_idx));
                 };
+                if heap.lex_object().is_some()
+                    && let Some(found) = lexical_global(heap, name)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    match found {
+                        Ok(value) => {
+                            pc += match code.get(pc) {
+                                Some(0x52) => 2,
+                                Some(0x57) => 3,
+                                _ => 5,
+                            };
+                            state.frames[frame_idx].pc = pc;
+                            state.stack.push(value);
+                        }
+                        Err(message) => {
+                            let thrown = create_native_error(heap, "ReferenceError", message);
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let global = Value::Object(heap.global_object());
                 if let Some(value) = heap.quick_read(&global, name)
                     && value != Value::Undefined
@@ -4117,6 +4164,27 @@ fn run_frames(
                 state.stack.push(yielded);
             }
 
+            0x71 | 0x72 => {
+                let key_idx = read_u32(code, pc) as usize;
+                pc += 4;
+                let mode = if op == 0x71 {
+                    pc += 1;
+                    code[pc - 1]
+                } else {
+                    u8::MAX
+                };
+                let Some(ConstEntry::String(name)) = constants.get(key_idx) else {
+                    return Err(VmError::InvalidConstIndex(key_idx));
+                };
+                state.frames[frame_idx].pc = pc;
+                if let Err((kind, message)) = global_binding_op(heap, name, mode, &mut state.stack) {
+                    let thrown = create_native_error(heap, kind, message);
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
+            }
             0x70 => {
                 if matches!(state.stack.last(), Some(Value::Uninit)) {
                     state.frames[frame_idx].pc = pc;

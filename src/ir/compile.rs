@@ -91,6 +91,14 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
                 idx += 1;
                 n
             }
+            HirOp::GlobalTarget { .. } => {
+                idx += 1;
+                6
+            }
+            HirOp::InitGlobal { .. } => {
+                idx += 1;
+                5
+            }
             HirOp::GetPropDyn { .. } | HirOp::SetPropDyn { .. } | HirOp::ToPropertyKey { .. } => 1,
             HirOp::Call { .. } | HirOp::New { .. } => 3,
             HirOp::CallBuiltin { builtin, .. } => if *builtin < 256 { 3 } else { 4 },
@@ -141,7 +149,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                         HirConst::Uninit => ConstEntry::Uninit,
                     });
                 }
-                HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } => {
+                HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } | HirOp::GlobalTarget { key, .. } | HirOp::InitGlobal { key, .. } => {
                     constants.push(ConstEntry::String(name(key)));
                 }
                 _ => {}
@@ -153,7 +161,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
         let mut n = 0;
         for op in &block.ops {
             match op {
-                HirOp::LoadConst { .. } | HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => n += 1,
+                HirOp::LoadConst { .. } | HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } | HirOp::GlobalTarget { .. } | HirOp::InitGlobal { .. } => n += 1,
                 _ => {}
             }
         }
@@ -273,6 +281,19 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                     let idx = const_idx;
                     const_idx += 1;
                     emit_const_op(&mut code, idx, Opcode::CheckGlobal, Opcode::CheckGlobal16, Opcode::CheckGlobal32);
+                }
+                HirOp::GlobalTarget { mode, .. } => {
+                    let idx = const_idx;
+                    const_idx += 1;
+                    code.push(Opcode::GlobalTarget as u8);
+                    code.extend_from_slice(&(idx as u32).to_le_bytes());
+                    code.push(*mode as u8);
+                }
+                HirOp::InitGlobal { .. } => {
+                    let idx = const_idx;
+                    const_idx += 1;
+                    code.push(Opcode::InitGlobal as u8);
+                    code.extend_from_slice(&(idx as u32).to_le_bytes());
                 }
                 HirOp::GetProp { .. } => {
                     let idx = const_idx;

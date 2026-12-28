@@ -61,6 +61,8 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::YieldDelegate as u8 => "YieldDelegate",
         x if x == Opcode::ResumeIsReturn as u8 => "ResumeIsReturn",
         x if x == Opcode::CheckInit as u8 => "CheckInit",
+        x if x == Opcode::GlobalTarget as u8 => "GlobalTarget",
+        x if x == Opcode::InitGlobal as u8 => "InitGlobal",
         x if x == Opcode::MakeGenerator as u8 => "MakeGenerator",
         x if x == Opcode::Await as u8 => "Await",
         x if x == Opcode::RenewBinding as u8 => "RenewBinding",
@@ -106,6 +108,18 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 pc += 4;
                 let const_val = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
                 format!("  {:04}  PushConst32  {}  ; {}", line_start, idx, const_val)
+            }
+            x if x == Opcode::GlobalTarget as u8 || x == Opcode::InitGlobal as u8 => {
+                let idx = code.get(pc..pc + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).unwrap_or(0);
+                pc += 4;
+                let mode = if x == Opcode::GlobalTarget as u8 {
+                    pc += 1;
+                    format!(" mode {}", code.get(pc - 1).copied().unwrap_or(0))
+                } else {
+                    String::new()
+                };
+                let key = chunk.constants.get(idx).map(format_const).unwrap_or_else(|| "?".to_string());
+                format!("  {:04}  {}  {}{}  ; {}", line_start, opcode_name(x), idx, mode, key)
             }
             0x4A..=0x4C => {
                 let width = 1 << (op - 0x4A);

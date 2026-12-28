@@ -168,7 +168,7 @@ impl Heap {
     pub(crate) fn read_global(&self, name: &JsStr) -> Value {
         let id = self.global_object();
         let global = Value::Object(id);
-        if let Some(value) = self.quick_read(&global, name) {
+        if let Some(value) = self.quick_global(name) {
             return value;
         }
         if self.host_accessor(id, name).is_some() || self.js_accessor(id, name).is_some() {
