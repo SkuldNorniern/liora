@@ -20,7 +20,7 @@ pub static DEFS: &[Def] = &[
     def!(static PLAIN_YEAR_MONTH, "compare", 2, task compare),
     def!(get PLAIN_YEAR_MONTH, "calendarId", sync calendar_id),
     def!(get PLAIN_YEAR_MONTH, "era", sync era),
-    def!(get PLAIN_YEAR_MONTH, "eraYear", sync era),
+    def!(get PLAIN_YEAR_MONTH, "eraYear", sync era_year),
     def!(get PLAIN_YEAR_MONTH, "year", sync year),
     def!(get PLAIN_YEAR_MONTH, "month", sync month),
     def!(get PLAIN_YEAR_MONTH, "monthCode", sync month_code),
@@ -97,8 +97,14 @@ pub async fn to_temporal_year_month(cx: &Cx, item: Value, options: Value) -> R<(
         None => Calendar::Iso8601,
     };
     Opts::of(options)?.overflow(cx).await?;
-    let date = Date { year: parsed.year.unwrap_or(0) as i32, month: parsed.month.unwrap_or(1), day: 1 };
-    let fields = calendar.to_fields(date);
+    if parsed.day.is_none() && calendar != Calendar::Iso8601 {
+        return range("a year-month with a calendar needs a day");
+    }
+    let date = Date { year: parsed.year.unwrap_or(0) as i32, month: parsed.month.unwrap_or(1), day: parsed.day.unwrap_or(1) };
+    if !year_month_within_limits(date.year.into(), date.month.into()) {
+        return range("year-month is outside the supported range");
+    }
+    let fields = year_month_fields(calendar, date);
     Ok((calendar.year_month_from_fields(&fields, Overflow::Constrain)?, calendar))
 }
 
@@ -118,10 +124,6 @@ fn calendar_id(args: &[Value], heap: &mut Heap) -> R<Value> {
     Ok(Value::String(JsStr::from(calendar.id())))
 }
 
-fn era(args: &[Value], heap: &mut Heap) -> R<Value> {
-    this_year_month(heap, args).map(|_| Value::Undefined)
-}
-
 macro_rules! getter {
     ($name:ident, |$date:ident, $calendar:ident| $body:expr) => {
         fn $name(args: &[Value], heap: &mut Heap) -> R<Value> {
@@ -133,15 +135,22 @@ macro_rules! getter {
 }
 
 getter!(year, |date, calendar| number_to_value(calendar.year(date) as f64));
-getter!(month, |date, _c| Value::Int(date.month.into()));
+getter!(era, |date, calendar| calendar.era_value(date));
+getter!(era_year, |date, calendar| calendar.era_year_value(date));
+getter!(month, |date, calendar| Value::Int(calendar.month(date) as i32));
 getter!(month_code, |date, calendar| Value::String(JsStr::from(calendar.month_code(date))));
-getter!(days_in_year, |date, _c| Value::Int(iso::days_in_year(date.year.into()) as i32));
+getter!(days_in_year, |date, calendar| Value::Int(calendar.days_in_year(date) as i32));
 getter!(days_in_month, |date, calendar| Value::Int(calendar.days_in_month(date) as i32));
 getter!(months_in_year, |date, calendar| Value::Int(calendar.months_in_year(date) as i32));
 getter!(in_leap_year, |date, calendar| Value::Bool(calendar.in_leap_year(date)));
 
+fn first_day(calendar: Calendar, date: Date) -> R<Date> {
+    let fields = Fields { day: Some(1), ..year_month_fields(calendar, date) };
+    calendar.date_from_fields(&fields, Overflow::Constrain)
+}
+
 fn year_month_fields(calendar: Calendar, date: Date) -> Fields {
-    Fields { year: Some(date.year.into()), month: Some(date.month.into()), month_code: Some(calendar.month_code(date)), ..Fields::default() }
+    Fields { year: Some(calendar.year(date)), month_code: Some(calendar.month_code(date)), ..Fields::default() }
 }
 
 async fn with(cx: Cx, args: Vec<Value>) -> R<Value> {
@@ -164,21 +173,13 @@ async fn add_duration(cx: &Cx, args: &[Value], subtract: bool) -> R<Value> {
     if subtract {
         duration = duration.negated();
     }
-    Opts::of(arg(args, 2))?.overflow(cx).await?;
-    if !(Date { day: 1, ..date }).within_limits() {
-        return range("year-month is outside the supported range");
-    }
-    let start = if duration.sign() < 0 {
-        let (year, month) = iso::balance_year_month(date.year.into(), i64::from(date.month) + 1);
-        iso::from_epoch_days(iso::epoch_days(year, month, 1) - 1)
-    } else {
-        Date { day: 1, ..date }
-    };
+    let overflow = Opts::of(arg(args, 2))?.overflow(cx).await?;
     if duration.weeks != 0 || duration.days != 0 || duration.time_ns() != 0 {
         return range("PlainYearMonth arithmetic takes no unit smaller than months");
     }
-    let added = calendar.date_add(start, [duration.years, duration.months, 0, 0], Overflow::Constrain)?;
-    let result = calendar.year_month_from_fields(&year_month_fields(calendar, added), Overflow::Constrain)?;
+    let first = first_day(calendar, date)?;
+    let added = calendar.date_add(first, [duration.years, duration.months, 0, 0], overflow)?;
+    let result = calendar.year_month_from_fields(&year_month_fields(calendar, added), overflow)?;
     create_year_month(cx.heap(), result, calendar)
 }
 
@@ -201,14 +202,10 @@ async fn difference(cx: &Cx, args: &[Value], since: bool) -> R<Value> {
     if date == other {
         return Ok(create_duration(cx.heap(), Duration::default()));
     }
-    let first_of = |date: Date| Date { day: 1, ..date };
-    let (this_date, other_date) = (first_of(date), first_of(other));
-    if !this_date.within_limits() || !other_date.within_limits() {
-        return range("year-month is outside the supported range");
-    }
+    let (this_date, other_date) = (first_day(calendar, date)?, first_day(calendar, other)?);
     let largest = if settings.largest == Unit::Year { DateUnit::Year } else { DateUnit::Month };
-    let (years, months, _, days) = calendar.date_until(this_date, other_date, largest);
-    let mut internal = Internal { date: [years, months, 0, days], time: 0 };
+    let (years, months, _, _) = calendar.date_until(this_date, other_date, largest);
+    let mut internal = Internal { date: [years, months, 0, 0], time: 0 };
     if settings.smallest != Unit::Month || settings.increment != 1 {
         let origin = Origin { date: this_date, time: MIDNIGHT, calendar, zone: None };
         let dest = i128::from(other_date.epoch_days()) * NS_PER_DAY;

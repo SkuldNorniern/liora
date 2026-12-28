@@ -80,8 +80,16 @@ async fn to_temporal_month_day(cx: &Cx, item: Value, options: Value) -> R<(Date,
         None => Calendar::Iso8601,
     };
     Opts::of(options)?.overflow(cx).await?;
-    let date = Date { year: 1972, month: parsed.month.unwrap_or(1), day: parsed.day.unwrap_or(1) };
-    Ok((date, calendar))
+    let (month, day) = (parsed.month.unwrap_or(1), parsed.day.unwrap_or(1));
+    if calendar == Calendar::Iso8601 {
+        return Ok((Date { year: 1972, month, day }, calendar));
+    }
+    let Some(year) = parsed.year else { return range("a month-day with a calendar needs a year") };
+    let date = Date { year: year as i32, month, day };
+    if !date.within_limits() {
+        return range("month-day is outside the supported range");
+    }
+    Ok((calendar.month_day_from_fields(&month_day_fields(calendar, date), Overflow::Constrain)?, calendar))
 }
 
 async fn from(cx: Cx, args: Vec<Value>) -> R<Value> {
@@ -100,12 +108,12 @@ fn month_code(args: &[Value], heap: &mut Heap) -> R<Value> {
 }
 
 fn day(args: &[Value], heap: &mut Heap) -> R<Value> {
-    let (date, _) = this_month_day(heap, args)?;
-    Ok(Value::Int(date.day.into()))
+    let (date, calendar) = this_month_day(heap, args)?;
+    Ok(Value::Int(calendar.day(date) as i32))
 }
 
 fn month_day_fields(calendar: Calendar, date: Date) -> Fields {
-    Fields { month_code: Some(calendar.month_code(date)), day: Some(date.day.into()), ..Fields::default() }
+    Fields { month_code: Some(calendar.month_code(date)), day: Some(calendar.day(date)), ..Fields::default() }
 }
 
 async fn with(cx: Cx, args: Vec<Value>) -> R<Value> {
@@ -163,7 +171,7 @@ async fn to_plain_date(cx: Cx, args: Vec<Value>) -> R<Value> {
         return type_error("argument must be an object");
     }
     let base = month_day_fields(calendar, date);
-    let input = prepare_calendar_fields(&cx, &item, &["year"], &["year"], false).await?;
+    let input = prepare_calendar_fields(&cx, &item, calendar.year_names(), &[], false).await?;
     let merged = calendar.merge_fields(&base, &input);
     let result = calendar.date_from_fields(&merged, Overflow::Constrain)?;
     create_date(cx.heap(), result, calendar)
