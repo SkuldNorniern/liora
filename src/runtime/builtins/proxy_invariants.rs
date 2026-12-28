@@ -44,7 +44,7 @@ fn same(a: &Value, b: &Value) -> bool {
 
 /// Checks the answer of trap `trap` (called with `trap_args`, target first) and returns what the
 /// operation answers: a boolean for the status traps.
-pub(super) fn check(trap: &str, trap_args: &[Value], result: Value, heap: &mut Heap) -> NativeStep {
+pub(crate) fn check(trap: &str, trap_args: &[Value], result: Value, heap: &mut Heap) -> NativeStep {
     let target = trap_args[0].clone();
     let key = trap_args.get(1).map(|key| to_prop_key_with_heap(key, heap)).unwrap_or_default();
     match trap {

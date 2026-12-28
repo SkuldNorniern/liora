@@ -106,7 +106,64 @@ pub(crate) fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut H
 
 pub fn create_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     validate_arguments(args, ctx.heap)?;
-    Ok(create(args, ctx.heap))
+    let constructor = super::is_constructor(&args[0], ctx.program, ctx.heap);
+    let proxy = create(args, ctx.heap);
+    mark_constructor(&proxy, constructor, ctx.heap);
+    Ok(proxy)
+}
+
+fn mark_constructor(proxy: &Value, constructor: bool, heap: &mut Heap) {
+    if constructor && let Value::Object(id) = proxy {
+        heap.set_prop(*id, internal::PROXY_CONSTRUCTOR_MARKER, Value::Bool(true));
+    }
+}
+
+/// The object behind the proxies that pass `[[Get]]` through: the first that is not a proxy or has a `get` trap.
+pub(crate) fn behind_plain_proxies(value: &Value, heap: &Heap) -> Value {
+    let mut current = value.clone();
+    while let Value::Object(id) = current
+        && heap.is_proxy_object(id)
+        && let Some(Value::Object(handler)) = heap.proxy_handler_value(id)
+        && matches!(heap.get_prop(handler, "get"), Value::Undefined | Value::Null)
+        && let Some(target) = heap.proxy_target_value(id)
+    {
+        current = target;
+    }
+    current
+}
+
+pub(crate) fn is_constructor_proxy(id: usize, heap: &Heap) -> bool {
+    heap.is_proxy_object(id) && matches!(heap.get_prop(id, internal::PROXY_CONSTRUCTOR_MARKER), Value::Bool(true))
+}
+
+/// `[[Construct]]` of a proxy: the `construct` trap, else the target constructed with the same new target.
+pub(crate) fn construct(proxy_id: usize, args: Vec<Value>, new_target: Value, ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = ctx.heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
+    let Some(Value::Object(handler_id)) = ctx.heap.proxy_handler_value(proxy_id) else {
+        let message = "Cannot perform 'construct' on a proxy that has been revoked".to_string();
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap)));
+    };
+    let list = ctx.heap.alloc_array();
+    for value in &args {
+        ctx.heap.array_push(list, value.clone());
+    }
+    let list = Value::Array(list);
+    let Some(trap) = get_trap(ctx.heap, handler_id, "construct")? else {
+        return super::reflect::reflect_construct(&[target, list, new_target], ctx);
+    };
+    let step = native_call::NativeStep::Call {
+        callee: trap,
+        this_arg: Value::Object(handler_id),
+        args: vec![target, list, new_target],
+        then: Box::new(|result, heap| {
+            if native_call::is_object(&result) {
+                native_call::NativeStep::Done(result)
+            } else {
+                native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("'construct' on proxy: trap returned non-object"))], heap))
+            }
+        }),
+    };
+    native_call::run(step, ctx.heap)
 }
 
 fn validate_arguments(args: &[Value], heap: &mut Heap) -> Result<(), BuiltinError> {
@@ -119,7 +176,7 @@ fn validate_arguments(args: &[Value], heap: &mut Heap) -> Result<(), BuiltinErro
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     let handler = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let callable = is_callable(&target);
+    let callable = super::is_callable_value(&target, heap);
     let proxy_object_id = heap.alloc_proxy_object(target, handler);
     if callable {
         // Called with the proxy and the receiver first (see `apply_call`).
@@ -247,7 +304,9 @@ fn ensure_live(target: &Value, ctx: &mut BuiltinContext, operation: &str) -> Res
 /// `Proxy.revocable(target, handler)`: `{ proxy, revoke }`.
 pub fn revocable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     validate_arguments(args, ctx.heap)?;
+    let constructor = super::is_constructor(&args[0], ctx.program, ctx.heap);
     let proxy = create(args, ctx.heap);
+    mark_constructor(&proxy, constructor, ctx.heap);
     let Value::Object(proxy_id) = proxy else {
         return Ok(Value::Undefined);
     };

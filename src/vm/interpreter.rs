@@ -107,9 +107,8 @@ struct RunState<'a> {
     next_frame_id: usize,
     /// Frames whose return value is dropped (setters called by assignment).
     discard_returns: HashSet<usize>,
-    /// Frames of proxy traps that must return a truthy value, with the message of the
-    /// TypeError that strict code throws when they do not.
-    strict_traps: HashMap<usize, String>,
+    /// Frames of proxy traps whose answer is checked against the target on return.
+    strict_traps: HashMap<usize, TrapCheck>,
     /// Native continuations waiting on a frame's return, innermost last.
     native_chains: Chains,
     /// Set when a call threw instead of producing a value.
@@ -382,6 +381,7 @@ impl<'a> RunState<'a> {
             return None;
         }
         values.extend([&self.pending_new_target, &self.intercepted, &self.pending_throw].into_iter().flatten().cloned());
+        values.extend(self.strict_traps.values().flat_map(|check| check.args.iter().cloned()));
         for frame in &self.frames {
             values.extend([frame.this_value.clone(), frame.new_target.clone()]);
             values.extend(frame.new_object.map(Value::Object));
@@ -2378,9 +2378,14 @@ fn run_frames(
                     }
                     continue;
                 }
-                if let Some(message) = popped.as_ref().and_then(|f| state.strict_traps.remove(&f.id))
-                    && !super::ops::is_truthy(&result)
-                {
+                let (result, refused) = match popped.as_ref().and_then(|f| state.strict_traps.remove(&f.id)) {
+                    Some(check) => match settle_trap(heap, check, result) {
+                        Ok(settled) => (settled, None),
+                        Err(thrown) => (Value::Undefined, Some(thrown)),
+                    },
+                    None => (result, None),
+                };
+                if let Some(thrown) = refused {
                     if let Some(f) = popped.as_ref() {
                         state.discard_returns.remove(&f.id);
                     }
@@ -2389,7 +2394,6 @@ fn run_frames(
                         (caller.chunk_index, caller.is_dynamic, caller.pc)
                     };
                     let caller_chunk = resolve_active_chunk(program, &state, caller_chunk_index, caller_is_dynamic)?;
-                    let thrown = create_native_error(heap, "TypeError", message);
                     if let Some(completion) =
                         propagate_call_throw(program, heap, &mut state, caller_chunk.as_chunk(), caller_pc.saturating_sub(1), thrown)?
                     {
@@ -5617,6 +5621,27 @@ mod tests {
     }
 }
 
+/// What a proxy trap's answer is checked with when its call returns.
+struct TrapCheck {
+    trap: String,
+    args: Vec<Value>,
+    /// The TypeError message strict code throws when the trap answers falsy.
+    strict_failure: Option<String>,
+}
+
+/// The value a proxy trap's answer stands for, or the error its answer is.
+#[inline(never)]
+fn settle_trap(heap: &mut Heap, check: TrapCheck, answer: Value) -> Result<Value, Value> {
+    match builtins::proxy_invariants::check(&check.trap, &check.args, answer, heap) {
+        builtins::native_call::NativeStep::Done(value) => match check.strict_failure {
+            Some(message) if !super::ops::is_truthy(&value) => Err(create_native_error(heap, "TypeError", message)),
+            _ => Ok(value),
+        },
+        builtins::native_call::NativeStep::Throw(thrown) => Err(thrown),
+        _ => Ok(Value::Undefined),
+    }
+}
+
 /// What a property operation on a proxy does.
 enum ProxyRoute {
     /// Call the handler's trap with `target` first.
@@ -5709,13 +5734,28 @@ fn proxy_operation_checked(
         ProxyRoute::Trap { callee, this_arg, target } => {
             let mut trap_args = vec![target];
             trap_args.extend(args);
-            let frames = state.frames.len();
-            let invoked = invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, trap_args, discard);
-            if let Some(message) = strict_failure
-                && state.frames.len() > frames
+            let (frames, depth) = (state.frames.len(), state.stack.len());
+            let invoked = invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, trap_args.clone(), discard);
+            let check = TrapCheck { trap: trap.to_string(), args: trap_args, strict_failure };
+            if state.frames.len() > frames
                 && let Some(frame) = state.frames.last()
             {
-                state.strict_traps.insert(frame.id, message);
+                state.strict_traps.insert(frame.id, check);
+            } else if !discard
+                && invoked.as_ref().is_ok_and(Option::is_none)
+                && state.stack.len() > depth
+                && let Some(answer) = state.stack.pop()
+            {
+                match settle_trap(heap, check, answer) {
+                    Ok(settled) => state.stack.push(settled),
+                    Err(thrown) => {
+                        return Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
+                            Some(completion) => ProxyOutcome::Finished(completion),
+                            None => ProxyOutcome::Handled,
+                        });
+                    }
+                }
+                return Ok(ProxyOutcome::Handled);
             }
             match invoked? {
                 Some(completion) => Ok(ProxyOutcome::Finished(completion)),
@@ -5938,45 +5978,25 @@ fn proxy_construct(
     proxy_id: usize,
     args: &[Value],
 ) -> Result<ProxyOutcome, VmError> {
-    let proxy = Value::Object(proxy_id);
     let array = heap.alloc_array();
     for value in args {
         heap.array_push(array, value.clone());
     }
-    let args_array = Value::Array(array);
-    match proxy_route(heap, proxy_id, "construct") {
-        route @ (ProxyRoute::Revoked | ProxyRoute::BadTrap) => {
-            let message = if matches!(route, ProxyRoute::BadTrap) { "proxy handler's construct trap is not a function" } else { "Cannot perform 'construct' on a proxy that has been revoked" };
-            let thrown = create_native_error(heap, "TypeError", message.to_string());
-            Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
-                Some(completion) => ProxyOutcome::Finished(completion),
-                None => ProxyOutcome::Handled,
-            })
-        }
-        ProxyRoute::Trap { callee, this_arg, target } => {
-            match invoke_accessor(program, heap, state, chunk, trace_pc, callee, this_arg, vec![target, args_array, proxy], false)? {
-                Some(completion) => Ok(ProxyOutcome::Finished(completion)),
-                None => Ok(ProxyOutcome::Handled),
-            }
-        }
-        ProxyRoute::Forward(target) => {
-            let reflect_construct = builtins::resolve("Reflect", "construct").expect("Reflect.construct builtin");
-            match invoke_accessor(
-                program,
-                heap,
-                state,
-                chunk,
-                trace_pc,
-                Value::Builtin(reflect_construct),
-                Value::Undefined,
-                vec![target, args_array],
-                false,
-            )? {
-                Some(completion) => Ok(ProxyOutcome::Finished(completion)),
-                None => Ok(ProxyOutcome::Handled),
-            }
-        }
-    }
+    let reflect_construct = builtins::resolve("Reflect", "construct").expect("Reflect.construct builtin");
+    Ok(match invoke_accessor(
+        program,
+        heap,
+        state,
+        chunk,
+        trace_pc,
+        Value::Builtin(reflect_construct),
+        Value::Undefined,
+        vec![Value::Object(proxy_id), Value::Array(array)],
+        false,
+    )? {
+        Some(completion) => ProxyOutcome::Finished(completion),
+        None => ProxyOutcome::Handled,
+    })
 }
 
 /// A BigInt operation that the spec makes a RangeError: division or remainder

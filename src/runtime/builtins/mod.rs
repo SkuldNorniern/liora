@@ -38,7 +38,7 @@ mod object;
 mod property_descriptor;
 pub(crate) mod promise;
 pub(crate) mod proxy;
-mod proxy_invariants;
+pub(crate) mod proxy_invariants;
 mod weakref;
 pub mod wasm_native;
 mod reflect;
@@ -128,6 +128,7 @@ pub fn is_constructor(value: &Value, program: Option<&crate::vm::Program>, heap:
         Value::Builtin(id) => matches!(name(*id), "SharedArrayBuffer" | "DisposableStack" | "AsyncDisposableStack" | "SuppressedError" | "Proxy"),
         Value::BoundBuiltin(..) => false,
         Value::BoundFunction(bound) => is_constructor(&bound.target, program, heap),
+        Value::Object(id) if heap.is_proxy_object(*id) => proxy::is_constructor_proxy(*id, heap),
         Value::Object(_) => is_callable_value(value, heap),
         _ => false,
     }

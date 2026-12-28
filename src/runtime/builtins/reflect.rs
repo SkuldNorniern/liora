@@ -265,6 +265,11 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             ctx.heap,
         )));
     }
+    if let Value::Object(proxy_id) = &target
+        && ctx.heap.is_proxy_object(*proxy_id)
+    {
+        return super::proxy::construct(*proxy_id, construct_args, new_target, ctx);
+    }
     match &new_target {
         Value::Function(index) => {
             ctx.heap.ensure_function_prototype(*index);
@@ -274,7 +279,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         }
         _ => {}
     }
-    let new_target_proto = match crate::vm::props::resolve_get_prop(&new_target, "prototype", None, ctx.heap) {
+    let new_target_proto = match crate::vm::props::resolve_get_prop(&super::proxy::behind_plain_proxies(&new_target, ctx.heap), "prototype", None, ctx.heap) {
         Value::Object(id) => Some(id),
         _ => None,
     };
@@ -296,7 +301,14 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             let ctor = ctx.heap.get_prop(*obj_id, "__call__");
             match ctor {
                 Value::Builtin(builtin_id) => {
-                    match super::dispatch(builtin_id, &construct_args, ctx) {
+                    let mut call_args = construct_args;
+                    if ctx.heap.builtin_takes_receiver(builtin_id) {
+                        call_args.insert(0, new_obj_value.clone());
+                    }
+                    ctx.heap.constructing_builtin = true;
+                    let outcome = super::dispatch(builtin_id, &call_args, ctx);
+                    ctx.heap.constructing_builtin = false;
+                    match outcome {
                         Ok(result) => {
                             let use_result = is_object_result(&result);
                             Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })

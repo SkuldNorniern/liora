@@ -6,6 +6,7 @@ pub const ARGUMENTS_LENGTH_PROPERTY: &str = "length";
 pub const ARGUMENTS_CALLEE_PROPERTY: &str = "callee";
 pub const PROXY_OBJECT_MARKER: &str = "__liora_proxy_object__";
 pub const PROXY_TARGET_VALUE: &str = "__liora_proxy_target__";
+pub const PROXY_CONSTRUCTOR_MARKER: &str = "__liora_proxy_constructor__";
 pub const PROXY_HANDLER_VALUE: &str = "__liora_proxy_handler__";
 
 pub fn is_internal_property_name(name: &str) -> bool {
