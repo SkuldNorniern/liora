@@ -237,6 +237,11 @@ impl<'a> RunState<'a> {
         true
     }
 
+    /// Whether `super(...)` is calling this builtin as its parent constructor, which asks for `new.target` itself.
+    fn takes_super_construct(&mut self, builtin: u16) -> bool {
+        builtins::temporal::owns(builtin) && self.pending_new_target.take().is_some()
+    }
+
     /// Enters the constructor that `new` calls with `argc` arguments, below them the function.
     /// `false`, with nothing changed, when it is not a script function that constructs.
     #[inline(always)]
@@ -2862,7 +2867,7 @@ fn run_frames(
                                 state.stack.push(a.clone());
                             }
                             note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
-                            let super_call = state.pending_new_target.take().is_some();
+                            let super_call = state.takes_super_construct(builtin_id);
                             let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                             ctx.heap.constructing_builtin = super_call;
                             let outcome = execute_builtin(builtin_id, argc + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx);
@@ -4624,7 +4629,7 @@ fn apply_invoke_once(
                     state.stack.push(a.clone());
                 }
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                ctx.heap.constructing_builtin = state.pending_new_target.take().is_some();
+                ctx.heap.constructing_builtin = state.takes_super_construct(*builtin_id);
                 let outcome = execute_builtin(*builtin_id, args.len() + usize::from(with_receiver), &mut state.stack, &mut ctx);
                 ctx.heap.constructing_builtin = false;
                 match outcome {
@@ -4862,7 +4867,7 @@ fn apply_invoke_once(
                     note_error_frames(heap, builtin_id, program, state, current_chunk, call_pc);
                     let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
                     // `new` on a builtin constructor: RegExp needs to know, since `RegExp(re)` may return `re`.
-                    ctx.heap.constructing_builtin = new_object.is_some() || state.pending_new_target.take().is_some();
+                    ctx.heap.constructing_builtin = new_object.is_some() || state.takes_super_construct(builtin_id);
                     let outcome = execute_builtin(builtin_id, args.len() + usize::from(with_receiver) + usize::from(native), &mut state.stack, &mut ctx);
                     ctx.heap.constructing_builtin = false;
                     match outcome {
