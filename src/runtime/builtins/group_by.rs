@@ -44,15 +44,7 @@ fn group_by(args: &[Value], ctx: &mut BuiltinContext, keying: Keying) -> Result<
         )));
     }
     let collected = ctx.heap.alloc_array();
-    let collect = native_call::for_each_value(
-        items,
-        ctx.heap,
-        Rc::new(move |heap, value| {
-            heap.array_push(collected, value);
-            Ok(())
-        }),
-        Rc::new(move |_| Value::Array(collected)),
-    );
+    let collect = native_call::for_each_value(items, ctx.heap, super::array_callbacks::collecting(collected));
     let next: native_call::NativeThen = Box::new(move |items, heap| {
         let values: Rc<[Value]> = match &items {
             Value::Array(id) => heap.array_elements(*id).unwrap_or(&[]).to_vec().into(),

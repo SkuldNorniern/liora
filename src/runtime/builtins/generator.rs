@@ -137,12 +137,13 @@ pub fn drain(gen_id: usize, heap: &mut Heap, result: Value) -> NativeStep {
         gs.return_pending = front.kind == AsyncGenKind::Return;
         let name = if front.kind == AsyncGenKind::Throw { "asyncThrow" } else { "asyncResume" };
         let resume = super::resolve("Promise", name).expect("async resume builtins are registered");
-        return NativeStep::Call {
-            callee: Value::BoundBuiltin(resume, false, Box::new(Value::Generator(gen_id))),
-            this_arg: Value::Undefined,
-            args: vec![front.value],
-            then: Box::new(move |_, _| NativeStep::Done(result)),
-        };
+        return NativeStep::call_with(
+            Value::BoundBuiltin(resume, false, Box::new(Value::Generator(gen_id))),
+            Value::Undefined,
+            vec![front.value],
+            vec![result],
+            |state, _, _| NativeStep::Done(state.into_iter().next().unwrap_or(Value::Undefined)),
+        );
     }
 }
 

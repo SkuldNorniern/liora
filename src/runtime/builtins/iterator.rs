@@ -544,6 +544,10 @@ pub fn check_result(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     Ok(value)
 }
 
+fn type_error_text(heap: &mut Heap, text: &str) -> Value {
+    super::error::type_error(&[Value::String(JsStr::from(text.to_string()))], heap)
+}
+
 /// `GetIterator(value, async)`: the object's `Symbol.asyncIterator` method, else its
 /// ordinary iterator, whose results the loop awaits.
 pub fn get_async_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -555,20 +559,21 @@ pub fn get_async_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     if matches!(method, Value::Undefined | Value::Null) {
         return get_iterator(args, ctx);
     }
-    let not_an_object = |heap: &mut crate::runtime::Heap, text: &str| super::error::type_error(&[Value::String(JsStr::from(text.to_string()))], heap);
     if !is_callable_value(&method, ctx.heap) {
-        return Err(BuiltinError::Throw(not_an_object(ctx.heap, "Symbol.asyncIterator is not a function")));
+        return Err(BuiltinError::Throw(type_error_text(ctx.heap, "Symbol.asyncIterator is not a function")));
     }
-    let step = NativeStep::Call {
-        callee: method,
-        this_arg: value,
-        args: Vec::new(),
-        then: Box::new(move |iterator, heap| match iterator {
-            Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
-            _ => NativeStep::Throw(not_an_object(heap, "Result of the Symbol.asyncIterator method is not an object")),
-        }),
-    };
+    let step = NativeStep::call_with(method, value, Vec::new(), Vec::new(), |_, iterator, heap| match iterator {
+        Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
+        _ => NativeStep::Throw(type_error_text(heap, "Result of the Symbol.asyncIterator method is not an object")),
+    });
     native_call::run(step, ctx.heap)
+}
+
+fn iterator_checked(_: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeStep {
+    match iterator {
+        Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
+        _ => NativeStep::Throw(type_error_text(heap, "Result of the Symbol.iterator method is not an object")),
+    }
 }
 
 /// An iterator's own iterator method: returns its receiver.
@@ -598,15 +603,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             if !is_callable_value(&method, ctx.heap) {
                 return Err(not_iterable("object is not iterable".to_string()));
             }
-            let step = NativeStep::Call {
-                callee: method,
-                this_arg: Value::Array(arr_id),
-                args: Vec::new(),
-                then: Box::new(|iterator, heap| match iterator {
-                    Value::Object(_) | Value::Generator(_) => NativeStep::Done(iterator),
-                    _ => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Result of the Symbol.iterator method is not an object".to_string()))], heap)),
-                }),
-            };
+            let step = NativeStep::call_with(method, Value::Array(arr_id), Vec::new(), Vec::new(), iterator_checked);
             native_call::run(step, ctx.heap)
         }
         Value::Array(_) => Ok(make(IteratorKind::Array, Walk::Indexed(val), Yields::Values, ctx.heap)),
@@ -620,18 +617,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
                     return Err(not_iterable("TypeError: object is not iterable".to_string()));
                 }
                 // `GetIterator`: call `obj[Symbol.iterator]()`; it must return an object.
-                let step = super::native_call::NativeStep::Call {
-                    callee: iterator_method,
-                    this_arg: Value::Object(obj_id),
-                    args: Vec::new(),
-                    then: Box::new(|iterator, heap| match iterator {
-                        Value::Object(_) | Value::Generator(_) => super::native_call::NativeStep::Done(iterator),
-                        _ => super::native_call::NativeStep::Throw(super::error::type_error(
-                            &[Value::String(JsStr::from("Result of the Symbol.iterator method is not an object".to_string()))],
-                            heap,
-                        )),
-                    }),
-                };
+                let step = NativeStep::call_with(iterator_method, Value::Object(obj_id), Vec::new(), Vec::new(), iterator_checked);
                 return super::native_call::run(step, ctx.heap);
             }
             let next_method = ctx.heap.get_prop(obj_id, "next");

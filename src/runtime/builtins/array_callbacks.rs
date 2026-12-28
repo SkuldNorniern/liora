@@ -709,17 +709,8 @@ pub fn from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         return native_call::run(start, ctx.heap);
     }
     let collected = ctx.heap.alloc_array();
-    let then_map: Rc<dyn Fn(&mut Heap) -> Value> = Rc::new(move |_| Value::Array(collected));
     let step = if iterable {
-        native_call::for_each_value(
-            source,
-            ctx.heap,
-            Rc::new(move |heap, value| {
-                heap.array_push(collected, value);
-                Ok(())
-            }),
-            then_map,
-        )
+        native_call::for_each_value(source, ctx.heap, collecting(collected))
     } else {
         match source {
             Value::Object(id) => super::array_generic::read_array_like(id, ctx.heap, Box::new(|values, _| native_call::NativeStep::Done(values))),
@@ -837,16 +828,22 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
-    let step = native_call::for_each_value(
-        source,
-        ctx.heap,
-        Rc::new(move |heap, value| {
-            heap.array_push(id, value);
-            Ok(())
-        }),
-        Rc::new(move |_| Value::Array(id)),
-    );
+    let step = native_call::for_each_value(source, ctx.heap, collecting(id));
     native_call::run(step, ctx.heap)
+}
+
+/// A walk that appends every value to the array `into` and finishes with it.
+pub(super) fn collecting(into: usize) -> native_call::Items {
+    native_call::Items::new(
+        vec![Value::Array(into)],
+        |heap, state, value| {
+            if let Some(Value::Array(into)) = state.first() {
+                heap.array_push(*into, value);
+            }
+            Ok(())
+        },
+        |_, state| state.into_iter().next().unwrap_or(Value::Undefined),
+    )
 }
 
 /// `Array.from(iterable, mapFn)` once the iterator is known: maps each value as it is

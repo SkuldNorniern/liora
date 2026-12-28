@@ -230,6 +230,17 @@ enum Combinator {
     Any,
 }
 
+impl From<i32> for Combinator {
+    fn from(kind: i32) -> Self {
+        match kind {
+            0 => Self::All,
+            1 => Self::AllSettled,
+            2 => Self::Race,
+            _ => Self::Any,
+        }
+    }
+}
+
 /// Shared state of one combinator call: its result promise, the values
 /// collected so far, and how many inputs are still pending.
 fn aggregate(heap: &mut Heap, result: usize) -> usize {
@@ -270,50 +281,25 @@ fn finish_aggregate(heap: &mut Heap, state: usize, kind: Combinator) {
 fn combinator(args: &[Value], ctx: &mut BuiltinContext, kind: Combinator) -> Result<Value, BuiltinError> {
     let result = ctx.heap.alloc_promise(PromiseState::Pending);
     let state = aggregate(ctx.heap, result);
-    let index = Rc::new(std::cell::Cell::new(0usize));
-    let counter = index.clone();
-    // An error from the iteration itself rejects the result instead of escaping.
-    let abrupt: native_call::AbruptFn = Rc::new(move |heap, thrown| {
-        heap.reject_promise(result, thrown);
-        NativeStep::Done(Value::Promise(result))
-    });
-    let step = native_call::for_each_value_with(
-        args.first().cloned().unwrap_or(Value::Undefined),
-        ctx.heap,
-        Rc::new(move |heap, item| {
-            let position = counter.get();
-            counter.set(position + 1);
-            let promise = heap.promise_resolve(item);
-            if let Value::Array(values) = heap.get_prop(state, "values") {
-                heap.set_array_prop(values, &position.to_string(), Value::Undefined);
-            }
-            let element = |heap: &mut Heap, name: &str| {
-                let bound = pack(heap, vec![Value::Object(state), Value::Int(position as i32)]);
-                Value::BoundBuiltin(b(name), false, Box::new(bound))
-            };
-            let (resolve, reject) = resolving_functions(heap, result);
-            let (on_fulfilled, on_rejected) = match kind {
-                Combinator::All => (element(heap, "allResolveElement"), reject),
-                Combinator::AllSettled => (element(heap, "allSettledFulfilled"), element(heap, "allSettledRejected")),
-                Combinator::Race => (resolve, reject),
-                Combinator::Any => (resolve, element(heap, "anyRejectElement")),
-            };
-            if kind != Combinator::Race {
-                adjust_remaining(heap, state, 1);
-            }
-            let fulfilled = reaction(ReactionKind::Fulfill, on_fulfilled, None, heap);
-            let rejected = reaction(ReactionKind::Reject, on_rejected, None, heap);
-            heap.subscribe(promise, fulfilled, rejected);
-            Ok(())
-        }),
-        Rc::new(move |heap| {
+    let items = native_call::Items {
+        state: vec![Value::Promise(result), Value::Object(state), Value::Int(0), Value::Int(kind as i32)],
+        each: combine_item,
+        finish: |heap, held| {
+            let [Value::Promise(result), Value::Object(state), _, Value::Int(kind)] = held[..] else { return Value::Undefined };
+            let kind = Combinator::from(kind);
             if kind != Combinator::Race {
                 finish_aggregate(heap, state, kind);
             }
             Value::Promise(result)
-        }),
-        abrupt,
-    );
+        },
+        // An error from the iteration itself rejects the result instead of escaping.
+        abrupt: |heap, held, thrown| {
+            let Some(Value::Promise(result)) = held.first().cloned() else { return NativeStep::Throw(thrown) };
+            heap.reject_promise(result, thrown);
+            NativeStep::Done(Value::Promise(result))
+        },
+    };
+    let step = native_call::for_each_value(args.first().cloned().unwrap_or(Value::Undefined), ctx.heap, items);
     match step {
         NativeStep::Throw(thrown) => {
             ctx.heap.reject_promise(result, thrown);
@@ -321,6 +307,34 @@ fn combinator(args: &[Value], ctx: &mut BuiltinContext, kind: Combinator) -> Res
         }
         step => native_call::run(step, ctx.heap),
     }
+}
+
+fn combine_item(heap: &mut Heap, held: &mut Vec<Value>, item: Value) -> Result<(), Value> {
+    let [Value::Promise(result), Value::Object(state), Value::Int(position), Value::Int(kind)] = held[..] else { return Ok(()) };
+    let kind = Combinator::from(kind);
+    held[2] = Value::Int(position + 1);
+    let promise = heap.promise_resolve(item);
+    if let Value::Array(values) = heap.get_prop(state, "values") {
+        heap.set_array_prop(values, &position.to_string(), Value::Undefined);
+    }
+    let element = |heap: &mut Heap, name: &str| {
+        let bound = pack(heap, vec![Value::Object(state), Value::Int(position)]);
+        Value::BoundBuiltin(b(name), false, Box::new(bound))
+    };
+    let (resolve, reject) = resolving_functions(heap, result);
+    let (on_fulfilled, on_rejected) = match kind {
+        Combinator::All => (element(heap, "allResolveElement"), reject),
+        Combinator::AllSettled => (element(heap, "allSettledFulfilled"), element(heap, "allSettledRejected")),
+        Combinator::Race => (resolve, reject),
+        Combinator::Any => (resolve, element(heap, "anyRejectElement")),
+    };
+    if kind != Combinator::Race {
+        adjust_remaining(heap, state, 1);
+    }
+    let fulfilled = reaction(ReactionKind::Fulfill, on_fulfilled, None, heap);
+    let rejected = reaction(ReactionKind::Reject, on_rejected, None, heap);
+    heap.subscribe(promise, fulfilled, rejected);
+    Ok(())
 }
 
 pub fn promise_all(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

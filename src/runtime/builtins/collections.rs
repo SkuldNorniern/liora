@@ -52,10 +52,10 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if matches!(source, Value::Undefined | Value::Null) {
         return Ok(Value::Map(id));
     }
-    let step = native_call::for_each_value(
-        source,
-        ctx.heap,
-        Rc::new(move |heap, entry| {
+    let items = native_call::Items::new(
+        vec![Value::Map(id), Value::Bool(weak)],
+        |heap, state, entry| {
+            let (Some(Value::Map(id)), Some(Value::Bool(weak))) = (state.first().cloned(), state.get(1).cloned()) else { return Ok(()) };
             let Some((key, value)) = entry_parts(&entry, heap) else {
                 return Err(error::type_error(&[Value::String(JsStr::from("Iterator value is not an entry object".to_string()))], heap));
             };
@@ -64,9 +64,10 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
             }
             heap.map_set(id, key, value);
             Ok(())
-        }),
-        Rc::new(move |_| Value::Map(id)),
+        },
+        |_, state| state.into_iter().next().unwrap_or(Value::Undefined),
     );
+    let step = native_call::for_each_value(source, ctx.heap, items);
     native_call::run(step, ctx.heap)
 }
 
@@ -79,18 +80,19 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if matches!(source, Value::Undefined | Value::Null) {
         return Ok(Value::Set(id));
     }
-    let step = native_call::for_each_value(
-        source,
-        ctx.heap,
-        Rc::new(move |heap, value| {
+    let items = native_call::Items::new(
+        vec![Value::Set(id), Value::Bool(weak)],
+        |heap, state, value| {
+            let (Some(Value::Set(id)), Some(Value::Bool(weak))) = (state.first().cloned(), state.get(1).cloned()) else { return Ok(()) };
             if weak && !can_be_held_weakly(&value) {
                 return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used in weak set".to_string()))], heap));
             }
             heap.set_add(id, value);
             Ok(())
-        }),
-        Rc::new(move |_| Value::Set(id)),
+        },
+        |_, state| state.into_iter().next().unwrap_or(Value::Undefined),
     );
+    let step = native_call::for_each_value(source, ctx.heap, items);
     native_call::run(step, ctx.heap)
 }
 
