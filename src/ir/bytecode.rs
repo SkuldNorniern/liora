@@ -364,6 +364,7 @@ impl BytecodeChunk {
         }
         let text = self.source_span.as_ref()?.function_text()?.trim_start();
         let text = text.strip_prefix("async ").unwrap_or(text).trim_start();
+        let text = if text.starts_with("function") { text } else { text.trim_start_matches('*').trim_start() };
         let text = match text.strip_prefix("function") {
             Some(rest) => rest.trim_start().trim_start_matches('*').trim_start(),
             None => match text.strip_prefix("class") {
