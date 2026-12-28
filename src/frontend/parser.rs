@@ -416,6 +416,9 @@ pub struct Parser {
     cover_init: Option<Span>,
     /// The expression about to be read may be a pattern: its literals keep their shorthand initializers.
     cover_ok: bool,
+    /// The classes being read, innermost last: an id and the private names that class declares.
+    private_scopes: Vec<(u32, Vec<String>)>,
+    classes_read: u32,
 }
 
 /// Shorter function bodies are kept: what stands for them would not be smaller.
@@ -485,6 +488,8 @@ impl Parser {
             marks: cover::Marks::default(),
             cover_init: None,
             cover_ok: false,
+            private_scopes: Vec::new(),
+            classes_read: 0,
         }
     }
 
@@ -1817,9 +1822,52 @@ impl Parser {
 
     fn parse_class_body(&mut self) -> Result<ClassBody, ParseError> {
         let no_in = std::mem::replace(&mut self.no_in, false);
+        self.classes_read += 1;
+        let declared = self.declared_private_names();
+        self.private_scopes.push((self.classes_read, declared));
         let parsed = self.parse_class_body_inner();
+        self.private_scopes.pop();
         self.no_in = no_in;
         parsed
+    }
+
+    /// The private names the class body at the current `{` declares: those at its own depth that
+    /// are not read through `.`, `?.` or `in`.
+    fn declared_private_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut depth = 0usize;
+        let mut index = self.pos;
+        while let Some(token) = self.tokens.get(index) {
+            match token.token_type {
+                TokenType::LeftBrace => depth += 1,
+                TokenType::RightBrace => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                TokenType::Hash if depth == 1 => {
+                    let after_access = index > 0
+                        && self.tokens.get(index - 1).is_some_and(|before| matches!(before.token_type, TokenType::Dot | TokenType::OptionalChaining));
+                    let name = self.tokens.get(index + 1);
+                    let tested = self.tokens.get(index + 2).is_some_and(|next| next.token_type == TokenType::In);
+                    if let Some(name) = name.filter(|_| !after_access && !tested) {
+                        names.push(name.lexeme.to_string());
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        names
+    }
+
+    /// The key of a private name read here: of the innermost class that declares it.
+    fn private_key(&self, name: &str) -> String {
+        match self.private_scopes.iter().rev().find(|(_, declared)| declared.iter().any(|own| own == name)) {
+            Some((class, _)) => format!("__liora_#{name}@{class}"),
+            None => format!("__liora_#{name}"),
+        }
     }
 
     fn parse_class_body_inner(&mut self) -> Result<ClassBody, ParseError> {
@@ -1932,7 +1980,8 @@ impl Parser {
                 ClassMemberKey::Computed(Box::new(expr))
             } else if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
                 // Keyed as `#name`, as `obj.#name` accesses it, apart from `name`.
-                let private_name = format!("__liora_#{}", self.expect_private_name()?.lexeme);
+                let name = self.expect_private_name()?;
+                let private_name = self.private_key(&name.lexeme);
                 ClassMemberKey::PrivateIdent(private_name)
             } else {
                 let name = self.parse_property_key_name()?;
@@ -3592,7 +3641,7 @@ impl Parser {
             Expression::Literal(LiteralExpr {
                 id: self.next_id(),
                 span: name.span,
-                value: LiteralValue::String(format!("__liora_#{}", name.lexeme)),
+                value: LiteralValue::String(self.private_key(&name.lexeme)),
                 legacy_octal: false,
             })
         } else {
@@ -4066,7 +4115,7 @@ impl Parser {
     fn member_name(&mut self) -> Result<(String, Span), ParseError> {
         if matches!(self.current().map(|t| &t.token_type), Some(TokenType::Hash)) {
             let name = self.expect_private_name()?;
-            Ok((format!("__liora_#{}", name.lexeme), name.span))
+            Ok((self.private_key(&name.lexeme), name.span))
         } else {
             let name = self.expect_property_name()?;
             Ok((name.lexeme.to_string(), name.span))

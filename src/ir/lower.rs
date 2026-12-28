@@ -5627,6 +5627,17 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
 }
 
 
+/// A private name is read or written only on an object that has it: the object is on the stack.
+fn emit_private_check(key: &str, span: Span, ctx: &mut LowerCtx<'_>) {
+    if !key.starts_with("__liora_#") {
+        return;
+    }
+    op(ctx, HirOp::Dup { span });
+    op(ctx, HirOp::LoadConst { value: HirConst::String(key.to_string()), span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "privateCheck"), argc: 2, span });
+    op(ctx, HirOp::Pop { span });
+}
+
 /// Evaluates each computed member key once, in order, and returns the class with those keys
 /// replaced by reads of the results, which the constructor captures for its fields.
 fn evaluate_computed_keys(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<ClassExprData, LowerError> {
@@ -5700,7 +5711,7 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
                 Box::new(Expression::Identifier(IdentifierExpr { id: synthetic, span, name: "undefined".to_string() }))
             });
             if let ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) = &m.key {
-                crate::frontend::ast::name_anonymous_function(&mut value, name.strip_prefix("__liora_").filter(|own| own.starts_with('#')).unwrap_or(name));
+                crate::frontend::ast::name_anonymous_function(&mut value, name.strip_prefix("__liora_").filter(|own| own.starts_with('#')).map_or(name.as_str(), |own| own.split('@').next().unwrap_or(own)));
             }
             Some(Statement::Expression(ExpressionStmt {
                 id: synthetic,
@@ -6443,6 +6454,7 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
             match &m.property {
                 MemberProperty::Identifier(name) => {
                     op(ctx, HirOp::LoadLocal { id: object, span: e.span });
+                    emit_private_check(name, e.span, ctx);
                     op(ctx, HirOp::GetProp { key: name.clone(), span: e.span });
                 }
                 MemberProperty::Expression(name) => {
@@ -8414,6 +8426,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 let compound = reads_target(&e.right);
                 match &m.property {
                     MemberProperty::Identifier(key) => {
+                        // A field is defined by the assignment that the class makes for it.
+                        if e.id != NodeId(u32::MAX) {
+                            emit_private_check(key, e.span, ctx);
+                        }
                         if compound {
                             ctx.target = Some(AssignTarget::Named(key.clone()));
                         }
@@ -8605,6 +8621,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
+                        emit_private_check(prop, e.span, ctx);
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Dup { span: e.span });
@@ -8948,6 +8965,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             compile_chain_object(&e.object, e.optional, chain_end, ctx)?;
             match &e.property {
                 MemberProperty::Identifier(key) => {
+                    emit_private_check(key, e.span, ctx);
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
                         key: key.clone(),
                         span: e.span,

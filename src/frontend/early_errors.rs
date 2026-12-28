@@ -337,7 +337,7 @@ fn check_class(
     for member in &body.members {
         match &member.key {
             ClassMemberKey::PrivateIdent(private) => {
-                if private == "__liora_#constructor" {
+                if private.split('@').next() == Some("__liora_#constructor") {
                     error(errors, ErrorCode::EarlyStrictReserved, member.span, "'#constructor' is not a valid private name");
                 }
                 let kind = match &member.kind {
