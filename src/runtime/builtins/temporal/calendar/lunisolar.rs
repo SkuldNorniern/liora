@@ -81,3 +81,21 @@ impl Model for Lunisolar {
         layout.start + (1..month).map(|m| 29 + i64::from(layout.longs >> (m - 1) & 1)).sum::<i64>() + day - 1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approximation_meets_the_tables_at_their_edges() {
+        for (lunisolar, last) in [(&CHINESE, 2100), (&DANGI, 2050)] {
+            for year in [lunisolar.first, last] {
+                let table = lunisolar.layout(year);
+                let computed = lunisolar.sky.year(year);
+                assert_eq!((table.start, table.count, table.leap), (computed.start, computed.count, computed.leap), "year {year}");
+            }
+            let after = lunisolar.layout(last + 1);
+            assert_eq!(after.start, lunisolar.layout(last).start + (0..lunisolar.layout(last).count).map(|m| 29 + i64::from(lunisolar.layout(last).longs >> m & 1)).sum::<i64>());
+        }
+    }
+}

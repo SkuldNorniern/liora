@@ -398,3 +398,45 @@ impl Calendar {
         Ok(Date { year: 1972, month: month as u8, day: day as u8 })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_round_trips_days() {
+        for (name, id) in NAMES {
+            let model = id.model();
+            for days in (-800_000..800_000).step_by(7) {
+                let ymd = model.from_days(days);
+                assert!((1..=model.months_in_year(ymd.year)).contains(&ymd.month), "{name} month at {days}");
+                assert!((1..=model.days_in_month(ymd.year, ymd.month)).contains(&ymd.day), "{name} day at {days}");
+                assert_eq!(model.to_days(ymd.year, ymd.month, ymd.day), days, "{name} at {days}");
+            }
+        }
+    }
+
+    #[test]
+    fn years_are_contiguous_and_as_long_as_their_months() {
+        for (name, id) in NAMES {
+            let model = id.model();
+            for year in (1..3000).chain(-300..0) {
+                let length: i64 = (1..=model.months_in_year(year)).map(|month| model.days_in_month(year, month)).sum();
+                assert_eq!(model.year_start(year + 1) - model.year_start(year), length, "{name} year {year}");
+                assert_eq!(model.days_in_year(year), length, "{name} year {year}");
+            }
+        }
+    }
+
+    #[test]
+    fn extreme_years_stay_cheap() {
+        for (_, id) in NAMES {
+            let model = id.model();
+            for year in [-271_821, 271_821, 1_000_000] {
+                let start = model.year_start(year);
+                let ymd = model.from_days(start);
+                assert_eq!((ymd.year, ymd.month, ymd.day), (year, 1, 1));
+            }
+        }
+    }
+}
