@@ -49,7 +49,7 @@ pub fn calendar_of_record(record: &Record) -> Option<Calendar> {
 
 /// `ToTemporalCalendarIdentifier`.
 pub fn to_calendar_identifier(cx: &Cx, value: &Value) -> R<Calendar> {
-    to_calendar_identifier_deferred(cx, value)?.supported()
+    to_calendar_identifier_deferred(cx, value)
 }
 
 fn to_calendar_identifier_deferred(cx: &Cx, value: &Value) -> R<Calendar> {
@@ -257,7 +257,7 @@ pub async fn to_temporal_date_time(cx: &Cx, item: Value, options: Value) -> R<(D
             _ => {}
         }
         let calendar = calendar_with_iso_default(cx, &item).await?;
-        let names = ["day", "hour", "microsecond", "millisecond", "minute", "month", "monthCode", "nanosecond", "second", "year"];
+        let names = calendar.names_with(super::calendar::Kind::Date, &["hour", "microsecond", "millisecond", "minute", "nanosecond", "second"]);
         let fields = prepare_calendar_fields(cx, &item, &names, &[], false).await?;
         let overflow = Opts::of(options)?.overflow(cx).await?;
         let date = calendar.date_from_fields(&fields, overflow)?;

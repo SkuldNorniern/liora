@@ -1,14 +1,97 @@
-//! Calendars. Only `iso8601` has arithmetic; the other identifiers parse so argument checks run in spec order, then fail where calendar code would run.
-use super::cx::{R, range, type_error};
+//! Calendars: `iso8601` has its own arithmetic in `iso`; every other calendar is a `Model` that the generic code in `dates` and `fields` runs over.
+mod astro;
+mod dates;
+mod eras;
+mod fields;
+mod hebrew;
+mod islamic;
+mod lunisolar;
+mod model;
+mod solar;
+mod tables;
+
+use super::cx::{R, range};
 use super::iso::{self, Date, DateUnit, Overflow};
+use crate::runtime::{JsStr, Value};
+use model::Model;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Id {
+    Buddhist,
+    Chinese,
+    Coptic,
+    Dangi,
+    Ethioaa,
+    Ethiopic,
+    Gregory,
+    Hebrew,
+    Indian,
+    IslamicCivil,
+    IslamicTbla,
+    IslamicUmalqura,
+    Japanese,
+    Persian,
+    Roc,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Calendar {
     Iso8601,
-    Other(&'static str),
+    Other(Id),
 }
 
-const KNOWN: &[&str] = &["buddhist", "chinese", "coptic", "dangi", "ethioaa", "ethiopic", "gregory", "hebrew", "indian", "islamic-civil", "islamic-tbla", "islamic-umalqura", "japanese", "persian", "roc"];
+const NAMES: &[(&str, Id)] = &[
+    ("buddhist", Id::Buddhist),
+    ("chinese", Id::Chinese),
+    ("coptic", Id::Coptic),
+    ("dangi", Id::Dangi),
+    ("ethioaa", Id::Ethioaa),
+    ("ethiopic-amete-alem", Id::Ethioaa),
+    ("ethiopic", Id::Ethiopic),
+    ("gregory", Id::Gregory),
+    ("hebrew", Id::Hebrew),
+    ("indian", Id::Indian),
+    ("islamic-civil", Id::IslamicCivil),
+    ("islamicc", Id::IslamicCivil),
+    ("islamic-tbla", Id::IslamicTbla),
+    ("islamic-umalqura", Id::IslamicUmalqura),
+    ("japanese", Id::Japanese),
+    ("persian", Id::Persian),
+    ("roc", Id::Roc),
+];
+
+impl Id {
+    fn name(self) -> &'static str {
+        NAMES.iter().find(|(_, id)| *id == self).map_or("", |(name, _)| name)
+    }
+
+    fn model(self) -> &'static dyn Model {
+        static BUDDHIST: solar::IsoYears = solar::IsoYears(543);
+        static GREGORY: solar::IsoYears = solar::IsoYears(0);
+        static ROC: solar::IsoYears = solar::IsoYears(-1911);
+        static COPTIC: solar::Alexandrian = solar::Alexandrian { epoch: -615_558, shift: 0 };
+        static ETHIOPIC: solar::Alexandrian = solar::Alexandrian { epoch: -716_367, shift: 0 };
+        static ETHIOAA: solar::Alexandrian = solar::Alexandrian { epoch: -716_367, shift: 5500 };
+        static CIVIL: islamic::Tabular = islamic::Tabular(-492_148);
+        static TBLA: islamic::Tabular = islamic::Tabular(-492_149);
+        match self {
+            Id::Buddhist => &BUDDHIST,
+            Id::Chinese => &lunisolar::CHINESE,
+            Id::Coptic => &COPTIC,
+            Id::Dangi => &lunisolar::DANGI,
+            Id::Ethioaa => &ETHIOAA,
+            Id::Ethiopic => &ETHIOPIC,
+            Id::Gregory | Id::Japanese => &GREGORY,
+            Id::Hebrew => &hebrew::Hebrew,
+            Id::Indian => &solar::Indian,
+            Id::IslamicCivil => &CIVIL,
+            Id::IslamicTbla => &TBLA,
+            Id::IslamicUmalqura => &islamic::UMALQURA_MODEL,
+            Id::Persian => &solar::Persian,
+            Id::Roc => &ROC,
+        }
+    }
+}
 
 /// Calendar fields as read from a property bag, each only when it was present.
 #[derive(Clone, Debug, Default)]
@@ -36,7 +119,7 @@ impl Calendar {
     pub fn id(self) -> &'static str {
         match self {
             Calendar::Iso8601 => "iso8601",
-            Calendar::Other(id) => id,
+            Calendar::Other(id) => id.name(),
         }
     }
 
@@ -45,33 +128,27 @@ impl Calendar {
         if id.eq_ignore_ascii_case("iso8601") {
             return Ok(Calendar::Iso8601);
         }
-        match KNOWN.iter().find(|known| known.eq_ignore_ascii_case(id)) {
-            Some(known) => Ok(Calendar::Other(known)),
+        match NAMES.iter().find(|(name, _)| name.eq_ignore_ascii_case(id)) {
+            Some((_, id)) => Ok(Calendar::Other(*id)),
             None => range("unknown calendar"),
         }
     }
 
-    pub fn supported(self) -> R<Calendar> {
-        match self {
-            Calendar::Iso8601 => Ok(self),
-            Calendar::Other(_) => range("calendar is not supported yet"),
-        }
+    pub fn parse(id: &str) -> R<Calendar> {
+        Calendar::canonical(id)
     }
 
-    pub fn parse(id: &str) -> R<Calendar> {
-        Calendar::canonical(id)?.supported()
+    fn other(self) -> Option<(Id, &'static dyn Model)> {
+        match self {
+            Calendar::Iso8601 => None,
+            Calendar::Other(id) => Some((id, id.model())),
+        }
     }
 
     fn has_eras(self) -> bool {
-        matches!(self, Calendar::Other(id) if id != "chinese" && id != "dangi")
+        matches!(self, Calendar::Other(id) if eras::has_eras(id))
     }
 
-    fn check_other(self, fields: &Fields) -> R<()> {
-        if self.has_eras() && fields.era.is_some() != fields.era_year.is_some() {
-            return type_error("era and eraYear go together");
-        }
-        range("calendar is not supported yet")
-    }
     /// The calendar fields of `kind` by name, in the order they are read.
     pub fn field_names(self, kind: Kind) -> &'static [&'static str] {
         match (kind, self.has_eras()) {
@@ -82,50 +159,156 @@ impl Calendar {
         }
     }
 
+    /// The names that read a year.
+    pub fn year_names(self) -> &'static [&'static str] {
+        if self.has_eras() { &["era", "eraYear", "year"] } else { &["year"] }
+    }
+
+    /// The names of `kind` together with `extra`, in the order they are read.
+    pub fn names_with(self, kind: Kind, extra: &[&'static str]) -> Vec<&'static str> {
+        let mut names = self.field_names(kind).to_vec();
+        names.extend_from_slice(extra);
+        names.sort_unstable();
+        names
+    }
+
     pub fn date_add(self, date: Date, duration: [i64; 4], overflow: Overflow) -> R<Date> {
-        iso::add_date(date, duration[0], duration[1], duration[2], duration[3], overflow)
+        match self.other() {
+            None => iso::add_date(date, duration[0], duration[1], duration[2], duration[3], overflow),
+            Some((_, model)) => dates::add(model, date, duration, overflow),
+        }
     }
 
     pub fn date_until(self, one: Date, two: Date, largest: DateUnit) -> (i64, i64, i64, i64) {
-        iso::date_until(one, two, largest)
+        match self.other() {
+            None => iso::date_until(one, two, largest),
+            Some((_, model)) => dates::until(model, one, two, largest),
+        }
+    }
+
+    fn ymd(model: &dyn Model, date: Date) -> model::Ymd {
+        model.from_days(date.epoch_days())
     }
 
     pub fn year(self, date: Date) -> i64 {
-        date.year.into()
+        match self.other() {
+            None => date.year.into(),
+            Some((_, model)) => Self::ymd(model, date).year,
+        }
+    }
+
+    pub fn month(self, date: Date) -> i64 {
+        match self.other() {
+            None => date.month.into(),
+            Some((_, model)) => Self::ymd(model, date).month,
+        }
+    }
+
+    pub fn day(self, date: Date) -> i64 {
+        match self.other() {
+            None => date.day.into(),
+            Some((_, model)) => Self::ymd(model, date).day,
+        }
     }
 
     pub fn month_code(self, date: Date) -> String {
-        format!("M{:02}", date.month)
+        match self.other() {
+            None => format!("M{:02}", date.month),
+            Some((_, model)) => {
+                let parts = Self::ymd(model, date);
+                let (number, leap) = model.month_code(parts.year, parts.month);
+                format!("M{number:02}{}", if leap { "L" } else { "" })
+            }
+        }
+    }
+
+    pub fn era(self, date: Date) -> Option<&'static str> {
+        let (id, model) = self.other()?;
+        let year = Self::ymd(model, date).year;
+        eras::of(id, year, (date.year.into(), date.month.into(), date.day.into())).map(|(era, _)| era)
+    }
+
+    pub fn era_year(self, date: Date) -> Option<i64> {
+        let (id, model) = self.other()?;
+        let year = Self::ymd(model, date).year;
+        eras::of(id, year, (date.year.into(), date.month.into(), date.day.into())).map(|(_, year)| year)
+    }
+
+    pub fn era_value(self, date: Date) -> Value {
+        self.era(date).map_or(Value::Undefined, |era| Value::String(JsStr::from(era)))
+    }
+
+    pub fn era_year_value(self, date: Date) -> Value {
+        self.era_year(date).map_or(Value::Undefined, |year| crate::runtime::builtins::number_to_value(year as f64))
     }
 
     pub fn days_in_month(self, date: Date) -> i64 {
-        iso::days_in_month(date.year.into(), date.month.into())
+        match self.other() {
+            None => iso::days_in_month(date.year.into(), date.month.into()),
+            Some((_, model)) => {
+                let parts = Self::ymd(model, date);
+                model.days_in_month(parts.year, parts.month)
+            }
+        }
     }
 
-    pub fn months_in_year(self, _: Date) -> i64 {
-        12
+    pub fn days_in_year(self, date: Date) -> i64 {
+        match self.other() {
+            None => iso::days_in_year(date.year.into()),
+            Some((_, model)) => model.days_in_year(Self::ymd(model, date).year),
+        }
+    }
+
+    pub fn day_of_year(self, date: Date) -> i64 {
+        match self.other() {
+            None => date.day_of_year(),
+            Some((_, model)) => date.epoch_days() - model.year_start(Self::ymd(model, date).year) + 1,
+        }
+    }
+
+    pub fn months_in_year(self, date: Date) -> i64 {
+        match self.other() {
+            None => 12,
+            Some((_, model)) => model.months_in_year(Self::ymd(model, date).year),
+        }
     }
 
     pub fn in_leap_year(self, date: Date) -> bool {
-        iso::is_leap_year(date.year.into())
+        match self.other() {
+            None => iso::is_leap_year(date.year.into()),
+            Some((_, model)) => model.is_leap(Self::ymd(model, date).year),
+        }
+    }
+
+    /// The week of the year and its year: only the ISO calendar numbers weeks.
+    pub fn week_of_year(self, date: Date) -> Option<(i64, i64)> {
+        (self == Calendar::Iso8601).then(|| date.week_of_year())
     }
 
     pub fn to_fields(self, date: Date) -> Fields {
-        Fields {
-            year: Some(date.year.into()),
-            month: Some(date.month.into()),
-            month_code: Some(self.month_code(date)),
-            day: Some(date.day.into()),
-            ..Fields::default()
-        }
+        Fields { year: Some(self.year(date)), month_code: Some(self.month_code(date)), day: Some(self.day(date)), ..Fields::default() }
     }
 
     /// `CalendarMergeFields`.
     pub fn merge_fields(self, base: &Fields, additional: &Fields) -> Fields {
         let mut merged = base.clone();
-        if additional.month.is_some() || additional.month_code.is_some() {
+        let (era, mid_year) = match self.other() {
+            Some((id, _)) => (eras::has_eras(id), eras::has_mid_year_eras(id)),
+            None => (false, false),
+        };
+        let month = additional.month.is_some() || additional.month_code.is_some();
+        if month {
             merged.month = None;
             merged.month_code = None;
+        }
+        if era && (additional.era.is_some() || additional.era_year.is_some() || additional.year.is_some()) {
+            merged.era = None;
+            merged.era_year = None;
+            merged.year = None;
+        }
+        if mid_year && (month || additional.day.is_some()) {
+            merged.era = None;
+            merged.era_year = None;
         }
         macro_rules! overlay {
             ($($field:ident),*) => { $(if additional.$field.is_some() { merged.$field = additional.$field.clone(); })* };
@@ -139,7 +322,7 @@ impl Calendar {
         merged
     }
 
-    fn resolve_month(self, fields: &Fields) -> R<Option<i64>> {
+    fn iso_month(fields: &Fields) -> R<Option<i64>> {
         let from_code = match &fields.month_code {
             Some(code) => {
                 let bytes = code.as_bytes();
@@ -163,11 +346,12 @@ impl Calendar {
 
     /// `CalendarDateFromFields`.
     pub fn date_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
-        if self != Calendar::Iso8601 {
-            self.check_other(fields)?;
+        if let Some((id, model)) = self.other() {
+            let resolved = fields::resolve(id, model, fields, Kind::Date)?;
+            return fields::date_to_iso(model, &resolved, overflow, true);
         }
-        let (Some(day), Some(year)) = (fields.day, fields.year) else { return type_error("date needs year, month and day") };
-        let Some(month) = self.resolve_month(fields)? else { return type_error("date needs year, month and day") };
+        let (Some(day), Some(year)) = (fields.day, fields.year) else { return super::cx::type_error("date needs year, month and day") };
+        let Some(month) = Self::iso_month(fields)? else { return super::cx::type_error("date needs year, month and day") };
         let date = iso::regulate(year, month, day, overflow)?;
         if !date.within_limits() {
             return range("date is outside the supported range");
@@ -177,29 +361,30 @@ impl Calendar {
 
     /// `CalendarYearMonthFromFields`: the day is the first.
     pub fn year_month_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
-        if self != Calendar::Iso8601 {
-            self.check_other(fields)?;
-        }
-        let Some(year) = fields.year else { return type_error("year-month needs year and month") };
-        let Some(month) = self.resolve_month(fields)? else { return type_error("year-month needs year and month") };
-        let regulated = iso::regulate(year, month, 1, overflow)?;
+        let regulated = if let Some((id, model)) = self.other() {
+            let mut fields = fields.clone();
+            fields.day = Some(1);
+            let resolved = fields::resolve(id, model, &fields, Kind::YearMonth)?;
+            fields::date_to_iso(model, &resolved, overflow, false)?
+        } else {
+            let Some(year) = fields.year else { return super::cx::type_error("year-month needs year and month") };
+            let Some(month) = Self::iso_month(fields)? else { return super::cx::type_error("year-month needs year and month") };
+            iso::regulate(year, month, 1, overflow)?
+        };
         if !iso::year_month_within_limits(regulated.year.into(), regulated.month.into()) {
             return range("year-month is outside the supported range");
         }
         Ok(regulated)
     }
 
-    /// `CalendarMonthDayFromFields`: the year is the reference year 1972.
+    /// `CalendarMonthDayFromFields`: the reference year is 1972 for the ISO calendar.
     pub fn month_day_from_fields(self, fields: &Fields, overflow: Overflow) -> R<Date> {
-        if self != Calendar::Iso8601 {
-            if fields.month_code.is_none() && fields.year.is_none() && fields.era.is_none() && fields.era_year.is_none() {
-                return type_error("month-day needs monthCode or year");
-            }
-            self.check_other(fields)?;
+        if let Some((id, model)) = self.other() {
+            let resolved = fields::resolve(id, model, fields, Kind::MonthDay)?;
+            return fields::month_day_to_iso(id, model, &resolved, overflow);
         }
-        let Some(day) = fields.day else { return type_error("month-day needs month and day") };
-        let month = self.resolve_month(fields)?;
-        let Some(month) = month else { return type_error("month-day needs month and day") };
+        let Some(day) = fields.day else { return super::cx::type_error("month-day needs month and day") };
+        let Some(month) = Self::iso_month(fields)? else { return super::cx::type_error("month-day needs month and day") };
         let year = fields.year.map_or(1972, i64::from);
         let (month, day) = match overflow {
             Overflow::Reject if !iso::Date::is_valid(year, month, day) => return range("date is not valid"),
@@ -213,4 +398,3 @@ impl Calendar {
         Ok(Date { year: 1972, month: month as u8, day: day as u8 })
     }
 }
-
