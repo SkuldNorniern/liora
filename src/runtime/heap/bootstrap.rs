@@ -35,6 +35,10 @@ impl Heap {
             "propertyIsEnumerable",
             Value::Builtin(b("Object", "propertyIsEnumerable")),
         );
+        for name in ["__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"] {
+            self.set_prop(obj_proto_id, name, Value::Builtin(b("Object", name)));
+            self.set_own_property_attrs(obj_proto_id, name, crate::runtime::heap::property_map::attr::HIDDEN);
+        }
         let obj_id = self.alloc_object();
         self.set_prop(obj_proto_id, "constructor", Value::Object(obj_id));
         self.set_prop(obj_proto_id, "valueOf", Value::Builtin(b("Object", "valueOf")));

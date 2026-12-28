@@ -6,7 +6,7 @@ use crate::runtime::{Heap, JsStr, Value};
 
 /// The fields a property descriptor object gives.
 #[derive(Default)]
-pub(super) struct Descriptor {
+pub(crate) struct Descriptor {
     pub value: Option<Value>,
     pub writable: Option<bool>,
     pub get: Option<Value>,
