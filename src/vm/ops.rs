@@ -204,8 +204,9 @@ pub(crate) fn add_values(a: &Value, b: &Value) -> Value {
         return v;
     }
     match (a, b) {
-        (Value::String(x), Value::String(y)) => Value::String(x.append(y)),
+        (Value::String(x), Value::String(y) | Value::BigInt(y)) => Value::String(x.append(y)),
         (Value::String(x), y) => Value::String(x.append(&y.to_string())),
+        (Value::BigInt(x), Value::String(y)) => Value::String(x.append(y)),
         (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
         (Value::Int(x), Value::Int(y)) => int_add(*x, *y),
         (Value::Number(x), Value::Number(y)) => Value::Number(x + y),
