@@ -561,7 +561,7 @@ pub(crate) fn reflect_prevent_extensions_trapped(
 }
 
 pub fn object_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    trapped_status(args, ctx, "setPrototypeOf", Outcome::ObjectOrThrow, &|a, c| Ok(super::object::set_prototype_of(a, c.heap)))
+    trapped_status(args, ctx, "setPrototypeOf", Outcome::ObjectOrThrow, &|a, c| super::object::set_prototype_of_checked(a, c))
 }
 
 pub fn object_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

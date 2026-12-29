@@ -644,34 +644,17 @@ pub fn reflect_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> R
 pub fn reflect_set_prototype_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
     require_object(&target, "setPrototypeOf", ctx.heap)?;
-    let proto = match args.get(1) {
-        Some(Value::Object(id)) => Some(*id),
-        Some(Value::Null) => None,
-        _ => {
-            return Err(BuiltinError::Throw(error::type_error(
-                &[Value::String(JsStr::from("Reflect.setPrototypeOf: prototype must be an object or null".to_string()))],
-                ctx.heap,
-            )));
-        }
-    };
-    let Value::Object(id) = target else {
-        return Ok(Value::Bool(false));
-    };
-    if !ctx.heap.is_extensible(id) && ctx.heap.get_proto(id) != proto {
+    if !matches!(args.get(1), Some(Value::Null)) && !args.get(1).is_some_and(super::native_call::is_object) {
+        return Err(BuiltinError::Throw(error::type_error(
+            &[Value::String(JsStr::from("Reflect.setPrototypeOf: prototype must be an object or null".to_string()))],
+            ctx.heap,
+        )));
+    }
+    if !super::native_call::is_object(&target) {
         return Ok(Value::Bool(false));
     }
-    let mut ancestor = proto;
-    while let Some(next) = ancestor {
-        if next == id {
-            return Ok(Value::Bool(false));
-        }
-        if ctx.heap.is_proxy_object(next) {
-            break;
-        }
-        ancestor = ctx.heap.get_proto(next);
-    }
-    ctx.heap.set_prototype(id, proto);
-    Ok(Value::Bool(true))
+    let proto_value = args.get(1).cloned().unwrap_or(Value::Null);
+    Ok(Value::Bool(!matches!(super::object::set_prototype_of(&[target, proto_value], ctx.heap), Value::Bool(false))))
 }
 
 pub fn reflect_delete_property(

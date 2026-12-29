@@ -453,21 +453,35 @@ pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
     args.first().cloned().unwrap_or(Value::Undefined)
 }
 
-pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
-    if let Some(holder) = args.first().and_then(|target| heap.function_holder(target)) {
-        // A function's prototype is kept on its property holder: a class's
-        // parent supplies its static members.
-        let proto = match args.get(1) {
-            Some(Value::Null) => None,
-            Some(value) => match heap.chain_object(value) {
-                Some(id) => Some(id),
-                None => return Value::Bool(false),
-            },
-            None => return Value::Bool(false),
-        };
-        heap.set_prototype(holder, proto);
-        return args[0].clone();
+/// Whether `target` may take `proto` as its prototype: not when it is closed, it is
+/// `Object.prototype`, or the chain would loop.
+pub(crate) fn prototype_change_allowed(target: &Value, proto: Option<usize>, heap: &mut Heap) -> bool {
+    let Some(chain) = heap.chain_object(target) else { return true };
+    if heap.get_proto(chain) == proto {
+        return true;
     }
+    let extensible = match target {
+        Value::Object(id) => heap.is_extensible(*id),
+        Value::Array(id) => heap.array_extensible(*id),
+        _ => true,
+    };
+    if !extensible || heap.object_prototype_id() == Some(chain) {
+        return false;
+    }
+    let mut ancestor = proto;
+    while let Some(next) = ancestor {
+        if next == chain {
+            return false;
+        }
+        if heap.is_proxy_object(next) {
+            break;
+        }
+        ancestor = heap.get_proto(next);
+    }
+    true
+}
+
+pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     let proto = match args.get(1) {
         Some(Value::Null) => None,
         Some(value) => match heap.chain_object(value) {
@@ -476,13 +490,43 @@ pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
         },
         None => return Value::Bool(false),
     };
-    let target = match (args.first(), proto) {
-        (Some(Value::Object(id)), _) => *id,
-        (Some(value), Some(proto)) if heap.set_exotic_prototype(value, proto) => return value.clone(),
+    let Some(target) = args.first() else { return Value::Bool(false) };
+    if !prototype_change_allowed(target, proto, heap) {
+        return Value::Bool(false);
+    }
+    if let Some(holder) = heap.function_holder(target) {
+        // A function's prototype is kept on its property holder: a class's
+        // parent supplies its static members.
+        heap.set_prototype(holder, proto);
+        return target.clone();
+    }
+    let chain = match (target, proto) {
+        (Value::Object(id), _) => *id,
+        (value, Some(proto)) if heap.set_exotic_prototype(value, proto) => return value.clone(),
         _ => return Value::Bool(false),
     };
-    heap.set_prototype(target, proto);
-    args.first().cloned().unwrap_or(Value::Undefined)
+    heap.set_prototype(chain, proto);
+    target.clone()
+}
+
+/// `Object.setPrototypeOf` on a target that is no proxy.
+pub fn set_prototype_of_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let proto = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if !matches!(proto, Value::Null) && !super::native_call::is_object(&proto) {
+        let message = Value::String(JsStr::from("Object prototype may only be an Object or null".to_string()));
+        return Err(super::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    }
+    if !super::native_call::is_object(&target) {
+        return Ok(target);
+    }
+    match set_prototype_of(args, ctx.heap) {
+        Value::Bool(false) => {
+            let message = Value::String(JsStr::from("Cannot set the prototype of this object".to_string()));
+            Err(super::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)))
+        }
+        done => Ok(done),
+    }
 }
 
 pub fn property_is_enumerable(args: &[Value], heap: &mut Heap) -> Value {
@@ -575,7 +619,7 @@ fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Va
 pub fn to_string_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
     use super::native_call::{self, NativeStep};
     let Some(this) = args.first().cloned() else { return Ok(to_string(args, ctx.heap)) };
-    if matches!(this, Value::Undefined | Value::Null | Value::String(_) | Value::Int(_) | Value::Number(_) | Value::Bool(_)) {
+    if matches!(this, Value::Undefined | Value::Null) {
         return Ok(to_string(args, ctx.heap));
     }
     let step = native_call::get_with(
@@ -628,31 +672,50 @@ pub fn to_string(args: &[Value], heap: &mut Heap) -> Value {
         | Some(Value::BoundBuiltin(_, _, _))
         | Some(Value::BoundFunction(_)) => "Function",
         Some(Value::Array(_)) => "Array",
-        Some(Value::Map(_)) => "Map",
-        Some(Value::Set(_)) => "Set",
         Some(Value::Date(_)) => "Date",
         Some(Value::String(_)) => "String",
         Some(Value::Number(_)) | Some(Value::Int(_)) => "Number",
-        Some(Value::BigInt(_)) => "BigInt",
         Some(Value::Bool(_)) => "Boolean",
-        Some(Value::Symbol(_)) => "Symbol",
         Some(Value::Null) => "Null",
         Some(Value::Undefined | Value::Uninit) => "Undefined",
-        Some(Value::Generator(_)) => "Generator",
-        Some(Value::Promise(_) | Value::Cell(_)) => "Promise",
-        None => "Object",
+        Some(Value::Map(_) | Value::Set(_) | Value::BigInt(_) | Value::Symbol(_) | Value::Generator(_) | Value::Promise(_) | Value::Cell(_)) | None => "Object",
     };
     Value::String(JsStr::from(format!("[object {}]", tag)))
 }
 
 /// `Object.prototype.valueOf`: the receiver itself.
-pub fn value_of(args: &[Value], _heap: &mut Heap) -> Value {
-    args.first().cloned().unwrap_or(Value::Undefined)
+/// `Object.prototype.toLocaleString`: calls the receiver's `toString`.
+pub fn to_locale_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    use super::native_call::{self, NativeStep};
+    let this = args.first().cloned().unwrap_or(Value::Undefined);
+    let step = native_call::get_with(
+        this.clone(),
+        "toString",
+        ctx.heap,
+        vec![this],
+        |state, method, heap| {
+            if !super::is_callable_value(&method, heap) {
+                let message = Value::String(JsStr::from("toString is not a function".to_string()));
+                return NativeStep::Throw(super::error::type_error(&[message], heap));
+            }
+            NativeStep::call_with(method, state[0].clone(), Vec::new(), Vec::new(), |_, result, _| NativeStep::Done(result))
+        },
+        |_, thrown, _| NativeStep::Throw(thrown),
+    );
+    native_call::run(step, ctx.heap)
+}
+
+pub fn value_of(args: &[Value], heap: &mut Heap) -> Value {
+    to_object(&args[..args.len().min(1)], heap)
 }
 
 /// `Object.prototype.isPrototypeOf(v)`: whether the receiver is on `v`'s
 /// prototype chain.
 pub fn is_prototype_of_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    if matches!(args.first(), None | Some(Value::Undefined | Value::Null)) && args.get(1).is_some_and(super::native_call::is_object) {
+        let message = Value::String(JsStr::from("Cannot convert undefined or null to object".to_string()));
+        return Err(super::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    }
     match args {
         [this, value, ..] if super::proxy::is_proxy_object(value, ctx.heap) => {
             super::native_call::run(super::instanceof::on_chain(value.clone(), this.clone()), ctx.heap)

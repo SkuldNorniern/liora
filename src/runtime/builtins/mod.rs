@@ -844,6 +844,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Private", name: "check", entry: BuiltinEntry::Throwing(private_names::check) },
     BuiltinDef { category: "Private", name: "addField", entry: BuiltinEntry::Throwing(private_names::add_field) },
     BuiltinDef { category: "Private", name: "addMethod", entry: BuiltinEntry::Throwing(private_names::add_method) },
+    BuiltinDef { category: "Object", name: "toLocaleString", entry: BuiltinEntry::Throwing(object::to_locale_string) },
     BuiltinDef { category: "Object", name: "classHeritage", entry: BuiltinEntry::Throwing(object::class_heritage) },
     BuiltinDef { category: "Object", name: "staticMemberKey", entry: BuiltinEntry::Throwing(object::static_member_key) },
     BuiltinDef {
@@ -2931,6 +2932,8 @@ pub fn name(id: u16) -> &'static str {
             ("Symbol", "species") => "get [Symbol.species]",
             ("String", "symbol_iterator") => "[Symbol.iterator]",
             ("Date", "toPrimitive") => "[Symbol.toPrimitive]",
+            ("Object", "protoGet") => "get __proto__",
+            ("Object", "protoSet") => "set __proto__",
             ("Number", "primitiveToString") => "toString",
             ("Number", "primitiveValueOf") => "valueOf",
             ("RegExp", "symbol_match") => "[Symbol.match]",
@@ -2986,7 +2989,7 @@ pub fn length(id: u16) -> i32 {
         ("Object", "create" | "setPrototypeOf" | "assign" | "hasOwn" | "is" | "getOwnPropertyDescriptor"
             | "defineProperties" | "groupBy" | "__defineGetter__" | "__defineSetter__") => 2,
         ("Object", "defineProperty") => 3,
-        ("Object", "toString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
+        ("Object", "toString" | "toLocaleString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
         ("Object", _) => 1,
         ("Number", "toLocaleString") => 0,
         ("Number", "valueOf" | "primitiveValueOf") => 0,
@@ -3142,6 +3145,13 @@ fn dispatch_unchecked(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Resu
             ))));
         }
     };
+    if traits(id) & COERCIBLE != 0
+        && matches!(args.first(), None | Some(Value::Undefined | Value::Null))
+        && !(matches!(BUILTINS[idx].name, "hasOwnProperty" | "propertyIsEnumerable") && args.get(1).is_some_and(native_call::is_object))
+    {
+        let message = Value::String(JsStr::from("Cannot convert undefined or null to object".to_string()));
+        return Err(BuiltinError::Throw(error::type_error(&[message], ctx.heap)));
+    }
     let args = match generic::route(idx, args, ctx) {
         generic::Route::Native(args) => args,
         generic::Route::Generic(call) => return Err(call),
@@ -3263,6 +3273,8 @@ pub(crate) const FUNCTION_CALL: u8 = 16;
 pub(crate) const FUNCTION_APPLY: u8 = 32;
 /// Starts a nested run of the interpreter.
 pub(crate) const NESTS: u8 = 64;
+/// Throws a TypeError when its first argument, or receiver, is undefined or null.
+pub(crate) const COERCIBLE: u8 = 128;
 
 /// What the callers of builtin `id` have to know of it, as bits.
 #[inline]
@@ -3278,6 +3290,11 @@ pub(crate) fn traits(id: u16) -> u8 {
                 ("Function", "apply") => FUNCTION_APPLY,
                 ("String", _) => UNWRAPS_TEXT,
                 ("Number", _) => UNWRAPS_NUMBER,
+                (
+                    "Object",
+                    "keys" | "values" | "entries" | "getOwnPropertyNames" | "getOwnPropertyDescriptor" | "getOwnPropertyDescriptors" | "getOwnPropertySymbols"
+                    | "getPrototypeOf" | "setPrototypeOf" | "hasOwn" | "hasOwnProperty" | "propertyIsEnumerable" | "valueOf" | "protoGet" | "protoSet" | "toLocaleString",
+                ) => COERCIBLE,
                 _ => 0,
             })
             .collect()

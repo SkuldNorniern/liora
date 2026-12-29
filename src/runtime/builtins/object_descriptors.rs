@@ -203,11 +203,13 @@ pub fn get_own_property_symbols(args: &[Value], heap: &mut Heap) -> Value {
         Value::Object(id) => Some(*id),
         other => heap.exotic_object(other),
     });
-    if let Some(id) = holder {
-        for key in heap.own_keys(id) {
-            if let Some(symbol_id) = heap.symbol_id_for_property_key(&key) {
-                heap.array_push(symbols_array_id, Value::Symbol(symbol_id));
-            }
+    let mut keys = holder.map(|id| heap.own_keys(id)).unwrap_or_default();
+    if let Some(Value::Array(id)) = args.first() {
+        keys.extend(heap.array_named_keys(*id));
+    }
+    for key in keys {
+        if let Some(symbol_id) = heap.symbol_id_for_property_key(&key) {
+            heap.array_push(symbols_array_id, Value::Symbol(symbol_id));
         }
     }
     Value::Array(symbols_array_id)
@@ -238,6 +240,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
                 }
             }
             keys.push("length".to_string());
+            keys.extend(heap.array_named_keys(*id).into_iter().filter(|key| !internal::is_internal_property_name(key) && !internal::is_symbol_property_key(key) && !key.starts_with("Symbol.")));
             keys
         }
         Value::Builtin(id) => {
@@ -257,6 +260,9 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         other => heap.exotic_object(other).map(|id| visible_object_property_names(heap, id)).unwrap_or_default(),
     };
     for name in names {
+        if name.starts_with("Symbol.") && heap.symbol_id_for_property_key(&name).is_some() {
+            continue;
+        }
         heap.array_push(names_array_id, Value::String(JsStr::from_carrier(&name)));
     }
     Value::Array(names_array_id)

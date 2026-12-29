@@ -599,6 +599,11 @@ impl Heap {
         false
     }
 
+    /// The keys of every expando property of an array, in insertion order.
+    pub fn array_named_keys(&self, array_id: usize) -> Vec<String> {
+        self.array_props.get(&array_id).map(|properties| properties.keys().map(str::to_string).collect()).unwrap_or_default()
+    }
+
     /// The enumerable expando properties of an array (not its indices), in
     /// insertion order, with their values.
     pub fn array_own_properties(&self, array_id: usize) -> Vec<(String, Value)> {

@@ -43,7 +43,7 @@ impl Heap {
         self.set_prop(obj_proto_id, "constructor", Value::Object(obj_id));
         self.set_prop(obj_proto_id, "valueOf", Value::Builtin(b("Object", "valueOf")));
         self.set_prop(obj_proto_id, "isPrototypeOf", Value::Builtin(b("Object", "isPrototypeOf")));
-        self.set_prop(obj_proto_id, "toLocaleString", Value::Builtin(b("Object", "toString")));
+        self.set_prop(obj_proto_id, "toLocaleString", Value::Builtin(b("Object", "toLocaleString")));
         self.set_prop(obj_id, "prototype", Value::Object(obj_proto_id));
         self.set_prop(obj_id, "__call__", Value::Builtin(b("Object", "toObject")));
         self.set_prop(obj_id, "create", Value::Builtin(b("Object", "create")));
@@ -296,11 +296,7 @@ impl Heap {
             // Math constants are read-only, non-enumerable and non-configurable.
             self.set_own_property_attrs(math_id, name, 0);
         }
-        self.set_prop(
-            math_id,
-            "Symbol.toStringTag",
-            Value::String(JsStr::from("Math".to_string())),
-        );
+        self.define_own_data(math_id, "Symbol.toStringTag", Value::String(JsStr::from("Math".to_string())), super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "Math", Value::Object(math_id));
 
         let json_id = self.alloc_object();
@@ -1044,6 +1040,7 @@ impl Heap {
             Value::Builtin(b("Global", "isFinite")),
         );
         let reflect_id = self.alloc_object();
+        self.define_own_data(reflect_id, "Symbol.toStringTag", Value::String(JsStr::from("Reflect".to_string())), super::property_map::attr::CONFIGURABLE);
         self.set_prop(reflect_id, "get", Value::Builtin(b("Reflect", "get")));
         self.set_prop(reflect_id, "set", Value::Builtin(b("Reflect", "set")));
         self.set_prop(reflect_id, "apply", Value::Builtin(b("Reflect", "apply")));
@@ -1100,6 +1097,7 @@ impl Heap {
         self.set_prop(bigint_id, "__call__", Value::Builtin(b("Global", "BigInt")));
         self.set_prop(bigint_id, "prototype", Value::Object(bigint_proto_id));
         self.set_prop(bigint_proto_id, "constructor", Value::Object(bigint_id));
+        self.define_own_data(bigint_proto_id, "Symbol.toStringTag", Value::String(JsStr::from("BigInt".to_string())), super::property_map::attr::CONFIGURABLE);
         self.set_prop(bigint_id, "asIntN", Value::Builtin(b("BigInt", "asIntN")));
         self.set_prop(bigint_id, "asUintN", Value::Builtin(b("BigInt", "asUintN")));
         self.set_prop(bigint_proto_id, "toString", Value::Builtin(b("BigInt", "toString")));
