@@ -33,6 +33,7 @@ impl BytecodeChunk {
         self.length = stub.length;
         self.no_construct = stub.no_construct;
         self.derived_constructor = stub.derived_constructor;
+        self.class_constructor = stub.class_constructor;
         self
     }
 }

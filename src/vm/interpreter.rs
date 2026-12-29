@@ -179,6 +179,17 @@ impl<'a> RunState<'a> {
         (!chunk.is_generator && chunk.later.is_none()).then_some(chunk)
     }
 
+    /// Whether `callee` is a class constructor that a call without `new` reaches.
+    #[inline(always)]
+    fn refuses_call(&self, program: &Program, heap: &Heap, callee: &Value) -> bool {
+        let chunk = match *callee {
+            Value::Function(function) => program.chunks.get(function),
+            Value::DynamicFunction(function) => heap.dynamic_chunks.get(function).map(|chunk| &**chunk),
+            _ => None,
+        };
+        self.pending_new_target.is_none() && chunk.is_some_and(|chunk| chunk.class_constructor)
+    }
+
     /// Makes `f.call(this, ...)` and `f.apply(this, list)` the call of `f` itself: `f` is at `at`
     /// with `argc` arguments two places on. The arguments it has then, or `None` with nothing
     /// changed when `f` or the list needs more than that.
@@ -189,6 +200,9 @@ impl<'a> RunState<'a> {
             return None;
         }
         self.enterable(program, heap, &self.stack[at])?;
+        if self.refuses_call(program, heap, &self.stack[at]) {
+            return None;
+        }
         if !applies || argc < 2 {
             self.stack.swap(at, at + 1);
             if argc == 0 {
@@ -228,6 +242,9 @@ impl<'a> RunState<'a> {
         if self.enterable(program, heap, &self.stack[at + 1]).is_none()
             && !(heap.make_ready(&self.stack[at + 1]) && self.enterable(program, heap, &self.stack[at + 1]).is_some())
         {
+            return false;
+        }
+        if self.refuses_call(program, heap, &self.stack[at + 1]) {
             return false;
         }
         let this_value = std::mem::replace(&mut self.stack[at], Value::Undefined);
@@ -2739,6 +2756,14 @@ fn run_frames(
                     }
                     continue;
                 }
+                if state.refuses_call(program, heap, &state.stack[at + 1]) {
+                    state.stack.truncate(at);
+                    let thrown = create_native_error(heap, "TypeError", "Class constructor cannot be invoked without 'new'".into());
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, call_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 let args = pop_args(&mut state.stack, argc)?;
                 let callee = state.stack.pop().ok_or_else(underflow)?;
                 let receiver = state.stack.pop().ok_or_else(underflow)?;
@@ -4757,6 +4782,10 @@ fn drive_native(
     continue_chain(program, heap, state, current_chunk, call_pc, Vec::new(), Next::Step(step))
 }
 
+fn class_call_error(heap: &mut Heap) -> Value {
+    create_native_error(heap, "TypeError", "Class constructor cannot be invoked without 'new'".into())
+}
+
 /// One call. A builtin's request to invoke something else is followed here;
 /// when it parks a continuation, that joins `chain`.
 #[allow(clippy::too_many_arguments)]
@@ -4782,7 +4811,13 @@ fn apply_invoke_once(
             callee = bound.target.clone();
             continue;
         }
-        if new_object.is_none() && state.enterable(program, heap, &callee).is_some() {
+        if new_object.is_none()
+            && let Some(chunk) = state.enterable(program, heap, &callee)
+        {
+            if chunk.class_constructor && state.pending_new_target.is_none() {
+                let thrown = class_call_error(heap);
+                return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
+            }
             let at = state.stack.len();
             state.stack.extend([Value::Undefined, callee]);
             state.stack.append(&mut args);
@@ -4850,6 +4885,10 @@ fn apply_invoke_once(
             }
             Value::DynamicFunction(heap_idx) => {
                 let callee_chunk = heap.ready_function(*heap_idx).ok_or(VmError::InvalidConstIndex(*heap_idx))?;
+                if callee_chunk.class_constructor && new_object.is_none() && state.pending_new_target.is_none() {
+                    let thrown = class_call_error(heap);
+                return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
+                }
                 if callee_chunk.is_generator {
                     let gen_id = create_generator_state(
                         heap,
@@ -4899,6 +4938,10 @@ fn apply_invoke_once(
             }
             Value::Function(func_idx) => {
                 if let Some(callee_chunk) = program.chunks.get(*func_idx) {
+                    if callee_chunk.class_constructor && new_object.is_none() && state.pending_new_target.is_none() {
+                        let thrown = class_call_error(heap);
+                return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
+                    }
                     if callee_chunk.is_generator {
                         let gen_id = create_generator_state_static(
                             heap,

@@ -29,6 +29,8 @@ pub struct BytecodeChunk {
     pub no_construct: bool,
     /// The constructor of a class with a parent.
     pub derived_constructor: bool,
+    /// A class constructor: calling it without `new` throws.
+    pub class_constructor: bool,
     pub positions: Positions,
     /// For each direct `eval` call (by pc): the block-scoped bindings
     /// visible there, as (source name, slot name).

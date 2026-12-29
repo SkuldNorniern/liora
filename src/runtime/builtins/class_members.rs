@@ -52,15 +52,6 @@ pub fn derived_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
     Ok(this)
 }
 
-/// `(this)` after the parent constructor returned: `super()` may run once.
-pub fn super_once(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    if matches!(args.first(), Some(Value::Uninit)) {
-        return Ok(Value::Undefined);
-    }
-    let error = super::error::reference_error(&[Value::String("Super constructor may only be called once".into())], ctx.heap);
-    Err(BuiltinError::Throw(error))
-}
-
 /// `(made, result)`: what `super()` in an arrow gives `this`.
 pub fn bind_super(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let made = args.first().cloned().unwrap_or(Value::Undefined);
@@ -92,13 +83,4 @@ pub fn link(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
         super::object::set_prototype_of(&[ctor, parent], ctx.heap);
     }
     Ok(Value::Undefined)
-}
-
-/// `(new_target)` at the start of a class constructor.
-pub fn require_new(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    if !matches!(args.first(), Some(Value::Undefined) | None) {
-        return Ok(Value::Undefined);
-    }
-    let error = super::error::type_error(&[Value::String("Class constructor cannot be invoked without 'new'".into())], ctx.heap);
-    Err(BuiltinError::Throw(error))
 }

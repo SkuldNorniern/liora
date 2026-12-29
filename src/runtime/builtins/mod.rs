@@ -829,8 +829,6 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Class", name: "bindSuper", entry: BuiltinEntry::Throwing(class_members::bind_super) },
     BuiltinDef { category: "Class", name: "heritageSource", entry: BuiltinEntry::Throwing(class_members::heritage_source) },
     BuiltinDef { category: "Class", name: "link", entry: BuiltinEntry::Throwing(class_members::link) },
-    BuiltinDef { category: "Class", name: "requireNew", entry: BuiltinEntry::Throwing(class_members::require_new) },
-    BuiltinDef { category: "Class", name: "superOnce", entry: BuiltinEntry::Throwing(class_members::super_once) },
     BuiltinDef { category: "Arguments", name: "mappedGet", entry: BuiltinEntry::Normal(arguments_map::mapped_get) },
     BuiltinDef { category: "Private", name: "newName", entry: BuiltinEntry::Throwing(private_names::new_name) },
     BuiltinDef { category: "Private", name: "check", entry: BuiltinEntry::Throwing(private_names::check) },

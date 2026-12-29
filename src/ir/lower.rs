@@ -826,6 +826,7 @@ fn compile_init_block(
         length: 0,
         no_construct: false,
         derived_constructor: false,
+        class_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -1255,6 +1256,7 @@ fn hir_placeholder() -> HirFunction {
         length: 0,
         no_construct: false,
         derived_constructor: false,
+        class_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -3390,6 +3392,7 @@ fn compile_function(
         length: expected_argument_count(&f.params),
         no_construct: false,
         derived_constructor: false,
+        class_constructor: false,
         given_name: None,
         sealed: None,
         calls_by_index: false,
@@ -3578,10 +3581,14 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
             }
             if let Some(ref expr) = r.argument {
                 compile_expression(expr, ctx)?;
-            } else if ctx.derived_ctor {
-                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: r.span });
+            } else if ctx.derived_ctor
+                && let Some(slot) = this_slot(ctx)
+            {
+                derived::end(slot, r.span, ctx);
             }
-            derived_return(r.span, ctx);
+            if r.argument.is_some() {
+                derived_return(r.span, ctx);
+            }
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
             return Ok(true);
         }
@@ -5173,9 +5180,7 @@ fn hand_over_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
 /// `this` is what `super(...)` gave, and it gets the class's instance fields.
 fn bind_super_result(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
     if let Some(slot) = this_slot(ctx) {
-        op(ctx, HirOp::LoadLocal { id: slot, span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superOnce"), argc: 1, span });
-        op(ctx, HirOp::Pop { span });
+        derived::once(slot, span, ctx);
     }
     if ctx.is_arrow {
         compile_expression(&made_this(span), ctx)?;
@@ -5778,6 +5783,7 @@ fn compile_function_expr_to_hir(
                 chunk.given_name = fe.name.as_deref().map(Rc::from);
                 chunk.no_construct = fe.is_arrow || fe.is_method;
                 chunk.derived_constructor = fe.class_ctor && super_name.as_deref().is_some_and(|name| name != NO_PARENT_NAME);
+                chunk.class_constructor = fe.class_ctor;
                 if let Some(later) = &mut chunk.later {
                     later.names_itself = fe.name.is_some() && !fe.inferred_name;
                 }
@@ -5879,11 +5885,6 @@ fn compile_function_expr_to_hir(
         ctx.next_slot += 1;
         ctx.mapped_params = mapped_params(&param_names, has_simple_parameter_list, function_is_strict, &fe.source, fe.span, &ctx);
     }
-    if fe.class_ctor {
-        op(&mut ctx, HirOp::LoadNewTarget { span });
-        op(&mut ctx, HirOp::CallBuiltin { builtin: b("Class", "requireNew"), argc: 1, span });
-        op(&mut ctx, HirOp::Pop { span });
-    }
     if let Statement::Block(block) = fe.body.as_ref() {
         ctx.body_lexical = lexical_bindings_of(&block.body).into_iter().map(|(name, _)| name).collect();
     }
@@ -5956,9 +5957,11 @@ fn compile_function_expr_to_hir(
     ctx.static_home = static_home;
     ctx.function_body = true;
     let ended = compile_statement(&fe.body, &mut ctx)?;
-    if ctx.derived_ctor && !ended {
-        op(&mut ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
-        derived_return(span, &mut ctx);
+    if ctx.derived_ctor
+        && !ended
+        && let Some(slot) = this_slot(&mut ctx)
+    {
+        derived::end(slot, span, &mut ctx);
     }
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     settle_declarations(&mut ctx.blocks, &ctx.needs_init);
@@ -5984,6 +5987,7 @@ fn compile_function_expr_to_hir(
         length: expected_argument_count(&fe.params),
         no_construct: fe.is_arrow || fe.is_method,
         derived_constructor: ctx.derived_ctor,
+        class_constructor: fe.class_ctor,
         sealed: None,
         calls_by_index: false,
     })
@@ -9155,6 +9159,8 @@ use delegate::compile_yield_delegate;
 mod names;
 #[path = "class.rs"]
 mod class;
+#[path = "derived.rs"]
+mod derived;
 
 #[cfg(test)]
 mod tests {

@@ -99,7 +99,7 @@ pub(crate) fn loose_eq(a: &Value, b: &Value) -> bool {
 #[inline(always)]
 pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
+        (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) | (Value::Uninit, Value::Uninit) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Int(x), Value::Int(y)) => x == y,
         (Value::Int(x), Value::Number(y)) => !y.is_nan() && (*x as f64) == *y,

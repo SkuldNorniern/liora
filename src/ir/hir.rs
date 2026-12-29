@@ -34,6 +34,7 @@ pub struct HirFunction {
     /// An arrow function or a method: `new` on it throws and it has no `prototype`.
     pub no_construct: bool,
     pub derived_constructor: bool,
+    pub class_constructor: bool,
     /// The bytecode, once [`HirFunction::seal`] made it; `blocks` is empty from then on.
     pub sealed: Option<Box<super::bytecode::BytecodeChunk>>,
     /// Whether a sealed function calls another by its index.
@@ -519,6 +520,7 @@ mod tests {
             length: 0,
             no_construct: false,
             derived_constructor: false,
+            class_constructor: false,
             sealed: None,
             calls_by_index: false,
         };
