@@ -51,6 +51,10 @@ fn type_error_value(heap: &mut Heap, message: &str) -> Value {
     error::type_error(&[Value::String(JsStr::from(message.to_string()))], heap)
 }
 
+fn throw_range_error(heap: &mut Heap, message: &str) -> NativeStep {
+    NativeStep::Throw(error::range_error(&[Value::String(JsStr::from(message.to_string()))], heap))
+}
+
 fn throw_type_error(heap: &mut Heap, message: &str) -> NativeStep {
     NativeStep::Throw(type_error_value(heap, message))
 }
@@ -128,10 +132,14 @@ fn make_helper(heap: &mut Heap, kind: i32, iterator: Value, next: Value, callbac
     Value::Object(id)
 }
 
-/// The receiver's `next` method, read once as the spec's GetIteratorDirect does.
-fn direct(this: &Value, heap: &mut Heap) -> (Value, Value) {
-    let next = resolve_get_prop(this, "next", None, heap);
-    (this.clone(), next)
+/// Reads the receiver's `next` once, as GetIteratorDirect does, and passes `state` on after it.
+fn direct(this: Value, state: Vec<Value>, heap: &mut Heap, then: native_call::Resume) -> NativeStep {
+    let mut held = vec![this.clone()];
+    held.extend(state);
+    native_call::get_with(this, "next", heap, held, then, |state, thrown, _| {
+        let _ = state;
+        NativeStep::Throw(thrown)
+    })
 }
 
 fn receiver_object(args: &[Value], heap: &mut Heap, method: &str) -> Result<Value, BuiltinError> {
@@ -164,25 +172,60 @@ fn lazy(args: &[Value], ctx: &mut BuiltinContext, method: &str, kind: i32) -> Re
         );
         return run(step, ctx.heap);
     }
-    let (iterator, next) = direct(&this, ctx.heap);
-    Ok(make_helper(ctx.heap, kind, iterator, next, callback, 0.0))
+    let step = direct(this, vec![callback, Value::Int(kind)], ctx.heap, |state, next, heap| {
+        let kind = match hold(&state, 2) {
+            Value::Int(kind) => kind,
+            _ => MAP,
+        };
+        NativeStep::Done(make_helper(heap, kind, hold(&state, 0), next, hold(&state, 1), 0.0))
+    });
+    run(step, ctx.heap)
 }
 
 /// `take` and `drop`: the limit must be a non-negative number.
 fn limited(args: &[Value], ctx: &mut BuiltinContext, method: &str, kind: i32) -> Result<Value, BuiltinError> {
     let this = receiver_object(args, ctx.heap, method)?;
-    let number = to_number(&args.get(1).cloned().unwrap_or(Value::Undefined));
-    if number.is_nan() || number < 0.0 {
-        let step = close_then(
-            this,
-            Box::new(move |heap: &mut Heap| throw_type_error(heap, "Iterator helper limit must be a non-negative number")),
-            ctx.heap,
-        );
-        return run(step, ctx.heap);
+    let limit = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let state = vec![this, Value::Int(kind)];
+    let step = match super::resolve("Type", "Number") {
+        Some(number) if is_object(&limit) => NativeStep::try_with(Value::Builtin(number), Value::Undefined, vec![limit], state, limit_known, limit_failed),
+        _ if matches!(limit, Value::Symbol(_) | Value::BigInt(_)) => {
+            let thrown = type_error_value(ctx.heap, "Cannot convert limit to a number");
+            native_call::close_iterator(hold(&state, 0), thrown, ctx.heap)
+        }
+        _ => {
+            let number = Value::Number(to_number(&limit));
+            limit_known(state, number, ctx.heap)
+        }
+    };
+    run(step, ctx.heap)
+}
+
+fn limit_failed(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    native_call::close_iterator(hold(&state, 0), thrown, heap)
+}
+
+fn limit_known(state: Vec<Value>, number: Value, heap: &mut Heap) -> NativeStep {
+    let number = to_number(&number);
+    let this = hold(&state, 0);
+    if number.is_nan() || number < 0.0 || (number.is_finite() && number > 9007199254740991.0) {
+        return close_then(this, Box::new(move |heap: &mut Heap| throw_range_error(heap, "Iterator helper limit must be a non-negative number")), heap);
     }
-    let limit = number.trunc();
-    let (iterator, next) = direct(&this, ctx.heap);
-    Ok(make_helper(ctx.heap, kind, iterator, next, Value::Undefined, limit))
+    direct(this, vec![Value::Number(number.trunc()), hold(&state, 1)], heap, |state, next, heap| {
+        let kind = match hold(&state, 2) {
+            Value::Int(kind) => kind,
+            _ => TAKE,
+        };
+        NativeStep::Done(make_helper(heap, kind, hold(&state, 0), next, Value::Undefined, slot_f(&state, 1)))
+    })
+}
+
+fn slot_f(state: &[Value], at: usize) -> f64 {
+    match state.get(at) {
+        Some(Value::Number(n)) => *n,
+        Some(Value::Int(n)) => f64::from(*n),
+        _ => 0.0,
+    }
 }
 
 pub fn map(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -466,13 +509,14 @@ fn adopt_inner(h: usize, iterator: Value, next: Value, heap: &mut Heap) -> Nativ
 
 /// What a consuming method does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
 enum Op {
-    Reduce,
-    ToArray,
-    ForEach,
-    Some,
-    Every,
-    Find,
+    Reduce = 0,
+    ToArray = 1,
+    ForEach = 2,
+    Some = 3,
+    Every = 4,
+    Find = 5,
 }
 
 enum Stage {
@@ -638,21 +682,36 @@ fn consumer(args: &[Value], ctx: &mut BuiltinContext, method: &str, op: Op) -> R
         );
         return run(step, ctx.heap);
     }
-    let (iterator, next) = direct(&this, ctx.heap);
     let accumulator = (op == Op::Reduce && args.len() >= 3).then(|| args[2].clone());
+    let mut state = vec![callback, Value::Int(op as i32), Value::Bool(accumulator.is_some())];
+    state.extend(accumulator);
+    run(direct(this, state, ctx.heap, begin_consuming), ctx.heap)
+}
+
+fn begin_consuming(state: Vec<Value>, next: Value, heap: &mut Heap) -> NativeStep {
+    let _ = heap;
+    let op = match hold(&state, 2) {
+        Value::Int(0) => Op::Reduce,
+        Value::Int(1) => Op::ToArray,
+        Value::Int(2) => Op::ForEach,
+        Value::Int(3) => Op::Some,
+        Value::Int(4) => Op::Every,
+        _ => Op::Find,
+    };
+    let accumulator = matches!(hold(&state, 3), Value::Bool(true)).then(|| hold(&state, 4));
     let walk = Box::new(Consuming {
         op,
         stage: Stage::Next,
-        iterator,
+        iterator: hold(&state, 0),
         next,
-        callback,
+        callback: hold(&state, 1),
         accumulator,
         items: Vec::new(),
         index: 0,
         current: Value::Undefined,
         answer: Value::Undefined,
     });
-    run(walk.again(), ctx.heap)
+    walk.again()
 }
 
 pub fn reduce(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
