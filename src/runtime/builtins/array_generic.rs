@@ -341,6 +341,15 @@ mod tests {
     }
 
     #[test]
+    fn spread_of_tracking_view_follows_its_buffer() {
+        let result = crate::driver::Driver::run(
+            "function main() { var b = new ArrayBuffer(4, { maxByteLength: 8 }), a = new Uint8Array(b, 1); var before = [...a].length; b.resize(8); return before * 10 + [...a].length; }",
+        )
+        .expect("run");
+        assert_eq!(result, 37);
+    }
+
+    #[test]
     fn an_index_accessor_on_the_chain_is_found() {
         let mut heap = Heap::new();
         let parent = heap.alloc_object();

@@ -753,9 +753,10 @@ pub fn direct_values(iterable: &Value, heap: &mut Heap) -> Option<Vec<Value>> {
                 })
                 .collect(),
         ),
-        Value::Object(id) => heap
-            .typed_view(*id)
-            .map(|view| (0..view.length).map(|i| heap.typed_get(view, i)).collect()),
+        Value::Object(id) => {
+            let view = heap.typed_view(*id)?;
+            Some((0..heap.typed_length_checked(view)?).map(|i| heap.typed_get(view, i)).collect())
+        }
         _ => None,
     }
 }
