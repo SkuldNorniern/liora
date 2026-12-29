@@ -679,7 +679,7 @@ fn collect_eval_scope_bindings(
             bindings_by_name.insert(source.clone(), binding);
         }
     }
-    bindings_by_name.retain(|name, _| !name.contains('@'));
+    bindings_by_name.retain(|name, _| !name.contains('@') && !name.starts_with("__liora_env_scope_slot_"));
     let mut bindings = Vec::with_capacity(bindings_by_name.len());
     let mut writeback_targets = HashMap::with_capacity_and_hasher(bindings_by_name.len(), Default::default());
     for (name, (slot, value)) in bindings_by_name {

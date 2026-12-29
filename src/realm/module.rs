@@ -235,6 +235,7 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
             is_arrow: false,
             is_method: false,
             contains_arrow: false,
+            has_eval: false,
         },
         is_async,
     ))

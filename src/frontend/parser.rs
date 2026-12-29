@@ -410,6 +410,7 @@ pub struct Parser {
     paren_matches: Option<Vec<u32>>,
     /// Arrow functions parsed so far; a function body that moved it contains one.
     arrow_count: u32,
+    eval_calls: u32,
     /// While above zero, passed tokens may be read again and are kept.
     token_pins: u32,
     /// How many functions are around what is being read.
@@ -492,6 +493,7 @@ impl Parser {
             no_in: false,
             paren_matches: None,
             arrow_count: 0,
+            eval_calls: 0,
             token_pins: 0,
             function_depth: 0,
             later_from: u32::MAX,
@@ -525,6 +527,7 @@ impl Parser {
                     is_async: arrow.is_async,
                     inferred_name: true,
                     contains_arrow: false,
+                    has_eval: false,
                     is_arrow: true,
                     is_method: false,
                     source: arrow.source,
@@ -549,6 +552,7 @@ impl Parser {
             is_async: text.is_async,
             inferred_name: true,
             contains_arrow: parser.arrow_count > 0,
+            has_eval: false,
             is_arrow: false,
             is_method: true,
             source: Some(std::rc::Rc::clone(&parser.source)),
@@ -1314,6 +1318,7 @@ impl Parser {
                                 is_generator: function.is_generator,
                                 is_async: function.is_async,
                                 contains_arrow: function.contains_arrow,
+                                has_eval: function.has_eval,
                                 source: function.source,
                                 annex_b: false,
                             };
@@ -1534,8 +1539,11 @@ impl Parser {
 
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
+        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
+        let has_eval = self.eval_calls != evals_before;
+        self.eval_calls = evals_before;
         self.leave_function(depths);
         let span = start_span.merge(body.span());
 
@@ -1549,6 +1557,7 @@ impl Parser {
             is_generator,
             is_async,
             contains_arrow,
+            has_eval,
             source: Some(self.source.clone()),
             annex_b: false,
         }))
@@ -1661,8 +1670,11 @@ impl Parser {
         }
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
+        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
+        let has_eval = self.eval_calls != evals_before;
+        self.eval_calls = evals_before;
         self.leave_function(depths);
         let span = start_span.merge(body.span());
         let body = self.settle_body(body, None, &params, (paren.start, LaterKind::Method, first_id), (is_generator, is_async, false));
@@ -1680,6 +1692,7 @@ impl Parser {
             is_arrow: false,
             is_method: true,
             contains_arrow,
+            has_eval,
             source: Some(self.source.clone()),
         }))
     }
@@ -1731,8 +1744,11 @@ impl Parser {
         }
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
+        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
+        let has_eval = self.eval_calls != evals_before;
+        self.eval_calls = evals_before;
         self.leave_function(depths);
         let span = start_span.merge(body.span());
         let body = if at_once {
@@ -1753,6 +1769,7 @@ impl Parser {
             is_arrow: false,
             is_method: false,
             contains_arrow,
+            has_eval,
             source: Some(self.source.clone()),
         })
     }
@@ -2011,9 +2028,15 @@ impl Parser {
                 let (params, _) = self.parse_function_params(method_is_generator, method_is_async)?;
                 let depths = self.enter_function(method_is_generator, method_is_async);
                 let arrows_before = self.arrow_count;
+                let evals_before = self.eval_calls;
+        let evals_before = self.eval_calls;
                 let parsed = self.function_body()?;
                 let body = self.class_code_block(parsed);
                 let contains_arrow = self.arrow_count != arrows_before;
+                let has_eval = self.eval_calls != evals_before;
+                self.eval_calls = evals_before;
+        let has_eval = self.eval_calls != evals_before;
+        self.eval_calls = evals_before;
                 self.leave_function(depths);
                 let fe_span = method_source_start.merge(body.span());
                 let fe_id = self.next_id();
@@ -2044,6 +2067,7 @@ impl Parser {
                     is_arrow: false,
                     is_method: !is_constructor,
                     contains_arrow,
+                    has_eval,
                     source: Some(self.source.clone()),
                 };
                 let kind = if is_get {
@@ -4201,6 +4225,9 @@ impl Parser {
                 let args = self.parse_call_args()?;
                 let end_token = self.expect(TokenType::RightParen)?;
                 let span = start_span.merge(end_token.span);
+                if matches!(&expr, Expression::Identifier(id) if id.name == "eval") {
+                    self.eval_calls += 1;
+                }
                 expr = Expression::Call(CallExpr {
                     id: self.next_id(),
                     span,

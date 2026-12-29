@@ -21,6 +21,7 @@ mod eval;
 mod for_in;
 mod function_ctor;
 mod class_members;
+mod eval_env;
 mod function_name;
 pub mod private_names;
 pub(crate) mod function_proto;
@@ -820,6 +821,7 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(accessor_legacy::lookup_setter),
     },
     BuiltinDef { category: "Object", name: "setFunctionName", entry: BuiltinEntry::Throwing(function_name::set_function_name) },
+    BuiltinDef { category: "Eval", name: "newEnv", entry: BuiltinEntry::Normal(eval_env::new_env) },
     BuiltinDef { category: "Class", name: "method", entry: BuiltinEntry::Throwing(class_members::method) },
     BuiltinDef { category: "Class", name: "accessor", entry: BuiltinEntry::Throwing(class_members::accessor) },
     BuiltinDef { category: "Class", name: "derivedReturn", entry: BuiltinEntry::Throwing(class_members::derived_return) },

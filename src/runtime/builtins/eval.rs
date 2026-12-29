@@ -85,6 +85,23 @@ fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: String) -> super::
     super::BuiltinError::Throw(error)
 }
 
+/// The variable object of the function whose direct eval this is, when the code declares into it.
+fn eval_env_of(ctx: &BuiltinContext, kind: Kind, strict: bool, global: bool, script: &crate::frontend::ast::Script) -> Option<usize> {
+    if kind != Kind::Direct || strict || global {
+        return None;
+    }
+    if let Some(Statement::FunctionDecl(main)) = script.body.first()
+        && let Statement::Block(block) = main.body.as_ref()
+        && block.body.iter().take_while(|statement| matches!(statement, Statement::Expression(_))).any(crate::realm::is_use_strict_directive)
+    {
+        return None;
+    }
+    ctx.heap.eval_scope_bindings().into_iter().rev().find_map(|(name, value)| match value {
+        Value::Object(id) if name == "%evalenv" => Some(id),
+        _ => None,
+    })
+}
+
 fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
     let carrier = matches!(args.first(), Some(Value::String(s)) if s.has_lone());
     crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags))
@@ -139,6 +156,26 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
                 DeclareError::Type(message) => throw_error(ctx, "TypeError", message),
             });
         }
+    }
+    let env = eval_env_of(ctx, kind, strict, global, &script);
+    if let Some(env) = env
+        && let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
+        && let Statement::Block(block) = std::rc::Rc::make_mut(&mut main.body)
+    {
+        let declared = crate::realm::global_code::GlobalCode::rewrite(&mut block.body, false).declared;
+        let locals: crate::fast_hash::HashSet<String> = ctx.heap.eval_scope_bindings().into_iter().map(|(name, _)| name).collect();
+        for name in declared.vars.iter().chain(&declared.functions).chain(&declared.annex_b) {
+            if !locals.contains(name) && !ctx.heap.object_has_own_property(env, name) {
+                use crate::runtime::heap::property_map::attr;
+                ctx.heap.define_own_data(env, name, Value::Undefined, attr::WRITABLE | attr::ENUMERABLE | attr::CONFIGURABLE);
+            }
+        }
+        let span = block.span;
+        let id = crate::frontend::ast::NodeId(u32::MAX - 7);
+        let object = Box::new(crate::frontend::ast::Expression::Identifier(crate::frontend::ast::IdentifierExpr { id, span, name: "%evalenv".to_string() }));
+        let inner = crate::frontend::ast::BlockStmt { id, span, body: std::mem::take(&mut block.body) };
+        let body = Box::new(Statement::Block(inner));
+        block.body = vec![Statement::With(crate::frontend::ast::WithStmt { id, span, object, body })];
     }
     let declared_here: Vec<String> = match script.body.first() {
         Some(Statement::FunctionDecl(main)) => match main.body.as_ref() {
@@ -207,7 +244,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
                     "name",
                     Value::String(JsStr::from(name.clone())),
                 );
-                if direct && !global && declared_here.contains(name) {
+                if direct && !global && env.is_none() && declared_here.contains(name) {
                     ctx.heap.set_prop(
                         global_object_id,
                         name,

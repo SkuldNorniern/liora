@@ -125,6 +125,7 @@ impl CollectedFn<'_> {
                 is_arrow: false,
                 is_method: false,
                 contains_arrow: f.contains_arrow,
+                has_eval: f.has_eval,
             }),
             CollectedFn::Arrow(af) => Cow::Owned(FunctionExprData {
                 class_ctor: false,
@@ -140,6 +141,7 @@ impl CollectedFn<'_> {
                 is_arrow: true,
                 is_method: false,
                 contains_arrow: false,
+                has_eval: false,
             }),
         }
     }
@@ -787,6 +789,7 @@ fn compile_init_block(
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
+        typeof_probe: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -1180,6 +1183,7 @@ struct LowerCtx<'a> {
     /// Compiling the constructor of a class with a parent.
     derived_ctor: bool,
     completion: Option<u32>,
+    typeof_probe: bool,
     /// Function code: a function declared in a block belongs to the block.
     block_functions: bool,
     /// Set just before a block's statements are compiled: they are not a function's body.
@@ -3082,6 +3086,7 @@ pub(crate) fn compile_later(chunk: &super::BytecodeChunk) -> Result<Vec<HirFunct
             is_generator: again.is_generator,
             is_async: again.is_async,
             contains_arrow: again.contains_arrow,
+            has_eval: again.has_eval,
             source: again.source,
             annex_b: false,
         };
@@ -3205,6 +3210,7 @@ fn compile_function(
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
+        typeof_probe: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -3256,6 +3262,9 @@ fn compile_function(
         }
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
+    if !COMPLETION_WRAPPERS.contains(&f.name.as_str()) {
+        declare_eval_env(f.has_eval, span, function_is_strict, &mut ctx);
+    }
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
     if body_after_parameters {
         for hoisted_var_name in &hoisted_var_names.names {
@@ -3314,7 +3323,7 @@ fn compile_function(
 /// could replace also get the function's `var` of their name.
 fn declare_block_functions(body: &Statement, params: &[String], ctx: &mut LowerCtx<'_>) {
     ctx.block_functions = true;
-    if ctx.strict || ctx.global_code {
+    if ctx.strict || ctx.global_code || declares_into_eval_env(body) {
         return;
     }
     for (name, id) in annex_b::functions(body) {
@@ -3324,6 +3333,12 @@ fn declare_block_functions(body: &Statement, params: &[String], ctx: &mut LowerC
         ctx.locals.slot_or_next(&name, &mut ctx.next_slot);
         ctx.annex_b.insert(id);
     }
+}
+
+/// Eval code that runs in the variable object of its caller: what it declares goes there, not to variables of its own.
+fn declares_into_eval_env(body: &Statement) -> bool {
+    let Statement::Block(block) = body else { return false };
+    matches!(block.body.first(), Some(Statement::With(with)) if matches!(with.object.as_ref(), Expression::Identifier(id) if id.name == EVAL_ENV_NAME))
 }
 
 fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statement> {
@@ -3668,6 +3683,24 @@ fn copy_block_function(declared: &FunctionDeclStmt, ctx: &mut LowerCtx<'_>) {
         op(ctx, HirOp::LoadLocal { id: inner, span });
         op(ctx, HirOp::StoreLocal { id: outer, span });
     } else if declared.annex_b
+        && ctx.completion.is_some()
+        && !ctx.with_object_slots.is_empty()
+        && (0..ctx.with_object_slots.len()).all(|index| is_env_binding(ctx, index))
+        && let Some(&inner) = ctx.locals.get(&declared.name)
+    {
+        let hidden = format!("%annexb{inner}");
+        let value = alloc_slot(ctx);
+        op(ctx, HirOp::LoadLocal { id: inner, span });
+        op(ctx, HirOp::StoreLocal { id: value, span });
+        ctx.locals.insert(hidden.clone(), value);
+        let id = IdentifierExpr { id: NodeId(u32::MAX), span, name: declared.name.clone() };
+        let right = Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: hidden });
+        let assign = AssignExpr { id: NodeId(u32::MAX), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
+        let r = compile_identifier_assignment_with(&assign, &id, ctx);
+        if r.is_ok() {
+            op(ctx, HirOp::Pop { span });
+        }
+    } else if declared.annex_b
         && ctx.global_code
         && let Some(&inner) = ctx.locals.get(&declared.name)
     {
@@ -4001,7 +4034,8 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     span: w.span,
                 },
             );
-            let with_binding_name = format!("__liora_with_scope_slot_{}", with_slot);
+            let is_env = matches!(w.object.as_ref(), Expression::Identifier(id) if id.name == EVAL_ENV_NAME);
+            let with_binding_name = format!("{}{}", if is_env { EVAL_ENV_PREFIX } else { "__liora_with_scope_slot_" }, NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             ctx.locals.insert(with_binding_name.clone(), with_slot);
             ctx.with_object_slots.push(with_slot);
             ctx.with_binding_names.push(with_binding_name);
@@ -5527,6 +5561,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_arrow: false,
             is_method: false,
             contains_arrow: false,
+        has_eval: false,
         }
     } else {
         FunctionExprData {
@@ -5547,6 +5582,7 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
             is_arrow: false,
             is_method: false,
             contains_arrow: false,
+        has_eval: false,
         }
     }
 }
@@ -5737,6 +5773,7 @@ fn compile_function_expr_to_hir(
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
+        typeof_probe: false,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -5778,6 +5815,7 @@ fn compile_function_expr_to_hir(
         }
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
+    declare_eval_env(fe.has_eval, span, function_is_strict, &mut ctx);
     // A named function expression sees itself under its name, unless a
     // parameter or variable of that name shadows it.
     if let (Some(name), false, Some(_)) = (fe.name.as_ref(), fe.inferred_name, self_index)
@@ -5981,6 +6019,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         is_arrow: true,
         is_method: false,
         contains_arrow: false,
+        has_eval: false,
     };
     compile_function_expr(&as_fe, ctx)
 }
@@ -6437,6 +6476,11 @@ fn is_bound(name: &str, ctx: &LowerCtx<'_>) -> bool {
 /// Whether `name` is one the engine's own globals have here.
 fn is_global_name(name: &str, ctx: &LowerCtx<'_>) -> bool {
     GLOBAL_NAMES.contains(&name) && !is_bound(name, ctx)
+}
+
+/// Whether the function has no local binding that `eval` could name.
+fn means_builtin_ignoring_env(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    !ctx.locals.contains_key(name) && !ctx.outer_binding_names.contains(name)
 }
 
 fn means_builtin(id: &IdentifierExpr, name: &str, ctx: &LowerCtx<'_>) -> bool {
@@ -6940,7 +6984,11 @@ fn compile_identifier_with(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> Result
         ctx.current_block = miss_block as usize;
     }
 
-    compile_identifier_without_capture_alloc(e, ctx)?;
+    if std::mem::take(&mut ctx.typeof_probe) && identifier_is_unbound(e, ctx) {
+        compile_load_global_identifier(&e.name, e.span, false, ctx);
+    } else {
+        compile_identifier_without_capture_alloc(e, ctx)?;
+    }
     op(
         ctx,
         HirOp::StoreLocal {
@@ -6972,6 +7020,15 @@ fn store_identifier_from_slot_default(
     span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
+    if with_applies(&id.name, ctx) {
+        let hidden = format!("%stored{value_slot}");
+        ctx.locals.insert(hidden.clone(), value_slot);
+        let right = Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: hidden });
+        let assign = AssignExpr { id: NodeId(u32::MAX), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
+        compile_identifier_assignment_with(&assign, id, ctx)?;
+        op(ctx, HirOp::Pop { span });
+        return Ok(());
+    }
     if let Some(&slot) = ctx.locals.get(&id.name) {
         guard_write(&id.name, slot, span, ctx);
         op(ctx, HirOp::LoadLocal { id: value_slot, span });
@@ -7316,6 +7373,21 @@ fn compile_identifier_assignment_with(
     Ok(())
 }
 
+/// Whether a name is looked up on the objects of `with` statements and eval variable objects first.
+/// Where only variable objects of evals are in the way, a binding of the code around shadows them.
+fn with_applies(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    if ctx.with_object_slots.is_empty() {
+        return false;
+    }
+    let only_env = (0..ctx.with_object_slots.len()).all(|index| is_env_binding(ctx, index));
+    !(only_env && (ctx.locals.contains_key(name) || captures_outer(name, ctx)))
+}
+
+/// Whether the `with` object at this place is a function's eval variable object.
+fn is_env_binding(ctx: &LowerCtx<'_>, index: usize) -> bool {
+    ctx.with_binding_names.get(index).is_some_and(|name| name.starts_with(EVAL_ENV_PREFIX))
+}
+
 fn compile_identifier_call_with(
     call_expr: &CallExpr,
     id: &IdentifierExpr,
@@ -7326,7 +7398,7 @@ fn compile_identifier_call_with(
     let merge_block = new_block(ctx, call_expr.span);
     let with_slots = ctx.with_object_slots.clone();
 
-    for with_slot in with_slots.iter().rev() {
+    for (with_index, with_slot) in with_slots.iter().enumerate().rev() {
         let cond_slot = emit_with_has_binding_check(*with_slot, &id.name, call_expr.span, ctx);
         let found_block = new_block(ctx, call_expr.span);
         let miss_block = new_block(ctx, call_expr.span);
@@ -7353,13 +7425,11 @@ fn compile_identifier_call_with(
         );
 
         ctx.current_block = read_block as usize;
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: *with_slot,
-                span: call_expr.span,
-            },
-        );
+        if is_env_binding(ctx, with_index) {
+            op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: call_expr.span });
+        } else {
+            op(ctx, HirOp::LoadLocal { id: *with_slot, span: call_expr.span });
+        }
         op(
             ctx,
             HirOp::StoreLocal {
@@ -7463,6 +7533,17 @@ fn compile_identifier_call_with(
     Ok(())
 }
 
+/// `delete name` where no `with` object has the name: a variable cannot be deleted, a global property can.
+fn delete_unqualified(id: &IdentifierExpr, span: Span, ctx: &mut LowerCtx<'_>) {
+    if is_bound(&id.name, ctx) {
+        op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span });
+    } else {
+        op(ctx, HirOp::GlobalTarget { key: id.name.clone(), mode: GlobalMode::Delete, span });
+        op(ctx, HirOp::LoadConst { value: HirConst::String(id.name.clone()), span });
+        op(ctx, HirOp::Delete { span });
+    }
+}
+
 fn compile_identifier_delete_with(id: &IdentifierExpr, span: Span, ctx: &mut LowerCtx<'_>) {
     let result_slot = alloc_slot(ctx);
     let merge_block = new_block(ctx, span);
@@ -7514,13 +7595,7 @@ fn compile_identifier_delete_with(id: &IdentifierExpr, span: Span, ctx: &mut Low
         ctx.current_block = miss_block as usize;
     }
 
-    op(
-        ctx,
-        HirOp::LoadConst {
-            value: HirConst::Bool(true),
-            span,
-        },
-    );
+    delete_unqualified(id, span, ctx);
     op(
         ctx,
         HirOp::StoreLocal {
@@ -7762,7 +7837,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
         }
         Expression::Identifier(e) => {
-            if ctx.with_object_slots.is_empty() {
+            if !with_applies(&e.name, ctx) {
                 compile_identifier_default(e, ctx)?;
             } else {
                 compile_identifier_with(e, ctx)?;
@@ -8102,9 +8177,15 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 // ReferenceError: read it off the global object without throwing.
                 match e.argument.as_ref() {
                     Expression::Identifier(id)
-                        if ctx.with_object_slots.is_empty() && identifier_is_unbound(id, ctx) =>
+                        if !with_applies(&id.name, ctx) && identifier_is_unbound(id, ctx) =>
                     {
                         compile_load_global_identifier(&id.name, id.span, false, ctx);
+                    }
+                    Expression::Identifier(_) => {
+                        ctx.typeof_probe = true;
+                        let compiled = compile_expression(&e.argument, ctx);
+                        ctx.typeof_probe = false;
+                        compiled?;
                     }
                     _ => compile_expression(&e.argument, ctx)?,
                 }
@@ -8124,7 +8205,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             UnaryOp::Delete => {
                 if let Expression::Identifier(id) = e.argument.as_ref()
-                    && !ctx.with_object_slots.is_empty()
+                    && with_applies(&id.name, ctx)
                 {
                     compile_identifier_delete_with(id, e.span, ctx);
                 } else if let Expression::Member(m) = e.argument.as_ref() {
@@ -8142,13 +8223,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         .ops
                         .push(HirOp::Delete { span: e.span });
                 } else if let Expression::Identifier(id) = e.argument.as_ref() {
-                    if is_bound(&id.name, ctx) {
-                        op(ctx, HirOp::LoadConst { value: HirConst::Bool(false), span: e.span });
-                    } else {
-                        op(ctx, HirOp::GlobalTarget { key: id.name.clone(), mode: GlobalMode::Delete, span: e.span });
-                        op(ctx, HirOp::LoadConst { value: HirConst::String(id.name.clone()), span: e.span });
-                        op(ctx, HirOp::Delete { span: e.span });
-                    }
+                    delete_unqualified(id, e.span, ctx);
                 } else {
                     compile_expression(&e.argument, ctx)?;
                     ctx.blocks[ctx.current_block]
@@ -8216,7 +8291,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         }
         Expression::Assign(e) => match e.left.as_ref() {
             Expression::Identifier(id) => {
-                if ctx.with_object_slots.is_empty() {
+                if !with_applies(&id.name, ctx) {
                     compile_expression(&e.right, ctx)?;
                     let value_slot = alloc_slot(ctx);
                     op(
@@ -8520,7 +8595,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 }
             }
             Expression::Identifier(id)
-                if !ctx.with_object_slots.is_empty() && !args_has_spread(&e.args) =>
+                if with_applies(&id.name, ctx)
+                    && !args_has_spread(&e.args)
+                    && !(matches!(id.name.as_str(), "eval" | "__liora_template") && (0..ctx.with_object_slots.len()).all(|index| is_env_binding(ctx, index)) && means_builtin_ignoring_env(&id.name, ctx)) =>
             {
                 compile_identifier_call_with(e, id, ctx)?;
             }
@@ -10424,6 +10501,25 @@ fn uses_super(property: &ObjectPropertyOrSpread) -> bool {
 /// Whether a function's own text can reach its `arguments` object: the name appears
 /// in it (nested functions included, so the check is a safe over-approximation), or
 /// it calls `eval`. Other functions get no arguments object per call.
+/// Sloppy code that may call `eval` gets an object for the variables its evals declare, searched like the object of a `with`.
+fn declare_eval_env(has_eval: bool, span: Span, strict: bool, ctx: &mut LowerCtx<'_>) {
+    if strict || !has_eval {
+        return;
+    }
+    op(ctx, HirOp::CallBuiltin { builtin: b("Eval", "newEnv"), argc: 0, span });
+    let slot = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+    let name = format!("{EVAL_ENV_PREFIX}{}", NEXT_SCOPED_NAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    ctx.locals.insert(name.clone(), slot);
+    ctx.locals.insert(EVAL_ENV_NAME.to_string(), slot);
+    ctx.with_object_slots.push(slot);
+    ctx.with_binding_names.push(name);
+    ctx.inherited_with_slot_count = ctx.with_object_slots.len();
+}
+
+const EVAL_ENV_NAME: &str = "%evalenv";
+const EVAL_ENV_PREFIX: &str = "__liora_env_scope_slot_";
+
 fn may_use_arguments(source: &Option<std::rc::Rc<str>>, span: Span) -> bool {
     match source.as_ref().and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize)) {
         Some(body) => body.contains("arguments") || body.contains("eval"),

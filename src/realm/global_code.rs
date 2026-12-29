@@ -153,6 +153,7 @@ impl GlobalCode {
             is_arrow: false,
             is_method: false,
             contains_arrow: function.contains_arrow,
+            has_eval: function.has_eval,
         });
         let assignment = self.assign(&name, value, span, false);
         self.expression_statement(assignment, span)

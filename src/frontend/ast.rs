@@ -385,6 +385,8 @@ pub struct FunctionDeclStmt {
     pub is_async: bool,
     /// The body contains an arrow function (which needs its `this`).
     pub contains_arrow: bool,
+    /// The body, outside functions of its own, has a call that may be a direct `eval`.
+    pub has_eval: bool,
     /// The text of the source file this declaration came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
     /// A function in a block of sloppy global code that also assigns the global `var` of its name
@@ -555,6 +557,8 @@ pub struct FunctionExprData {
     pub inferred_name: bool,
     /// The body contains an arrow function (which needs its `this`).
     pub contains_arrow: bool,
+    /// The body, outside functions of its own, has a call that may be a direct `eval`.
+    pub has_eval: bool,
     /// An arrow function: `this` is the enclosing function's.
     pub is_arrow: bool,
     /// A method, getter or setter: it cannot be constructed.
