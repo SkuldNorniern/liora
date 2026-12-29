@@ -58,28 +58,32 @@ impl GlobalCode {
             }
         }
         let mut hoisted = Vec::new();
-        let mut rest = Vec::with_capacity(body.len());
-        for statement in body.drain(..) {
-            match without_labels(statement) {
+        let mut kept = 0;
+        for at in 0..body.len() {
+            let span = body[at].span();
+            let statement = std::mem::replace(&mut body[at], Statement::Empty(EmptyStmt { id: NodeId(0), span }));
+            let rewritten = match without_labels(statement) {
                 Statement::FunctionDecl(function) => {
                     code.declare_function(&function.name);
                     hoisted.push(code.function_assignment(function));
+                    continue;
                 }
                 Statement::ClassDecl(class) if lexical => {
                     code.declare_lexical(&class.name, false);
-                    rest.push(code.class_assignment(class));
+                    code.class_assignment(class)
                 }
-                Statement::LetDecl(decl) if lexical => {
-                    rest.push(code.declarations(decl.declarations, decl.span, Some(false)));
-                }
-                Statement::ConstDecl(decl) if lexical => {
-                    rest.push(code.declarations(decl.declarations, decl.span, Some(true)));
-                }
-                other => rest.push(code.statement(other)),
-            }
+                Statement::LetDecl(decl) if lexical => code.declarations(decl.declarations, decl.span, Some(false)),
+                Statement::ConstDecl(decl) if lexical => code.declarations(decl.declarations, decl.span, Some(true)),
+                other => code.statement(other),
+            };
+            body[kept] = rewritten;
+            kept += 1;
         }
-        hoisted.append(&mut rest);
-        *body = hoisted;
+        body.truncate(kept);
+        if !hoisted.is_empty() {
+            hoisted.append(body);
+            *body = hoisted;
+        }
         code
     }
 
@@ -369,11 +373,13 @@ impl GlobalCode {
         }
     }
 
-    fn statements(&mut self, statements: Vec<Statement>) -> Vec<Statement> {
+    fn statements(&mut self, mut statements: Vec<Statement>) -> Vec<Statement> {
+        for slot in &mut statements {
+            let span = slot.span();
+            let taken = std::mem::replace(slot, Statement::Empty(EmptyStmt { id: NodeId(0), span }));
+            *slot = self.statement(without_labels(taken));
+        }
         statements
-            .into_iter()
-            .map(|statement| self.statement(without_labels(statement)))
-            .collect()
     }
 
     fn loop_target(&mut self, left: ForInOfLeft) -> ForInOfLeft {
