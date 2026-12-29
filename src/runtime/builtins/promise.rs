@@ -131,6 +131,9 @@ fn adopt(heap: &mut Heap, promise: usize, value: Value) {
 
 /// `new Promise(executor)`.
 pub fn promise_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if !ctx.heap.constructing_builtin {
+        return Err(type_error(ctx.heap, "Promise constructor requires 'new'"));
+    }
     let executor = args.first().cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&executor, ctx.heap) {
         return Err(type_error(ctx.heap, "Promise resolver is not a function"));

@@ -529,7 +529,7 @@
   function capability(constructor) {
     if (!isConstructor(constructor)) throw new TypeError('Promise method called on a value that is not a constructor');
     var made = { promise: undefined, resolve: undefined, reject: undefined };
-    made.promise = new constructor(function (resolve, reject) {
+    made.promise = new constructor((resolve, reject) => {
       if (made.resolve !== undefined || made.reject !== undefined) throw new TypeError('Promise executor called twice');
       made.resolve = resolve;
       made.reject = reject;
