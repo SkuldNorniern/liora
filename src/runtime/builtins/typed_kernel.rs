@@ -110,12 +110,8 @@ pub fn ta_copy(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     if from.kind == to.kind {
         let size = from.kind.size();
         let (start, at) = (from.offset + source_at * size, to.offset + target_at * size);
-        let bytes = heap.array_buffer_bytes(from.buffer).and_then(|b| b.get(start..start + n * size)).map(<[u8]>::to_vec).unwrap_or_default();
-        if let Some(target) = heap.array_buffer_bytes_mut(to.buffer)
-            && let Some(slot) = target.get_mut(at..at + bytes.len())
-        {
-            slot.copy_from_slice(&bytes);
-        }
+        let bytes = heap.array_buffer_bytes(from.buffer).and_then(|b| b.get(start..start + n * size).map(<[u8]>::to_vec)).unwrap_or_default();
+        heap.edit_buffer_bytes(to.buffer, at, bytes.len(), |slot| slot.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
     let values: Vec<Value> = (0..n).map(|i| heap.typed_get(from, source_at + i)).collect();
@@ -204,14 +200,12 @@ pub fn ta_fill(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     }
     heap.typed_set_value(view, start, args.get(1).unwrap_or(&Value::Undefined));
     let size = view.kind.size();
-    if let Some(bytes) = heap.array_buffer_bytes_mut(view.buffer)
-        && let Some(region) = bytes.get_mut(view.offset + start * size..view.offset + end * size)
-    {
+    heap.edit_buffer_bytes(view.buffer, view.offset + start * size, (end - start) * size, |region| {
         let (first, rest) = region.split_at_mut(size);
         for chunk in rest.chunks_exact_mut(size) {
             chunk.copy_from_slice(first);
         }
-    }
+    });
     Ok(Value::Undefined)
 }
 
@@ -220,16 +214,12 @@ pub fn ta_reverse(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     let heap = &mut *ctx.heap;
     let Some((view, length)) = element_count(heap, args, 0) else { return Ok(Value::Undefined) };
     let size = view.kind.size();
-    if let Some(bytes) = heap.array_buffer_bytes_mut(view.buffer)
-        && let Some(region) = bytes.get_mut(view.offset..view.offset + length * size)
-    {
-        match size {
-            1 => region.reverse(),
-            2 => region.as_chunks_mut::<2>().0.reverse(),
-            4 => region.as_chunks_mut::<4>().0.reverse(),
-            _ => region.as_chunks_mut::<8>().0.reverse(),
-        }
-    }
+    heap.edit_buffer_bytes(view.buffer, view.offset, length * size, |region| match size {
+        1 => region.reverse(),
+        2 => region.as_chunks_mut::<2>().0.reverse(),
+        4 => region.as_chunks_mut::<4>().0.reverse(),
+        _ => region.as_chunks_mut::<8>().0.reverse(),
+    });
     Ok(Value::Undefined)
 }
 
@@ -399,7 +389,7 @@ pub fn buf_state(args: &[Value], ctx: &mut BuiltinContext) -> Result {
 }
 
 pub fn buf_length(args: &[Value], ctx: &mut BuiltinContext) -> Result {
-    Ok(int_or_number(id(args, 0).and_then(|o| ctx.heap.array_buffer_bytes(o)).map_or(0, <[u8]>::len)))
+    Ok(int_or_number(id(args, 0).and_then(|o| ctx.heap.array_buffer_data(o)).map_or(0, |data| data.byte_len())))
 }
 
 /// The `maxByteLength`, -1 for a fixed-length buffer.
@@ -432,12 +422,8 @@ pub fn buf_copy(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     let (Some(from), Some(to)) = (id(args, 0), id(args, 2)) else { return Ok(Value::Undefined) };
     let (start, at, n) = (count(args, 1), count(args, 3), count(args, 4));
     let bytes: Vec<u8> = heap.array_buffer_bytes(from).map(|b| b.get(start..).unwrap_or(&[])[..n.min(b.len().saturating_sub(start))].to_vec()).unwrap_or_default();
-    if let Some(target) = heap.array_buffer_bytes_mut(to)
-        && at <= target.len()
-    {
-        let room = (target.len() - at).min(bytes.len());
-        target[at..at + room].copy_from_slice(&bytes[..room]);
-    }
+    let room = heap.array_buffer_data(to).map_or(0, |target| target.byte_len().saturating_sub(at)).min(bytes.len());
+    heap.edit_buffer_bytes(to, at, room, |slot| slot.copy_from_slice(&bytes[..room]));
     Ok(Value::Undefined)
 }
 
@@ -447,7 +433,7 @@ pub fn buf_transfer(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     let heap = &mut *ctx.heap;
     let Some(buffer) = id(args, 0) else { return Ok(Value::Undefined) };
     let max = if matches!(args.get(2), Some(Value::Bool(true))) { heap.array_buffer_data(buffer).and_then(|data| data.max_length) } else { None };
-    let mut bytes = heap.array_buffer_bytes(buffer).map(<[u8]>::to_vec).unwrap_or_default();
+    let mut bytes = heap.array_buffer_bytes(buffer).map(|b| b.to_vec()).unwrap_or_default();
     let length = count(args, 1);
     if length > MAX_BYTES {
         return Err(range_error(heap, "Array buffer allocation failed"));
@@ -490,7 +476,7 @@ pub fn dv_length(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     if data.detached {
         return Ok(Value::Int(-1));
     }
-    let size = data.bytes.len();
+    let size = data.byte_len();
     Ok(if record.tracking {
         if record.offset <= size { int_or_number(size - record.offset) } else { Value::Int(-1) }
     } else if record.offset + record.length <= size {

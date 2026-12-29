@@ -749,7 +749,7 @@ impl Heap {
         self.exotic_prototypes.retain(|key, _| marks.is_key_live(*key));
         self.exotic_objects.retain(|key, _| marks.is_key_live(*key));
 
-        bytes.add(self.array_buffers.values().map(|buffer| buffer.bytes.len()).sum());
+        bytes.add(self.array_buffers.values().map(|buffer| buffer.byte_len()).sum());
         bytes.add(self.js_accessors.values().map(|accessors| accessors.keys().count() * Self::ACCESSOR_BYTES).sum());
         // Cached reads name slots that may now hold something else.
         self.shapes.get_mut().clear();

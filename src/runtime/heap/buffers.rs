@@ -6,7 +6,11 @@
 //! `Heap::set_prop`), so every view of a buffer sees the same data.
 
 use super::Heap;
+use super::shared::SharedBlock;
 use crate::runtime::Value;
+use std::borrow::Cow;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The element types of typed arrays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -160,7 +164,10 @@ pub struct DataViewRecord {
 /// An `ArrayBuffer`'s bytes and state. A detached buffer has no bytes.
 #[derive(Debug, Default)]
 pub struct BufferData {
+    /// The bytes of a buffer held by this heap alone; empty for a shared one.
     pub bytes: Vec<u8>,
+    /// The memory of a shared buffer, which other heaps may hold as well.
+    pub block: Option<Arc<SharedBlock>>,
     /// `Some` for a resizable buffer: its `maxByteLength`.
     pub max_length: Option<usize>,
     pub detached: bool,
@@ -170,6 +177,12 @@ pub struct BufferData {
     pub immutable: bool,
 }
 
+impl BufferData {
+    pub fn byte_len(&self) -> usize {
+        self.block.as_ref().map_or(self.bytes.len(), |block| block.len())
+    }
+}
+
 /// The element count of `view` over `buffer`, or `None` when the view is
 /// out of bounds (its buffer was detached or shrank under it).
 fn span_length(buffer: &BufferData, view: &TypedView) -> Option<usize> {
@@ -177,7 +190,7 @@ fn span_length(buffer: &BufferData, view: &TypedView) -> Option<usize> {
         return None;
     }
     let size = view.kind.size();
-    let bytes = buffer.bytes.len();
+    let bytes = buffer.byte_len();
     if view.tracking {
         (view.offset <= bytes).then(|| (bytes - view.offset) / size)
     } else {
@@ -199,8 +212,25 @@ impl Heap {
     pub fn alloc_buffer(&mut self, bytes: Vec<u8>, max: Option<usize>, shared: bool, prototype: Option<usize>) -> usize {
         let id = self.alloc_object_with_prototype(prototype);
         self.charge(bytes.len());
-        self.array_buffers.insert(id, BufferData { bytes, max_length: max, detached: false, shared, immutable: false });
+        let block = shared.then(|| {
+            let block = SharedBlock::new(bytes.len(), max.unwrap_or(bytes.len())).unwrap_or_else(|| SharedBlock::new(0, 0).expect("an empty block"));
+            block.write(0, &bytes);
+            block
+        });
+        let bytes = if shared { Vec::new() } else { bytes };
+        self.array_buffers.insert(id, BufferData { bytes, block, max_length: max, detached: false, shared, immutable: false });
         id
+    }
+
+    /// A `SharedArrayBuffer` over memory that another heap made.
+    pub fn alloc_shared_over(&mut self, block: Arc<SharedBlock>, max: Option<usize>, prototype: Option<usize>) -> usize {
+        let id = self.alloc_object_with_prototype(prototype);
+        self.array_buffers.insert(id, BufferData { bytes: Vec::new(), block: Some(block), max_length: max, detached: false, shared: true, immutable: false });
+        id
+    }
+
+    pub fn shared_block(&self, id: usize) -> Option<Arc<SharedBlock>> {
+        self.array_buffers.get(&id).and_then(|buffer| buffer.block.clone())
     }
 
     pub fn set_buffer_immutable(&mut self, id: usize) {
@@ -209,12 +239,33 @@ impl Heap {
         }
     }
 
-    pub fn array_buffer_bytes(&self, id: usize) -> Option<&[u8]> {
-        self.array_buffers.get(&id).map(|b| b.bytes.as_slice())
+    /// The bytes of a buffer; a shared buffer's are copied out.
+    pub fn array_buffer_bytes(&self, id: usize) -> Option<Cow<'_, [u8]>> {
+        self.array_buffers.get(&id).map(|b| match &b.block {
+            Some(block) => Cow::Owned(block.read(0, block.len())),
+            None => Cow::Borrowed(b.bytes.as_slice()),
+        })
     }
 
+    /// The bytes of a buffer held by this heap alone, as a `Vec`.
     pub fn array_buffer_bytes_mut(&mut self, id: usize) -> Option<&mut Vec<u8>> {
-        self.array_buffers.get_mut(&id).map(|b| &mut b.bytes)
+        self.array_buffers.get_mut(&id).filter(|b| b.block.is_none()).map(|b| &mut b.bytes)
+    }
+
+    /// Lets `edit` change `length` bytes of a buffer from `start`; nothing happens when they are not all there.
+    pub fn edit_buffer_bytes(&mut self, id: usize, start: usize, length: usize, edit: impl FnOnce(&mut [u8])) {
+        let Some(buffer) = self.array_buffers.get_mut(&id) else { return };
+        if buffer.immutable || start.saturating_add(length) > buffer.byte_len() {
+            return;
+        }
+        match &buffer.block {
+            Some(block) => {
+                let mut copy = block.read(start, length);
+                edit(&mut copy);
+                block.write(start, &copy);
+            }
+            None => edit(&mut buffer.bytes[start..start + length]),
+        }
     }
 
     pub fn array_buffer_data(&self, id: usize) -> Option<&BufferData> {
@@ -235,7 +286,12 @@ impl Heap {
 
     pub fn resize_array_buffer(&mut self, id: usize, length: usize) {
         if let Some(buffer) = self.array_buffers.get_mut(&id) {
-            buffer.bytes.resize(length, 0);
+            match &buffer.block {
+                Some(block) => {
+                    block.grow(length);
+                }
+                None => buffer.bytes.resize(length, 0),
+            }
         }
     }
 
@@ -277,6 +333,10 @@ impl Heap {
             _ => return Value::Undefined,
         }
         let start = view.offset + index * view.kind.size();
+        if let Some(block) = &buffer.block {
+            let word = block.load(start, view.kind.size(), Ordering::Relaxed).to_le_bytes();
+            return view.kind.read(&word);
+        }
         match buffer.bytes.get(start..start + view.kind.size()) {
             Some(bytes) => view.kind.read(bytes),
             None => Value::Undefined,
@@ -313,6 +373,12 @@ impl Heap {
             _ => return,
         }
         let start = view.offset + index * view.kind.size();
+        if let Some(block) = &buffer.block {
+            let mut word = [0u8; 8];
+            word[..encoded.len()].copy_from_slice(encoded);
+            block.store(start, encoded.len(), u64::from_le_bytes(word), Ordering::Relaxed);
+            return;
+        }
         if let Some(target) = buffer.bytes.get_mut(start..start + encoded.len()) {
             target.copy_from_slice(encoded);
         }

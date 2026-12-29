@@ -15,6 +15,7 @@ mod allocation;
 mod arrays;
 mod bootstrap;
 pub mod buffers;
+pub mod shared;
 pub mod property_map;
 pub(crate) mod shapes;
 pub mod global_lex;
@@ -593,7 +594,7 @@ impl Heap {
         let array_props: usize = self.array_props.values().map(|p| p.len()).sum();
         let map_entries: usize = self.maps.iter().map(|t| t.size()).sum();
         let set_entries: usize = self.sets.iter().map(|t| t.size()).sum();
-        let buffer_bytes: usize = self.array_buffers.values().map(|b| b.bytes.len()).sum();
+        let buffer_bytes: usize = self.array_buffers.values().map(|b| b.byte_len()).sum();
         let prop_string_bytes: usize = self.objects.iter().map(|o| o.props.iter().map(|(k, v)| k.len() + Self::value_bytes(v)).sum::<usize>()).sum();
         let array_string_bytes: usize = self.arrays.iter().map(|a| a.iter().map(Self::value_bytes).sum::<usize>()).sum();
         let prop_capacity: usize = self.objects.iter().map(|o| o.props.capacity_hint()).sum();

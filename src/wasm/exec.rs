@@ -331,7 +331,7 @@ impl Store {
     /// The old buffer is detached and a new one takes its bytes.
     pub fn grow_memory(&mut self, heap: &mut Heap, memory: usize, delta: u32) -> i32 {
         let old_buffer = self.memories[memory].buffer;
-        let old_pages = (heap.array_buffer_bytes(old_buffer).map_or(0, <[u8]>::len) / PAGE_SIZE) as u32;
+        let old_pages = (heap.array_buffer_data(old_buffer).map_or(0, |data| data.byte_len()) / PAGE_SIZE) as u32;
         let max = self.memories[memory].max.unwrap_or(MAX_PAGES).min(MAX_PAGES);
         match old_pages.checked_add(delta) {
             Some(new_pages) if new_pages <= max => {

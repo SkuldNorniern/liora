@@ -251,12 +251,10 @@ fn data_view_float16(args: &[Value], ctx: &mut BuiltinContext, write: bool) -> R
         if !little {
             bytes.reverse();
         }
-        if let Some(target) = heap.array_buffer_bytes_mut(record.buffer).and_then(|b| b.get_mut(start..start + 2)) {
-            target.copy_from_slice(&bytes);
-        }
+        heap.edit_buffer_bytes(record.buffer, start, 2, |target| target.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
-    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + 2)).map(<[u8]>::to_vec).unwrap_or_default();
+    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + 2).map(<[u8]>::to_vec)).unwrap_or_default();
     if !little {
         bytes.reverse();
     }
@@ -410,7 +408,7 @@ fn view_over_buffer(kind: ElementKind, buffer: usize, offset_arg: &Value, length
     if data.detached {
         return Err(type_error(heap, "Cannot construct a typed array over a detached buffer"));
     }
-    let (byte_length, resizable) = (data.bytes.len(), data.max_length.is_some());
+    let (byte_length, resizable) = (data.byte_len(), data.max_length.is_some());
     let view = match new_length {
         None if resizable => {
             if offset > byte_length {
@@ -520,7 +518,7 @@ struct BufferState {
 /// The `ArrayBuffer.prototype` accessors.
 pub fn ab_byte_length(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = this_buffer(args, ctx.heap, "byteLength")?;
-    Ok(int_or_number(ctx.heap.array_buffer_bytes(id).map_or(0, <[u8]>::len)))
+    Ok(int_or_number(ctx.heap.array_buffer_data(id).map_or(0, |data| data.byte_len())))
 }
 
 pub fn ab_max_byte_length(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -528,7 +526,7 @@ pub fn ab_max_byte_length(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     if data.detached {
         return Ok(Value::Int(0));
     }
-    Ok(int_or_number(data.max_length.unwrap_or_else(|| ctx.heap.array_buffer_bytes(id).map_or(0, <[u8]>::len))))
+    Ok(int_or_number(data.max_length.unwrap_or_else(|| ctx.heap.array_buffer_data(id).map_or(0, |data| data.byte_len()))))
 }
 
 pub fn ab_resizable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -559,7 +557,7 @@ pub fn data_view(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
     if data.detached {
         return Err(type_error(heap, "Cannot construct a DataView over a detached buffer"));
     }
-    let (byte_length, resizable) = (data.bytes.len(), data.max_length.is_some());
+    let (byte_length, resizable) = (data.byte_len(), data.max_length.is_some());
     if offset > byte_length {
         return Err(range_error(heap, &format!("Start offset {offset} is outside the bounds of the buffer")));
     }
@@ -584,7 +582,7 @@ fn data_view_length(record: DataViewRecord, heap: &Heap) -> Option<usize> {
     if data.detached {
         return None;
     }
-    let bytes = data.bytes.len();
+    let bytes = data.byte_len();
     if record.tracking {
         (record.offset <= bytes).then(|| bytes - record.offset)
     } else {
@@ -622,12 +620,10 @@ fn data_view_access(args: &[Value], ctx: &mut BuiltinContext, kind: ElementKind,
         if !little {
             bytes.reverse();
         }
-        if let Some(target) = heap.array_buffer_bytes_mut(record.buffer).and_then(|b| b.get_mut(start..start + size)) {
-            target.copy_from_slice(&bytes);
-        }
+        heap.edit_buffer_bytes(record.buffer, start, size, |target| target.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
-    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + size)).map(<[u8]>::to_vec).unwrap_or_default();
+    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + size).map(<[u8]>::to_vec)).unwrap_or_default();
     if !little {
         bytes.reverse();
     }
