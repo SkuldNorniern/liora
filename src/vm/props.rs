@@ -318,6 +318,7 @@ pub(crate) fn resolve_get_prop(
         }
         // The object of a bound function inherits from its target's prototype.
         Value::BoundFunction(bound) => heap.get_prop(bound.object, key),
+        Value::BoundBuiltin(id, _, _) if builtins::is_anonymous_function(*id) && matches!(key, "length" | "name") => builtin_prop(*id, key, heap),
         Value::BoundBuiltin(_, _, _) => {
             or_prototype(|| function_prototype_prop(key), "Function", key, heap)
         }

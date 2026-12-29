@@ -65,10 +65,36 @@ fn spend(heap: &mut Heap, packed: &[Value]) -> Option<usize> {
 /// A resolve function: adopts thenables, fulfills with anything else.
 pub fn resolve_fn(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let packed = unpack(ctx.heap, args.first());
-    if let Some(promise) = spend(ctx.heap, &packed) {
-        adopt(ctx.heap, promise, args.get(1).cloned().unwrap_or(Value::Undefined));
+    let Some(promise) = spend(ctx.heap, &packed) else { return Ok(Value::Undefined) };
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    if value != Value::Promise(promise) {
+        let read = native_call::proxy_get(&value, "then", ctx.heap).or_else(|| native_call::getter_of(&value, "then", ctx.heap).map(|getter| (getter, Vec::new())));
+        if let Some((callee, call_args)) = read {
+            let this_arg = if call_args.is_empty() { value.clone() } else { Value::Undefined };
+            let step = NativeStep::try_with(callee, this_arg, call_args, vec![Value::Promise(promise), value], then_read, then_failed);
+            return native_call::run(step, ctx.heap).map(|_| Value::Undefined);
+        }
     }
+    adopt(ctx.heap, promise, value);
     Ok(Value::Undefined)
+}
+
+fn then_read(state: Vec<Value>, then: Value, heap: &mut Heap) -> NativeStep {
+    if let [Value::Promise(promise), value] = &state[..] {
+        let callable = is_callable_value(&then, heap).then_some(then);
+        if let Some(record) = heap.get_promise_mut(*promise) {
+            record.resolved = true;
+        }
+        heap.resolve_with_then(*promise, value.clone(), callable);
+    }
+    NativeStep::Done(Value::Undefined)
+}
+
+fn then_failed(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    if let Some(Value::Promise(promise)) = state.first() {
+        heap.settle(*promise, PromiseState::Rejected(thrown));
+    }
+    NativeStep::Done(Value::Undefined)
 }
 
 /// A reject function.
@@ -183,7 +209,9 @@ pub fn finally_step(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             let waited = heap.promise_resolve(result);
             let pass = pack(heap, vec![outcome, Value::Bool(rethrow)]);
             let pass_on = Value::BoundBuiltin(b("passOutcome"), false, Box::new(pass));
-            NativeStep::Done(then_on(heap, waited, pass_on, Value::Undefined))
+            let waited = Value::Promise(waited);
+            let then = crate::vm::props::resolve_get_prop(&waited, "then", None, heap);
+            NativeStep::Call { callee: then, this_arg: waited, args: vec![pass_on], then: Box::new(|result, _| NativeStep::Done(result)) }
         }),
     };
     native_call::run(step, ctx.heap)
@@ -442,7 +470,10 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
         }
         Job::ResolveThenable { promise, thenable, then } => {
             let (resolve, reject) = resolving_functions(heap, promise);
-            if let Value::Promise(source) = thenable {
+            if let Value::Promise(source) = thenable
+                && matches!(then, Value::Builtin(id) if Some(id) == super::resolve("Promise", "then"))
+                && super::generic::promise_untouched(&thenable, heap)
+            {
                 // A native promise is followed directly.
                 let fulfilled = reaction(ReactionKind::Fulfill, resolve, None, heap);
                 let rejected = reaction(ReactionKind::Reject, reject, None, heap);

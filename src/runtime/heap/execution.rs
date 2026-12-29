@@ -55,17 +55,14 @@ impl Heap {
         self.jobs.pop_front()
     }
 
-    /// The `then` of a value when it is a thenable: a native promise's own,
-    /// or an object's callable `then`.
-    fn then_of(&self, value: &Value) -> Option<Value> {
-        match value {
-            Value::Promise(_) => Some(Value::Builtin(super::b("Promise", "then"))),
-            Value::Object(id) => {
-                let then = self.get_prop(*id, "then");
-                crate::runtime::builtins::is_callable_value(&then, self).then_some(then)
-            }
-            _ => None,
+    /// The `then` of a value when it is a thenable: the callable `then` an object-like value has.
+    /// A getter is not run here; `resolve` functions that meet one run it themselves.
+    fn then_of(&mut self, value: &Value) -> Option<Value> {
+        if !crate::runtime::builtins::native_call::is_object(value) {
+            return None;
         }
+        let then = crate::vm::props::resolve_get_prop(value, "then", None, self);
+        crate::runtime::builtins::is_callable_value(&then, self).then_some(then)
     }
 
     /// The promise resolve functions: they work once per promise. A
@@ -84,7 +81,13 @@ impl Heap {
             self.settle(id, PromiseState::Rejected(error));
             return;
         }
-        match self.then_of(&value) {
+        let then = self.then_of(&value);
+        self.resolve_with_then(id, value, then);
+    }
+
+    /// Resolves a promise whose `resolved` flag is set already, given the `then` the value has.
+    pub fn resolve_with_then(&mut self, id: usize, value: Value, then: Option<Value>) {
+        match then {
             Some(then) => self.jobs.push_back(Job::ResolveThenable { promise: id, thenable: value, then }),
             None => self.settle(id, PromiseState::Fulfilled(value)),
         }

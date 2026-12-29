@@ -239,6 +239,12 @@ fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
         && (BUILTINS[index].name == "then" || !heap.exotic_has_own(promise, "then"))
 }
 
+/// Whether following `promise` natively matches what `then` would do: its constructor is `Promise`.
+pub(crate) fn promise_untouched(promise: &Value, heap: &mut Heap) -> bool {
+    (heap.exotic_object(promise).is_none() && heap.exotic_prototype(promise).is_none())
+        || crate::vm::props::resolve_get_prop(promise, "constructor", None, heap) == heap.intrinsic("Promise")
+}
+
 /// Whether `Promise.resolve` is still the built-in one.
 fn resolves_natively(promise: &Value, heap: &mut Heap) -> bool {
     static RESOLVE: OnceLock<Option<u16>> = OnceLock::new();

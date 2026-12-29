@@ -2943,9 +2943,19 @@ fn index_for(id: u16) -> Option<usize> {
     }
 }
 
+/// The anonymous functions that Promise machinery hands to script: no name, `length` 1.
+pub(crate) fn is_anonymous_function(id: u16) -> bool {
+    index_for(id).and_then(|i| BUILTINS.get(i)).is_some_and(|def| {
+        matches!((def.category, def.name), ("Promise", "resolve_fn" | "reject_fn" | "finallyStep" | "passOutcome" | "allResolveElement" | "allSettledFulfilled" | "allSettledRejected" | "anyRejectElement"))
+    })
+}
+
 pub fn name(id: u16) -> &'static str {
     if temporal::owns(id) {
         return temporal::name(id);
+    }
+    if is_anonymous_function(id) {
+        return "";
     }
     index_for(id)
         .and_then(|i| BUILTINS.get(i))
@@ -3083,7 +3093,7 @@ pub fn length(id: u16) -> i32 {
         ("Generator", "self") => 0,
         ("Generator" | "AsyncGenerator", _) => 1,
         ("Promise", "then") => 2,
-        ("Promise", "withResolvers") => 0,
+        ("Promise", "withResolvers" | "passOutcome") => 0,
         ("Promise", _) => 1,
         ("TypedArray", "Int8Array" | "Uint8Array" | "Uint8ClampedArray" | "Int16Array" | "Uint16Array"
             | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
