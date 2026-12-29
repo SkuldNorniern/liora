@@ -374,6 +374,7 @@ impl Heap {
 
     fn delete_function_own(&mut self, dynamic: bool, index: usize, key: &str) -> bool {
         self.touch_prop_key(key);
+
         let marker = Self::deleted_marker(key);
         if marker.is_some() {
             self.function_object_mut(dynamic, index);
@@ -407,6 +408,25 @@ impl Heap {
 }
 
 impl Heap {
+    /// The own properties of a function that are only implied until it is closed: its `length`
+    /// and `name` (and `prototype`, which the caller reads first) get stored with their attributes.
+    pub fn store_implied_function_props(&mut self, value: &crate::runtime::Value) {
+        use crate::runtime::Value;
+        let (dynamic, index) = match value {
+            Value::Function(index) => (false, *index),
+            Value::DynamicFunction(index) => (true, *index),
+            _ => return,
+        };
+        let holder = self.function_object_mut(dynamic, index);
+        for key in ["length", "name"] {
+            if self.function_prop_deleted(dynamic, index, key) || self.objects.get(holder).is_some_and(|object| object.props.contains_key(key)) || self.js_accessors.get(&holder).is_some_and(|keys| keys.contains_key(key)) {
+                continue;
+            }
+            let found = crate::vm::props::resolve_get_prop(value, key, None, self);
+            self.define_own_data(holder, key, found, super::property_map::attr::CONFIGURABLE);
+        }
+    }
+
     /// Whether a write to `key` on a function may change it. `name` and `length`
     /// are read-only unless defined writable; any other key is writable.
     pub fn function_prop_writable(&self, dynamic: bool, index: usize, key: &str) -> bool {
@@ -415,7 +435,10 @@ impl Heap {
             // Nothing stored yet: the implicit `name`/`length` are read-only.
             return !implicit;
         };
-        if !implicit && (self.own_property_attrs(holder, key).is_none() || self.own_js_accessor(holder, key).is_some()) {
+        if !implicit && self.own_property_attrs(holder, key).is_none() {
+            return self.is_extensible(holder);
+        }
+        if !implicit && self.own_js_accessor(holder, key).is_some() {
             return true;
         }
         self.own_property_attrs(holder, key)

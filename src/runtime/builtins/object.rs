@@ -1,6 +1,6 @@
 use crate::runtime::JsStr;
 use super::to_prop_key_with_heap;
-use crate::runtime::builtins;
+use crate::runtime::builtins::{self, BuiltinContext, BuiltinError};
 use crate::runtime::builtins::internal;
 use crate::runtime::{Heap, Value};
 
@@ -439,6 +439,7 @@ pub fn prevent_extensions(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         Some(Value::Object(id)) => heap.prevent_extensions(*id),
         Some(Value::Array(id)) => heap.array_prevent_extensions(*id),
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, None, heap),
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -448,6 +449,7 @@ pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         Some(Value::Object(id)) => heap.seal_object(*id, false),
         Some(Value::Array(id)) => heap.array_seal(*id, false),
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, Some(false), heap),
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -794,10 +796,45 @@ pub fn hide_methods(args: &[Value], heap: &mut Heap) -> Value {
     Value::Undefined
 }
 
+/// Closes the object that holds a function's own properties.
+fn close_function(target: &Value, frozen: Option<bool>, heap: &mut Heap) {
+    let _ = crate::vm::props::resolve_get_prop(target, "prototype", None, heap);
+    if frozen.is_some() {
+        heap.store_implied_function_props(target);
+    }
+    let Some(holder) = heap.function_holder(target) else { return };
+    match frozen {
+        Some(frozen) => heap.seal_object(holder, frozen),
+        None => heap.prevent_extensions(holder),
+    }
+}
+
+fn typed_array_with_elements(target: Option<&Value>, heap: &Heap) -> bool {
+    matches!(target, Some(Value::Object(id)) if heap.typed_view(*id).is_some_and(|view| heap.typed_length(view) > 0))
+}
+
+fn refuse_typed_elements(args: &[Value], ctx: &mut BuiltinContext, what: &str) -> Result<(), BuiltinError> {
+    if typed_array_with_elements(args.first(), ctx.heap) {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("Cannot {what} array buffer views with elements")))], ctx.heap)));
+    }
+    Ok(())
+}
+
+pub fn freeze_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    refuse_typed_elements(args, ctx, "freeze")?;
+    Ok(freeze(args, ctx.heap))
+}
+
+pub fn seal_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    refuse_typed_elements(args, ctx, "seal")?;
+    Ok(seal(args, ctx.heap))
+}
+
 pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
     match args.first() {
         Some(Value::Object(id)) => heap.seal_object(*id, true),
         Some(Value::Array(id)) => heap.array_seal(*id, true),
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, Some(true), heap),
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -809,7 +846,8 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => heap.is_extensible(*id),
         Some(Value::Array(id)) => heap.array_extensible(*id),
         Some(Value::Builtin(id)) => super::name(*id) != "throwTypeError",
-        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => heap.function_object(matches!(function, Value::DynamicFunction(_)), function_index(function)).is_none_or(|holder| heap.is_extensible(holder)),
+        Some(Value::Map(_) | Value::Set(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
         _ => false,
     })
 }
@@ -819,16 +857,30 @@ pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_sealed_object(*id, true),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, true),
-        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, true, heap),
+        Some(Value::Map(_) | Value::Set(_)) => false,
         _ => true,
     })
+}
+
+fn function_index(function: &Value) -> usize {
+    match function {
+        Value::Function(index) | Value::DynamicFunction(index) => *index,
+        _ => 0,
+    }
+}
+
+fn closed_function(function: &Value, frozen: bool, heap: &Heap) -> bool {
+    let dynamic = matches!(function, Value::DynamicFunction(_));
+    heap.function_object(dynamic, function_index(function)).is_some_and(|holder| heap.is_sealed_object(holder, frozen))
 }
 
 pub fn is_sealed(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_sealed_object(*id, false),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, false),
-        Some(Value::Function(_) | Value::DynamicFunction(_) | Value::Map(_) | Value::Set(_)) => false,
+        Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, false, heap),
+        Some(Value::Map(_) | Value::Set(_)) => false,
         _ => true,
     })
 }

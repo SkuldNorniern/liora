@@ -770,7 +770,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "seal",
-        entry: BuiltinEntry::Normal(object::seal),
+        entry: BuiltinEntry::Throwing(object::seal_checked),
     },
     BuiltinDef {
         category: "Object",
@@ -800,7 +800,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "freeze",
-        entry: BuiltinEntry::Normal(object::freeze),
+        entry: BuiltinEntry::Throwing(object::freeze_checked),
     },
     BuiltinDef {
         category: "Object",
