@@ -2,7 +2,7 @@
 use crate::runtime::JsStr;
 use super::BuiltinContext;
 use crate::frontend::Parser;
-use crate::frontend::early_errors::{CheckOptions, check_with};
+use crate::frontend::early_errors::{CheckOptions, check_in_class};
 use crate::frontend::ast::Statement;
 use crate::ir::{ConstEntry, hir_to_bytecode};
 use crate::runtime::Value;
@@ -144,8 +144,9 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let directive = crate::frontend::ast::Expression::Literal(crate::frontend::ast::LiteralExpr { id, span, value: crate::frontend::ast::LiteralValue::String("use strict".to_string()), legacy_octal: false });
         block.body.insert(0, Statement::Expression(crate::frontend::ast::ExpressionStmt { id, span, expression: Box::new(directive) }));
     }
-    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0, in_field_value: direct && flags & crate::ir::bytecode::EVAL_FIELD_VALUE != 0 };
-    if check_with(&script, options).is_err() {
+    let options = CheckOptions { strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0, in_field_value: direct && flags & crate::ir::bytecode::EVAL_FIELD_VALUE != 0 };
+    let visible: Vec<String> = ctx.heap.eval_scope_bindings().into_iter().filter(|(name, _)| direct && crate::runtime::builtins::private_names::is_private_key(name)).map(|(name, _)| name).collect();
+    if check_in_class(&script, options, visible).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
     }
     if flags & EVAL_IN_PARAMS != 0 && flags & EVAL_ARGUMENTS_BINDING != 0 && !strict && declares_var(&script, "arguments") {

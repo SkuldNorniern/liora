@@ -1636,6 +1636,30 @@ fn expected_argument_count(params: &[Param]) -> u32 {
         .count() as u32
 }
 
+/// Eval code writes a private name without its class: it means the key of the innermost class around the call that declares it.
+fn alias_private_names(aliases: &mut Vec<(String, String)>, ctx: &LowerCtx<'_>) {
+    let outer = visible_outer_binding_names(ctx);
+    let outer_aliases = outer.aliases();
+    let mut best: HashMap<String, (u64, String)> = HashMap::default();
+    let mut consider = |source: &str, target: &str| {
+        let Some((base, id)) = source.rsplit_once('~') else { return };
+        let Ok(id) = id.parse::<u64>() else { return };
+        if class::is_private(base) && best.get(base).is_none_or(|(old, _)| *old < id) {
+            best.insert(base.to_string(), (id, target.to_string()));
+        }
+    };
+    for name in outer.all() {
+        let source = name.split('@').next().unwrap_or(&name);
+        consider(source, outer_aliases.get(source).map_or(name.as_str(), String::as_str));
+    }
+    for (source, scoped) in aliases.iter() {
+        consider(source, scoped);
+    }
+    let mut found: Vec<_> = best.into_iter().collect();
+    found.sort();
+    aliases.extend(found.into_iter().map(|(base, (_, target))| (base, target)));
+}
+
 /// Tells a direct `eval` here which slot names its source names mean.
 fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     let mut aliases: Vec<(String, String)> = Vec::new();
@@ -1645,6 +1669,7 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
             aliases.push((source.clone(), scoped.clone()));
         }
     }
+    alias_private_names(&mut aliases, ctx);
     use super::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_HOME_OBJECT, EVAL_IN_PARAMS, EVAL_NEW_TARGET, EVAL_NO_PARENT, EVAL_STATIC_HOME, EVAL_SUPER_PROPERTY};
     let mut flags = 0;
     if ctx.super_name != SUPER_NAME {
@@ -10613,6 +10638,33 @@ mod tests {
     }
 
     #[test]
+    fn derived_field_initializer_eval_reads_super_property() {
+        let result = crate::driver::Driver::run(
+            "function main() { class A {} A.prototype.x = 5; class D extends A { f = eval('super.x'); g = (() => eval('super.x + 1'))(); } var d = new D(); return d.f * 10 + d.g; }",
+        )
+        .expect("run");
+        assert_eq!(result, 56);
+    }
+
+    #[test]
+    fn eval_names_private_members_of_enclosing_classes() {
+        let result = crate::driver::Driver::run(
+            "function main() { class O { #x = 1; m() { class I { #x = 2; n(o) { return eval('o.#x') + eval('(() => this.#x)()'); } } return new I().n(new I()); } } return new O().m(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 4);
+    }
+
+    #[test]
+    fn eval_of_undeclared_private_name_is_syntax_error() {
+        let result = crate::driver::Driver::run(
+            "function main() { var ran = 0; class C { m() { try { eval('ran = 1; this.#y'); } catch (e) { return e instanceof SyntaxError ? 10 + ran : 99; } } } return new C().m(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 10);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {
@@ -10639,33 +10691,6 @@ function main() {
         )
         .expect("run");
         assert_eq!(result, 42, "IIFE should return 42");
-    }
-
-    #[test]
-    fn derived_field_initializer_eval_reads_super_property() {
-        let result = crate::driver::Driver::run(
-            "function main() { class A {} A.prototype.x = 5; class D extends A { f = eval('super.x'); g = (() => eval('super.x + 1'))(); } var d = new D(); return d.f * 10 + d.g; }",
-        )
-        .expect("run");
-        assert_eq!(result, 56);
-    }
-
-    #[test]
-    fn eval_names_private_members_of_enclosing_classes() {
-        let result = crate::driver::Driver::run(
-            "function main() { class O { #x = 1; m() { class I { #x = 2; n(o) { return eval('o.#x') + eval('(() => this.#x)()'); } } return new I().n(new I()); } } return new O().m(); }",
-        )
-        .expect("run");
-        assert_eq!(result, 4);
-    }
-
-    #[test]
-    fn eval_of_undeclared_private_name_is_syntax_error() {
-        let result = crate::driver::Driver::run(
-            "function main() { var ran = 0; class C { m() { try { eval('ran = 1; this.#y'); } catch (e) { return e instanceof SyntaxError ? 10 + ran : 99; } } } return new C().m(); }",
-        )
-        .expect("run");
-        assert_eq!(result, 10);
     }
 
     #[test]

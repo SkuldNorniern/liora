@@ -55,9 +55,6 @@ impl std::error::Error for EarlyError {}
 /// What the code being checked may assume about its surroundings.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CheckOptions {
-    /// Eval code inside a class may name the class's private members, which
-    /// the checker cannot see.
-    pub allow_unknown_private_names: bool,
     /// The code is strict from the outside, as eval code is when its caller is.
     pub strict: bool,
     /// Eval code inside a method may use `super.name`.
@@ -73,8 +70,13 @@ pub fn check(script: &Script) -> Result<(), Vec<EarlyError>> {
 }
 
 pub fn check_with(script: &Script, options: CheckOptions) -> Result<(), Vec<EarlyError>> {
+    check_in_class(script, options, Vec::new())
+}
+
+/// Checks eval code that may name the private names `visible` of the classes around it.
+pub fn check_in_class(script: &Script, options: CheckOptions, visible: Vec<String>) -> Result<(), Vec<EarlyError>> {
     let mut errors = Vec::new();
-    check_script(script, options, &mut errors);
+    check_script(script, options, visible, &mut errors);
     if errors.is_empty() {
         Ok(())
     } else {
@@ -149,7 +151,6 @@ struct CheckContext {
     break_labels: Vec<String>,
     /// Private names declared by each enclosing class, innermost last.
     private_names: Vec<Vec<String>>,
-    allow_unknown_private_names: bool,
     /// Inside a class field initializer, where `arguments` is not allowed.
     in_field_init: bool,
     /// Checking a parameter list: `yield` / `await` expressions are not
@@ -164,7 +165,7 @@ struct CheckContext {
 
 impl CheckContext {
     /// Outside of any function.
-    fn outermost(strict: bool, allow_unknown_private_names: bool) -> Self {
+    fn outermost(strict: bool, private_names: Vec<String>) -> Self {
         Self {
             in_function: false,
             in_iteration: false,
@@ -175,8 +176,7 @@ impl CheckContext {
             allow_super_call: false,
             iter_labels: Vec::new(),
             break_labels: Vec::new(),
-            private_names: Vec::new(),
-            allow_unknown_private_names,
+            private_names: if private_names.is_empty() { Vec::new() } else { vec![private_names] },
             in_field_init: false,
             in_params: false,
             generator: false,
@@ -478,7 +478,7 @@ pub(super) fn clashes(params: &[Param], body: &Statement) -> Box<[String]> {
 
 /// The early errors of a function's body, apart from those its parameters or its place cause.
 pub(super) fn check_body(body: &Statement, strict: bool) -> Vec<EarlyError> {
-    let ctx = CheckContext { in_function: true, new_target: true, ..CheckContext::outermost(strict, false) };
+    let ctx = CheckContext { in_function: true, new_target: true, ..CheckContext::outermost(strict, Vec::new()) };
     let mut errors = Vec::new();
     if let Statement::Block(block) = body {
         let mut scope = Scope::new();
@@ -559,7 +559,6 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         iter_labels: Vec::new(),
         break_labels: Vec::new(),
         private_names: ctx.private_names.clone(),
-        allow_unknown_private_names: ctx.allow_unknown_private_names,
         in_field_init: (info.is_arrow || !ctx.in_function) && ctx.in_field_init,
         in_params: true,
         generator: if info.is_arrow { ctx.generator } else { info.is_generator },
@@ -657,7 +656,6 @@ fn check_expression(
             if b.op == BinaryOp::In
                 && let Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. }) = &*b.left
                 && is_private_name(name)
-                && !ctx.allow_unknown_private_names
                 && !ctx.private_names.iter().any(|names| names.iter().any(|n| n == name))
             {
                 error(errors, ErrorCode::EarlyStrictReserved, b.span, format!("private name '{name}' is not declared in an enclosing class"));
@@ -774,8 +772,7 @@ fn check_expression(
             {
                 if matches!(&*member.object, Expression::Super(_)) {
                     error(errors, ErrorCode::EarlyStrictReserved, member.span, "private names cannot be accessed through super");
-                } else if !ctx.allow_unknown_private_names
-                    && !ctx.private_names.iter().any(|names| names.iter().any(|n| n == property))
+                } else if !ctx.private_names.iter().any(|names| names.iter().any(|n| n == property))
                 {
                     error(
                         errors,
@@ -899,10 +896,10 @@ fn check_expression(
     }
 }
 
-fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyError>) {
+fn check_script(script: &Script, options: CheckOptions, visible: Vec<String>, errors: &mut Vec<EarlyError>) {
     let mut scope = Scope::new();
     let script_strict = options.strict || script_is_strict(script);
-    let mut ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
+    let mut ctx = CheckContext::outermost(script_strict, visible);
     ctx.allow_super = options.allow_super;
     ctx.no_new_target = options.no_new_target;
     ctx.in_field_init = options.in_field_value;
