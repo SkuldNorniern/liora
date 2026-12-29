@@ -11,13 +11,16 @@ pub struct Operands {
     pub fraction: u128,
     pub trimmed_fraction: u128,
     pub exponent: u32,
+    pub whole: u128,
 }
 
 impl Operands {
     pub fn from_digits(integer: &str, fraction: &str, exponent: u32) -> Operands {
         let trimmed = fraction.trim_end_matches('0');
         let parse = |s: &str| s.bytes().fold(0u128, |a, b| a.saturating_mul(10).saturating_add(u128::from(b - b'0')));
-        Operands { integer: parse(integer), visible: fraction.len() as u32, trimmed: trimmed.len() as u32, fraction: parse(fraction), trimmed_fraction: parse(trimmed), exponent }
+        let low = &integer[integer.len().saturating_sub(18)..];
+        let whole = if integer.len() > 18 { format!("{:.0}", integer.parse::<f64>().unwrap_or(0.0)).parse::<u128>().unwrap_or(u128::MAX) } else { parse(integer) };
+        Operands { integer: parse(low), visible: fraction.len() as u32, trimmed: trimmed.len() as u32, fraction: parse(fraction), trimmed_fraction: parse(trimmed), exponent, whole }
     }
 
     fn get(&self, op: u8) -> Option<u128> {
@@ -26,7 +29,7 @@ impl Operands {
                 if self.trimmed_fraction != 0 {
                     return None;
                 }
-                self.integer
+                self.whole
             }
             b'i' => self.integer,
             b'v' => u128::from(self.visible),
