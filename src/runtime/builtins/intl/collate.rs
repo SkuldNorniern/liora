@@ -138,17 +138,20 @@ fn build(o: &Options, text: &str) -> Key {
 }
 
 thread_local! {
-    static LAST: RefCell<(String, Options)> = RefCell::new((String::new(), Options::default()));
+    static LAST: RefCell<(String, std::rc::Rc<Options>)> = RefCell::new((String::new(), std::rc::Rc::new(Options::default())));
 }
 
 pub fn compare(config: &str, a: &str, b: &str) -> i32 {
     let o = LAST.with(|last| {
         let mut last = last.borrow_mut();
         if last.0 != config {
-            *last = (config.to_string(), Options::parse(config));
+            *last = (config.to_string(), std::rc::Rc::new(Options::parse(config)));
         }
         last.1.clone()
     });
+    if a == b {
+        return 0;
+    }
     let (ka, kb) = (build(&o, a), build(&o, b));
     let mut order = ka.primary.cmp(&kb.primary);
     if order == Ordering::Equal && (o.strength == 2 || o.strength == 3) {
