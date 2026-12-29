@@ -407,6 +407,7 @@ fn collect_class_body_fes<'a>(
             body: ClassBody {
                 span,
                 members: vec![],
+                field_eval: false,
             },
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
@@ -5564,6 +5565,7 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
     }
     // Instance field initializers may hold arrows, which need this constructor's `this`.
     ctor.contains_arrow = true;
+    ctor.has_eval |= ce.body.field_eval;
     let synthetic = NodeId(u32::MAX);
     let mut assignments: Vec<Statement> = class::method_names(&ce.body, false)
         .into_iter()
@@ -10637,6 +10639,33 @@ function main() {
         )
         .expect("run");
         assert_eq!(result, 42, "IIFE should return 42");
+    }
+
+    #[test]
+    fn derived_field_initializer_eval_reads_super_property() {
+        let result = crate::driver::Driver::run(
+            "function main() { class A {} A.prototype.x = 5; class D extends A { f = eval('super.x'); g = (() => eval('super.x + 1'))(); } var d = new D(); return d.f * 10 + d.g; }",
+        )
+        .expect("run");
+        assert_eq!(result, 56);
+    }
+
+    #[test]
+    fn eval_names_private_members_of_enclosing_classes() {
+        let result = crate::driver::Driver::run(
+            "function main() { class O { #x = 1; m() { class I { #x = 2; n(o) { return eval('o.#x') + eval('(() => this.#x)()'); } } return new I().n(new I()); } } return new O().m(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 4);
+    }
+
+    #[test]
+    fn eval_of_undeclared_private_name_is_syntax_error() {
+        let result = crate::driver::Driver::run(
+            "function main() { var ran = 0; class C { m() { try { eval('ran = 1; this.#y'); } catch (e) { return e instanceof SyntaxError ? 10 + ran : 99; } } } return new C().m(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 10);
     }
 
     #[test]

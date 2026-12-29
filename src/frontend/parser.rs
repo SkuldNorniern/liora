@@ -1963,6 +1963,7 @@ impl Parser {
         use crate::frontend::ast::{ClassBody, ClassMember, ClassMemberKey, ClassMemberKind};
         let start_span = self.expect_span(TokenType::LeftBrace)?;
         let mut members = Vec::new();
+        let mut field_eval = false;
         while !matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::RightBrace) | None
@@ -2145,7 +2146,9 @@ impl Parser {
                 Some(TokenType::Assign)
             ) {
                 self.advance();
+                let evals_before = self.eval_calls;
                 let mut init = self.parse_expression()?;
+                field_eval |= !is_static && self.eval_calls != evals_before;
                 self.end_statement()?;
                 match &key {
                     ClassMemberKey::Ident(name) => name_anonymous_function(&mut init, name),
@@ -2174,6 +2177,7 @@ impl Parser {
         Ok(ClassBody {
             span: body_span,
             members,
+            field_eval,
         })
     }
 

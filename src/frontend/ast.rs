@@ -119,6 +119,7 @@ pub struct ClassDeclStmt {
 pub struct ClassBody {
     pub span: Span,
     pub members: Vec<ClassMember>,
+    pub field_eval: bool,
 }
 
 #[derive(Debug, Clone)]
