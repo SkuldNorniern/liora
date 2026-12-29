@@ -183,6 +183,11 @@ impl Heap {
         self.array_elements(array_id)
     }
 
+    /// Whether the array has no `constructor` or prototype of its own, so it inherits `Array.prototype`'s.
+    pub(crate) fn array_inherits_constructor(&self, array_id: usize) -> bool {
+        self.array_props.get(&array_id).is_none_or(|properties| !properties.contains_key("constructor")) && self.exotic_prototype(&Value::Array(array_id)).is_none()
+    }
+
     #[inline(always)]
     pub(crate) fn array_restricted(&self, array_id: usize) -> bool {
         !self.array_attrs.is_empty() && self.array_attrs.contains_key(&array_id)

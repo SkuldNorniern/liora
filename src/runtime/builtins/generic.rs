@@ -201,6 +201,31 @@ fn array_world_pristine(heap: &Heap) -> bool {
     intact
 }
 
+/// What the routing asks of an `Array` method by name, worked out once per builtin.
+struct ArrayTraits {
+    positions: &'static [usize],
+    mishandles_holes: bool,
+    sorts: bool,
+    to_locale: bool,
+    joins: bool,
+}
+
+fn array_traits(index: usize) -> &'static ArrayTraits {
+    static TRAITS: OnceLock<Vec<ArrayTraits>> = OnceLock::new();
+    &TRAITS.get_or_init(|| {
+        BUILTINS
+            .iter()
+            .map(|def| ArrayTraits {
+                positions: index_positions(def.name),
+                mishandles_holes: mishandles_holes(def.name),
+                sorts: matches!(def.name, "sort" | "toSorted"),
+                to_locale: def.name == "toLocaleString",
+                joins: matches!(def.name, "join" | "toString"),
+            })
+            .collect()
+    })[index]
+}
+
 /// The positions of the arguments of an `Array` method that are indices or counts.
 fn index_positions(name: &str) -> &'static [usize] {
     match name {
@@ -218,10 +243,10 @@ fn mishandles_holes(name: &str) -> bool {
 }
 
 /// Whether the arguments the native method counts with are small whole numbers.
-fn counts_simply(name: &str, args: &[Value], length: usize) -> bool {
-    index_positions(name).iter().all(|&position| match args.get(position) {
+fn counts_simply(index: usize, args: &[Value], length: usize) -> bool {
+    array_traits(index).positions.iter().all(|&position| match args.get(position) {
         None | Some(Value::Undefined) => true,
-        Some(Value::Int(number)) => name != "with" || (-(length as i64)..length as i64).contains(&i64::from(*number)),
+        Some(Value::Int(number)) => BUILTINS[index].name != "with" || (-(length as i64)..length as i64).contains(&i64::from(*number)),
         Some(_) => false,
     })
 }
@@ -229,7 +254,7 @@ fn counts_simply(name: &str, args: &[Value], length: usize) -> bool {
 /// An array the native methods may take: nothing of its own beyond elements and named data
 /// properties, the default `constructor`, and a world with nothing on the prototypes.
 fn is_plain_array(id: usize, heap: &Heap) -> bool {
-    !heap.array_restricted(id) && array_world_pristine(heap) && (heap.is_list(id) || heap.get_array_prop(id, "constructor") == heap.intrinsic("Array"))
+    !heap.array_restricted(id) && array_world_pristine(heap) && (heap.is_list(id) || heap.array_inherits_constructor(id))
 }
 
 fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
@@ -322,16 +347,16 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
                     other => !native_call::is_object(other),
                 })
         }
-        (Kind::Array | Kind::ArrayRead, Value::Array(id)) if !matches!(BUILTINS[index].name, "join" | "toString") => {
-            let name = BUILTINS[index].name;
-            let sorts_objects = matches!(name, "sort" | "toSorted")
+        (Kind::Array | Kind::ArrayRead, Value::Array(id)) if !array_traits(index).joins => {
+            let traits = array_traits(index);
+            let sorts_objects = traits.sorts
                 && args.get(1).is_none_or(|compare| *compare == Value::Undefined)
                 && heap.array_elements(*id).is_some_and(|elements| elements.iter().any(native_call::is_object));
-            name != "toLocaleString"
+            !traits.to_locale
                 && !sorts_objects
                 && is_plain_array(*id, heap)
-                && counts_simply(name, args, heap.array_len(*id))
-                && !(mishandles_holes(name) && heap.array_has_holes(*id))
+                && counts_simply(index, args, heap.array_len(*id))
+                && !(traits.mishandles_holes && heap.array_has_holes(*id))
         }
         (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
             !heap.is_proxy_object(*id)
@@ -399,9 +424,11 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::ArrayRead, "toString") => "Array.toString",
         (_, name) => name,
     };
-    let spec = matches!(kind, Kind::Array | Kind::ArrayRead | Kind::ArrayStatic).then(|| heap.generic_builtin(&format!("Array.{name}"))).flatten();
-    if !native && let Some(callee) = spec.or_else(|| heap.generic_builtin(name)) {
-        return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });
+    if !native {
+        let spec = matches!(kind, Kind::Array | Kind::ArrayRead | Kind::ArrayStatic).then(|| heap.generic_builtin(&format!("Array.{name}"))).flatten();
+        if let Some(callee) = spec.or_else(|| heap.generic_builtin(name)) {
+            return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });
+        }
     }
     Route::Native(if is_static { &args[1..] } else { args })
 }
