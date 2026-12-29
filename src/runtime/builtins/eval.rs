@@ -135,6 +135,15 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
     {
         return Err(throw_error(ctx, "SyntaxError", "Illegal return statement".to_string()));
     }
+    if strict
+        && let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
+        && let Statement::Block(block) = std::rc::Rc::make_mut(&mut main.body)
+    {
+        let id = crate::frontend::ast::NodeId(1 << 31);
+        let span = block.span;
+        let directive = crate::frontend::ast::Expression::Literal(crate::frontend::ast::LiteralExpr { id, span, value: crate::frontend::ast::LiteralValue::String("use strict".to_string()), legacy_octal: false });
+        block.body.insert(0, Statement::Expression(crate::frontend::ast::ExpressionStmt { id, span, expression: Box::new(directive) }));
+    }
     let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0 };
     if check_with(&script, options).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
@@ -265,7 +274,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let init = init_entry.map(|index| std::rc::Rc::new(std::mem::take(&mut chunks[index])));
         let entry = std::rc::Rc::new(std::mem::take(&mut chunks[entry]));
         let program = Program::nested(ctx.program, NestedCode { init, entry });
-        ctx.heap.indirect_eval_this = !direct;
+        ctx.heap.indirect_eval_this = global;
         match interpret_program_with_heap(&program, ctx.heap, false, None, false, false, None) {
             Ok(Completion::Return(v)) => Ok(v),
             Ok(Completion::Throw(v)) => Err(super::BuiltinError::Throw(v)),

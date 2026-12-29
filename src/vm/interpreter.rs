@@ -2292,6 +2292,13 @@ fn run_frames(
                             false
                         }
                     }
+                    Value::Null | Value::Undefined => {
+                        let thrown = create_native_error(heap, "TypeError", format!("Cannot convert undefined or null to object (deleting '{key_str}')"));
+                        if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                            return Ok(completion);
+                        }
+                        continue;
+                    }
                     other => builtins::proxy::ordinary_delete(other, &key_str, heap),
                 };
                 state.stack.push(Value::Bool(result));
@@ -4090,14 +4097,12 @@ fn run_frames(
             }
             0x56 => {
                 let proto = state.stack.pop().ok_or_else(underflow)?;
-                let prototype = match &proto {
-                    Value::Null | Value::Undefined => None,
-                    Value::Object(id) => Some(*id),
-                    _ => None,
+                let created = match &proto {
+                    Value::Null => heap.alloc_object_with_prototype(None),
+                    Value::Object(id) => heap.alloc_object_with_prototype(Some(*id)),
+                    _ => heap.alloc_object(),
                 };
-                state
-                    .stack
-                    .push(Value::Object(heap.alloc_object_with_prototype(prototype)));
+                state.stack.push(Value::Object(created));
             }
 
             // ---- MakeGenerator ----

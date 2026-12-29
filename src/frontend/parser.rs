@@ -1521,6 +1521,7 @@ impl Parser {
 
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
+        let evals_before = self.eval_calls;
         let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
@@ -1539,7 +1540,6 @@ impl Parser {
 
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
-        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         let has_eval = self.eval_calls != evals_before;
@@ -1653,6 +1653,7 @@ impl Parser {
         let paren = self.expect_span(TokenType::LeftParen)?;
         let first_id = NodeId(self.next_id);
         let params_start_index = self.pos;
+        let evals_before = self.eval_calls;
         let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
@@ -1670,7 +1671,6 @@ impl Parser {
         }
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
-        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         let has_eval = self.eval_calls != evals_before;
@@ -1727,6 +1727,7 @@ impl Parser {
         };
         self.expect(TokenType::LeftParen)?;
         let params_start_index = self.pos;
+        let evals_before = self.eval_calls;
         let (params, right_paren) = self.parse_function_params(is_generator, is_async)?;
         if is_async && self.has_await_token_between(params_start_index, self.pos - 1) {
             return Err(ParseError {
@@ -1744,7 +1745,6 @@ impl Parser {
         }
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
-        let evals_before = self.eval_calls;
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         let has_eval = self.eval_calls != evals_before;
@@ -2025,18 +2025,15 @@ impl Parser {
             ) {
                 let paren = self.expect_span(TokenType::LeftParen)?;
                 let first_id = NodeId(self.next_id);
+                let evals_before = self.eval_calls;
                 let (params, _) = self.parse_function_params(method_is_generator, method_is_async)?;
                 let depths = self.enter_function(method_is_generator, method_is_async);
                 let arrows_before = self.arrow_count;
-                let evals_before = self.eval_calls;
-        let evals_before = self.eval_calls;
                 let parsed = self.function_body()?;
                 let body = self.class_code_block(parsed);
                 let contains_arrow = self.arrow_count != arrows_before;
                 let has_eval = self.eval_calls != evals_before;
                 self.eval_calls = evals_before;
-        let has_eval = self.eval_calls != evals_before;
-        self.eval_calls = evals_before;
                 self.leave_function(depths);
                 let fe_span = method_source_start.merge(body.span());
                 let fe_id = self.next_id();

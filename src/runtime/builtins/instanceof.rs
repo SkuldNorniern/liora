@@ -17,10 +17,20 @@ pub fn instanceof_op(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     let value = args.first().cloned().unwrap_or(Value::Undefined);
     let target = args.get(1).cloned().unwrap_or(Value::Undefined);
     ctx.heap.settle_generator_prototype(&value);
+    match &target {
+        Value::Function(index) if ctx.program.and_then(|program| program.chunks.get(*index)).is_some_and(|chunk| chunk.has_prototype()) && !ctx.heap.function_object(false, *index).is_some_and(|id| ctx.heap.object_has_own_property(id, "prototype")) => {
+            ctx.heap.ensure_function_prototype(*index);
+        }
+        Value::DynamicFunction(index) if ctx.heap.dynamic_chunks.get(*index).is_some_and(|chunk| chunk.has_prototype()) && !ctx.heap.function_object(true, *index).is_some_and(|id| ctx.heap.object_has_own_property(id, "prototype")) => {
+            ctx.heap.ensure_dynamic_function_prototype(*index);
+        }
+        _ => {}
+    }
     // A script function, and no `Symbol.hasInstance` anywhere: only the prototypes count.
     if matches!(target, Value::Function(_) | Value::DynamicFunction(_))
         && !crate::runtime::heap::property_map::has_instance_used()
         && !is_proxy_object(&value, ctx.heap)
+        && crate::vm::ops::has_data_prototype(&target, ctx.heap)
     {
         return Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, ctx.heap)));
     }
@@ -56,12 +66,30 @@ fn has_instance(state: Vec<Value>, method: Value, heap: &mut crate::runtime::Hea
         }
         return NativeStep::call_with(method, target, vec![value], Vec::new(), |_, answer, _| NativeStep::Done(answer));
     }
+    if !is_callable_value(&target, heap) {
+        return NativeStep::Throw(super::error::type_error(&[Value::String("Right-hand side of 'instanceof' is not callable".into())], heap));
+    }
     if is_proxy_object(&value, heap) {
         let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target };
         let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, heap);
         return on_chain(value, prototype);
     }
-    NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap)))
+    if !native_call::is_object(&value) {
+        return NativeStep::Done(Value::Bool(false));
+    }
+    let constructor = if let Value::BoundFunction(bound) = &target { bound.target.clone() } else { target.clone() };
+    native_call::get_with(constructor, "prototype", heap, vec![value, target], with_prototype, |_, thrown, _| NativeStep::Throw(thrown))
+}
+
+fn with_prototype(state: Vec<Value>, prototype: Value, heap: &mut crate::runtime::Heap) -> NativeStep {
+    let [value, target] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("instanceof holds two values"));
+    let Value::Object(prototype) = prototype else {
+        if native_call::is_object(&prototype) || crate::vm::ops::has_data_prototype(&target, heap) {
+            return NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap)));
+        }
+        return NativeStep::Throw(super::error::type_error(&[Value::String("Function has non-object prototype in instanceof check".into())], heap));
+    };
+    NativeStep::Done(Value::Bool(crate::vm::ops::has_on_chain(&value, prototype, heap) || crate::vm::ops::instanceof_check(&value, &target, heap)))
 }
 
 /// Whether `prototype` is on the chain of the proxy `value`, whose traps may run script.

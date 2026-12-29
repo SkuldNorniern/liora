@@ -786,6 +786,7 @@ fn compile_init_block(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
@@ -1184,6 +1185,8 @@ struct LowerCtx<'a> {
     pinned: HashSet<String>,
     /// The parameters a default value being compiled comes before: it cannot read them yet.
     pending_params: Vec<String>,
+    /// Every parameter name, while parameter defaults are compiled.
+    all_params: Vec<String>,
     /// A parameter of this function is named `arguments`.
     arguments_parameter: bool,
     /// Compiling the constructor of a class with a parent.
@@ -1637,6 +1640,7 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     }
     let mut lexical: Vec<String> = ctx.locals.scopes.iter().flat_map(|scope| scope.iter()).filter(|(_, scoped)| ctx.locals.lexical.contains(scoped.as_str())).map(|(source, _)| source.clone()).collect();
     lexical.extend(ctx.body_lexical.iter().cloned());
+    lexical.extend(ctx.all_params.iter().cloned());
     lexical.sort();
     lexical.dedup();
     ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, flags, span });
@@ -3001,8 +3005,10 @@ fn emit_param_preamble(
             | Param::ArrayPatternDefault(_, default_expr) => {
                 let param_slot = ctx.locals[&param_names[idx]];
                 ctx.pending_params = param_names[idx..].to_vec();
+                ctx.all_params = param_names.to_vec();
                 let emitted = emit_default_param(param_slot, default_expr, ctx);
                 ctx.pending_params.clear();
+                ctx.all_params.clear();
                 emitted?;
             }
             _ => {}
@@ -3233,6 +3239,7 @@ fn compile_function(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
@@ -5637,7 +5644,6 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
 fn compile_literal_accessor(property: &ObjectProperty, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
     let half = if property.kind == ObjectPropertyKind::Get { "get" } else { "set" };
     op(ctx, HirOp::Dup { span });
-    let computed = matches!(property.key, ObjectPropertyKey::Computed(_));
     match &property.key {
         ObjectPropertyKey::Static(key) => op(ctx, HirOp::LoadConst { value: HirConst::String(key.clone()), span }),
         ObjectPropertyKey::Computed(key) => {
@@ -5646,9 +5652,7 @@ fn compile_literal_accessor(property: &ObjectProperty, ctx: &mut LowerCtx<'_>, s
         }
     }
     compile_expression(&property.value, ctx)?;
-    if computed {
-        names::name_function(&format!("{half} "), span, ctx);
-    }
+    names::name_function(&format!("{half} "), span, ctx);
     let function = alloc_slot(ctx);
     op(ctx, HirOp::StoreLocal { id: function, span });
     op(ctx, HirOp::NewObject { span });
@@ -5814,6 +5818,7 @@ fn compile_function_expr_to_hir(
         head_names: Vec::new(),
         pinned: HashSet::default(),
         pending_params: Vec::new(),
+        all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
         completion: None,
@@ -8282,6 +8287,21 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     && with_applies(&id.name, ctx)
                 {
                     compile_identifier_delete_with(id, e.span, ctx);
+                } else if let Expression::Member(m) = e.argument.as_ref()
+                    && is_super_member(m)
+                {
+                    emit_this(ctx, e.span)?;
+                    op(ctx, HirOp::Pop { span: e.span });
+                    if let MemberProperty::Expression(key) = &m.property {
+                        compile_expression(key, ctx)?;
+                        op(ctx, HirOp::Pop { span: e.span });
+                    }
+                    op(ctx, HirOp::LoadConst { value: HirConst::String("Unsupported reference to 'super'".to_string()), span: e.span });
+                    op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span: e.span });
+                    set_term(ctx, HirTerminator::Throw { span: e.span });
+                    let next = new_block(ctx, e.span);
+                    ctx.current_block = next as usize;
+                    op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span: e.span });
                 } else if let Expression::Member(m) = e.argument.as_ref() {
                     compile_expression(&m.object, ctx)?;
                     match &m.property {
@@ -8675,6 +8695,17 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             {
                 compile_identifier_call_with(e, id, ctx)?;
             }
+            Expression::Identifier(id) if args_has_spread(&e.args) && means_builtin(id, "eval", ctx) => {
+                let elements = e.args.iter().map(|arg| match arg {
+                    CallArg::Expr(expression) => ArrayElement::Expr(expression.clone()),
+                    CallArg::Spread(expression) => ArrayElement::Spread(expression.clone()),
+                }).collect();
+                compile_expression(&Expression::ArrayLiteral(ArrayLiteralExpr { id: e.id, span: e.span, elements }), ctx)?;
+                op(ctx, HirOp::LoadConst { value: HirConst::Int(0), span: e.span });
+                op(ctx, HirOp::GetPropDyn { span: e.span });
+                emit_eval_scope(ctx, e.span);
+                op(ctx, HirOp::CallBuiltin { builtin: b("Global", "eval"), argc: 1, span: e.span });
+            }
             Expression::Identifier(_) if args_has_spread(&e.args) => {
                 compile_call_with_spread(e.callee.as_ref(), None, &e.args, chain_end, ctx, e.span)?;
             }
@@ -8775,7 +8806,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 };
                 match &p.key {
                     ObjectPropertyKey::Static(key)
-                        if key == "__proto__" && p.kind == ObjectPropertyKind::Data =>
+                        if key == "__proto__" && p.kind == ObjectPropertyKind::Data && !matches!(&p.value, Expression::FunctionExpr(f) if f.is_method) =>
                     {
                         Some(&p.value)
                     }
@@ -8837,7 +8868,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     }
                     ObjectPropertyOrSpread::Property(property) => match &property.key {
                         ObjectPropertyKey::Static(key) => {
-                            if key == "__proto__" {
+                            let method = matches!(&property.value, Expression::FunctionExpr(f) if f.is_method);
+                            if key == "__proto__" && !method {
                                 continue;
                             }
                             if accessor_keys.contains(&key.as_str()) {
@@ -8854,6 +8886,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             ctx.blocks[ctx.current_block]
                                 .ops
                                 .push(HirOp::Swap { span: e.span });
+                            if method {
+                                op(ctx, HirOp::DefineNext { span: e.span });
+                            }
                             ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
                                 key: key.clone(),
                                 span: e.span,
@@ -8872,6 +8907,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             if names::is_anonymous_function(&property.value) {
                                 names::name_function("", e.span, ctx);
                             }
+                            op(ctx, HirOp::DefineNext { span: e.span });
                             ctx.blocks[ctx.current_block]
                                 .ops
                                 .push(HirOp::SetPropDyn { span: e.span });

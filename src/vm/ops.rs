@@ -409,15 +409,25 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
     Value::Bool(result)
 }
 
-#[cold]
-pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) -> bool {
-    let constructor = if let Value::BoundFunction(bound) = constructor { &bound.target } else { constructor };
-    let start = match value {
+/// Where the prototype chain of `value` starts.
+fn chain_start(value: &Value, heap: &Heap) -> Option<usize> {
+    match value {
         Value::Function(index) => heap.function_object(false, *index).and_then(|id| heap.get_proto(id)),
         Value::DynamicFunction(index) => heap.function_parent(*index),
         Value::Object(id) => heap.get_proto(*id),
         _ => heap.exotic_prototype(value),
-    };
+    }
+}
+
+/// Whether the object `prototype` is on the chain of `value`.
+pub(crate) fn has_on_chain(value: &Value, prototype: usize, heap: &Heap) -> bool {
+    chain_start(value, heap).is_some_and(|start| proto_chain_reaches(start, prototype, heap))
+}
+
+#[cold]
+pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) -> bool {
+    let constructor = if let Value::BoundFunction(bound) = constructor { &bound.target } else { constructor };
+    let start = chain_start(value, heap);
     if let Some(start) = start
         && let Some(target) = constructor_prototype_id(constructor, heap)
         && proto_chain_reaches(start, target, heap)
@@ -494,6 +504,11 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
         }
         _ => false,
     }
+}
+
+/// Whether `constructor` has a `prototype` that is a plain data property holding an object.
+pub(crate) fn has_data_prototype(constructor: &Value, heap: &Heap) -> bool {
+    constructor_prototype_id(constructor, heap).is_some()
 }
 
 /// The `prototype` object of a constructor, when it has one.
