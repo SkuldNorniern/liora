@@ -40,25 +40,47 @@ fn parse_bigint_text(text: &str) -> Option<BigInt> {
     BigInt::parse_radix(t, 10)
 }
 
-pub fn bigint_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let value = value_arg(args);
+fn bigint_of_primitive(value: Value, heap: &mut crate::runtime::Heap) -> Result<Value, Value> {
+    let fail = |heap: &mut crate::runtime::Heap, kind: &str, message: &str| {
+        let args = [Value::String(JsStr::from(message.to_string()))];
+        Err(match kind {
+            "RangeError" => error::range_error(&args, heap),
+            "SyntaxError" => error::syntax_error(&args, heap),
+            _ => error::type_error(&args, heap),
+        })
+    };
     match value {
         Value::BigInt(text) => Ok(Value::BigInt(text)),
         Value::Int(number) => Ok(Value::BigInt(number.to_string().into())),
         Value::Bool(flag) => Ok(Value::BigInt(if flag { "1" } else { "0" }.into())),
         Value::Number(number) => match BigInt::from_f64(number) {
             Some(big) => Ok(Value::BigInt(big.to_decimal().into())),
-            None => Err(throw_error(ctx, "RangeError", "cannot convert non-integer Number to BigInt")),
+            None => fail(heap, "RangeError", "cannot convert non-integer Number to BigInt"),
         },
         Value::String(text) => match parse_bigint_text(&text) {
             Some(big) => Ok(Value::BigInt(big.to_decimal().into())),
-            None => Err(throw_error(ctx, "SyntaxError", "cannot convert string to BigInt")),
+            None => fail(heap, "SyntaxError", "cannot convert string to BigInt"),
         },
-        Value::Undefined | Value::Null => {
-            Err(throw_error(ctx, "TypeError", "cannot convert undefined or null to BigInt"))
-        }
-        _ => Err(throw_error(ctx, "TypeError", "cannot convert value to BigInt")),
+        Value::Undefined | Value::Null => fail(heap, "TypeError", "cannot convert undefined or null to BigInt"),
+        _ => fail(heap, "TypeError", "cannot convert value to BigInt"),
     }
+}
+
+pub fn bigint_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = value_arg(args);
+    if !super::native_call::is_object(&value) {
+        return bigint_of_primitive(value, ctx.heap).map_err(BuiltinError::Throw);
+    }
+    let step = super::native_call::to_primitive(
+        value,
+        super::native_call::Hint::Number,
+        ctx.heap,
+        Box::new(|primitive, heap| match bigint_of_primitive(primitive, heap) {
+            Ok(value) => super::native_call::NativeStep::Done(value),
+            Err(thrown) => super::native_call::NativeStep::Throw(thrown),
+        }),
+    );
+    super::native_call::run(step, ctx.heap)
 }
 
 fn bigint_arg(args: &[Value], index: usize, ctx: &mut BuiltinContext, method: &str) -> Result<BigInt, BuiltinError> {
