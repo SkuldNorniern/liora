@@ -894,6 +894,10 @@ impl Heap {
         self.set_prop(symbol_proto_id, "toString", Value::Builtin(b("Symbol", "toString")));
         self.set_prop(symbol_proto_id, "valueOf", Value::Builtin(b("Symbol", "valueOf")));
         self.set_prop(symbol_proto_id, "Symbol.toStringTag", Value::String("Symbol".into()));
+        self.set_own_property_attrs(symbol_proto_id, "Symbol.toStringTag", super::property_map::attr::CONFIGURABLE);
+        self.define_own_data(symbol_proto_id, "Symbol.toPrimitive", Value::Builtin(b("Symbol", "toPrimitive")), super::property_map::attr::CONFIGURABLE);
+        self.define_js_accessor(symbol_proto_id, "description", Some(Value::Builtin(b("Symbol", "description"))), Some(Value::Undefined));
+        self.set_own_property_attrs(symbol_proto_id, "description", super::property_map::attr::CONFIGURABLE);
         self.set_prop(symbol_id, "for", Value::Builtin(b("Symbol", "for")));
         self.set_prop(symbol_id, "keyFor", Value::Builtin(b("Symbol", "keyFor")));
         self.set_prop(symbol_id, "match", Value::Symbol(sym_match));

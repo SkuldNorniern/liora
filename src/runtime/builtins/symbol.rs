@@ -30,37 +30,56 @@ pub fn symbol(args: &[Value], heap: &mut Heap) -> Value {
     Value::Symbol(id)
 }
 
-pub fn symbol_for(args: &[Value], heap: &mut Heap) -> Value {
-    let key = args
-        .first()
-        .map(super::to_prop_key)
-        .unwrap_or_default();
-    let id = heap.symbol_for(&key);
-    Value::Symbol(id)
+fn type_error(ctx: &mut super::BuiltinContext, message: &str) -> super::BuiltinError {
+    super::BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message.to_string()))], ctx.heap))
 }
 
-pub fn symbol_key_for(args: &[Value], heap: &mut Heap) -> Value {
-    let sym = args.first();
-    let id = match sym {
-        Some(Value::Symbol(sid)) => *sid,
-        _ => return Value::Undefined,
+/// `Symbol.for(key)`: the key is converted to text first.
+pub fn symbol_for(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    super::native_call::with_primitive_at(args, 0, super::native_call::Hint::String, for_text, ctx)
+}
+
+fn for_text(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let key = match args.first() {
+        Some(Value::Symbol(_)) => return Err(type_error(ctx, "Cannot convert a Symbol value to a string")),
+        Some(value) => super::to_prop_key(value),
+        None => "undefined".to_string(),
     };
-    heap.symbol_key_for(id)
-        .map(|s| Value::String(JsStr::from_carrier(s)))
-        .unwrap_or(Value::Undefined)
+    Ok(Value::Symbol(ctx.heap.symbol_for(&key)))
+}
+
+pub fn symbol_key_for(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let Some(Value::Symbol(id)) = args.first() else {
+        return Err(type_error(ctx, "Symbol.keyFor requires a symbol"));
+    };
+    Ok(ctx.heap.symbol_key_for(*id).map(|text| Value::String(JsStr::from_carrier(text))).unwrap_or(Value::Undefined))
+}
+
+/// The symbol a method was called on: the primitive, or the one a wrapper holds.
+fn this_symbol(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<usize, super::BuiltinError> {
+    let found = match args.first() {
+        Some(Value::Symbol(id)) => Some(*id),
+        Some(Value::Object(object)) => match ctx.heap.wrapped_primitive(*object) {
+            Some(Value::Symbol(id)) => Some(id),
+            _ => None,
+        },
+        _ => None,
+    };
+    found.ok_or_else(|| type_error(ctx, "Symbol method called on incompatible receiver"))
 }
 
 /// `Symbol.prototype.toString`: `Symbol(description)`.
-pub fn symbol_to_string(args: &[Value], heap: &mut Heap) -> Value {
-    match args.first() {
-        Some(Value::Symbol(id)) => {
-            Value::String(JsStr::from("Symbol(").append(&JsStr::from_carrier(heap.symbol_description(*id).unwrap_or_default())).append_str(")"))
-        }
-        _ => Value::String(JsStr::from("Symbol()".to_string())),
-    }
+pub fn symbol_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let id = this_symbol(args, ctx)?;
+    Ok(Value::String(JsStr::from("Symbol(").append(&JsStr::from_carrier(ctx.heap.symbol_description(id).unwrap_or_default())).append_str(")")))
 }
 
-/// `Symbol.prototype.valueOf`: the symbol itself.
-pub fn symbol_value_of(args: &[Value], _heap: &mut Heap) -> Value {
-    args.first().cloned().unwrap_or(Value::Undefined)
+/// `Symbol.prototype.valueOf` and `[Symbol.toPrimitive]`: the symbol itself.
+pub fn symbol_value_of(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    this_symbol(args, ctx).map(Value::Symbol)
+}
+
+pub fn symbol_description(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let id = this_symbol(args, ctx)?;
+    Ok(ctx.heap.symbol_description(id).map(|text| Value::String(JsStr::from_carrier(text))).unwrap_or(Value::Undefined))
 }

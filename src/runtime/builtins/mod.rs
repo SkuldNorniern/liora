@@ -1804,12 +1804,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Symbol",
         name: "for",
-        entry: BuiltinEntry::Normal(symbol::symbol_for),
+        entry: BuiltinEntry::Throwing(symbol::symbol_for),
     },
     BuiltinDef {
         category: "Symbol",
         name: "keyFor",
-        entry: BuiltinEntry::Normal(symbol::symbol_key_for),
+        entry: BuiltinEntry::Throwing(symbol::symbol_key_for),
     },
     BuiltinDef {
         category: "Error",
@@ -2380,13 +2380,15 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Symbol",
         name: "toString",
-        entry: BuiltinEntry::Normal(symbol::symbol_to_string),
+        entry: BuiltinEntry::Throwing(symbol::symbol_to_string),
     },
     BuiltinDef {
         category: "Symbol",
         name: "valueOf",
-        entry: BuiltinEntry::Normal(symbol::symbol_value_of),
+        entry: BuiltinEntry::Throwing(symbol::symbol_value_of),
     },
+    BuiltinDef { category: "Symbol", name: "toPrimitive", entry: BuiltinEntry::Throwing(symbol::symbol_value_of) },
+    BuiltinDef { category: "Symbol", name: "description", entry: BuiltinEntry::Throwing(symbol::symbol_description) },
     BuiltinDef {
         category: "TypedArray",
         name: "Int8Array",
@@ -2970,6 +2972,8 @@ pub fn name(id: u16) -> &'static str {
             ("Iterator", "prototypeConstructorGet") => "get constructor",
             ("Iterator", "prototypeConstructorSet") => "set constructor",
             ("Symbol", "species") => "get [Symbol.species]",
+            ("Symbol", "toPrimitive") => "[Symbol.toPrimitive]",
+            ("Symbol", "description") => "get description",
             ("String", "symbol_iterator") => "[Symbol.iterator]",
             ("Date", "toPrimitive") => "[Symbol.toPrimitive]",
             ("Map" | "Set", "get_size") => "get size",
@@ -3069,7 +3073,7 @@ pub fn length(id: u16) -> i32 {
         ("Date", "setHours" | "setUTCHours") => 4,
         ("Date", n) if n.starts_with("get") => 0,
         ("Date", _) => 1,
-        ("Symbol", "create" | "species") => 0,
+        ("Symbol", "create" | "species" | "description") => 0,
         ("Symbol", "toString" | "valueOf") => 0,
         ("Symbol", _) => 1,
         ("$262", "evalScript" | "detachArrayBuffer") => 1,
