@@ -979,7 +979,7 @@ fn interval(c: &Config, date: bool, first: (i128, i64), second: (i128, i64)) -> 
     } else {
         return None;
     };
-    let encoded = get(&c.locale, "gregory", &format!("i.{skeleton}.{field}")).or_else(|| get(&c.locale, "gregory", &format!("i.{}.{field}", collapse(&skeleton))))?;
+    let encoded = get(&c.locale, "gregory", &format!("i.{skeleton}.{field}")).or_else(|| get(&c.locale, "gregory", &format!("i.{}.{field}", collapse(&skeleton)))).filter(|e| *e != "-")?;
     let mut out: Vec<Part> = Vec::new();
     for group in encoded.split(SEP) {
         let mut chars = group.chars();
