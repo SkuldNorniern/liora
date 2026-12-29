@@ -181,6 +181,24 @@ mod tests {
             panic!("expected Object");
         }
     }
+
+    #[test]
+    fn error_constructor_converts_message_and_reads_cause_once() {
+        let result = crate::driver::Driver::run(
+            "function main() { var n = 0; var e = new Error({ toString() { n++; return 'm'; } }, { get cause() { n++; return 7; } }); var refused = 0; try { new Error(Symbol()); } catch (x) { refused = x instanceof TypeError ? 1 : 0; } return e.message === 'm' && e.cause === 7 && n === 2 && refused === 1 ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
+    fn error_to_string_reads_getters_and_rejects_primitives() {
+        let result = crate::driver::Driver::run(
+            "function main() { var f = Error.prototype.toString; var ok = f.call({ get name() { return 'N'; }, message: 'M' }) === 'N: M'; var refused = 0; try { f.call(1); } catch (x) { refused = x instanceof TypeError ? 1 : 0; } return ok && refused ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
 }
 
 /// An `AggregateError` holding `errors` (an array), as `Promise.any`

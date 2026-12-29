@@ -869,4 +869,13 @@ mod tests {
         heap.resize_array_buffer(buffer, 9);
         assert_eq!(heap.get_prop(view, "length"), Value::Int(9));
     }
+
+    #[test]
+    fn a_typed_array_element_store_converts_its_value_once() {
+        let result = crate::driver::Driver::run(
+            "function main() { var n = 0; var a = new Uint8Array(2); a[0] = { valueOf() { n++; return 300; } }; a[5] = { valueOf() { n++; return 1; } }; var refused = 0; try { new BigInt64Array(1)[0] = 1; } catch (x) { refused = x instanceof TypeError ? 1 : 0; } return a[0] === 44 && n === 2 && refused ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
 }

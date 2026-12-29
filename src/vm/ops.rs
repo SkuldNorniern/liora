@@ -711,6 +711,15 @@ mod tests {
         assert!(loose_eq(&Value::Int(0), &Value::String(JsStr::from("".to_string()))));
         assert!(!loose_eq(&Value::Int(1), &Value::String(JsStr::from("0x".to_string()))));
     }
+
+    #[test]
+    fn bigint_bitwise_operators_keep_bigint_results() {
+        let result = crate::driver::Driver::run(
+            "function main() { var a = 12n, b = 10n; return typeof (a & b) === 'bigint' && (a & b) === 8n && (a | b) === 14n && (a ^ b) === 6n && ~a === -13n && (a << 2n) === 48n && (-a >> 1n) === -6n ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
 }
 
 /// Int addition that leaves the int range as a double, as JS numbers do.
