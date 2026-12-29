@@ -390,7 +390,10 @@ fn pull(h: usize, heap: &mut Heap, after: i32) -> NativeStep {
 
 /// Like `pull` on any iterator; `inner` says it is the one a `flatMap` is flattening.
 fn pull_from(h: usize, iterator: Value, next: Value, after: i32, inner: bool, heap: &mut Heap) -> NativeStep {
-    let _ = heap;
+    if !is_callable_value(&next, heap) {
+        let thrown = type_error_value(heap, "iterator.next is not a function");
+        return pull_threw(vec![Value::Object(h), Value::Int(after), Value::Bool(inner)], thrown, heap);
+    }
     NativeStep::try_with(next, iterator, Vec::new(), vec![Value::Object(h), Value::Int(after), Value::Bool(inner)], |state, result, heap| {
         if !matches!(result, Value::Object(_)) {
             return pull_threw(state, type_error_value(heap, "iterator result is not an object"), heap);
@@ -652,6 +655,9 @@ impl Consuming {
     fn read(mut self: Box<Self>, key: &str, stage: Stage, heap: &mut Heap) -> NativeStep {
         let result = self.current.clone();
         self.stage = stage;
+        if let Some((callee, args)) = native_call::proxy_get(&result, key, heap) {
+            return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: self };
+        }
         match native_call::getter_of(&result, key, heap) {
             Some(getter) => NativeStep::Repeat { callee: getter, this_arg: result, args: Vec::new(), then: self },
             None => {
@@ -689,6 +695,9 @@ impl Consuming {
         self.answer = answer;
         let iterator = self.iterator.clone();
         self.stage = Stage::ReturnMethod;
+        if let Some((callee, args)) = native_call::proxy_get(&iterator, "return", heap) {
+            return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: self };
+        }
         match native_call::getter_of(&iterator, "return", heap) {
             Some(getter) => NativeStep::Repeat { callee: getter, this_arg: iterator, args: Vec::new(), then: self },
             None => {

@@ -940,9 +940,21 @@ pub fn getter_of(target: &Value, key: &str, heap: &mut Heap) -> Option<Value> {
     super::is_callable_value(&getter, heap).then_some(getter)
 }
 
+/// The `Reflect.get` call that reads `key` of a proxy through its `get` trap.
+pub fn proxy_get(target: &Value, key: &str, heap: &Heap) -> Option<(Value, Vec<Value>)> {
+    if !super::proxy::is_proxy_object(target, heap) {
+        return None;
+    }
+    let reflect_get = super::resolve("Reflect", "get")?;
+    Some((Value::Builtin(reflect_get), vec![target.clone(), heap.property_key_value(key)]))
+}
+
 /// `get_step` whose continuations hold only `state`: `then` gets the value, `abrupt` what a
 /// getter threw.
 pub fn get_with(target: Value, key: &str, heap: &mut Heap, state: Vec<Value>, then: Resume, abrupt: Resume) -> NativeStep {
+    if let Some((callee, args)) = proxy_get(&target, key, heap) {
+        return NativeStep::try_with(callee, Value::Undefined, args, state, then, abrupt);
+    }
     if let Some(getter) = getter_of(&target, key, heap) {
         return NativeStep::try_with(getter, target, Vec::new(), state, then, abrupt);
     }

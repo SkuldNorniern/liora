@@ -3,6 +3,21 @@ use crate::runtime::JsStr;
 
 use crate::runtime::{Heap, Value};
 
+/// `Symbol(description)`: not a constructor, and the description is converted to text first.
+pub fn create(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    if ctx.heap.constructing_builtin {
+        return Err(super::BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Symbol is not a constructor".to_string()))], ctx.heap)));
+    }
+    super::native_call::with_primitive_at(args, 0, super::native_call::Hint::String, from_primitive, ctx)
+}
+
+fn from_primitive(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    if matches!(args.first(), Some(Value::Symbol(_))) {
+        return Err(super::BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()))], ctx.heap)));
+    }
+    Ok(symbol(args, ctx.heap))
+}
+
 pub fn symbol(args: &[Value], heap: &mut Heap) -> Value {
     let desc = args.first().and_then(|v| {
         if v == &Value::Undefined {

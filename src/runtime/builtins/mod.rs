@@ -216,8 +216,8 @@ pub(crate) fn is_truthy(v: &Value) -> bool {
         Value::Int(n) => *n != 0,
         Value::Number(n) => *n != 0.0 && !n.is_nan(),
         Value::String(s) => !s.is_empty(),
+        Value::BigInt(s) => s.as_str() != "0",
         Value::Symbol(_)
-        | Value::BigInt(_)
         | Value::Object(_)
         | Value::Array(_)
         | Value::Map(_)
@@ -1787,7 +1787,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Symbol",
         name: "create",
-        entry: BuiltinEntry::Normal(symbol::symbol),
+        entry: BuiltinEntry::Throwing(symbol::create),
     },
     BuiltinDef {
         category: "Symbol",
