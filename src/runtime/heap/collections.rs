@@ -226,6 +226,11 @@ impl Table {
 }
 
 impl Heap {
+    /// Whether `value` can be a weak key: an object or a symbol `Symbol.for` did not make.
+    pub fn can_hold_weakly(&self, value: &Value) -> bool {
+        can_be_held_weakly(value) && !matches!(value, Value::Symbol(id) if self.symbol_key_for(*id).is_some())
+    }
+
     pub fn alloc_map(&mut self) -> usize {
         self.charge(Self::OBJECT_BYTES);
         super::place(&mut self.maps, &mut self.free.maps, Table::default())

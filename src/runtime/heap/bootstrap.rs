@@ -781,18 +781,19 @@ impl Heap {
         // `__call__`, methods on their prototypes. Instances are `Value::Map`
         // / `Value::Set`, whose methods `props` also resolves directly.
         for (name, construct, methods) in [
-            ("Map", ("Map", "create"), &["get", "set", "has", "delete", "clear", "forEach", "entries", "keys", "values"][..]),
+            ("Map", ("Map", "create"), &["get", "set", "has", "delete", "clear", "forEach", "entries", "keys", "values", "getOrInsert", "getOrInsertComputed"][..]),
             ("Set", ("Set", "create"), &["add", "has", "delete", "clear", "forEach", "entries", "values", "keys", "union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"][..]),
-            ("WeakMap", ("WeakMap", "create"), &["get", "set", "has", "delete"][..]),
+            ("WeakMap", ("WeakMap", "create"), &["get", "set", "has", "delete", "getOrInsert", "getOrInsertComputed"][..]),
             ("WeakSet", ("WeakSet", "create"), &["add", "has", "delete"][..]),
         ] {
             let ctor = self.alloc_object();
             let proto = self.alloc_object();
             let category = if name.ends_with("Map") { "Map" } else { "Set" };
+            let owner = if name.starts_with("Weak") { name } else { category };
             for method in methods {
                 // Set.prototype.keys is the same function object as values.
                 let implementation = if category == "Set" && *method == "keys" { "values" } else { method };
-                self.set_prop(proto, method, Value::Builtin(b(category, implementation)));
+                self.set_prop(proto, method, Value::Builtin(b(owner, implementation)));
             }
             // The default iterator is the same function object as `values` (Set) or `entries` (Map).
             match name {

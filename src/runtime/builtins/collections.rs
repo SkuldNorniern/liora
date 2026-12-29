@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use super::native_call;
 use super::{BuiltinContext, BuiltinError, error, is_callable_value};
-use crate::runtime::heap::collections::can_be_held_weakly;
 use crate::runtime::{Heap, Value};
 
 fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
@@ -15,15 +14,29 @@ fn type_error(heap: &mut Heap, message: &str) -> BuiltinError {
 
 fn map_id(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
     match args.first() {
-        Some(Value::Map(id)) => Ok(*id),
+        Some(Value::Map(id)) if !heap.map_table(*id).is_some_and(|table| table.weak) => Ok(*id),
         _ => Err(type_error(heap, &format!("Map.prototype.{method} called on incompatible receiver"))),
+    }
+}
+
+fn weak_map_id(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
+    match args.first() {
+        Some(Value::Map(id)) if heap.map_table(*id).is_some_and(|table| table.weak) => Ok(*id),
+        _ => Err(type_error(heap, &format!("WeakMap.prototype.{method} called on incompatible receiver"))),
     }
 }
 
 fn set_id(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
     match args.first() {
-        Some(Value::Set(id)) => Ok(*id),
+        Some(Value::Set(id)) if !heap.set_table(*id).is_some_and(|table| table.weak) => Ok(*id),
         _ => Err(type_error(heap, &format!("Set.prototype.{method} called on incompatible receiver"))),
+    }
+}
+
+fn weak_set_id(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, BuiltinError> {
+    match args.first() {
+        Some(Value::Set(id)) if heap.set_table(*id).is_some_and(|table| table.weak) => Ok(*id),
+        _ => Err(type_error(heap, &format!("WeakSet.prototype.{method} called on incompatible receiver"))),
     }
 }
 
@@ -97,7 +110,7 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
             let Some((key, value)) = entry_parts(&entry, heap) else {
                 return Err(error::type_error(&[Value::String(JsStr::from("Iterator value is not an entry object".to_string()))], heap));
             };
-            if weak && !can_be_held_weakly(&key) {
+            if weak && !heap.can_hold_weakly(&key) {
                 return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used as weak map key".to_string()))], heap));
             }
             heap.map_set(id, key, value);
@@ -126,7 +139,7 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
         vec![Value::Set(id), Value::Bool(weak)],
         |heap, state, value| {
             let (Some(Value::Set(id)), Some(Value::Bool(weak))) = (state.first().cloned(), state.get(1).cloned()) else { return Ok(()) };
-            if weak && !can_be_held_weakly(&value) {
+            if weak && !heap.can_hold_weakly(&value) {
                 return Err(error::type_error(&[Value::String(JsStr::from("Invalid value used in weak set".to_string()))], heap));
             }
             heap.set_add(id, value);
@@ -156,14 +169,28 @@ pub fn map_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
     Ok(ctx.heap.map_get(id, &arg(args, 1)))
 }
 
-pub fn map_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let id = map_id(args, ctx.heap, "set")?;
+pub fn weak_map_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "get")?;
+    Ok(ctx.heap.map_get(id, &arg(args, 1)))
+}
+
+fn store(id: usize, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let key = arg(args, 1);
-    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !can_be_held_weakly(&key) {
+    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !ctx.heap.can_hold_weakly(&key) {
         return Err(type_error(ctx.heap, "Invalid value used as weak map key"));
     }
     ctx.heap.map_set(id, key, arg(args, 2));
     Ok(args[0].clone())
+}
+
+pub fn map_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = map_id(args, ctx.heap, "set")?;
+    store(id, args, ctx)
+}
+
+pub fn weak_map_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "set")?;
+    store(id, args, ctx)
 }
 
 pub fn map_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -171,8 +198,18 @@ pub fn map_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
     Ok(Value::Bool(ctx.heap.map_has(id, &arg(args, 1))))
 }
 
+pub fn weak_map_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "has")?;
+    Ok(Value::Bool(ctx.heap.map_has(id, &arg(args, 1))))
+}
+
 pub fn map_delete(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = map_id(args, ctx.heap, "delete")?;
+    Ok(Value::Bool(ctx.heap.map_table_mut(id).is_some_and(|t| t.delete(&arg(args, 1)))))
+}
+
+pub fn weak_map_delete(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "delete")?;
     Ok(Value::Bool(ctx.heap.map_table_mut(id).is_some_and(|t| t.delete(&arg(args, 1)))))
 }
 
@@ -184,14 +221,85 @@ pub fn map_clear(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
     Ok(Value::Undefined)
 }
 
-pub fn set_add(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let id = set_id(args, ctx.heap, "add")?;
+/// The key as the table keeps it: `-0` is `+0`.
+fn canonical(key: Value) -> Value {
+    match key {
+        Value::Number(n) if n == 0.0 => Value::Int(0),
+        other => other,
+    }
+}
+
+fn get_or_insert(id: usize, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let key = canonical(arg(args, 1));
+    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !ctx.heap.can_hold_weakly(&key) {
+        return Err(type_error(ctx.heap, "Invalid value used as weak map key"));
+    }
+    if ctx.heap.map_has(id, &key) {
+        return Ok(ctx.heap.map_get(id, &key));
+    }
+    let value = arg(args, 2);
+    ctx.heap.map_set(id, key, value.clone());
+    Ok(value)
+}
+
+pub fn map_get_or_insert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = map_id(args, ctx.heap, "getOrInsert")?;
+    get_or_insert(id, args, ctx)
+}
+
+pub fn weak_map_get_or_insert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "getOrInsert")?;
+    get_or_insert(id, args, ctx)
+}
+
+fn get_or_insert_computed(id: usize, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let callback = arg(args, 2);
+    if !is_callable_value(&callback, ctx.heap) {
+        return Err(type_error(ctx.heap, "getOrInsertComputed callback is not a function"));
+    }
+    let key = canonical(arg(args, 1));
+    if ctx.heap.map_table(id).is_some_and(|t| t.weak) && !ctx.heap.can_hold_weakly(&key) {
+        return Err(type_error(ctx.heap, "Invalid value used as weak map key"));
+    }
+    if ctx.heap.map_has(id, &key) {
+        return Ok(ctx.heap.map_get(id, &key));
+    }
+    let step = native_call::NativeStep::call_with(callback, Value::Undefined, vec![key.clone()], vec![Value::Map(id), key], |state, value, heap| {
+        if let (Some(Value::Map(id)), Some(key)) = (state.first(), state.get(1)) {
+            heap.map_set(*id, key.clone(), value.clone());
+        }
+        native_call::NativeStep::Done(value)
+    });
+    native_call::run(step, ctx.heap)
+}
+
+pub fn map_get_or_insert_computed(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = map_id(args, ctx.heap, "getOrInsertComputed")?;
+    get_or_insert_computed(id, args, ctx)
+}
+
+pub fn weak_map_get_or_insert_computed(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_map_id(args, ctx.heap, "getOrInsertComputed")?;
+    get_or_insert_computed(id, args, ctx)
+}
+
+fn insert(id: usize, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = arg(args, 1);
-    if ctx.heap.set_table(id).is_some_and(|t| t.weak) && !can_be_held_weakly(&value) {
+    if ctx.heap.set_table(id).is_some_and(|t| t.weak) && !ctx.heap.can_hold_weakly(&value) {
         return Err(type_error(ctx.heap, "Invalid value used in weak set"));
     }
     ctx.heap.set_add(id, value);
     Ok(args[0].clone())
+}
+
+pub fn set_add(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = set_id(args, ctx.heap, "add")?;
+    insert(id, args, ctx)
+}
+
+pub fn weak_set_add(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_set_id(args, ctx.heap, "add")?;
+    insert(id, args, ctx)
 }
 
 pub fn set_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
@@ -199,8 +307,18 @@ pub fn set_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builti
     Ok(Value::Bool(ctx.heap.set_has(id, &arg(args, 1))))
 }
 
+pub fn weak_set_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_set_id(args, ctx.heap, "has")?;
+    Ok(Value::Bool(ctx.heap.set_has(id, &arg(args, 1))))
+}
+
 pub fn set_delete(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = set_id(args, ctx.heap, "delete")?;
+    Ok(Value::Bool(ctx.heap.set_table_mut(id).is_some_and(|t| t.delete(&arg(args, 1)))))
+}
+
+pub fn weak_set_delete(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = weak_set_id(args, ctx.heap, "delete")?;
     Ok(Value::Bool(ctx.heap.set_table_mut(id).is_some_and(|t| t.delete(&arg(args, 1)))))
 }
 
@@ -215,7 +333,9 @@ pub fn set_clear(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
 /// `has` for either kind, as the `x.has(k)` shortcut compiles.
 pub fn collection_has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     match args.first() {
+        Some(Value::Set(id)) if ctx.heap.set_table(*id).is_some_and(|t| t.weak) => weak_set_has(args, ctx),
         Some(Value::Set(_)) => set_has(args, ctx),
+        Some(Value::Map(id)) if ctx.heap.map_table(*id).is_some_and(|t| t.weak) => weak_map_has(args, ctx),
         _ => map_has(args, ctx),
     }
 }
