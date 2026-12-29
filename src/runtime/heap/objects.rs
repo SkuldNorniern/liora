@@ -358,6 +358,7 @@ impl Heap {
             inserted += 1;
         }
         out.extend(base);
+        index_keys_first(&mut out);
         out
     }
 
@@ -742,6 +743,7 @@ impl Heap {
                     inserted += 1;
                 }
             }
+            index_keys_first(&mut keys);
         }
         keys
     }
@@ -769,4 +771,18 @@ fn accessor_name_bit(key: &str) -> (usize, u64) {
 pub(crate) enum Slot {
     Data(Value),
     Getter(Value),
+}
+
+/// Keys in the order of `[[OwnPropertyKeys]]`: array indices ascending, then the rest as they came.
+fn index_keys_first(keys: &mut [String]) {
+    let mut past_name = false;
+    let misplaced = keys.iter().any(|key| {
+        let is_index = super::property_map::array_index(key).is_some();
+        let found = is_index && past_name;
+        past_name |= !is_index;
+        found
+    });
+    if misplaced {
+        keys.sort_by_key(|key| super::property_map::array_index(key).map_or((1, 0), |index| (0, index)));
+    }
 }

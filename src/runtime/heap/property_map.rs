@@ -38,7 +38,7 @@ fn hash_of(key: &str) -> u32 {
     (hash ^ (hash >> 32)) as u32
 }
 
-fn array_index(key: &str) -> Option<u32> {
+pub(crate) fn array_index(key: &str) -> Option<u32> {
     let first = key.as_bytes().first()?;
     if !first.is_ascii_digit() || key.len() > 1 && *first == b'0' {
         return None;

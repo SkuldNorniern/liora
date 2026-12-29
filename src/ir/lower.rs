@@ -10665,6 +10665,33 @@ mod tests {
     }
 
     #[test]
+    fn object_rest_leaves_out_computed_keys_without_reading_them() {
+        let result = crate::driver::Driver::run(
+            "function main() { var reads = 0; var k = 'foo'; var src = { get foo() { reads++; return 1; }, bar: 2, baz: 3 }; var b, rest; ({ [k]: b, ...rest } = src); return reads * 100 + (rest.foo === undefined && !('foo' in rest) ? 10 : 0) + Object.keys(rest).length; }",
+        )
+        .expect("run");
+        assert_eq!(result, 112);
+    }
+
+    #[test]
+    fn object_rest_of_nullish_throws_type_error() {
+        let result = crate::driver::Driver::run(
+            "function main() { var rest; try { ({ ...rest } = null); } catch (e) { return e instanceof TypeError ? 1 : 2; } return 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
+    fn object_spread_reads_index_keys_first_and_defines_data_properties() {
+        let result = crate::driver::Driver::run(
+            "function main() { var order = ''; var o = { get z() { order += 'z'; }, get a() { order += 'a'; } }; Object.defineProperty(o, 1, { get: () => { order += '1'; }, enumerable: true }); Object.defineProperty(Object.prototype, 'q', { set(v) { order += 'setter'; }, configurable: true }); var copy = { ...o, ...{ q: 1 } }; delete Object.prototype.q; return (order === '1za' && Object.getOwnPropertyDescriptor(copy, 'q').value === 1) ? 1 : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {
