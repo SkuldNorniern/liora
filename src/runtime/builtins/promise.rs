@@ -90,6 +90,20 @@ fn then_read(state: Vec<Value>, then: Value, heap: &mut Heap) -> NativeStep {
     NativeStep::Done(Value::Undefined)
 }
 
+fn then_read_in_job(state: Vec<Value>, then: Value, heap: &mut Heap) -> NativeStep {
+    let mut state = state;
+    let done = state.remove(0);
+    then_read(state, then, heap);
+    run_jobs(heap, done)
+}
+
+fn then_failed_in_job(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    let mut state = state;
+    let done = state.remove(0);
+    then_failed(state, thrown, heap);
+    run_jobs(heap, done)
+}
+
 fn then_failed(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
     if let Some(Value::Promise(promise)) = state.first() {
         heap.settle(*promise, PromiseState::Rejected(thrown));
@@ -467,6 +481,12 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
         }
         Job::Callback { callback } => {
             NativeStep::try_with(callback, Value::Undefined, Vec::new(), vec![done], next_job, callback_threw)
+        }
+        Job::ResolveThenable { promise, thenable, then: Value::Undefined } => {
+            let read = native_call::proxy_get(&thenable, "then", heap).or_else(|| native_call::getter_of(&thenable, "then", heap).map(|getter| (getter, Vec::new())));
+            let Some((callee, args)) = read else { return run_jobs(heap, done) };
+            let this_arg = if args.is_empty() { thenable.clone() } else { Value::Undefined };
+            NativeStep::try_with(callee, this_arg, args, vec![done, Value::Promise(promise), thenable], then_read_in_job, then_failed_in_job)
         }
         Job::ResolveThenable { promise, thenable, then } => {
             let (resolve, reject) = resolving_functions(heap, promise);

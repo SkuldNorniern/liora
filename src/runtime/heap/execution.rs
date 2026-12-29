@@ -81,8 +81,20 @@ impl Heap {
             self.settle(id, PromiseState::Rejected(error));
             return;
         }
+        if self.reads_then_by_script(&value) {
+            self.jobs.push_back(Job::ResolveThenable { promise: id, thenable: value, then: Value::Undefined });
+            return;
+        }
         let then = self.then_of(&value);
         self.resolve_with_then(id, value, then);
+    }
+
+    /// Whether `Get(value, "then")` has to run script: a getter or a proxy trap.
+    fn reads_then_by_script(&mut self, value: &Value) -> bool {
+        if !crate::runtime::builtins::native_call::is_object(value) {
+            return false;
+        }
+        crate::runtime::builtins::native_call::proxy_get(value, "then", self).is_some() || crate::runtime::builtins::native_call::getter_of(value, "then", self).is_some()
     }
 
     /// Resolves a promise whose `resolved` flag is set already, given the `then` the value has.
