@@ -2345,6 +2345,7 @@ const BUILTINS: &[BuiltinDef] = &[
     // For `realm/array_spec.js`: the native sort and join, which it runs on arrays of its own.
     BuiltinDef { category: "ArrayNative", name: "sort", entry: BuiltinEntry::Throwing(array_callbacks::sort) },
     BuiltinDef { category: "ArrayNative", name: "join", entry: BuiltinEntry::Normal(array::join) },
+    BuiltinDef { category: "ArrayNative", name: "group", entry: BuiltinEntry::Normal(group_by::add_to_group) },
     BuiltinDef { category: "Promise", name: "performThen", entry: BuiltinEntry::Throwing(promise::promise_then) },
     BuiltinDef { category: "Promise", name: "isPromise", entry: BuiltinEntry::Normal(promise::is_promise) },
     BuiltinDef {
