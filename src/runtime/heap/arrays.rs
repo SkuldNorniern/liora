@@ -305,7 +305,13 @@ impl Heap {
             return false;
         }
         let Some(proto) = own.or(self.array_prototype_id) else { return false };
-        matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if i32::from(found) == expected)
+        matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if i32::from(found) == expected) && self.array_iterator_next_is_builtin()
+    }
+
+    fn array_iterator_next_is_builtin(&self) -> bool {
+        let Some(iterator_proto) = self.iterator_prototype(crate::runtime::builtins::iterator::IteratorKind::Array) else { return false };
+        let Some(builtin) = crate::runtime::builtins::resolve("Array Iterator", "arrayNext") else { return false };
+        matches!(self.get_prop(iterator_proto, "next"), Value::Builtin(found) if found == builtin)
     }
 
     #[inline(always)]

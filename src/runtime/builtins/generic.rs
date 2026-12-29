@@ -178,7 +178,7 @@ pub(super) fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
 /// Whether `Array.prototype` and `Object.prototype` are as the engine made them as far as the
 /// native `Array` methods look: no index keys, the default `constructor`, `Symbol.species` and no
 /// `Symbol.isConcatSpreadable`.
-fn array_world_pristine(heap: &Heap) -> bool {
+pub(super) fn array_world_pristine(heap: &Heap) -> bool {
     static HASHES: OnceLock<[u64; 3]> = OnceLock::new();
     let hashes = HASHES.get_or_init(|| ["constructor", "Symbol.species", "Symbol.isConcatSpreadable"].map(crate::runtime::heap::prop_key_hash));
     let all = heap.prop_epochs_for_hash(0).1;
