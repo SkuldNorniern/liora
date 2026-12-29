@@ -131,7 +131,7 @@ pub struct Heap {
     /// `Object.prototype`, which ordinary objects inherit.
     object_prototype_id: Option<usize>,
     /// The prototypes of `Map`, `WeakMap`, `Set`, `WeakSet` and `Date`, once used.
-    homes: [std::cell::Cell<Option<usize>>; 5],
+    homes: [std::cell::Cell<Option<usize>>; 7],
     /// The keys of `arguments` objects, by twice the number of values and whether they have a callee.
     arguments_keys: [Option<property_map::PropertyMap>; 18],
     /// Continuation of a builtin that just asked the VM for a call.

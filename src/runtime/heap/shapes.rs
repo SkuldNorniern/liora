@@ -166,7 +166,7 @@ impl Heap {
             Value::DynamicFunction(index) => {
                 self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
-            Value::Map(_) | Value::Set(_) | Value::Date(_) => {
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) => {
                 self.plain_home(value).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
             _ => return self.cached_read(value, name),
@@ -175,7 +175,7 @@ impl Heap {
         found
     }
 
-    /// The built-in prototype of a collection or date that has nothing of its own.
+    /// The built-in prototype of a collection, date, promise or number that has nothing of its own.
     fn plain_home(&self, value: &Value) -> Option<usize> {
         let (at, name) = match value {
             Value::Map(id) => match self.map_table(*id)?.weak {
@@ -187,6 +187,8 @@ impl Heap {
                 true => (3, "WeakSet"),
             },
             Value::Date(_) => (4, "Date"),
+            Value::Promise(_) => (5, "Promise"),
+            Value::Int(_) | Value::Number(_) => (6, "Number"),
             _ => return None,
         };
         if self.is_exotic(value) {
@@ -223,7 +225,11 @@ impl Heap {
             Value::Object(id) => (*id, false),
             Value::Function(index) => (self.function_object(false, *index)?, true),
             Value::DynamicFunction(index) => (self.function_object(true, *index)?, true),
-            _ => return None,
+            _ if &**name == "size" => return None,
+            _ => {
+                let home = Value::Object(self.plain_home(value)?);
+                return self.learn_read(&home, name).filter(|found| *found != Value::Undefined);
+            }
         };
         if has_own_rules(name) {
             return None;
