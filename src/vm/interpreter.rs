@@ -6137,14 +6137,19 @@ fn proxy_set(
     key: &str,
     value: &Value,
 ) -> Result<ProxyOutcome, VmError> {
-    if !matches!(object, Value::Object(id) if heap.is_proxy_object(*id)) {
-        return Ok(ProxyOutcome::NotProxy);
-    }
+    let asked = match object {
+        Value::Object(id) if heap.is_proxy_object(*id) => object.clone(),
+        Value::Object(id) => match heap.inherited_proxy(*id, key) {
+            Some(proxy) if !matches!(proxy_route(heap, proxy, "set"), ProxyRoute::Forward(_)) => Value::Object(proxy),
+            _ => return Ok(ProxyOutcome::NotProxy),
+        },
+        _ => return Ok(ProxyOutcome::NotProxy),
+    };
     let key_value = heap.property_key_value(key);
     let written = value.clone();
     // An assignment is an expression: its value stays on the stack, as for accessors.
     state.stack.push(written.clone());
-    let (proxy, target) = forwarded_proxy(heap, object, "set");
+    let (proxy, target) = forwarded_proxy(heap, &asked, "set");
     if let Some(target) = target
         && let Some(setter) = heap.host_setter(target, key).or_else(|| heap.js_accessor(target, key).map(|(_, setter)| setter))
         && !matches!(setter, Value::Undefined)
