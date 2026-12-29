@@ -853,6 +853,48 @@ fn skeleton_of(pattern: &str) -> String {
     out
 }
 
+fn exact_date_widths(pattern: &str) -> (usize, usize, usize) {
+    let (mut y, mut m, mut d) = (0, 0, 0);
+    for token in tokenize(pattern) {
+        if let Token::Field(Field { letter, count }) = token {
+            match letter {
+                'y' => y = count,
+                'M' | 'L' if count <= 2 => m = count,
+                'd' => d = count,
+                _ => {}
+            }
+        }
+    }
+    (y, m, d)
+}
+
+fn fit(pattern: &str, widths: (usize, usize, usize), raise: bool) -> String {
+    let mut out = String::new();
+    for token in tokenize(pattern) {
+        match token {
+            Token::Literal(text) => out.push_str(&quote(&text)),
+            Token::Field(Field { letter, count }) => {
+                let n = match letter {
+                    'y' if widths.0 == 2 && count == 1 => 2,
+                    'M' | 'L' if raise && count == 1 && widths.1 == 2 => 2,
+                    'd' if raise && count == 1 && widths.2 == 2 => 2,
+                    _ => count,
+                };
+                out.extend(std::iter::repeat_n(letter, n));
+            }
+        }
+    }
+    out
+}
+
+fn style_date_pattern(c: &Config) -> Option<&'static str> {
+    if c.req.date_style.is_empty() {
+        None
+    } else {
+        get(&c.locale, &c.calendar, &format!("ds.{}", c.req.date_style))
+    }
+}
+
 fn style_skeletons(c: &Config) -> (String, String) {
     let r = &c.req;
     let date = if r.date_style.is_empty() { String::new() } else { get(&c.locale, &c.calendar, &format!("ds.{}", r.date_style)).map(skeleton_of).unwrap_or_default() };
@@ -901,7 +943,11 @@ fn interval(c: &Config, date: bool, first: (i128, i64), second: (i128, i64)) -> 
     for group in encoded.split(SEP) {
         let mut chars = group.chars();
         let source = chars.next()?.to_digit(10)? as u8;
-        let pattern = adjust(chars.as_str(), c);
+        let pattern = range_adjust(chars.as_str(), c);
+        let pattern = match style_date_pattern(c) {
+            Some(style) if date => fit(&pattern, exact_date_widths(style), false),
+            _ => pattern,
+        };
         let (ms, offset) = if source == 2 { second } else { first };
         let zone = Zone { id: &c.zone, offset_ms: offset };
         for mut part in render(c, &pattern, ms, offset, &zone) {
@@ -916,26 +962,104 @@ fn is_time(kind: &str) -> bool {
     matches!(kind, "hour" | "minute" | "second" | "dayPeriod" | "fractionalSecond" | "timeZoneName")
 }
 
+fn match_time_widths(pattern: &str, body: &str) -> String {
+    let mut widths = std::collections::HashMap::new();
+    for token in tokenize(body) {
+        if let Token::Field(Field { letter, count }) = token {
+            if matches!(letter, 'h' | 'H' | 'K' | 'k' | 'm' | 's') {
+                widths.insert(letter, count);
+            }
+        }
+    }
+    let mut out = String::new();
+    for token in tokenize(pattern) {
+        match token {
+            Token::Literal(text) => out.push_str(&quote(&text)),
+            Token::Field(Field { letter, count }) => out.extend(std::iter::repeat_n(letter, widths.get(&letter).copied().unwrap_or(count))),
+        }
+    }
+    out
+}
+
+fn range_adjust(raw: &str, c: &Config) -> String {
+    let mut plain = c.clone();
+    if plain.req.hour == "2-digit" {
+        plain.req.hour = "numeric".into();
+    }
+    adjust(raw, &plain)
+}
+
+fn range_pattern(c: &Config, dsk: &str, tsk: &str) -> String {
+    let date = if dsk.is_empty() {
+        String::new()
+    } else {
+        let first = skeleton_pattern(&c.locale, &c.calendar, dsk).unwrap_or_default();
+        let sk = skeleton_of(&first);
+        let rounded = skeleton_pattern(&c.locale, &c.calendar, &sk).unwrap_or(first);
+        match style_date_pattern(c) {
+            Some(style) => fit(&rounded, exact_date_widths(style), true),
+            None => rounded,
+        }
+    };
+    let time = if tsk.is_empty() {
+        String::new()
+    } else if !c.req.time_style.is_empty() {
+        get(&c.locale, &c.calendar, &format!("ts.{}{}", c.req.time_style, style_hour(c))).unwrap_or("HH:mm:ss").to_string()
+    } else {
+        let tz = tz_letters(&c.req.zone_name);
+        match skeleton_pattern(&c.locale, "gregory", &collapse(tsk)) {
+            Some(found) => {
+                let base = collapse(tsk.strip_suffix(tz).unwrap_or(tsk));
+                match skeleton_pattern(&c.locale, "gregory", &base) {
+                    Some(body) => match_time_widths(&found, &body),
+                    None => found,
+                }
+            }
+            None => {
+                let base = collapse(tsk.strip_suffix(tz).unwrap_or(tsk));
+                let body = skeleton_pattern(&c.locale, "gregory", &base).unwrap_or_else(|| base.clone());
+                if tz.is_empty() { body } else { format!("{body} {tz}") }
+            }
+        }
+    };
+    let raw = match (date.is_empty(), time.is_empty()) {
+        (false, false) => {
+            let key = if c.req.date_style.is_empty() {
+                let class = if dsk.contains("MMMM") { if dsk.contains('E') { "full" } else { "long" } } else if dsk.contains("MMM") { "medium" } else { "short" };
+                format!("g.{class}")
+            } else {
+                format!("gs.{}", c.req.date_style)
+            };
+            glue(c, &key, &date, &time)
+        }
+        (false, true) => date,
+        _ => time,
+    };
+    add_fraction(&range_adjust(&raw, c), c)
+}
+
 pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_offset: i64) -> Vec<Part> {
     let c = Config::parse(config);
     let p = pattern(&c);
     let zone_a = Zone { id: &c.zone, offset_ms: first_offset };
     let zone_b = Zone { id: &c.zone, offset_ms: second_offset };
-    let mut a = render(&c, &p, first, first_offset, &zone_a);
-    let mut b = render(&c, &p, second, second_offset, &zone_b);
-    let same = a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.kind == y.kind && x.value == y.value);
-    if same {
-        return a;
-    }
-    let (dsk, tsk) = skeletons(&c);
+    let (mut dsk, tsk) = skeletons(&c);
     let (ma, mb) = (moment(first, first_offset), moment(second, second_offset));
     let same_date = ma.days == mb.days || {
         let (x, y) = (calendar_fields(&c, &ma), calendar_fields(&c, &mb));
         x.era == y.era && x.year == y.year && x.month_code == y.month_code && x.day == y.day
     };
+    let mut a = render(&c, &p, first, first_offset, &zone_a);
+    let mut b = render(&c, &p, second, second_offset, &zone_b);
+    let same = a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.kind == y.kind && x.value == y.value);
+    if same && (same_date || !dsk.is_empty() || tsk.is_empty()) {
+        return a;
+    }
     let one = (first, first_offset);
     let two = (second, second_offset);
-    if tsk.is_empty() {
+    if dsk.is_empty() && !same_date {
+        dsk = "yMd".to_string();
+    } else if tsk.is_empty() {
         if let Some(parts) = interval(&c, true, one, two) {
             return parts;
         }
@@ -957,19 +1081,31 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
             }
         }
     }
-    if tsk.is_empty() && !dsk.is_empty() && !c.req.date_style.is_empty() {
+    if !dsk.is_empty() && !tsk.is_empty() {
+        let rp = range_pattern(&c, &dsk, &tsk);
+        a = render(&c, &rp, first, first_offset, &zone_a);
+        b = render(&c, &rp, second, second_offset, &zone_b);
+    } else if tsk.is_empty() && !dsk.is_empty() && !c.req.date_style.is_empty() {
         if let Some(styled) = skeleton_pattern(&c.locale, &c.calendar, &dsk) {
+            let styled = match style_date_pattern(&c) {
+                Some(style) => fit(&styled, exact_date_widths(style), true),
+                None => styled,
+            };
             a = render(&c, &styled, first, first_offset, &zone_a);
             b = render(&c, &styled, second, second_offset, &zone_b);
         }
     }
+    join(&c, a, b, if tsk.is_empty() && c.req.month != "narrow" && (dsk.chars().any(|ch| matches!(ch, 'y' | 'd')) || dsk.contains("MMM")) { "rf" } else { "rg" })
+}
+
+fn join(c: &Config, mut a: Vec<Part>, mut b: Vec<Part>, key: &str) -> Vec<Part> {
     for part in &mut a {
         part.source = 1;
     }
     for part in &mut b {
         part.source = 2;
     }
-    let separator = get(&c.locale, "gregory", "rf").unwrap_or(" – ");
+    let separator = get(&c.locale, "gregory", key).unwrap_or(" – ");
     a.push(Part { kind: "literal", value: separator.to_string(), source: 0 });
     a.extend(b);
     a

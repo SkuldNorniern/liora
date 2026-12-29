@@ -285,6 +285,7 @@ ar/gregory/ms.a	ينايرفبرايرمارسأبريلمايويونيو
 ar/gregory/ms.n	يفمأونلغسكبد
 ar/gregory/ms.w	ينايرفبرايرمارسأبريلمايويونيويوليوأغسطسسبتمبرأكتوبرنوفمبرديسمبر
 ar/gregory/rf	 – 
+ar/gregory/rg	 – 
 ar/gregory/s.B	B
 ar/gregory/s.BBBB	BBBB
 ar/gregory/s.BBBBB	B
@@ -815,6 +816,7 @@ bn/gregory/ms.a	জানুফেবমার্চএপ্রিমে�
 bn/gregory/ms.n	জাফেমাএমেজুনজুআসেঅনডি
 bn/gregory/ms.w	জানুয়ারিফেব্রুয়ারিমার্চএপ্রিলমেজুনজুলাইআগস্টসেপ্টেম্বরঅক্টোবরনভেম্বরডিসেম্বর
 bn/gregory/rf	 – 
+bn/gregory/rg	 – 
 bn/gregory/s.B	B
 bn/gregory/s.BBBB	BBBB
 bn/gregory/s.BBBBB	B
@@ -1340,6 +1342,7 @@ cs/gregory/ms.a	ledenúnorbřezendubenkvětenčervenčervenecsrpenzář�
 cs/gregory/ms.n	123456789101112
 cs/gregory/ms.w	ledenúnorbřezendubenkvětenčervenčervenecsrpenzáříříjenlistopadprosinec
 cs/gregory/rf	 – 
+cs/gregory/rg	 – 
 cs/gregory/s.B	B
 cs/gregory/s.BBBB	BBBB
 cs/gregory/s.BBBBB	B
@@ -1894,6 +1897,7 @@ da/gregory/ms.a	jan.feb.mar.apr.majjun.jul.aug.sep.okt.nov.dec.
 da/gregory/ms.n	JFMAMJJASOND
 da/gregory/ms.w	januarfebruarmartsaprilmajjunijuliaugustseptemberoktobernovemberdecember
 da/gregory/rf	 – 
+da/gregory/rg	-
 da/gregory/s.B	B
 da/gregory/s.BBBB	B
 da/gregory/s.BBBBB	B
@@ -2445,6 +2449,7 @@ de/gregory/ms.a	Jan.Feb.MärzApr.MaiJuniJuliAug.Sept.Okt.Nov.Dez.
 de/gregory/ms.n	JFMAMJJASOND
 de/gregory/ms.w	JanuarFebruarMärzAprilMaiJuniJuliAugustSeptemberOktoberNovemberDezember
 de/gregory/rf	 – 
+de/gregory/rg	 – 
 de/gregory/s.B	B
 de/gregory/s.BBBB	B
 de/gregory/s.BBBBB	B
@@ -2942,6 +2947,7 @@ el/gregory/ms.a	ΙανΦεβΜαρΑπρΜαΐΙουνΙουλΑυγΣε
 el/gregory/ms.n	ΙΦΜΑΜΙΙΑΣΟΝΔ
 el/gregory/ms.w	ΙανουάριοςΦεβρουάριοςΜάρτιοςΑπρίλιοςΜάιοςΙούνιοςΙούλιοςΑύγουστοςΣεπτέμβριοςΟκτώβριοςΝοέμβριοςΔεκέμβριος
 el/gregory/rf	 – 
+el/gregory/rg	 - 
 el/gregory/s.B	B
 el/gregory/s.BBBB	BBBB
 el/gregory/s.BBBBB	B
@@ -4958,6 +4964,7 @@ en-CA/gregory/i.ydE.y	1E d y0–2E d y
 en-CA/gregory/i.ydEEEE.d	1EEEE d y0–2EEEE d y
 en-CA/gregory/i.ydEEEE.y	1EEEE d y0–2EEEE d y
 en-CA/gregory/rf	 – 
+en-CA/gregory/rg	–
 en-CA/gregory/s.BBBBB	BBBBB
 en-CA/gregory/s.BBBBBh	h BBBBB
 en-CA/gregory/s.BBBBBhm	h:mm BBBBB
@@ -7614,6 +7621,7 @@ en/gregory/ms.a	JanFebMarAprMayJunJulAugSepOctNovDec
 en/gregory/ms.n	JFMAMJJASOND
 en/gregory/ms.w	JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember
 en/gregory/rf	 – 
+en/gregory/rg	 – 
 en/gregory/s.B	B
 en/gregory/s.BBBB	B
 en/gregory/s.BBBBB	B
@@ -8894,6 +8902,7 @@ es-AR/gregory/i.ydE.y	1y E d0' a el '2y E d
 es-AR/gregory/i.ydEEEE.d	1y EEEE d0' a el '2y EEEE d
 es-AR/gregory/i.ydEEEE.y	1y EEEE d0' a el '2y EEEE d
 es-AR/gregory/rf	 – 
+es-AR/gregory/rg	 a el 
 es-AR/gregory/s.GMdE	G E d-M
 es-AR/gregory/s.GyMMMd	d MMM y G
 es-AR/gregory/s.GyMMMdE	E, d' de 'MMM' de 'y G
@@ -9186,6 +9195,7 @@ es-CO/gregory/i.ydE.d	1y E d0' al '2y E d
 es-CO/gregory/i.ydE.y	1y E d0' al '2y E d
 es-CO/gregory/i.ydEEEE.d	1y EEEE d0' al '2y EEEE d
 es-CO/gregory/i.ydEEEE.y	1y EEEE d0' al '2y EEEE d
+es-CO/gregory/rg	 al 
 es-CO/gregory/s.EH	E, H
 es-CO/gregory/s.GMMM	G' (mes: 'MMMM)
 es-CO/gregory/s.GMMME	G' (mes: 'MMMM)
@@ -9738,6 +9748,7 @@ es/gregory/ms.a	enefebmarabrmayjunjulagoseptoctnovdic
 es/gregory/ms.n	EFMAMJJASOND
 es/gregory/ms.w	enerofebreromarzoabrilmayojuniojulioagostoseptiembreoctubrenoviembrediciembre
 es/gregory/rf	 – 
+es/gregory/rg	 – 
 es/gregory/s.B	B
 es/gregory/s.BBBB	B
 es/gregory/s.BBBBB	B
@@ -10471,6 +10482,7 @@ fa/gregory/ms.a	ژانویهفوریهمارسآوریلمهژوئنژوئ
 fa/gregory/ms.n	ژفمآمژژاساند
 fa/gregory/ms.w	ژانویهٔفوریهٔمارسآوریلمهٔژوئنژوئیهٔاوتسپتامبراکتبرنوامبردسامبر
 fa/gregory/rf	 تا 
+fa/gregory/rg	 تا 
 fa/gregory/s.B	B
 fa/gregory/s.BBBB	B
 fa/gregory/s.BBBBB	B
@@ -11038,6 +11050,7 @@ fi/gregory/ms.a	tammihelmimaalishuhtitoukokesäheinäelosyyslokamarras
 fi/gregory/ms.n	THMHTKHESLMJ
 fi/gregory/ms.w	tammikuuhelmikuumaaliskuuhuhtikuutoukokuukesäkuuheinäkuuelokuusyyskuulokakuumarraskuujoulukuu
 fi/gregory/rf	–
+fi/gregory/rg	–
 fi/gregory/s.B	B
 fi/gregory/s.BBBB	B
 fi/gregory/s.BBBBB	B
@@ -11814,6 +11827,7 @@ fr/gregory/ms.a	janv.févr.marsavr.maijuinjuil.aoûtsept.oct.nov.déc
 fr/gregory/ms.n	JFMAMJJASOND
 fr/gregory/ms.w	janvierfévriermarsavrilmaijuinjuilletaoûtseptembreoctobrenovembredécembre
 fr/gregory/rf	 – 
+fr/gregory/rg	 – 
 fr/gregory/s.B	B
 fr/gregory/s.BBBB	BBBB
 fr/gregory/s.BBBBB	BBBBB
@@ -12172,6 +12186,7 @@ gv/gregory/ms.a	J-guerT-arreeMayrntAvrrilBoaldynM-soureeJ-soureeLuanistyn
 gv/gregory/ms.n	123456789101112
 gv/gregory/ms.w	Jerrey-geureeToshiaght-arreeMayrntAverilBoaldynMean-soureeJerrey-soureeLuanistynMean-fouyirJerrey-fouyirMee HouneyMee ny Nollick
 gv/gregory/rf	 – 
+gv/gregory/rg	 – 
 gv/gregory/s.B	a
 gv/gregory/s.BBBB	a
 gv/gregory/s.BBBBB	a
@@ -12557,6 +12572,7 @@ he/gregory/ms.a	ינו׳פבר׳מרץאפר׳מאייונייוליאו�
 he/gregory/ms.n	123456789101112
 he/gregory/ms.w	ינוארפברוארמרץאפרילמאייונייוליאוגוסטספטמבראוקטוברנובמברדצמבר
 he/gregory/rf	 – 
+he/gregory/rg	 – 
 he/gregory/s.B	B
 he/gregory/s.BBBB	B
 he/gregory/s.BBBBB	B
@@ -12863,10 +12879,10 @@ hi-Latn/gregory/e.n.bce	B
 hi-Latn/gregory/e.n.ce	A
 hi-Latn/gregory/e.w.bce	Before Christ
 hi-Latn/gregory/e.w.ce	Anno Domini
-hi-Latn/gregory/g.full	{1}, {0}
-hi-Latn/gregory/g.long	{1}, {0}
-hi-Latn/gregory/gs.full	{1}, {0}
-hi-Latn/gregory/gs.long	{1}, {0}
+hi-Latn/gregory/g.full	{1}, {0}' par'
+hi-Latn/gregory/g.long	{1}, {0}' par'
+hi-Latn/gregory/gs.full	{1}, {0}' par'
+hi-Latn/gregory/gs.long	{1}, {0}' par'
 hi-Latn/gregory/i.G.G	1dd/MM/y G0 – 2dd/MM/y G
 hi-Latn/gregory/i.GE.G	1G E0 – 2G E
 hi-Latn/gregory/i.GEEEE.G	1G EEEE0 – 2G EEEE
@@ -13118,6 +13134,7 @@ hi-Latn/gregory/mf.w	JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptember
 hi-Latn/gregory/ms.a	JanFebMarAprMayJunJulAugSepOctNovDec
 hi-Latn/gregory/ms.n	JFMAMJJASOND
 hi-Latn/gregory/ms.w	JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember
+hi-Latn/gregory/rg	 – 
 hi-Latn/gregory/s.BBBBBh	h B
 hi-Latn/gregory/s.BBBBBhm	h:mm B
 hi-Latn/gregory/s.BBBBBhms	h:mm:ss B
@@ -13232,6 +13249,10 @@ hi-Latn/indian/ds.short	d/M/y G
 hi-Latn/indian/e.a.shaka	Śaka
 hi-Latn/indian/e.n.shaka	Śaka
 hi-Latn/indian/e.w.shaka	Śaka
+hi-Latn/indian/g.full	{1}, {0}
+hi-Latn/indian/g.long	{1}, {0}
+hi-Latn/indian/gs.full	{1}, {0}
+hi-Latn/indian/gs.long	{1}, {0}
 hi-Latn/indian/mf.a	ChaitraVaisakhaJyaisthaAsadhaSravanaBhadraAsvinaKartikaAgrahayanaPausaMaghaPhalguna
 hi-Latn/indian/mf.n	123456789101112
 hi-Latn/indian/mf.w	ChaitraVaisakhaJyaisthaAsadhaSravanaBhadraAsvinaKartikaAgrahayanaPausaMaghaPhalguna
@@ -13277,6 +13298,10 @@ hi-Latn/indian/s.ydE	E d y G
 hi-Latn/iso8601/ds.long	y  d
 hi-Latn/iso8601/ds.medium	y  d
 hi-Latn/iso8601/ds.short	y-MM-dd
+hi-Latn/iso8601/g.full	{1}, {0}
+hi-Latn/iso8601/g.long	{1}, {0}
+hi-Latn/iso8601/gs.full	{1}, {0}
+hi-Latn/iso8601/gs.long	{1}, {0}
 hi-Latn/iso8601/mf.a	
 hi-Latn/iso8601/mf.w	
 hi-Latn/iso8601/ms.a	
@@ -13328,12 +13353,12 @@ hi/gregory/e.n.bce	ईसा-पूर्व
 hi/gregory/e.n.ce	ईस्वी
 hi/gregory/e.w.bce	ईसा-पूर्व
 hi/gregory/e.w.ce	ईसवी सन
-hi/gregory/g.full	{1} को {0}
-hi/gregory/g.long	{1} को {0}
+hi/gregory/g.full	{1} को {0} बजे
+hi/gregory/g.long	{1} को {0} बजे
 hi/gregory/g.medium	{1}, {0}
 hi/gregory/g.short	{1}, {0}
-hi/gregory/gs.full	{1} को {0}
-hi/gregory/gs.long	{1} को {0}
+hi/gregory/gs.full	{1} को {0} बजे
+hi/gregory/gs.long	{1} को {0} बजे
 hi/gregory/gs.medium	{1}, {0}
 hi/gregory/gs.short	{1}, {0}
 hi/gregory/hc	h12
@@ -13441,6 +13466,7 @@ hi/gregory/ms.a	जन॰फ़र॰मार्चअप्रैलमई
 hi/gregory/ms.n	जफ़माअमजूजुअसिअनदि
 hi/gregory/ms.w	जनवरीफ़रवरीमार्चअप्रैलमईजूनजुलाईअगस्तसितंबरअक्टूबरनवंबरदिसंबर
 hi/gregory/rf	 – 
+hi/gregory/rg	 – 
 hi/gregory/s.B	B
 hi/gregory/s.BBBB	B
 hi/gregory/s.BBBBB	B
@@ -13638,6 +13664,10 @@ hi/indian/ds.short	d/M/y G
 hi/indian/e.a.shaka	शक
 hi/indian/e.n.shaka	शक
 hi/indian/e.w.shaka	शक
+hi/indian/g.full	{1} को {0}
+hi/indian/g.long	{1} को {0}
+hi/indian/gs.full	{1} को {0}
+hi/indian/gs.long	{1} को {0}
 hi/indian/mf.a	चैत्रवैशाखज्येष्ठआषाढ़श्रावणभाद्रपदअश्विनकार्तिकअग्रहायणपौषमाघफाल्गुन
 hi/indian/mf.n	123456789101112
 hi/indian/mf.w	चैत्रवैशाखज्येष्ठआषाढ़श्रावणभाद्रपदअश्विनकार्तिकअग्रहायणपौषमाघफाल्गुन
@@ -13685,6 +13715,10 @@ hi/iso8601/ds.full	y  d, EEEE
 hi/iso8601/ds.long	y  d
 hi/iso8601/ds.medium	y  d
 hi/iso8601/ds.short	y-MM-dd
+hi/iso8601/g.full	{1} को {0}
+hi/iso8601/g.long	{1} को {0}
+hi/iso8601/gs.full	{1} को {0}
+hi/iso8601/gs.long	{1} को {0}
 hi/iso8601/mf.a	
 hi/iso8601/mf.w	
 hi/iso8601/ms.a	
@@ -13887,6 +13921,7 @@ hu/gregory/ms.a	jan.febr.márc.ápr.máj.jún.júl.aug.szept.okt.nov.
 hu/gregory/ms.n	JFMÁMJJASzOND
 hu/gregory/ms.w	januárfebruármárciusáprilismájusjúniusjúliusaugusztusszeptemberoktóbernovemberdecember
 hu/gregory/rf	 – 
+hu/gregory/rg	 – 
 hu/gregory/s.B	B
 hu/gregory/s.BBBB	B
 hu/gregory/s.BBBBB	B
@@ -14251,6 +14286,7 @@ id/gregory/ms.a	JanFebMarAprMeiJunJulAguSepOktNovDes
 id/gregory/ms.n	JFMAMJJASOND
 id/gregory/ms.w	JanuariFebruariMaretAprilMeiJuniJuliAgustusSeptemberOktoberNovemberDesember
 id/gregory/rf	 – 
+id/gregory/rg	 – 
 id/gregory/s.B	B
 id/gregory/s.BBBB	B
 id/gregory/s.BBBBB	B
@@ -14644,6 +14680,7 @@ it/gregory/ms.a	genfebmaraprmaggiulugagosetottnovdic
 it/gregory/ms.n	GFMAMGLASOND
 it/gregory/ms.w	gennaiofebbraiomarzoaprilemaggiogiugnoluglioagostosettembreottobrenovembredicembre
 it/gregory/rf	 – 
+it/gregory/rg	 – 
 it/gregory/s.B	B
 it/gregory/s.BBBB	B
 it/gregory/s.BBBBB	B
@@ -15409,6 +15446,7 @@ ja/gregory/ms.a	123456789101112
 ja/gregory/ms.n	123456789101112
 ja/gregory/ms.w	123456789101112
 ja/gregory/rf	 – 
+ja/gregory/rg	～
 ja/gregory/s.B	B
 ja/gregory/s.BBBB	B
 ja/gregory/s.BBBBB	B
@@ -16741,6 +16779,7 @@ ko/gregory/ms.a	1월2월3월4월5월6월7월8월9월10월11월12월
 ko/gregory/ms.n	1월2월3월4월5월6월7월8월9월10월11월12월
 ko/gregory/ms.w	1월2월3월4월5월6월7월8월9월10월11월12월
 ko/gregory/rf	 ~ 
+ko/gregory/rg	 ~ 
 ko/gregory/s.B	B
 ko/gregory/s.BBBB	B
 ko/gregory/s.BBBBB	B
@@ -18131,6 +18170,7 @@ ln/gregory/ms.a	yanfblmsiaplmaiyunyulagtstbɔtbnvbdsb
 ln/gregory/ms.n	yfmamyyasɔnd
 ln/gregory/ms.w	sánzá ya yambosánzá ya míbalésánzá ya mísátosánzá ya míneisánzá ya mítánosánzá ya motóbásánzá ya nsambosánzá ya mwambesánzá ya libwasánzá ya zómisánzá ya zómi na mɔ̌kɔ́sánzá ya zómi na míbalé
 ln/gregory/rf	 – 
+ln/gregory/rg	 – 
 ln/gregory/s.B	a
 ln/gregory/s.BBBB	a
 ln/gregory/s.BBBBB	a
@@ -18664,6 +18704,7 @@ nb/gregory/ms.a	jan.feb.marsapr.maijunijuliaug.sep.okt.nov.des.
 nb/gregory/ms.n	JFMAMJJASOND
 nb/gregory/ms.w	januarfebruarmarsaprilmaijunijuliaugustseptemberoktobernovemberdesember
 nb/gregory/rf	 – 
+nb/gregory/rg	–
 nb/gregory/s.B	B
 nb/gregory/s.BBBB	BBBB
 nb/gregory/s.BBBBB	BBBBB
@@ -19248,6 +19289,7 @@ nl/gregory/ms.a	janfebmrtaprmeijunjulaugsepoktnovdec
 nl/gregory/ms.n	JFMAMJJASOND
 nl/gregory/ms.w	januarifebruarimaartaprilmeijunijuliaugustusseptemberoktobernovemberdecember
 nl/gregory/rf	 – 
+nl/gregory/rg	 – 
 nl/gregory/s.B	B
 nl/gregory/s.BBBB	B
 nl/gregory/s.BBBBB	B
@@ -19773,6 +19815,7 @@ no/gregory/ms.a	jan.feb.marsapr.maijunijuliaug.sep.okt.nov.des.
 no/gregory/ms.n	JFMAMJJASOND
 no/gregory/ms.w	januarfebruarmarsaprilmaijunijuliaugustseptemberoktobernovemberdesember
 no/gregory/rf	 – 
+no/gregory/rg	–
 no/gregory/s.B	B
 no/gregory/s.BBBB	BBBB
 no/gregory/s.BBBBB	BBBBB
@@ -20309,6 +20352,7 @@ pl/gregory/ms.a	stylutmarkwimajczelipsiewrzpaźlisgru
 pl/gregory/ms.n	SLMKMCLSWPLG
 pl/gregory/ms.w	styczeńlutymarzeckwiecieńmajczerwieclipiecsierpieńwrzesieńpaździerniklistopadgrudzień
 pl/gregory/rf	 – 
+pl/gregory/rg	 – 
 pl/gregory/s.B	B
 pl/gregory/s.BBBB	B
 pl/gregory/s.BBBBB	B
@@ -20830,6 +20874,7 @@ pt/gregory/ms.a	jan.fev.mar.abr.mai.jun.jul.ago.set.out.nov.dez.
 pt/gregory/ms.n	JFMAMJJASOND
 pt/gregory/ms.w	janeirofevereiromarçoabrilmaiojunhojulhoagostosetembrooutubronovembrodezembro
 pt/gregory/rf	 – 
+pt/gregory/rg	 – 
 pt/gregory/s.B	B
 pt/gregory/s.BBBB	B
 pt/gregory/s.BBBBB	B
@@ -21205,6 +21250,7 @@ ro/gregory/ms.a	ian.feb.mar.apr.maiiun.iul.aug.sept.oct.nov.dec.
 ro/gregory/ms.n	IFMAMIIASOND
 ro/gregory/ms.w	ianuariefebruariemartieapriliemaiiunieiulieaugustseptembrieoctombrienoiembriedecembrie
 ro/gregory/rf	 – 
+ro/gregory/rg	 – 
 ro/gregory/s.B	B
 ro/gregory/s.BBBB	B
 ro/gregory/s.BBBBB	B
@@ -21740,6 +21786,7 @@ ru/gregory/ms.a	янв.февр.мартапр.майиюньиюльав
 ru/gregory/ms.n	ЯФМАМИИАСОНД
 ru/gregory/ms.w	январьфевральмартапрельмайиюньиюльавгустсентябрьоктябрьноябрьдекабрь
 ru/gregory/rf	–
+ru/gregory/rg	 – 
 ru/gregory/s.B	B
 ru/gregory/s.BBBB	B
 ru/gregory/s.BBBBB	B
@@ -22136,6 +22183,7 @@ si/gregory/ms.a	දුරුතුනවම්මැදින්බක්ව
 si/gregory/ms.n	දුනමැබවෙපොඇනිබිවඉඋ
 si/gregory/ms.w	දුරුතුනවම්මැදින්බක්වෙසක්පොසොන්ඇසළනිකිණිබිනරවප්ඉල්උඳුවප්
 si/gregory/rf	 – 
+si/gregory/rg	 – 
 si/gregory/s.B	B
 si/gregory/s.BBBB	B
 si/gregory/s.BBBBB	BBBBB
@@ -22545,6 +22593,7 @@ sl/gregory/ms.a	jan.feb.mar.apr.majjun.jul.avg.sep.okt.nov.dec.
 sl/gregory/ms.n	jfmamjjasond
 sl/gregory/ms.w	januarfebruarmarecaprilmajjunijjulijavgustseptemberoktobernovemberdecember
 sl/gregory/rf	–
+sl/gregory/rg	–
 sl/gregory/s.B	B
 sl/gregory/s.BBBB	B
 sl/gregory/s.BBBBB	BBBBB
@@ -23114,6 +23163,7 @@ sv/gregory/ms.a	jan.feb.marsapr.majjunijuliaug.sep.okt.nov.dec.
 sv/gregory/ms.n	JFMAMJJASOND
 sv/gregory/ms.w	januarifebruarimarsaprilmajjunijuliaugustiseptemberoktobernovemberdecember
 sv/gregory/rf	–
+sv/gregory/rg	–
 sv/gregory/s.B	B
 sv/gregory/s.BBBB	BBBB
 sv/gregory/s.BBBBB	B
@@ -23494,6 +23544,7 @@ th/gregory/ms.a	ม.ค.ก.พ.มี.ค.เม.ย.พ.ค.มิ.ย.�
 th/gregory/ms.n	ม.ค.ก.พ.มี.ค.เม.ย.พ.ค.มิ.ย.ก.ค.ส.ค.ก.ย.ต.ค.พ.ย.ธ.ค.
 th/gregory/ms.w	มกราคมกุมภาพันธ์มีนาคมเมษายนพฤษภาคมมิถุนายนกรกฎาคมสิงหาคมกันยายนตุลาคมพฤศจิกายนธันวาคม
 th/gregory/rf	 – 
+th/gregory/rg	 - 
 th/gregory/s.B	B
 th/gregory/s.BBBB	B
 th/gregory/s.BBBBB	B
@@ -23919,6 +23970,7 @@ tr/gregory/ms.a	OcaŞubMarNisMayHazTemAğuEylEkiKasAra
 tr/gregory/ms.n	OŞMNMHTAEEKA
 tr/gregory/ms.w	OcakŞubatMartNisanMayısHaziranTemmuzAğustosEylülEkimKasımAralık
 tr/gregory/rf	 – 
+tr/gregory/rg	 – 
 tr/gregory/s.B	B
 tr/gregory/s.BBBB	B
 tr/gregory/s.BBBBB	B
@@ -24330,6 +24382,7 @@ uk/gregory/ms.a	січ.лют.бер.квіт.трав.черв.лип.с
 uk/gregory/ms.n	СЛБКТЧЛСВЖЛГ
 uk/gregory/ms.w	січеньлютийберезеньквітеньтравеньчервеньлипеньсерпеньвересеньжовтеньлистопадгрудень
 uk/gregory/rf	 – 
+uk/gregory/rg	 – 
 uk/gregory/s.B	B
 uk/gregory/s.BBBB	B
 uk/gregory/s.BBBBB	B
@@ -25159,12 +25212,12 @@ vi/gregory/e.n.bce	TCN
 vi/gregory/e.n.ce	CN
 vi/gregory/e.w.bce	Trước Chúa Giáng Sinh
 vi/gregory/e.w.ce	Sau Công Nguyên
-vi/gregory/g.full	{0} {1}
-vi/gregory/g.long	{0} {1}
+vi/gregory/g.full	'lúc '{0} {1}
+vi/gregory/g.long	'lúc '{0} {1}
 vi/gregory/g.medium	{0} {1}
 vi/gregory/g.short	{0} {1}
-vi/gregory/gs.full	{0} {1}
-vi/gregory/gs.long	{0} {1}
+vi/gregory/gs.full	'lúc '{0} {1}
+vi/gregory/gs.long	'lúc '{0} {1}
 vi/gregory/gs.medium	{0} {1}
 vi/gregory/gs.short	{0} {1}
 vi/gregory/hc	h23
@@ -25270,6 +25323,7 @@ vi/gregory/ms.a	thg 1thg 2thg 3thg 4thg 5thg 6thg 7thg 8thg 9thg 10thg
 vi/gregory/ms.n	123456789101112
 vi/gregory/ms.w	tháng 1tháng 2tháng 3tháng 4tháng 5tháng 6tháng 7tháng 8tháng 9tháng 10tháng 11tháng 12
 vi/gregory/rf	 – 
+vi/gregory/rg	 – 
 vi/gregory/s.B	B
 vi/gregory/s.BBBB	B
 vi/gregory/s.BBBBB	B
@@ -25466,6 +25520,10 @@ vi/iso8601/ds.full	y  d, EEEE
 vi/iso8601/ds.long	y  d
 vi/iso8601/ds.medium	y  d
 vi/iso8601/ds.short	y-MM-dd
+vi/iso8601/g.full	{0} {1}
+vi/iso8601/g.long	{0} {1}
+vi/iso8601/gs.full	{0} {1}
+vi/iso8601/gs.long	{0} {1}
 vi/iso8601/mf.a	
 vi/iso8601/mf.w	
 vi/iso8601/ms.a	
@@ -25765,6 +25823,7 @@ zh-HK/gregory/i.ydE.y	1y年 d E0 – 2y年 d E
 zh-HK/gregory/i.ydEEEE.d	1y年 d EEEE0 – 2y年 d EEEE
 zh-HK/gregory/i.ydEEEE.y	1y年 d EEEE0 – 2y年 d EEEE
 zh-HK/gregory/rf	 至 
+zh-HK/gregory/rg	 – 
 zh-HK/gregory/s.BBBB	B
 zh-HK/gregory/s.BBBBBh	Bh時
 zh-HK/gregory/s.BBBBh	Bh時
@@ -26092,6 +26151,7 @@ zh-Hans-HK/gregory/i.ydE.y	1y年 d日E0–2y年 d日E
 zh-Hans-HK/gregory/i.ydEEEE.d	1y年 d日EEEE0–2y年 d日EEEE
 zh-Hans-HK/gregory/i.ydEEEE.y	1y年 d日EEEE0–2y年 d日EEEE
 zh-Hans-HK/gregory/rf	至
+zh-Hans-HK/gregory/rg	–
 zh-Hans-HK/gregory/s.GMMM	G (月: MMMM)
 zh-Hans-HK/gregory/s.GMMME	G (月: MMMM)
 zh-Hans-HK/gregory/s.GMMMMEEEE	G (月: MMMM)
@@ -26625,6 +26685,7 @@ zh-SG/gregory/i.ydE.d	1y年 d日E0至2y年 d日E
 zh-SG/gregory/i.ydE.y	1y年 d日E0至2y年 d日E
 zh-SG/gregory/i.ydEEEE.d	1y年 d日EEEE0至2y年 d日EEEE
 zh-SG/gregory/i.ydEEEE.y	1y年 d日EEEE0至2y年 d日EEEE
+zh-SG/gregory/rg	至
 zh-SG/gregory/s.GMMM	G (月: M月)
 zh-SG/gregory/s.GMMME	G (月: M月)
 zh-SG/gregory/s.GMMMMEEEE	G (月: M月)
@@ -26939,6 +27000,7 @@ zh/gregory/ms.a	123456789101112
 zh/gregory/ms.n	123456789101112
 zh/gregory/ms.w	123456789101112
 zh/gregory/rf	 – 
+zh/gregory/rg	 – 
 zh/gregory/s.B	B
 zh/gregory/s.BBBB	BBBB
 zh/gregory/s.BBBBB	B
