@@ -20,6 +20,7 @@ const DROP: i32 = 3;
 const FLAT_MAP: i32 = 4;
 
 const STARTED: i32 = 0;
+const SUSPENDED: i32 = 1;
 const COMPLETED: i32 = 2;
 
 /// What `pull` does with the value it read.
@@ -125,6 +126,7 @@ fn make_helper(heap: &mut Heap, kind: i32, iterator: Value, next: Value, callbac
     heap.set_prop(id, "__ih_next", next);
     heap.set_prop(id, "__ih_fn", callback);
     heap.set_prop(id, "__ih_state", Value::Int(STARTED));
+    heap.set_prop(id, "__ih_running", Value::Bool(false));
     heap.set_prop(id, "__ih_count", Value::Int(0));
     heap.set_prop(id, "__ih_remaining", Value::Number(remaining));
     heap.set_prop(id, "__ih_inner", Value::Undefined);
@@ -255,39 +257,94 @@ fn helper_of(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, Bui
     }
 }
 
+fn is_running(heap: &Heap, h: usize) -> bool {
+    matches!(heap.get_prop(h, "__ih_running"), Value::Bool(true))
+}
+
+fn set_running(heap: &mut Heap, h: usize, on: bool) {
+    heap.set_prop(h, "__ih_running", Value::Bool(on));
+}
+
+/// Ends the helper's turn when `step` is its last.
+fn leave(h: usize, heap: &mut Heap, step: NativeStep) -> NativeStep {
+    if h != usize::MAX && matches!(step, NativeStep::Done(_) | NativeStep::Throw(_)) {
+        set_running(heap, h, false);
+    }
+    step
+}
+
+fn settled(state: &[Value], heap: &mut Heap, body: impl FnOnce(&mut Heap) -> NativeStep) -> NativeStep {
+    let h = helper_in(state);
+    let step = body(heap);
+    leave(h, heap, step)
+}
+
+fn reentered(heap: &mut Heap, method: &str) -> BuiltinError {
+    BuiltinError::Throw(type_error_value(heap, &format!("Iterator helper {method} called while it is running")))
+}
+
 pub fn helper_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let h = helper_of(args, ctx.heap, "next")?;
+    if is_running(ctx.heap, h) {
+        return Err(reentered(ctx.heap, "next"));
+    }
+    set_running(ctx.heap, h, true);
     let step = step(h, ctx.heap);
+    let step = leave(h, ctx.heap, step);
     run(step, ctx.heap)
 }
 
 pub fn helper_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let h = helper_of(args, ctx.heap, "return")?;
     let heap = &mut *ctx.heap;
-    if slot_int(heap, h, "__ih_state") == COMPLETED {
+    if is_running(heap, h) {
+        return Err(reentered(heap, "return"));
+    }
+    let state = slot_int(heap, h, "__ih_state");
+    if state == COMPLETED {
         let result = iter_result(heap, Value::Undefined, true);
         return Ok(result);
+    }
+    if state == SUSPENDED {
+        set_running(heap, h, true);
     }
     complete(h, heap);
     let outer = slot(heap, h, "__ih_iter");
     let inner = slot(heap, h, "__ih_inner");
-    let mut open = vec![outer];
+    let mut open = vec![Value::Object(h), outer];
     if slot_int(heap, h, "__ih_kind") == FLAT_MAP && !matches!(inner, Value::Undefined) {
         open.push(inner);
     }
     let step = close_all(open, heap);
+    let step = leave(h, heap, step);
     run(step, ctx.heap)
 }
 
-/// `IteratorClose` on each of `open`, the last first, then the done result.
+/// `IteratorClose` on each iterator in `open` after the helper, the last first, then the done result.
 fn close_all(mut open: Vec<Value>, heap: &mut Heap) -> NativeStep {
-    while let Some(iterator) = open.pop() {
-        let ret = resolve_get_prop(&iterator, "return", None, heap);
-        if is_callable_value(&ret, heap) {
-            return NativeStep::call_with(ret, iterator, Vec::new(), open, |open, _, heap| close_all(open, heap));
-        }
+    let Some(iterator) = (open.len() > 1).then(|| open.pop()).flatten() else {
+        return settled(&open, heap, |heap| NativeStep::Done(iter_result(heap, Value::Undefined, true)));
+    };
+    let mut state = open;
+    state.push(iterator.clone());
+    native_call::get_with(iterator, "return", heap, state, closing_method, raised)
+}
+
+fn closing_method(mut state: Vec<Value>, method: Value, heap: &mut Heap) -> NativeStep {
+    let iterator = state.pop().unwrap_or(Value::Undefined);
+    if matches!(method, Value::Undefined | Value::Null) {
+        return close_all(state, heap);
     }
-    NativeStep::Done(iter_result(heap, Value::Undefined, true))
+    NativeStep::try_with(method, iterator, Vec::new(), state, |state, result, heap| {
+        if !is_object(&result) {
+            return settled(&state, heap, |heap| throw_type_error(heap, "iterator return result is not an object"));
+        }
+        close_all(state, heap)
+    }, raised)
+}
+
+fn raised(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    settled(&state, heap, |_| NativeStep::Throw(thrown))
 }
 
 /// Produces the helper's next result.
@@ -295,6 +352,7 @@ fn step(h: usize, heap: &mut Heap) -> NativeStep {
     if slot_int(heap, h, "__ih_state") == COMPLETED {
         return NativeStep::Done(iter_result(heap, Value::Undefined, true));
     }
+    heap.set_prop(h, "__ih_state", Value::Int(SUSPENDED));
     match slot_int(heap, h, "__ih_kind") {
         MAP => pull(h, heap, MAP_VALUE),
         FILTER => pull(h, heap, FILTER_VALUE),
@@ -320,45 +378,81 @@ fn helper_in(state: &[Value]) -> usize {
 fn pull(h: usize, heap: &mut Heap, after: i32) -> NativeStep {
     let iterator = slot(heap, h, "__ih_iter");
     let next = slot(heap, h, "__ih_next");
-    NativeStep::call_with(next, iterator, Vec::new(), vec![Value::Object(h), Value::Int(after)], |state, result, heap| {
-        let h = helper_in(&state);
+    pull_from(h, iterator, next, after, false, heap)
+}
+
+/// Like `pull` on any iterator; `inner` says it is the one a `flatMap` is flattening.
+fn pull_from(h: usize, iterator: Value, next: Value, after: i32, inner: bool, heap: &mut Heap) -> NativeStep {
+    let _ = heap;
+    NativeStep::try_with(next, iterator, Vec::new(), vec![Value::Object(h), Value::Int(after), Value::Bool(inner)], |state, result, heap| {
         if !matches!(result, Value::Object(_)) {
-            complete(h, heap);
-            return throw_type_error(heap, "iterator result is not an object");
+            return pull_threw(state, type_error_value(heap, "iterator result is not an object"), heap);
         }
-        let (held_h, after) = (hold(&state, 0), hold(&state, 1));
-        native_call::get_with(result.clone(), "done", heap, vec![held_h, after, result], |state, done, heap| {
+        let mut held = state;
+        held.push(result.clone());
+        native_call::get_with(result, "done", heap, held, |state, done, heap| {
             let h = helper_in(&state);
             if is_truthy(&done) {
-                complete(h, heap);
-                return NativeStep::Done(iter_result(heap, Value::Undefined, true));
+                return settled(&state, heap, |heap| {
+                    if matches!(hold(&state, 2), Value::Bool(true)) {
+                        heap.set_prop(h, "__ih_inner", Value::Undefined);
+                        return flat_map_step(h, heap);
+                    }
+                    complete(h, heap);
+                    NativeStep::Done(iter_result(heap, Value::Undefined, true))
+                });
             }
-            native_call::get_with(hold(&state, 2), "value", heap, state[..2].to_vec(), arrived, pull_threw)
+            native_call::get_with(hold(&state, 3), "value", heap, state[..3].to_vec(), arrived, pull_threw)
         }, pull_threw)
-    })
+    }, pull_threw)
 }
 
 fn pull_threw(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
-    complete(helper_in(&state), heap);
-    NativeStep::Throw(thrown)
+    let h = helper_in(&state);
+    if matches!(hold(&state, 2), Value::Bool(true)) {
+        let outer = slot(heap, h, "__ih_iter");
+        return close_and_throw(h, outer, thrown, heap);
+    }
+    complete(h, heap);
+    settled(&state, heap, |_| NativeStep::Throw(thrown))
 }
 
 fn arrived(state: Vec<Value>, value: Value, heap: &mut Heap) -> NativeStep {
     let h = helper_in(&state);
-    match hold(&state, 1) {
+    settled(&state, heap, |heap| match hold(&state, 1) {
         Value::Int(MAP_VALUE) => map_value(h, value, heap),
         Value::Int(FILTER_VALUE) => filter_value(h, value, heap),
         Value::Int(DROP_AGAIN) => drop_step(h, heap),
         Value::Int(FLAT_MAP_VALUE) => flat_map_value(h, value, heap),
         _ => NativeStep::Done(iter_result(heap, value, false)),
-    }
+    })
 }
 
 /// On a throw from the callback: complete the helper, close the underlying
 /// iterator, and rethrow.
 fn close_and_throw(h: usize, iterator: Value, thrown: Value, heap: &mut Heap) -> NativeStep {
     complete(h, heap);
-    native_call::close_iterator(iterator, thrown, heap)
+    close_throwing(vec![Value::Object(h), thrown], iterator, heap)
+}
+
+/// `IteratorClose` of `iterator` after a throw, which is what comes out whatever `return` does.
+/// `state` is `[helper, thrown]`.
+fn close_throwing(state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeStep {
+    native_call::get_with(iterator.clone(), "return", heap, {
+        let mut state = state;
+        state.push(iterator);
+        state
+    }, |mut state, method, heap| {
+        let iterator = state.pop().unwrap_or(Value::Undefined);
+        if matches!(method, Value::Undefined | Value::Null) {
+            return rethrown(state, Value::Undefined, heap);
+        }
+        NativeStep::try_with(method, iterator, Vec::new(), state, rethrown, rethrown)
+    }, rethrown)
+}
+
+fn rethrown(state: Vec<Value>, _: Value, heap: &mut Heap) -> NativeStep {
+    settled(&state, heap, |_| NativeStep::Throw(hold(&state, 1)))
 }
 
 /// `[helper, iterator, count]` and the callback's throw.
@@ -385,8 +479,7 @@ fn map_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
         vec![Value::Object(h), iterator, Value::Int(count)],
         |state, mapped, heap| {
             counted(&state, heap);
-            let h = helper_in(&state);
-            NativeStep::Done(iter_result(heap, mapped, false))
+            settled(&state, heap, |heap| NativeStep::Done(iter_result(heap, mapped, false)))
         },
         callback_threw,
     )
@@ -403,19 +496,16 @@ fn filter_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
         vec![Value::Object(h), iterator, Value::Int(count), value],
         |state, selected, heap| {
             let h = counted(&state, heap);
-            if is_truthy(&selected) {
-                NativeStep::Done(iter_result(heap, hold(&state, 3), false))
-            } else {
-                step(h, heap)
-            }
+            settled(&state, heap, |heap| {
+                if is_truthy(&selected) {
+                    NativeStep::Done(iter_result(heap, hold(&state, 3), false))
+                } else {
+                    step(h, heap)
+                }
+            })
         },
         callback_threw,
     )
-}
-
-/// `IteratorClose` after the helper is spent, then the done result.
-fn close_spent(iterator: Value, heap: &mut Heap) -> NativeStep {
-    close_all(vec![iterator], heap)
 }
 
 fn take_step(h: usize, heap: &mut Heap) -> NativeStep {
@@ -423,7 +513,7 @@ fn take_step(h: usize, heap: &mut Heap) -> NativeStep {
     if remaining <= 0.0 {
         complete(h, heap);
         let iterator = slot(heap, h, "__ih_iter");
-        return close_spent(iterator, heap);
+        return close_all(vec![Value::Object(h), iterator], heap);
     }
     if remaining.is_finite() {
         heap.set_prop(h, "__ih_remaining", Value::Number(remaining - 1.0));
@@ -446,19 +536,7 @@ fn flat_map_step(h: usize, heap: &mut Heap) -> NativeStep {
     let inner = slot(heap, h, "__ih_inner");
     if !matches!(inner, Value::Undefined) {
         let inner_next = slot(heap, h, "__ih_inner_next");
-        return NativeStep::call_with(inner_next, inner, Vec::new(), vec![Value::Object(h)], |state, result, heap| {
-            let h = helper_in(&state);
-            let Value::Object(result_id) = result else {
-                complete(h, heap);
-                return throw_type_error(heap, "iterator result is not an object");
-            };
-            if is_truthy(&heap.get_prop(result_id, "done")) {
-                heap.set_prop(h, "__ih_inner", Value::Undefined);
-                return flat_map_step(h, heap);
-            }
-            let value = heap.get_prop(result_id, "value");
-            NativeStep::Done(iter_result(heap, value, false))
-        });
+        return pull_from(h, inner, inner_next, YIELD, true, heap);
     }
     pull(h, heap, FLAT_MAP_VALUE)
 }
@@ -474,7 +552,7 @@ fn flat_map_value(h: usize, value: Value, heap: &mut Heap) -> NativeStep {
         vec![Value::Object(h), outer, Value::Int(count)],
         |state, mapped, heap| {
             let h = counted(&state, heap);
-            flattenable(h, hold(&state, 1), mapped, heap)
+            settled(&state, heap, |heap| flattenable(h, hold(&state, 1), mapped, heap))
         },
         callback_threw,
     )
@@ -486,25 +564,32 @@ fn flattenable(h: usize, outer: Value, mapped: Value, heap: &mut Heap) -> Native
     if !is_object(&mapped) {
         return close_and_throw(h, outer, type_error_value(heap, "flatMap mapper must return an object"), heap);
     }
-    let method = resolve_get_prop(&mapped, "Symbol.iterator", None, heap);
-    if matches!(method, Value::Undefined | Value::Null) {
-        let next = resolve_get_prop(&mapped, "next", None, heap);
-        return adopt_inner(h, mapped, next, heap);
-    }
-    NativeStep::call_with(method, mapped, Vec::new(), vec![Value::Object(h), outer], |state, iterator, heap| {
-        let h = helper_in(&state);
-        if !is_object(&iterator) {
-            return close_and_throw(h, hold(&state, 1), type_error_value(heap, "flatMap inner iterator is not an object"), heap);
+    native_call::get_with(mapped.clone(), "Symbol.iterator", heap, vec![Value::Object(h), outer, mapped], |state, method, heap| {
+        let mapped = hold(&state, 2);
+        if matches!(method, Value::Undefined | Value::Null) {
+            return adopt_inner(state[..2].to_vec(), mapped, heap);
         }
-        let next = resolve_get_prop(&iterator, "next", None, heap);
-        adopt_inner(h, iterator, next, heap)
-    })
+        NativeStep::try_with(method, mapped, Vec::new(), state[..2].to_vec(), |state, iterator, heap| {
+            if !is_object(&iterator) {
+                let (h, outer) = (helper_in(&state), hold(&state, 1));
+                return close_and_throw(h, outer, type_error_value(heap, "flatMap inner iterator is not an object"), heap);
+            }
+            adopt_inner(state, iterator, heap)
+        }, callback_threw)
+    }, callback_threw)
 }
 
-fn adopt_inner(h: usize, iterator: Value, next: Value, heap: &mut Heap) -> NativeStep {
-    heap.set_prop(h, "__ih_inner", iterator);
-    heap.set_prop(h, "__ih_inner_next", next);
-    flat_map_step(h, heap)
+/// `state` is `[helper, outer]`.
+fn adopt_inner(mut state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeStep {
+    state.push(iterator.clone());
+    native_call::get_with(iterator, "next", heap, state, |state, next, heap| {
+        let h = helper_in(&state);
+        settled(&state, heap, |heap| {
+            heap.set_prop(h, "__ih_inner", hold(&state, 2));
+            heap.set_prop(h, "__ih_inner_next", next);
+            flat_map_step(h, heap)
+        })
+    }, callback_threw)
 }
 
 /// What a consuming method does with each value.
@@ -524,6 +609,8 @@ enum Stage {
     Done,
     Value,
     Callback,
+    /// Reading `return` after the answer is known.
+    ReturnMethod,
     /// Waiting for `return()` after the answer is known.
     Closing,
 }
@@ -586,13 +673,16 @@ impl Consuming {
 
     /// Closes the iterator because the answer is known.
     fn close(mut self: Box<Self>, answer: Value, heap: &mut Heap) -> NativeStep {
-        let ret = resolve_get_prop(&self.iterator, "return", None, heap);
-        if !is_callable_value(&ret, heap) {
-            return NativeStep::Done(answer);
-        }
         self.answer = answer;
-        self.stage = Stage::Closing;
-        NativeStep::Repeat { callee: ret, this_arg: self.iterator.clone(), args: Vec::new(), then: self }
+        let iterator = self.iterator.clone();
+        self.stage = Stage::ReturnMethod;
+        match native_call::getter_of(&iterator, "return", heap) {
+            Some(getter) => NativeStep::Repeat { callee: getter, this_arg: iterator, args: Vec::new(), then: self },
+            None => {
+                let method = resolve_get_prop(&iterator, "return", None, heap);
+                self.turn(method, heap)
+            }
+        }
     }
 }
 
@@ -647,6 +737,14 @@ impl Turns for Consuming {
                     _ => self.again(),
                 }
             }
+            Stage::ReturnMethod => {
+                if matches!(result, Value::Undefined | Value::Null) {
+                    return NativeStep::Done(self.answer);
+                }
+                self.stage = Stage::Closing;
+                NativeStep::Repeat { callee: result, this_arg: self.iterator.clone(), args: Vec::new(), then: self }
+            }
+            Stage::Closing if !is_object(&result) => throw_type_error(heap, "iterator return result is not an object"),
             Stage::Closing => NativeStep::Done(self.answer),
         }
     }
