@@ -111,14 +111,14 @@ fn record_ready(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
     match method {
         UNION => {
             let result = copy_of(this, heap);
-            SetWalk::new(Mode::Add, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+            SetWalk::new(Mode::Add, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
         }
         INTERSECTION => {
             let result = heap.alloc_set();
             if own <= record.size {
                 SetWalk::new(Mode::KeepIfIn, this, result, &record, Value::Set(result)).over_snapshot(heap)
             } else {
-                SetWalk::new(Mode::KeepIfThis, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+                SetWalk::new(Mode::KeepIfThis, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
             }
         }
         DIFFERENCE => {
@@ -126,19 +126,19 @@ fn record_ready(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
             if own <= record.size {
                 SetWalk::new(Mode::RemoveIfIn, this, result, &record, Value::Set(result)).over_snapshot(heap)
             } else {
-                SetWalk::new(Mode::Remove, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+                SetWalk::new(Mode::Remove, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
             }
         }
         SYMMETRIC_DIFFERENCE => {
             let result = copy_of(this, heap);
-            SetWalk::new(Mode::Toggle, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+            SetWalk::new(Mode::Toggle, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
         }
         IS_SUBSET_OF if own > record.size => NativeStep::Done(Value::Bool(false)),
         IS_SUBSET_OF => SetWalk::new(Mode::SubsetHas, this, this, &record, Value::Bool(true)).over_snapshot(heap),
         IS_SUPERSET_OF if own < record.size => NativeStep::Done(Value::Bool(false)),
-        IS_SUPERSET_OF => SetWalk::new(Mode::SupersetHas, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone()),
+        IS_SUPERSET_OF => SetWalk::new(Mode::SupersetHas, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone(), heap),
         _ if own <= record.size => SetWalk::new(Mode::DisjointHas, this, this, &record, Value::Bool(true)).over_snapshot(heap),
-        _ => SetWalk::new(Mode::DisjointThis, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone()),
+        _ => SetWalk::new(Mode::DisjointThis, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone(), heap),
     }
 }
 
@@ -207,8 +207,9 @@ struct SetWalk {
     has: Value,
     /// What the method answers once the elements are gone.
     end: Value,
-    /// Where the live walk over this set's own elements goes on next.
+    /// Where the live walk over `source`, this set unless the argument is a built-in set, goes on next.
     position: Option<usize>,
+    source: usize,
     iterating: bool,
     iterator: Value,
     next: Value,
@@ -226,6 +227,7 @@ impl SetWalk {
             has: record.has.clone(),
             end,
             position: None,
+            source: this,
             iterating: false,
             iterator: Value::Undefined,
             next: Value::Undefined,
@@ -240,23 +242,31 @@ impl SetWalk {
     }
 
     /// Calls `keys()` and walks what it yields.
-    fn over_keys(mut self: Box<Self>, keys: Value) -> NativeStep {
+    fn over_keys(mut self: Box<Self>, keys: Value, heap: &mut Heap) -> NativeStep {
+        if let Value::Set(other) = self.object
+            && is_native(&keys, "Set", "values")
+        {
+            self.source = other;
+            self.position = Some(0);
+            return self.step(heap);
+        }
         self.stage = Stage::Keys;
         NativeStep::Repeat { callee: keys, this_arg: self.object.clone(), args: Vec::new(), then: self }
     }
 
-    /// The next element, from the snapshot or by calling `next()`.
+    /// The next element, from the live walk or by calling `next()`.
     fn step(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
-        if self.iterating {
-            self.stage = Stage::Next;
-            return NativeStep::Repeat { callee: self.next.clone(), this_arg: self.iterator.clone(), args: Vec::new(), then: self };
-        }
-        let next = self.position.and_then(|from| heap.set_table(self.this).and_then(|table| table.next_from(from)).map(|(at, key, _)| (at, key.clone())));
-        match next {
-            None => NativeStep::Done(self.end),
-            Some((at, value)) => {
-                self.position = Some(at + 1);
-                self.element(value, heap)
+        loop {
+            if self.iterating {
+                self.stage = Stage::Next;
+                return NativeStep::Repeat { callee: self.next.clone(), this_arg: self.iterator.clone(), args: Vec::new(), then: self };
+            }
+            let next = self.position.and_then(|from| heap.set_table(self.source).and_then(|table| table.next_from(from)).map(|(at, key, _)| (at, key.clone())));
+            let Some((at, value)) = next else { return NativeStep::Done(self.end) };
+            self.position = Some(at + 1);
+            match self.element(value, heap) {
+                Flow::Next(walk) => self = walk,
+                Flow::Out(step) => return step,
             }
         }
     }
@@ -287,7 +297,8 @@ impl SetWalk {
         NativeStep::Repeat { callee: ret, this_arg: self.iterator.clone(), args: Vec::new(), then: self }
     }
 
-    fn element(mut self: Box<Self>, value: Value, heap: &mut Heap) -> NativeStep {
+    /// Handles one element; the walk goes on from the result.
+    fn element(mut self: Box<Self>, value: Value, heap: &mut Heap) -> Flow {
         match self.mode {
             Mode::Add => heap.set_add(self.result, value),
             Mode::KeepIfThis => {
@@ -312,22 +323,58 @@ impl SetWalk {
             }
             Mode::SupersetHas => {
                 if !heap.set_has(self.this, &value) {
-                    return self.close(heap);
+                    return Flow::Out(self.close(heap));
                 }
             }
             Mode::DisjointThis => {
                 if heap.set_has(self.this, &value) {
-                    return self.close(heap);
+                    return Flow::Out(self.close(heap));
                 }
             }
             Mode::KeepIfIn | Mode::RemoveIfIn | Mode::SubsetHas | Mode::DisjointHas => {
+                if let Value::Set(other) = self.object
+                    && is_native(&self.has, "Set", "has")
+                {
+                    let in_other = heap.set_has(other, &value);
+                    return match self.found_in_other(in_other, value, heap) {
+                        Some(step) => Flow::Out(step),
+                        None => Flow::Next(self),
+                    };
+                }
                 self.stage = Stage::Has;
                 self.current = value.clone();
-                return NativeStep::Repeat { callee: self.has.clone(), this_arg: self.object.clone(), args: vec![value], then: self };
+                return Flow::Out(NativeStep::Repeat { callee: self.has.clone(), this_arg: self.object.clone(), args: vec![value], then: self });
             }
         }
-        self.step(heap)
+        Flow::Next(self)
     }
+
+    /// What `has` said of `value`: the answer when the method is settled, `None` to go on.
+    fn found_in_other(&self, in_other: bool, value: Value, heap: &mut Heap) -> Option<NativeStep> {
+        match self.mode {
+            Mode::KeepIfIn if in_other && !heap.set_has(self.result, &value) => heap.set_add(self.result, value),
+            Mode::RemoveIfIn if in_other => {
+                if let Some(table) = heap.set_table_mut(self.result) {
+                    table.delete(&value);
+                }
+            }
+            Mode::SubsetHas if !in_other => return Some(NativeStep::Done(Value::Bool(false))),
+            Mode::DisjointHas if in_other => return Some(NativeStep::Done(Value::Bool(false))),
+            _ => {}
+        }
+        None
+    }
+}
+
+/// How a walk goes on after an element.
+enum Flow {
+    Next(Box<SetWalk>),
+    Out(NativeStep),
+}
+
+/// Whether `value` is the built-in method `category.name`.
+fn is_native(value: &Value, category: &str, name: &str) -> bool {
+    matches!(value, Value::Builtin(id) if Some(*id) == super::resolve(category, name))
 }
 
 impl Turns for SetWalk {
@@ -373,23 +420,18 @@ impl Turns for SetWalk {
             }
             Stage::ValueRead => {
                 self.current = Value::Undefined;
-                self.element(normalize(result), heap)
+                match self.element(normalize(result), heap) {
+                    Flow::Next(walk) => walk.step(heap),
+                    Flow::Out(step) => step,
+                }
             }
             Stage::Has => {
                 let in_other = is_truthy(&result);
                 let value = std::mem::replace(&mut self.current, Value::Undefined);
-                match self.mode {
-                    Mode::KeepIfIn if in_other && !heap.set_has(self.result, &value) => heap.set_add(self.result, value),
-                    Mode::RemoveIfIn if in_other => {
-                        if let Some(table) = heap.set_table_mut(self.result) {
-                            table.delete(&value);
-                        }
-                    }
-                    Mode::SubsetHas if !in_other => return NativeStep::Done(Value::Bool(false)),
-                    Mode::DisjointHas if in_other => return NativeStep::Done(Value::Bool(false)),
-                    _ => {}
+                match self.found_in_other(in_other, value, heap) {
+                    Some(step) => step,
+                    None => self.step(heap),
                 }
-                self.step(heap)
             }
             Stage::Closing => NativeStep::Done(Value::Bool(false)),
         }
