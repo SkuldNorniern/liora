@@ -685,6 +685,19 @@ impl Heap {
             "prototype",
             Value::Object(aggregate_error_proto_id),
         );
+        let hidden = super::property_map::attr::HIDDEN;
+        for (proto, name) in [
+            (reference_error_proto_id, "ReferenceError"),
+            (type_error_proto_id, "TypeError"),
+            (range_error_proto_id, "RangeError"),
+            (syntax_error_proto_id, "SyntaxError"),
+            (uri_error_proto_id, "URIError"),
+            (eval_error_proto_id, "EvalError"),
+            (aggregate_error_proto_id, "AggregateError"),
+        ] {
+            self.define_own_data(proto, "name", Value::String(JsStr::from(name.to_string())), hidden);
+            self.define_own_data(proto, "message", Value::String(JsStr::from(String::new())), hidden);
+        }
 
         let regexp_proto_id = self.alloc_object();
         self.regexp_prototype_id = Some(regexp_proto_id);
@@ -1114,7 +1127,7 @@ impl Heap {
         self.set_prop(iterator_id, "__call__", Value::Builtin(b("Iterator", "constructor")));
         self.set_prop(iterator_id, "from", Value::Builtin(b("Iterator", "from")));
         self.set_prop(iterator_id, "name", Value::String(JsStr::from("Iterator".to_string())));
-        self.set_prop(iterator_id, "length", Value::Int(0));
+        self.define_own_data(iterator_id, "length", Value::Int(0), super::property_map::attr::CONFIGURABLE);
         let iterator_proto_id = self.alloc_object();
         for helper_name in [
             "map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some",
@@ -1139,8 +1152,14 @@ impl Heap {
             Some(Value::Builtin(b("Iterator", "prototypeToStringTagSet"))),
         );
         self.set_own_property_attrs(iterator_proto_id, "Symbol.toStringTag", super::property_map::attr::CONFIGURABLE);
-        self.set_prop(iterator_proto_id, "constructor", Value::Object(iterator_id));
-        self.set_prop(iterator_id, "prototype", Value::Object(iterator_proto_id));
+        self.define_js_accessor(
+            iterator_proto_id,
+            "constructor",
+            Some(Value::Builtin(b("Iterator", "prototypeConstructorGet"))),
+            Some(Value::Builtin(b("Iterator", "prototypeConstructorSet"))),
+        );
+        self.set_own_property_attrs(iterator_proto_id, "constructor", super::property_map::attr::CONFIGURABLE);
+        self.define_own_data(iterator_id, "prototype", Value::Object(iterator_proto_id), 0);
         // Built-in iterator objects and generator objects inherit %Iterator.prototype%.
         for (index, (tag, next)) in builtins::iterator::IteratorKind::ALL.into_iter().enumerate() {
             let id = self.alloc_object_with_prototype(Some(iterator_proto_id));
@@ -1204,9 +1223,17 @@ impl Heap {
             "WeakSet",
             "Proxy",
             "Symbol",
+            "Iterator",
         ] {
             if let Value::Object(ctor_id) = self.get_prop(global_id, constructor_name) {
                 self.set_prototype(ctor_id, Some(func_proto_id));
+            }
+        }
+        if let Value::Object(error) = self.get_prop(global_id, "Error") {
+            for name in ["ReferenceError", "TypeError", "RangeError", "SyntaxError", "URIError", "EvalError", "AggregateError"] {
+                if let Value::Object(constructor) = self.get_prop(global_id, name) {
+                    self.set_prototype(constructor, Some(error));
+                }
             }
         }
     }

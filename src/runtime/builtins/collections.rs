@@ -31,9 +31,10 @@ fn arg(args: &[Value], index: usize) -> Value {
     args.get(index).cloned().unwrap_or(Value::Undefined)
 }
 
-/// Whether `builtin` makes a collection, which looks up `set` or `add` on `new.target`'s prototype.
+/// Whether `builtin` makes a collection, which looks up `set` or `add` on `new.target`'s prototype,
+/// or is the `Iterator` constructor, which refuses to be its own `new.target`.
 pub(crate) fn constructs(builtin: u16) -> bool {
-    static IDS: std::sync::LazyLock<[Option<u16>; 4]> = std::sync::LazyLock::new(|| ["Map", "Set", "WeakMap", "WeakSet"].map(|name| super::resolve(name, "create")));
+    static IDS: std::sync::LazyLock<[Option<u16>; 5]> = std::sync::LazyLock::new(|| [("Map", "create"), ("Set", "create"), ("WeakMap", "create"), ("WeakSet", "create"), ("Iterator", "constructor")].map(|(category, name)| super::resolve(category, name)));
     IDS.contains(&Some(builtin))
 }
 

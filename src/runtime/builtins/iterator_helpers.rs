@@ -210,6 +210,7 @@ fn limit_failed(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep
 fn limit_known(state: Vec<Value>, number: Value, heap: &mut Heap) -> NativeStep {
     let number = to_number(&number);
     let this = hold(&state, 0);
+    let number = if number.is_nan() { number } else { number.trunc() };
     if number.is_nan() || number < 0.0 || (number.is_finite() && number > 9007199254740991.0) {
         return close_then(this, Box::new(move |heap: &mut Heap| throw_range_error(heap, "Iterator helper limit must be a non-negative number")), heap);
     }
@@ -401,6 +402,9 @@ fn pull_from(h: usize, iterator: Value, next: Value, after: i32, inner: bool, he
                     complete(h, heap);
                     NativeStep::Done(iter_result(heap, Value::Undefined, true))
                 });
+            }
+            if matches!(hold(&state, 1), Value::Int(DROP_AGAIN)) {
+                return arrived(state[..3].to_vec(), Value::Undefined, heap);
             }
             native_call::get_with(hold(&state, 3), "value", heap, state[..3].to_vec(), arrived, pull_threw)
         }, pull_threw)

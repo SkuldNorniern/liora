@@ -2094,6 +2094,16 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(iterator::prototype_to_string_tag_set),
     },
     BuiltinDef {
+        category: "Iterator",
+        name: "prototypeConstructorGet",
+        entry: BuiltinEntry::Throwing(iterator::prototype_constructor_get),
+    },
+    BuiltinDef {
+        category: "Iterator",
+        name: "prototypeConstructorSet",
+        entry: BuiltinEntry::Throwing(iterator::prototype_constructor_set),
+    },
+    BuiltinDef {
         category: "Atomics",
         name: "op",
         entry: BuiltinEntry::Throwing(stubs::unsupported_atomics),
@@ -2929,6 +2939,8 @@ pub fn name(id: u16) -> &'static str {
             ("Iterator", "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => "next",
             ("Iterator", "prototypeToStringTagGet") => "get [Symbol.toStringTag]",
             ("Iterator", "prototypeToStringTagSet") => "set [Symbol.toStringTag]",
+            ("Iterator", "prototypeConstructorGet") => "get constructor",
+            ("Iterator", "prototypeConstructorSet") => "set constructor",
             ("Symbol", "species") => "get [Symbol.species]",
             ("String", "symbol_iterator") => "[Symbol.iterator]",
             ("Date", "toPrimitive") => "[Symbol.toPrimitive]",
@@ -3039,7 +3051,7 @@ pub fn length(id: u16) -> i32 {
         ("BigInt", "asIntN" | "asUintN") => 2,
         ("BigInt", _) => 0,
         ("Iterator", "toArray" | "constructor" | "prototypeIterator" | "prototypeDispose"
-            | "prototypeToStringTagGet" | "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => 0,
+            | "prototypeToStringTagGet" | "prototypeConstructorGet" | "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => 0,
         ("Iterator", _) => 1,
         ("Reflect", "set" | "apply" | "defineProperty") => 3,
         ("Reflect", "get" | "construct" | "getOwnPropertyDescriptor" | "has" | "deleteProperty"

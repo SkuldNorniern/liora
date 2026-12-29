@@ -201,33 +201,33 @@ pub fn prototype_to_string_tag_get(
     Ok(Value::String(JsStr::from("Iterator".to_string())))
 }
 
-pub fn prototype_to_string_tag_set(
-    args: &[Value],
-    ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
-    let this_value = args.first().cloned().unwrap_or(Value::Undefined);
-    let symbol_to_string_tag_value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let this_object_id = match this_value {
-        Value::Object(object_id) => object_id,
-        _ => {
-            return Err(BuiltinError::Throw(Value::String(
-                JsStr::from("TypeError: Iterator.prototype[@@toStringTag] setter called on non-object"
-                    .to_string(),
-            ))));
-        }
+pub fn prototype_to_string_tag_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    ignoring_prototype_set("Symbol.toStringTag", args, ctx)
+}
+
+pub fn prototype_constructor_get(_args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    Ok(ctx.heap.intrinsic("Iterator"))
+}
+
+pub fn prototype_constructor_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    ignoring_prototype_set("constructor", args, ctx)
+}
+
+/// SetterThatIgnoresPrototypeProperties for the `Iterator.prototype` accessors.
+fn ignoring_prototype_set(key: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let Some(Value::Object(this)) = args.first().cloned().filter(super::native_call::is_object) else {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("Iterator.prototype.{key} setter called on non-object")))], ctx.heap)));
     };
-
-    if iterator_prototype_id(ctx) == Some(this_object_id) {
-        return Err(BuiltinError::Throw(Value::String(
-            JsStr::from("TypeError: cannot assign Symbol.toStringTag on Iterator.prototype".to_string(),
-        ))));
+    if iterator_prototype_id(ctx) == Some(this) {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("cannot assign {key} on Iterator.prototype")))], ctx.heap)));
     }
-
-    ctx.heap.set_prop(
-        this_object_id,
-        "Symbol.toStringTag",
-        symbol_to_string_tag_value,
-    );
+    if ctx.heap.object_has_own_property(this, key) {
+        ctx.heap.set_prop(this, key, value);
+    } else {
+        let all = crate::runtime::heap::property_map::attr::WRITABLE | crate::runtime::heap::property_map::attr::ENUMERABLE | crate::runtime::heap::property_map::attr::CONFIGURABLE;
+        ctx.heap.define_own_data(this, key, value, all);
+    }
     Ok(Value::Undefined)
 }
 
@@ -823,7 +823,13 @@ pub fn regexp_string_next(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
 
 /// `Iterator` reached through `super()` from a subclass: the subclass
 /// instance is already `this`, so there is nothing to build here.
-pub fn constructor(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+/// `Iterator` is abstract: only `super()` and `Reflect.construct` with another `new.target` get here.
+pub fn constructor(_args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let target = ctx.heap.collection_target.take();
+    let direct = target.as_ref().is_none_or(|target| *target == ctx.heap.intrinsic("Iterator"));
+    if !ctx.heap.constructing_builtin || direct {
+        return Err(BuiltinError::Throw(type_error_text(ctx.heap, "Abstract class Iterator not directly constructable")));
+    }
     Ok(Value::Undefined)
 }
 

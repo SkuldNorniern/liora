@@ -1,7 +1,7 @@
 use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
 
-fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
+fn make_error(heap: &mut Heap, message: Option<String>, constructor_name: &str) -> Value {
     let prototype = match heap.intrinsic(constructor_name) {
         Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
             Value::Object(proto) => Some(proto),
@@ -12,10 +12,10 @@ fn make_error(heap: &mut Heap, msg: String, constructor_name: &str) -> Value {
     let obj_id = heap.alloc_object_with_prototype(prototype);
     heap.record_error_object(obj_id);
     let hidden = crate::runtime::heap::property_map::attr::HIDDEN;
-    heap.define_own_data(obj_id, "message", Value::String(JsStr::from(msg.clone())), hidden);
-    heap.define_own_data(obj_id, "name", Value::String(JsStr::from(constructor_name.to_string())), hidden);
-    let constructor = heap.intrinsic(constructor_name);
-    heap.define_own_data(obj_id, "constructor", constructor, hidden);
+    if let Some(text) = &message {
+        heap.define_own_data(obj_id, "message", Value::String(JsStr::from(text.clone())), hidden);
+    }
+    let msg = message.unwrap_or_default();
     let frames = heap.pending_error_frames.take().unwrap_or_default();
     let stack = stack_text(&error_header(constructor_name, &msg), &frames);
     heap.define_own_data(obj_id, "stack", Value::String(JsStr::from(stack)), hidden);
@@ -80,7 +80,7 @@ fn constructor_args(args: &[Value]) -> (Option<&Value>, Option<&Value>) {
 /// An error made by its constructor: the message as text, and `cause` when the options have one.
 fn construct(args: &[Value], constructor_name: &str, heap: &mut Heap) -> Value {
     let (message, options) = constructor_args(args);
-    let message = message.filter(|v| !matches!(v, Value::Undefined | Value::Null)).map(|v| v.to_string()).unwrap_or_default();
+    let message = message.filter(|v| !matches!(v, Value::Undefined)).map(|v| v.to_string());
     let error = make_error(heap, message, constructor_name);
     if let (Value::Object(id), Some(Value::Object(options))) = (&error, options)
         && heap.object_has_property(*options, "cause")
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn an_error_made_natively_has_no_enumerable_own_property() {
         let mut heap = Heap::new();
-        let Value::Object(id) = make_error(&mut heap, "m".into(), "Error") else { panic!() };
+        let Value::Object(id) = make_error(&mut heap, Some("m".into()), "Error") else { panic!() };
         assert!(heap.object_keys(id).is_empty());
         assert_eq!(heap.get_prop(id, "message").to_string(), "m");
     }
@@ -177,7 +177,7 @@ mod tests {
 /// An `AggregateError` holding `errors` (an array), as `Promise.any`
 /// rejects with.
 pub fn aggregate_error_value(heap: &mut Heap, errors: Value, message: &str) -> Value {
-    let error = make_error(heap, message.to_string(), "AggregateError");
+    let error = make_error(heap, Some(message.to_string()), "AggregateError");
     if let Value::Object(id) = error {
         heap.set_prop(id, "errors", errors);
     }
