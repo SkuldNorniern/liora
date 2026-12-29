@@ -117,11 +117,49 @@ fn to_bigint(value: &Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
 fn coerce(kind: ElementKind, value: &Value, heap: &mut Heap) -> Result<Value, BuiltinError> {
     if is_bigint(kind) {
         to_bigint(value, heap)
-    } else if matches!(value, Value::Symbol(_)) {
-        Err(type_error(heap, "Cannot convert a Symbol value to a number"))
+    } else if matches!(value, Value::Symbol(_) | Value::BigInt(_)) {
+        Err(type_error(heap, "Cannot convert a Symbol or BigInt value to a number"))
     } else {
         Ok(Value::Number(to_number(value)))
     }
+}
+
+fn store_converted(heap: &mut Heap, id: usize, key: &str, value: &Value) -> Result<(), BuiltinError> {
+    let Some(view) = heap.typed_view(id) else { return Ok(()) };
+    let converted = coerce(view.kind, value, heap)?;
+    if let Some(crate::runtime::heap::buffers::NumericKey::Index(index)) = crate::runtime::heap::buffers::numeric_key(key) {
+        heap.typed_set_value(view, index, &converted);
+    }
+    Ok(())
+}
+
+fn finish_store(state: Vec<Value>, primitive: Value, heap: &mut Heap) -> NativeStep {
+    let [Value::Object(id), Value::String(key), assigned] = &state[..] else { return NativeStep::Done(Value::Undefined) };
+    match store_converted(heap, *id, &key.to_string(), &primitive) {
+        Ok(()) => NativeStep::Done(assigned.clone()),
+        Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+        Err(_) => NativeStep::Done(assigned.clone()),
+    }
+}
+
+/// An assignment to a typed array's element that must convert `value` first, which may run script.
+/// `None` when a plain store does it.
+pub(crate) fn element_store(id: usize, key: &str, value: &Value, heap: &mut Heap) -> Option<NativeStep> {
+    let view = heap.typed_view(id)?;
+    crate::runtime::heap::buffers::numeric_key(key)?;
+    if native_call::is_object(value) {
+        let state = vec![Value::Object(id), Value::String(JsStr::from(key.to_string())), value.clone()];
+        return Some(native_call::to_primitive_with(value.clone(), native_call::Hint::Number, heap, state, finish_store));
+    }
+    let direct = if is_bigint(view.kind) { matches!(value, Value::BigInt(_)) } else { !matches!(value, Value::Symbol(_) | Value::BigInt(_)) };
+    if direct {
+        return None;
+    }
+    Some(match store_converted(heap, id, key, value) {
+        Ok(()) => NativeStep::Done(value.clone()),
+        Err(BuiltinError::Throw(thrown)) => NativeStep::Throw(thrown),
+        Err(_) => NativeStep::Done(value.clone()),
+    })
 }
 
 /// Rounds to the nearest half-precision value and returns its bits.

@@ -3618,6 +3618,14 @@ fn run_frames(
                     state.stack.push(value);
                     continue;
                 }
+                if let Value::Object(id) = &obj
+                    && let Some(step) = crate::runtime::builtins::typed_array::element_store(*id, &key_str, &value, heap)
+                {
+                    if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
                     ProxyOutcome::NotProxy => {}
                     ProxyOutcome::Handled => continue,
@@ -3848,6 +3856,14 @@ fn run_frames(
                     state.stack.push(value);
                     continue;
                 }
+                if let Value::Object(id) = &obj
+                    && let Some(step) = crate::runtime::builtins::typed_array::element_store(*id, &key_str, &value, heap)
+                {
+                    if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {
                     ProxyOutcome::NotProxy => {}
                     ProxyOutcome::Handled => continue,
@@ -4070,6 +4086,14 @@ fn run_frames(
                         continue;
                     }
                     state.stack.push(value);
+                    continue;
+                }
+                if let Value::Object(id) = &obj
+                    && let Some(step) = crate::runtime::builtins::typed_array::element_store(*id, &key_str, &value, heap)
+                {
+                    if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                        return Ok(completion);
+                    }
                     continue;
                 }
                 match proxy_set(program, heap, &mut state, &chunk, trace_pc, &obj, &key_str, &value)? {

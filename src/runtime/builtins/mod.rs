@@ -64,7 +64,7 @@ mod stubs;
 mod symbol;
 pub(crate) mod temporal;
 mod timeout;
-mod typed_array;
+pub(crate) mod typed_array;
 mod typed_kernel;
 
 use crate::runtime::{Heap, Value};
