@@ -139,6 +139,10 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 let flags = heap.array_element_attrs(*id, index).unwrap_or(0);
                 return create_accessor_descriptor(getter, setter, flags & attr::ENUMERABLE != 0, flags & attr::CONFIGURABLE != 0, heap);
             }
+            if let Some((getter, setter)) = heap.array_named_accessor(*id, &key) {
+                let flags = heap.array_named_attrs(*id, &key).unwrap_or(0);
+                return create_accessor_descriptor(getter, setter, flags & attr::ENUMERABLE != 0, flags & attr::CONFIGURABLE != 0, heap);
+            }
             let flags = match key.parse::<usize>() {
                 Ok(index) => heap.array_element_attrs(*id, index),
                 Err(_) => heap.array_named_attrs(*id, &key),
@@ -510,25 +514,47 @@ fn define_array_property(array_id: usize, key: &str, desc: Descriptor, heap: &mu
             if !heap.array_extensible(array_id) {
                 return Err(format!("Cannot define property {key}, array is not extensible"));
             }
-            let attrs = bit(desc.enumerable == Some(true), attr::ENUMERABLE)
-                | bit(desc.configurable == Some(true), attr::CONFIGURABLE)
-                | bit(desc.writable == Some(true), attr::WRITABLE);
-            heap.define_array_named(array_id, key, desc.value.unwrap_or(Value::Undefined), attrs);
+            let attrs = bit(desc.enumerable == Some(true), attr::ENUMERABLE) | bit(desc.configurable == Some(true), attr::CONFIGURABLE);
+            if desc.is_accessor() {
+                heap.define_array_named_accessor(array_id, key, desc.get.unwrap_or(Value::Undefined), desc.set.unwrap_or(Value::Undefined), attrs);
+            } else {
+                heap.define_array_named(array_id, key, desc.value.unwrap_or(Value::Undefined), attrs | bit(desc.writable == Some(true), attr::WRITABLE));
+            }
         }
         Some(current) => {
+            let current_accessor = heap.array_named_accessor(array_id, key);
             if current & attr::CONFIGURABLE == 0 {
                 if desc.configurable == Some(true) || desc.enumerable.is_some_and(|e| e != (current & attr::ENUMERABLE != 0)) {
                     return redefine();
                 }
-                if current & attr::WRITABLE == 0 && (desc.writable == Some(true) || desc.value.as_ref().is_some_and(|v| !crate::runtime::builtins::object::same_value(v, &heap.get_array_prop(array_id, key)))) {
-                    return redefine();
+                match &current_accessor {
+                    Some((get, set)) => {
+                        let differs = |wanted: &Option<Value>, held: &Value| wanted.as_ref().is_some_and(|w| !crate::runtime::builtins::object::same_value(w, held));
+                        if desc.is_data() || differs(&desc.get, get) || differs(&desc.set, set) {
+                            return redefine();
+                        }
+                    }
+                    None => {
+                        if desc.is_accessor() {
+                            return redefine();
+                        }
+                        if current & attr::WRITABLE == 0 && (desc.writable == Some(true) || desc.value.as_ref().is_some_and(|v| !crate::runtime::builtins::object::same_value(v, &heap.get_array_prop(array_id, key)))) {
+                            return redefine();
+                        }
+                    }
                 }
             }
-            let value = desc.value.clone().unwrap_or_else(|| heap.get_array_prop(array_id, key));
-            let attrs = bit(desc.enumerable.unwrap_or(current & attr::ENUMERABLE != 0), attr::ENUMERABLE)
-                | bit(desc.configurable.unwrap_or(current & attr::CONFIGURABLE != 0), attr::CONFIGURABLE)
-                | bit(desc.writable.unwrap_or(current & attr::WRITABLE != 0), attr::WRITABLE);
-            heap.define_array_named(array_id, key, value, attrs);
+            let shared = bit(desc.enumerable.unwrap_or(current & attr::ENUMERABLE != 0), attr::ENUMERABLE) | bit(desc.configurable.unwrap_or(current & attr::CONFIGURABLE != 0), attr::CONFIGURABLE);
+            if desc.is_accessor() || (current_accessor.is_some() && !desc.is_data()) {
+                let (get, set) = current_accessor.unwrap_or((Value::Undefined, Value::Undefined));
+                heap.define_array_named_accessor(array_id, key, desc.get.unwrap_or(get), desc.set.unwrap_or(set), shared);
+            } else {
+                let (held, writable) = match current_accessor {
+                    Some(_) => (Value::Undefined, false),
+                    None => (heap.get_array_prop(array_id, key), current & attr::WRITABLE != 0),
+                };
+                heap.define_array_named(array_id, key, desc.value.unwrap_or(held), shared | bit(desc.writable.unwrap_or(writable), attr::WRITABLE));
+            }
         }
     }
     Ok(())

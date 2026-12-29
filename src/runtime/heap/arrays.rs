@@ -222,15 +222,36 @@ impl Heap {
         let entry = self.array_attrs_mut(array_id);
         entry.elements.insert(index, attrs);
         entry.accessors.insert(index, (get.clone(), set.clone()));
-        let holder = match self.array_accessor_holders.get(&array_id) {
-            Some(holder) => *holder,
-            None => {
-                let holder = self.alloc_object_with_prototype(None);
-                self.array_accessor_holders.insert(array_id, holder);
-                holder
-            }
-        };
+        let holder = self.accessor_holder_or_new(array_id);
         self.define_js_accessor(holder, &index.to_string(), Some(get), Some(set));
+    }
+
+    fn accessor_holder_or_new(&mut self, array_id: usize) -> usize {
+        if let Some(holder) = self.array_accessor_holders.get(&array_id) {
+            return *holder;
+        }
+        let holder = self.alloc_object_with_prototype(None);
+        self.array_accessor_holders.insert(array_id, holder);
+        holder
+    }
+
+    /// The accessor of a named (non-index) own property of an array.
+    pub fn array_named_accessor(&self, array_id: usize, key: &str) -> Option<(Value, Value)> {
+        let holder = self.array_accessor_holder(array_id)?;
+        self.own_js_accessor(holder, key)
+    }
+
+    /// Makes a named own property of an array an accessor.
+    pub(crate) fn define_array_named_accessor(&mut self, array_id: usize, key: &str, get: Value, set: Value, attrs: u8) {
+        self.define_array_named(array_id, key, Value::Undefined, attrs & !super::property_map::attr::WRITABLE);
+        let holder = self.accessor_holder_or_new(array_id);
+        self.define_js_accessor(holder, key, Some(get), Some(set));
+    }
+
+    fn forget_array_named_accessor(&mut self, array_id: usize, key: &str) {
+        if let Some(holder) = self.array_accessor_holder(array_id) {
+            self.delete_js_accessor(holder, key);
+        }
     }
 
     /// Forgets the accessor of element `index`, if it is one.
@@ -343,6 +364,7 @@ impl Heap {
                 return false;
             }
             properties.remove(key);
+            self.forget_array_named_accessor(array_id, key);
             true
         } else {
             true
@@ -699,6 +721,7 @@ impl Heap {
     /// Stores a named own property of an array with exact attributes.
     pub(crate) fn define_array_named(&mut self, array_id: usize, key: &str, value: Value, attrs: u8) {
         self.touch_prop_key(key);
+        self.forget_array_named_accessor(array_id, key);
         if array_id < self.arrays.len() {
             self.array_props.entry(array_id).or_default().insert_with_attrs(key, value, attrs);
         }
