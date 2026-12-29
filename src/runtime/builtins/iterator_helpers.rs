@@ -394,6 +394,13 @@ fn pull_from(h: usize, iterator: Value, next: Value, after: i32, inner: bool, he
         let thrown = type_error_value(heap, "iterator.next is not a function");
         return pull_threw(vec![Value::Object(h), Value::Int(after), Value::Bool(inner)], thrown, heap);
     }
+    if super::iterator::is_native_next(&next)
+        && let Some(value) = super::iterator::quick_step(&iterator, heap)
+    {
+        let state = vec![Value::Object(h), Value::Int(after), Value::Bool(inner)];
+        let value = if matches!(hold(&state, 1), Value::Int(DROP_AGAIN)) { Value::Undefined } else { value };
+        return arrived(state, value, heap);
+    }
     NativeStep::try_with(next, iterator, Vec::new(), vec![Value::Object(h), Value::Int(after), Value::Bool(inner)], |state, result, heap| {
         if !matches!(result, Value::Object(_)) {
             return pull_threw(state, type_error_value(heap, "iterator result is not an object"), heap);
@@ -647,7 +654,17 @@ struct Consuming {
 }
 
 impl Consuming {
-    fn again(mut self: Box<Self>) -> NativeStep {
+    fn again(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
+        if super::iterator::is_native_next(&self.next) {
+            if self.op == Op::ToArray {
+                while let Some(value) = super::iterator::quick_step(&self.iterator, heap) {
+                    self.items.push(value);
+                }
+            } else if let Some(value) = super::iterator::quick_step(&self.iterator, heap) {
+                self.stage = Stage::Value;
+                return self.turn(value, heap);
+            }
+        }
         self.stage = Stage::Next;
         NativeStep::Repeat { callee: self.next.clone(), this_arg: self.iterator.clone(), args: Vec::new(), then: self }
     }
@@ -729,13 +746,13 @@ impl Turns for Consuming {
                 match self.op {
                     Op::ToArray => {
                         self.items.push(result);
-                        self.again()
+                        self.again(heap)
                     }
                     Op::Reduce => match self.accumulator.take() {
                         None => {
                             self.accumulator = Some(result);
                             self.index += 1;
-                            self.again()
+                            self.again(heap)
                         }
                         Some(previous) => self.call(vec![previous, result, index]),
                     },
@@ -751,12 +768,12 @@ impl Turns for Consuming {
                 match self.op {
                     Op::Reduce => {
                         self.accumulator = Some(result);
-                        self.again()
+                        self.again(heap)
                     }
                     Op::Some if is_truthy(&result) => self.close(Value::Bool(true), heap),
                     Op::Every if !is_truthy(&result) => self.close(Value::Bool(false), heap),
                     Op::Find if is_truthy(&result) => self.close(element, heap),
-                    _ => self.again(),
+                    _ => self.again(heap),
                 }
             }
             Stage::ReturnMethod => {
@@ -809,7 +826,6 @@ fn consumer(args: &[Value], ctx: &mut BuiltinContext, method: &str, op: Op) -> R
 }
 
 fn begin_consuming(state: Vec<Value>, next: Value, heap: &mut Heap) -> NativeStep {
-    let _ = heap;
     let op = match hold(&state, 2) {
         Value::Int(0) => Op::Reduce,
         Value::Int(1) => Op::ToArray,
@@ -831,7 +847,7 @@ fn begin_consuming(state: Vec<Value>, next: Value, heap: &mut Heap) -> NativeSte
         current: Value::Undefined,
         answer: Value::Undefined,
     });
-    walk.again()
+    walk.again(heap)
 }
 
 pub fn reduce(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

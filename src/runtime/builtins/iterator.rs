@@ -231,6 +231,14 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
     Ok(result(found.unwrap_or(Value::Undefined), done, heap))
 }
 
+/// Whether `next` is the built-in `next` of the array, map, set or string iterators.
+pub(crate) fn is_native_next(next: &Value) -> bool {
+    thread_local! {
+        static IDS: [Option<u16>; 5] = IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name));
+    }
+    matches!(next, Value::Builtin(id) if IDS.with(|ids| ids.contains(&Some(*id))))
+}
+
 /// The next value of a built-in iterator over an array, map or set that still has its `next`.
 /// `None`, with nothing changed, for any other and at the end.
 pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
