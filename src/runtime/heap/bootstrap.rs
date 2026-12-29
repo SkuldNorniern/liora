@@ -538,6 +538,7 @@ impl Heap {
         ] {
             self.set_prop(num_proto_id, name, Value::Builtin(b("Number", category)));
         }
+        self.install_wrapped_primitive(num_proto_id, Value::Int(0));
         self.set_prop(num_proto_id, "constructor", Value::Object(num_id));
         self.set_prop(num_id, "prototype", Value::Object(num_proto_id));
         self.set_prop(global_id, "Number", Value::Object(num_id));
@@ -546,6 +547,7 @@ impl Heap {
         let bool_proto_id = self.alloc_object();
         self.set_prop(bool_id, "__call__", Value::Builtin(b("Type", "Boolean")));
         self.set_prop(bool_id, "prototype", Value::Object(bool_proto_id));
+        self.install_wrapped_primitive(bool_proto_id, Value::Bool(false));
         self.set_prop(bool_proto_id, "constructor", Value::Object(bool_id));
         self.set_prop(bool_proto_id, "toString", Value::Builtin(b("Boolean", "toString")));
         self.set_prop(bool_proto_id, "valueOf", Value::Builtin(b("Boolean", "valueOf")));

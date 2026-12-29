@@ -11,6 +11,15 @@ fn number_arg_as_f64(value: Option<&Value>) -> Option<f64> {
     }
 }
 
+/// `Number(value)`: objects convert first, which may run script, and a symbol throws.
+pub fn number_converting(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let converted = super::native_call::with_primitives_if_needed(args, super::native_call::Hint::Number, number, ctx.heap);
+    if matches!(args.first(), Some(Value::Symbol(_))) {
+        return Err(throw_error("Cannot convert a Symbol value to a number", ctx, true));
+    }
+    converted
+}
+
 pub fn number(args: &[Value], heap: &mut Heap) -> Value {
     // `Number()` with no argument is +0; `Number(undefined)` is NaN.
     let Some(value) = args.first() else { return Value::Int(0) };
@@ -177,20 +186,19 @@ pub fn is_safe_integer(args: &[Value], _heap: &mut Heap) -> Value {
     )
 }
 
+/// `Number.prototype.toString(radix)` once `radix` is converted, which may run script.
+pub fn primitive_to_string_converting(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::Number, primitive_to_string, ctx)
+}
+
 /// `Number.prototype.toString(radix)`.
 pub fn primitive_to_string(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
-    // A Number or Boolean wrapper converts its primitive.
-    if let Some(Value::Object(id)) = args.first()
-        && let Some(primitive) = ctx.heap.wrapped_primitive(*id)
-    {
-        let mut unwrapped = args.to_vec();
-        unwrapped[0] = primitive;
-        return primitive_to_string(&unwrapped, ctx);
-    }
+    let number = this_number(args, ctx)?;
     let radix = match args.get(1) {
         None | Some(Value::Undefined) => 10,
-        Some(value) => to_number(value) as i64,
+        Some(value) => to_integer(to_number(value)) as i64,
     };
+    let args = [number_value(number)];
     if radix == 10 {
         let text = match args.first() {
             Some(Value::Int(n)) => crate::runtime::value::number_to_js_string(f64::from(*n)),
@@ -248,11 +256,8 @@ fn to_radix_string(n: f64, radix: u32) -> String {
     if negative { format!("-{out}") } else { out }
 }
 
-pub fn primitive_value_of(args: &[Value], heap: &mut Heap) -> Value {
-    match args.first() {
-        Some(Value::Object(id)) => heap.wrapped_primitive(*id).unwrap_or(Value::Object(*id)),
-        other => other.cloned().unwrap_or(Value::Undefined),
-    }
+pub fn primitive_value_of(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    this_number(args, ctx).map(number_value)
 }
 
 type BuiltinResult = Result<Value, super::BuiltinError>;
@@ -271,6 +276,10 @@ fn this_number(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<f64, s
             true,
         )),
     }
+}
+
+fn number_value(number: f64) -> Value {
+    super::number_to_value(number)
 }
 
 fn throw_error(message: &str, ctx: &mut super::BuiltinContext, type_error: bool) -> super::BuiltinError {
@@ -696,4 +705,24 @@ mod tests {
             matches!(value, Value::Number(number) if number == 0.0 && number.is_sign_negative())
         );
     }
+}
+
+macro_rules! converting_digits {
+    ($($name:ident => $inner:ident;)*) => {
+        $(
+            pub fn $name(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
+                this_number(args, ctx)?;
+                if matches!(args.get(1), Some(Value::Symbol(_) | Value::BigInt(_))) {
+                    return Err(throw_error("Cannot convert a Symbol or BigInt value to a number", ctx, true));
+                }
+                super::native_call::with_primitive_at(args, 1, super::native_call::Hint::Number, $inner, ctx)
+            }
+        )*
+    };
+}
+
+converting_digits! {
+    to_fixed_converting => to_fixed;
+    to_exponential_converting => to_exponential;
+    to_precision_converting => to_precision;
 }

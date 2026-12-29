@@ -126,6 +126,9 @@ pub fn string_to_number(text: &str) -> f64 {
     if let Some(octal_digits) = text.strip_prefix("0o").or_else(|| text.strip_prefix("0O")) {
         return parse_prefixed_integer(octal_digits, 8).unwrap_or(f64::NAN);
     }
+    if !text.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E')) {
+        return f64::NAN;
+    }
     text.parse().unwrap_or(f64::NAN)
 }
 
@@ -902,7 +905,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Type",
         name: "Number",
-        entry: BuiltinEntry::Numeric(number::number),
+        entry: BuiltinEntry::Throwing(number::number_converting),
     },
     BuiltinDef {
         category: "Type",
@@ -932,16 +935,16 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Number",
         name: "primitiveToString",
-        entry: BuiltinEntry::Throwing(number::primitive_to_string),
+        entry: BuiltinEntry::Throwing(number::primitive_to_string_converting),
     },
     BuiltinDef {
         category: "Number",
         name: "primitiveValueOf",
-        entry: BuiltinEntry::Normal(number::primitive_value_of),
+        entry: BuiltinEntry::Throwing(number::primitive_value_of),
     },
-    BuiltinDef { category: "Number", name: "toFixed", entry: BuiltinEntry::Throwing(number::to_fixed) },
-    BuiltinDef { category: "Number", name: "toPrecision", entry: BuiltinEntry::Throwing(number::to_precision) },
-    BuiltinDef { category: "Number", name: "toExponential", entry: BuiltinEntry::Throwing(number::to_exponential) },
+    BuiltinDef { category: "Number", name: "toFixed", entry: BuiltinEntry::Throwing(number::to_fixed_converting) },
+    BuiltinDef { category: "Number", name: "toPrecision", entry: BuiltinEntry::Throwing(number::to_precision_converting) },
+    BuiltinDef { category: "Number", name: "toExponential", entry: BuiltinEntry::Throwing(number::to_exponential_converting) },
     BuiltinDef { category: "Number", name: "toLocaleString", entry: BuiltinEntry::Throwing(number::to_locale_string) },
     // String 0..6 (methods)
     BuiltinDef {
@@ -2892,12 +2895,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Boolean",
         name: "toString",
-        entry: BuiltinEntry::Throwing(number::primitive_to_string),
+        entry: BuiltinEntry::Throwing(boolean::to_string),
     },
     BuiltinDef {
         category: "Boolean",
         name: "valueOf",
-        entry: BuiltinEntry::Normal(number::primitive_value_of),
+        entry: BuiltinEntry::Throwing(boolean::value_of),
     },
 ];
 
@@ -2928,6 +2931,8 @@ pub fn name(id: u16) -> &'static str {
             ("Symbol", "species") => "get [Symbol.species]",
             ("String", "symbol_iterator") => "[Symbol.iterator]",
             ("Date", "toPrimitive") => "[Symbol.toPrimitive]",
+            ("Number", "primitiveToString") => "toString",
+            ("Number", "primitiveValueOf") => "valueOf",
             ("RegExp", "symbol_match") => "[Symbol.match]",
             ("RegExp", "symbol_matchAll") => "[Symbol.matchAll]",
             ("RegExp", "get_global") => "get global",
