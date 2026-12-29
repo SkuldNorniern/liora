@@ -62,17 +62,31 @@ fn tailored(o: &Options, c: char) -> Option<(char, u64)> {
 }
 
 fn bias(o: &Options, c: char) -> u64 {
-    let (hangul, kana, han) = match o.language.as_str() {
-        "ko" => (6, 9, 7),
-        "ja" => (11, 9, 10),
-        "zh" => (9, 10, 7),
-        _ => (9, 10, 11),
+    let language = o.language.as_str();
+    let cp = c as u32;
+    let (own, other) = match cp {
+        0x0400..=0x052F => (matches!(language, "ru" | "uk" | "bg" | "sr" | "mk" | "be" | "kk"), true),
+        0x0600..=0x06FF | 0x0750..=0x077F => (matches!(language, "ar" | "fa" | "ur"), true),
+        0x0590..=0x05FF => (language == "he", true),
+        0x0370..=0x03FF | 0x1F00..=0x1FFF => (language == "el", true),
+        0x0E00..=0x0E7F => (language == "th", true),
+        _ => (false, false),
     };
-    match c as u32 {
+    if own {
+        return 12;
+    }
+    let (hangul, kana, han) = match language {
+        "ko" => (12, 18, 14),
+        "ja" => (22, 18, 20),
+        "zh" => (18, 20, 14),
+        _ => (18, 20, 22),
+    };
+    match cp {
         0xAC00..=0xD7A3 | 0x1100..=0x11FF | 0x3130..=0x318F => hangul,
         0x3041..=0x30FF => kana,
         0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FFFF => han,
-        _ => 8,
+        _ if other && language == "ja" => 21,
+        _ => 16,
     }
 }
 
@@ -107,16 +121,30 @@ fn han_rank(o: &Options, c: char) -> Option<u64> {
     })
 }
 
-fn root_variant(c: char) -> Option<(char, u64)> {
-    let lower = c.to_lowercase().next().unwrap_or(c);
-    match lower {
-        'ł' => Some(('l', 1)),
-        'đ' => Some(('d', 1)),
-        'ħ' => Some(('h', 1)),
-        'ø' => Some(('o', 1)),
-        'ŧ' => Some(('t', 1)),
+fn root_thorn(c: char) -> Option<(char, u64)> {
+    match c.to_lowercase().next() {
+        Some('þ') => Some(('z', 4)),
+        Some('ı') => Some(('i', 4)),
         _ => None,
     }
+}
+
+fn root_expansion(c: char) -> Option<String> {
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    let text = match (c, lower) {
+        ('ẞ', _) => "SS",
+        ('ß', _) => "ss",
+        (_, 'æ') => "ae",
+        (_, 'œ') => "oe",
+        (_, 'ø') => "o",
+        (_, 'ł') => "l",
+        (_, 'đ') => "d",
+        (_, 'ħ') => "h",
+        (_, 'ŧ') => "t",
+        (_, 'ð') => "d",
+        _ => return None,
+    };
+    Some(if c.is_uppercase() { text.to_uppercase() } else { text.to_string() })
 }
 
 fn weight_of(o: &Options, c: char, special: Option<(char, u64)>) -> (u64, u64) {
@@ -195,7 +223,7 @@ fn group(c: char) -> u64 {
 
 fn build(o: &Options, text: &str) -> Key {
     let mut key = Key::default();
-    let mut source: Vec<(char, Option<(char, u64)>)> = Vec::new();
+    let mut source: Vec<(char, Option<(char, u64)>, u32)> = Vec::new();
     for ch in text.nfc() {
         if o.phonebook && o.language == "de" {
             let upper = ch.is_uppercase();
@@ -207,21 +235,23 @@ fn build(o: &Options, text: &str) -> Key {
                 _ => None,
             };
             if let Some(pair) = expanded {
-                source.extend(pair.iter().map(|c| (*c, None)));
+                source.extend(pair.iter().map(|c| (*c, None, 0)));
                 continue;
             }
         }
-        if let Some(t) = tailored(o, ch).or_else(|| root_variant(ch)) {
-            source.push((ch, Some(t)));
+        if let Some(t) = tailored(o, ch).or_else(|| root_thorn(ch)) {
+            source.push((ch, Some(t), 0));
+        } else if let Some(expanded) = root_expansion(ch) {
+            source.extend(expanded.chars().enumerate().map(|(i, c)| (c, None, u32::from(i == 0))));
         } else if (0xAC00..=0xD7A3).contains(&(ch as u32)) {
-            source.push((ch, None));
+            source.push((ch, None, 0));
         } else {
-            source.extend(std::iter::once(ch).nfd().map(|c| (c, None)));
+            source.extend(std::iter::once(ch).nfd().map(|c| (c, None, 0)));
         }
     }
     let mut i = 0;
     while i < source.len() {
-        let (c, special) = source[i];
+        let (c, special, mark) = source[i];
         if canonical_combining_class(c) != 0 {
             if let Some(last) = key.secondary.last_mut() {
                 *last = last.wrapping_mul(31).wrapping_add(c as u32);
@@ -253,7 +283,7 @@ fn build(o: &Options, text: &str) -> Key {
         }
         let (g, weight) = weight_of(o, c, special);
         key.primary.push(g << 40 | weight);
-        key.secondary.push(0);
+        key.secondary.push(mark);
         key.tertiary.push(tertiary_of(c));
         i += 1;
     }
@@ -306,6 +336,25 @@ mod tests {
         assert_eq!(compare("loc=en;sens=variant", "a", "A"), -1);
         assert_eq!(compare("loc=en;sens=variant", "b", "á"), 1);
         assert_eq!(compare("loc=en;sens=base", "a", "Á"), 0);
+    }
+
+    #[test]
+    fn expansions_equal_their_letters_below_accent_strength() {
+        for (a, b) in [("ß", "ss"), ("æ", "ae"), ("œ", "oe"), ("Æ", "AE")] {
+            assert_eq!(compare("loc=en;sens=base", a, b), 0);
+            assert_eq!(compare("loc=en;sens=case", &a.to_lowercase(), &b.to_lowercase()), 0);
+            assert_eq!(compare("loc=en;sens=accent", a, b), 1);
+            assert_eq!(compare("loc=en;sens=variant", b, a), -1);
+        }
+        assert_eq!(compare("loc=en", "ß", "st"), -1);
+        assert_eq!(compare("loc=en", "þ", "zz"), 1);
+    }
+
+    #[test]
+    fn own_script_sorts_first() {
+        assert_eq!(compare("loc=ru", "б", "a"), -1);
+        assert_eq!(compare("loc=en", "б", "a"), 1);
+        assert_eq!(compare("loc=ko", "가", "a"), -1);
     }
 
     #[test]
