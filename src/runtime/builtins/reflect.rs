@@ -476,9 +476,11 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     true
                 }
                 Value::Array(id) => {
+                    let refused = heap.array_write_refused(*id, &key);
                     heap.set_array_prop(*id, &key, value);
-                    true
+                    !refused
                 }
+                Value::Function(index) if crate::runtime::heap::refuses_function_write(heap, &receiver, &key) => false,
                 Value::Function(index) => {
                     heap.set_function_prop(*index, &key, value);
                     true
