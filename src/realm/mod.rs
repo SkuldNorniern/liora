@@ -2462,6 +2462,17 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn template_strings_are_frozen() {
+        assert_eq!(run(&["\
+            function tag(s) { return s; }
+            function place() { return tag`a${1}\\n`; }
+            var s = place(), raw = Object.getOwnPropertyDescriptor(s, 'raw');
+            console.log(Object.isFrozen(s), Object.isFrozen(s.raw), Object.keys(s).join(), raw.enumerable, raw.writable, raw.configurable, s === place());
+            s[0] = 'b'; s.raw[1] = 'c'; console.log(s[0], s.raw[1]);
+        "]), ["true true 0,1 false false false true", "a \\n"]);
+    }
+
+    #[test]
     fn private_names_belong_to_their_class_in_templates_and_over_scripts() {
         assert_eq!(run(&[include_str!("tests/private_scopes.js")]), ["1:2,1:3,1:4", "later field true inner field", "SyntaxError"]);
     }

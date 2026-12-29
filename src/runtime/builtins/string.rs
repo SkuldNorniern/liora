@@ -20,7 +20,11 @@ pub fn template_strings(args: &[Value], heap: &mut Heap) -> Value {
     let Some(Value::Int(place)) = args.first() else { return Value::Undefined };
     let place = *place as i64;
     if let (Some(Value::Array(strings)), Some(raw)) = (args.get(1), args.get(2)) {
-        heap.set_array_prop(*strings, "raw", raw.clone());
+        if let Value::Array(raw) = raw {
+            heap.array_seal(*raw, true);
+        }
+        heap.define_array_named(*strings, "raw", raw.clone(), 0);
+        heap.array_seal(*strings, true);
         heap.template_strings.insert(place, Value::Array(*strings));
     }
     heap.template_strings.get(&place).cloned().unwrap_or(Value::Undefined)
