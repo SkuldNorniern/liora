@@ -1185,6 +1185,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Intl", name: "rtf", entry: BuiltinEntry::Normal(intl::relative_format) },
     BuiltinDef { category: "Intl", name: "dur", entry: BuiltinEntry::Normal(intl::duration_format) },
     BuiltinDef { category: "Intl", name: "dtf", entry: BuiltinEntry::Normal(intl::date_format) },
+    BuiltinDef { category: "Intl", name: "dtt", entry: BuiltinEntry::Normal(intl::date_text) },
     BuiltinDef { category: "Intl", name: "dtp", entry: BuiltinEntry::Normal(intl::date_pattern) },
     BuiltinDef { category: "Intl", name: "dtr", entry: BuiltinEntry::Normal(intl::date_range) },
     BuiltinDef { category: "Intl", name: "coll", entry: BuiltinEntry::Normal(intl::collate) },

@@ -183,6 +183,14 @@ pub fn date_format(args: &[Value], _heap: &mut Heap) -> Value {
     text(Some(numfmt::encode(&datefmt::format(get(0), ms, offset))))
 }
 
+pub fn date_text(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let ms: i128 = get(1).parse().unwrap_or(0);
+    let offset: i64 = get(2).parse().unwrap_or(0);
+    text(Some(datefmt::format(get(0), ms, offset).iter().map(|p| p.value.as_str()).collect()))
+}
+
 pub fn date_pattern(args: &[Value], _heap: &mut Heap) -> Value {
     let a = strings(args);
     let config = datefmt::Config::parse(a.first().and_then(|v| v.as_deref()).unwrap_or(""));

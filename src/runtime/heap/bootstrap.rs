@@ -857,7 +857,7 @@ impl Heap {
         self.set_prop(global_id, "liora_temporal", Value::Object(locale_id));
         self.temporal.helpers = Some(locale_id);
         let intl_id = self.alloc_object();
-        for name in ["canon", "make", "part", "maximize", "minimize", "info", "values", "nf", "nfs", "nfr", "pluralSelect", "pluralCategories", "avail", "curdigits", "nuKnown", "nuDefault", "list", "rtf", "dur", "dtf", "dtp", "dtr", "dget", "coll", "seg", "dname", "lcase"] {
+        for name in ["canon", "make", "part", "maximize", "minimize", "info", "values", "nf", "nfs", "nfr", "pluralSelect", "pluralCategories", "avail", "curdigits", "nuKnown", "nuDefault", "list", "rtf", "dur", "dtf", "dtt", "dtp", "dtr", "dget", "coll", "seg", "dname", "lcase"] {
             self.set_prop(intl_id, name, Value::Builtin(b("Intl", name)));
         }
         self.set_prop(global_id, "liora_intl", Value::Object(intl_id));

@@ -14,8 +14,24 @@ fn get_exact(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
     lookup(locale, cal, key)
 }
 
+thread_local! {
+    static MEMO: std::cell::RefCell<std::collections::HashMap<String, Option<&'static str>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 pub fn get(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
-    lookup(locale, cal, key).or_else(|| if cal != "gregory" && !locale.starts_with("en") { lookup("en", cal, key) } else { None })
+    let id = format!("{locale}\u{1f}{cal}\u{1f}{key}");
+    if let Some(found) = MEMO.with(|memo| memo.borrow().get(&id).copied()) {
+        return found;
+    }
+    let found = lookup(locale, cal, key).or_else(|| if cal != "gregory" && !locale.starts_with("en") { lookup("en", cal, key) } else { None });
+    MEMO.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        if memo.len() > 4096 {
+            memo.clear();
+        }
+        memo.insert(id, found);
+    });
+    found
 }
 
 fn widen(pattern: &str, letter: char, from: usize, to: usize) -> String {
@@ -647,7 +663,7 @@ fn zone_name(c: &Config, letters: &str, zone: &Zone) -> Option<String> {
 pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) -> Vec<Part> {
     let m = moment(ms, offset_ms);
     let cal = calendar_fields(c, &m);
-    let digits: Vec<char> = NUMBERS.section("nudigits").get(&c.nu).map(|s| s.chars().collect()).unwrap_or_default();
+    let digits: Vec<char> = if c.nu == "latn" { Vec::new() } else { NUMBERS.section("nudigits").get(&c.nu).map(|s| s.chars().collect()).unwrap_or_default() };
     let localize = |text: String| -> String {
         if digits.len() == 10 {
             text.chars().map(|ch| ch.to_digit(10).map_or(ch, |d| digits[d as usize])).collect()
@@ -763,11 +779,22 @@ fn calendar_fields(c: &Config, m: &Moment) -> Calendrical {
     calendrical(&c.calendar, m.days)
 }
 
+thread_local! {
+    static LAST: std::cell::RefCell<Option<(String, Config, String)>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn format(config: &str, ms: i128, offset_ms: i64) -> Vec<Part> {
-    let c = Config::parse(config);
-    let p = pattern(&c);
-    let zone = Zone { id: &c.zone, offset_ms };
-    render(&c, &p, ms, offset_ms, &zone)
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if last.as_ref().is_none_or(|(key, _, _)| key != config) {
+            let c = Config::parse(config);
+            let p = pattern(&c);
+            *last = Some((config.to_string(), c, p));
+        }
+        let (_, c, p) = last.as_ref().unwrap();
+        let zone = Zone { id: &c.zone, offset_ms };
+        render(c, p, ms, offset_ms, &zone)
+    })
 }
 
 fn skeleton_of(pattern: &str) -> String {

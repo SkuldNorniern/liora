@@ -424,6 +424,10 @@
     if (zoneName !== zone.name() && zone.offset(zoneName, 0) === undefined && !/^[A-Za-z_]+(\/[A-Za-z_+\-0-9]+)+$/.test(zoneName)) throw new RangeError('Invalid time zone specified: ' + zoneName);
     return zoneName;
   }
+  function fixedOffset(zoneName) {
+    var fixed = /^([+-])(\d\d):(\d\d)$/.exec(zoneName);
+    return fixed ? (fixed[1] === '-' ? -1 : 1) * (+fixed[2] * 60 + +fixed[3]) * 60000 : undefined;
+  }
   function offsetOf(zoneName, t) {
     var fixed = /^([+-])(\d\d):(\d\d)$/.exec(zoneName);
     if (fixed) return (fixed[1] === '-' ? -1 : 1) * (+fixed[2] * 60 + +fixed[3]) * 60000;
@@ -598,7 +602,12 @@
   var formatDescriptor = Object.getOwnPropertyDescriptor({
     get format() {
       var s = slotOf(dtfSlots, this, 'DateTimeFormat');
-      if (s.bound === undefined) s.bound = (date) => plain(renderTo(s, date));
+      if (s.bound === undefined) s.bound = (date) => {
+        if (typeof date === 'object' && date !== null) return plain(renderTo(s, date));
+        var ms = clip(date === undefined ? Date.now() : Number(date));
+        if (s.cfg === undefined) { s.cfg = configOf(s, { f: undefined, kind: 'general' }); s.fixed = fixedOffset(s.r.timeZone); }
+        return N.dtt(s.cfg, String(ms), String(s.fixed !== undefined ? s.fixed : offsetOf(s.r.timeZone, ms)));
+      };
       return s.bound;
     },
   }, 'format');
@@ -707,7 +716,7 @@
   var collatorCompare = Object.getOwnPropertyDescriptor({
     get compare() {
       var s = slotOf(collSlots, this, 'Collator');
-      if (s.bound === undefined) s.bound = (x, y) => N.coll(s.cfg, `${x}`, `${y}`);
+      if (s.bound === undefined) s.bound = (x, y) => N.coll(s.cfg, typeof x === 'string' ? x : `${x}`, typeof y === 'string' ? y : `${y}`);
       return s.bound;
     },
   }, 'compare').get;
@@ -716,13 +725,16 @@
     resolvedOptions() { return copy(slotOf(collSlots, this, 'Collator').r); },
   });
   hidden(Collator, 'supportedLocalesOf', supportedLocalesOf);
-  var defaultCollator;
-  hidden(String.prototype, 'localeCompare', { localeCompare(that) {
+  var defaultCompare;
+  hidden(String.prototype, 'localeCompare', { localeCompare(that, locales, opts) {
     if (this === undefined || this === null) throw new TypeError('String.prototype.localeCompare called on null or undefined');
-    var s = `${this}`, t = `${that}`;
-    var collator = arguments[1] === undefined && arguments[2] === undefined ? (defaultCollator || (defaultCollator = new Collator())) : new Collator(arguments[1], arguments[2]);
-    return collator.compare(s, t);
+    if (locales === undefined && opts === undefined) {
+      if (defaultCompare === undefined) defaultCompare = new Collator().compare;
+      return defaultCompare(this, that);
+    }
+    return new Collator(locales, opts).compare(this, that);
   } }.localeCompare);
+  define(String.prototype.localeCompare, 'length', { value: 1, configurable: true });
 
   function PluralRules() {
     if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
