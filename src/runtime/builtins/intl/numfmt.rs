@@ -1,0 +1,651 @@
+//! `Intl.NumberFormat`: a number to its parts.
+use super::decimal::{Dec, Mode, Value};
+use super::plural::{self, Operands, NUMBERS};
+
+const N: char = '\u{1}';
+const C: char = '\u{2}';
+const P: char = '\u{3}';
+const MINUS: char = '\u{4}';
+const PLUS: char = '\u{5}';
+const NUMERATOR: char = '\u{6}';
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style {
+    Decimal,
+    Percent,
+    Currency,
+    Unit,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Notation {
+    Standard,
+    Scientific,
+    Engineering,
+    Compact,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Rounding {
+    Fraction,
+    Significant,
+    More,
+    Less,
+    Compact,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub locale: String,
+    pub nu: String,
+    pub style: Style,
+    pub currency: String,
+    pub currency_display: String,
+    pub accounting: bool,
+    pub unit: String,
+    pub unit_display: String,
+    pub notation: Notation,
+    pub long_compact: bool,
+    pub sign: String,
+    pub grouping: String,
+    pub min_int: usize,
+    pub min_fd: usize,
+    pub max_fd: usize,
+    pub min_sd: usize,
+    pub max_sd: usize,
+    pub mode: Mode,
+    pub increment: u32,
+    pub rounding: Rounding,
+    pub strip_zero: bool,
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Config {
+        let mut c = Config {
+            locale: "en".into(),
+            nu: "latn".into(),
+            style: Style::Decimal,
+            currency: String::new(),
+            currency_display: "symbol".into(),
+            accounting: false,
+            unit: String::new(),
+            unit_display: "short".into(),
+            notation: Notation::Standard,
+            long_compact: false,
+            sign: "auto".into(),
+            grouping: "auto".into(),
+            min_int: 1,
+            min_fd: 0,
+            max_fd: 3,
+            min_sd: 1,
+            max_sd: 21,
+            mode: Mode::HalfExpand,
+            increment: 1,
+            rounding: Rounding::Fraction,
+            strip_zero: false,
+        };
+        for pair in text.split(';') {
+            let Some((k, v)) = pair.split_once('=') else { continue };
+            let num = || v.parse::<usize>().unwrap_or(0);
+            match k {
+                "loc" => c.locale = v.into(),
+                "nu" => c.nu = v.into(),
+                "style" => {
+                    c.style = match v {
+                        "percent" => Style::Percent,
+                        "currency" => Style::Currency,
+                        "unit" => Style::Unit,
+                        _ => Style::Decimal,
+                    }
+                }
+                "cur" => c.currency = v.into(),
+                "cd" => c.currency_display = v.into(),
+                "cs" => c.accounting = v == "accounting",
+                "unit" => c.unit = v.into(),
+                "ud" => c.unit_display = v.into(),
+                "not" => {
+                    c.notation = match v {
+                        "scientific" => Notation::Scientific,
+                        "engineering" => Notation::Engineering,
+                        "compact" => Notation::Compact,
+                        _ => Notation::Standard,
+                    }
+                }
+                "cdisp" => c.long_compact = v == "long",
+                "sign" => c.sign = v.into(),
+                "grp" => c.grouping = v.into(),
+                "mini" => c.min_int = num(),
+                "minf" => c.min_fd = num(),
+                "maxf" => c.max_fd = num(),
+                "mins" => c.min_sd = num(),
+                "maxs" => c.max_sd = num(),
+                "rm" => c.mode = Mode::parse(v).unwrap_or(Mode::HalfExpand),
+                "ri" => c.increment = v.parse().unwrap_or(1),
+                "rt" => {
+                    c.rounding = match v {
+                        "significant" => Rounding::Significant,
+                        "more" => Rounding::More,
+                        "less" => Rounding::Less,
+                        "compact" => Rounding::Compact,
+                        _ => Rounding::Fraction,
+                    }
+                }
+                "tz" => c.strip_zero = v == "strip",
+                _ => {}
+            }
+        }
+        c
+    }
+
+    fn language(&self) -> &str {
+        self.locale.split('-').next().unwrap_or("en")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub kind: &'static str,
+    pub value: String,
+    pub source: u8,
+}
+
+fn part(kind: &'static str, value: impl Into<String>) -> Part {
+    Part { kind, value: value.into(), source: 0 }
+}
+
+pub fn get(kind: &str, locale: &str, key: &str) -> Option<&'static str> {
+    let section = NUMBERS.section(kind);
+    let mut tag = locale.to_string();
+    for _ in 0..6 {
+        if let Some(v) = section.get(&format!("{tag}/{key}")) {
+            return if v == "\0" { None } else { Some(v) };
+        }
+        tag = NUMBERS.section("nparent").get(&tag)?.to_string();
+    }
+    None
+}
+
+struct Symbols {
+    decimal: String,
+    group: String,
+    plus: String,
+    minus: String,
+    percent: String,
+    exp: String,
+    exp_minus: String,
+    inf: String,
+    nan: String,
+    digits: Vec<char>,
+}
+
+fn symbols(cfg: &Config) -> Symbols {
+    let own = |k: &str, d: &str| get("nsym", &cfg.locale, k).unwrap_or(d).to_string();
+    let default_nu = get("nsym", &cfg.locale, "nu").unwrap_or("latn");
+    let mut s = Symbols {
+        decimal: own("d", "."),
+        group: own("g", ","),
+        plus: own("+", "+"),
+        minus: own("-", "-"),
+        percent: own("%", "%"),
+        exp: own("e", "E"),
+        exp_minus: own("e-", "-"),
+        inf: own("i", "∞"),
+        nan: own("n", "NaN"),
+        digits: "0123456789".chars().collect(),
+    };
+    if cfg.nu != default_nu {
+        if let Some(row) = NUMBERS.section("nunsym").get(&cfg.nu).or_else(|| NUMBERS.section("nusym").get(&cfg.nu)) {
+            let f: Vec<&str> = row.split('\u{1f}').collect();
+            if f.len() == 5 {
+                s.decimal = f[0].into();
+                s.group = f[1].into();
+                s.minus = f[2].into();
+                s.plus = f[3].into();
+                s.percent = f[4].into();
+            }
+        }
+    }
+    if cfg.nu != "latn" {
+        if let Some(d) = NUMBERS.section("nudigits").get(&cfg.nu) {
+            s.digits = d.chars().collect();
+        }
+    }
+    s
+}
+
+fn is_symbol_char(c: char) -> bool {
+    matches!(c, '$' | '+' | '<' | '=' | '>' | '^' | '`' | '|' | '~' | '¢'..='¦' | '¨' | '©' | '¬' | '®'..='±' | '´' | '¸' | '×' | '÷' | '\u{20a0}'..='\u{20cf}' | '₿' | '﷼' | '\u{2100}'..='\u{214f}')
+}
+
+fn operands(int: &str, frac: &str, exponent: u32) -> Operands {
+    Operands::from_digits(int, frac, exponent)
+}
+
+fn pad_start(int: &str, width: usize) -> String {
+    format!("{}{int}", "0".repeat(width.saturating_sub(int.len())))
+}
+
+struct Digits {
+    int: String,
+    frac: String,
+    zero: bool,
+}
+
+fn round_digits(cfg: &Config, d: &Dec, compact_scaled: bool) -> Digits {
+    let magnitude = d.magnitude();
+    let by_fraction = |d: &Dec, min: usize, max: usize| {
+        let mut r = d.clone();
+        r.round(-(max as i64), cfg.increment, cfg.mode);
+        let (i, mut f) = r.plain();
+        while f.len() > min && f.ends_with('0') {
+            f.pop();
+        }
+        while f.len() < min {
+            f.push('0');
+        }
+        (r, i, f)
+    };
+    let by_significant = |d: &Dec, min: usize, max: usize| {
+        let mut r = d.clone();
+        r.round(magnitude - max as i64 + 1, 1, cfg.mode);
+        let (i, mut f) = r.plain();
+        let shown = if r.is_zero() { 1 } else { (r.magnitude() + 1).max(1) as usize };
+        let need = min.saturating_sub(shown);
+        while f.len() > need && f.ends_with('0') {
+            f.pop();
+        }
+        while f.len() < need {
+            f.push('0');
+        }
+        (r, i, f)
+    };
+    let (r, i, f) = match cfg.rounding {
+        Rounding::Fraction => by_fraction(d, cfg.min_fd, cfg.max_fd),
+        Rounding::Significant => by_significant(d, cfg.min_sd, cfg.max_sd),
+        Rounding::More | Rounding::Less => {
+            let s_mag = magnitude - cfg.max_sd as i64 + 1;
+            let f_mag = -(cfg.max_fd as i64);
+            let use_sig = if cfg.rounding == Rounding::More { s_mag <= f_mag } else { s_mag > f_mag };
+            if use_sig { by_significant(d, cfg.min_sd, cfg.max_sd) } else { by_fraction(d, cfg.min_fd, cfg.max_fd) }
+        }
+        Rounding::Compact => {
+            let (whole, _) = d.plain();
+            if compact_scaled && whole.len() >= 2 && whole != "0" {
+                by_fraction(d, 0, 0)
+            } else {
+                by_significant(d, 1, 2)
+            }
+        }
+    };
+    let mut f = f;
+    if cfg.strip_zero && f.bytes().all(|b| b == b'0') {
+        f.clear();
+    }
+    Digits { int: i, frac: f, zero: r.is_zero() }
+}
+
+fn group_sizes(cfg: &Config) -> (usize, usize, usize) {
+    let sizes = get("nsym", &cfg.locale, "gs").unwrap_or("3;3");
+    let (p, s) = sizes.split_once(';').unwrap_or(("3", "3"));
+    let mg = get("nsym", &cfg.locale, "mg").unwrap_or("1").parse().unwrap_or(1);
+    (p.parse().unwrap_or(3), s.parse().unwrap_or(3), mg)
+}
+
+fn grouped(cfg: &Config, int: &str) -> Vec<String> {
+    let (primary, secondary, min) = group_sizes(cfg);
+    let minimum = match cfg.grouping.as_str() {
+        "false" => return vec![int.to_string()],
+        "always" => 1,
+        "min2" => 2,
+        _ => min,
+    };
+    let len = int.chars().count();
+    if len < primary + minimum {
+        return vec![int.to_string()];
+    }
+    let chars: Vec<char> = int.chars().collect();
+    let mut groups = Vec::new();
+    let mut end = chars.len();
+    let mut size = primary;
+    while end > 0 {
+        let start = end.saturating_sub(size);
+        groups.push(chars[start..end].iter().collect::<String>());
+        end = start;
+        size = secondary;
+    }
+    groups.reverse();
+    groups
+}
+
+fn number_parts(cfg: &Config, sym: &Symbols, digits: &Digits) -> Vec<Part> {
+    let map = |text: &str| -> String { text.chars().map(|c| if c.is_ascii_digit() { sym.digits[(c as u8 - b'0') as usize] } else { c }).collect() };
+    let int = pad_start(&digits.int, cfg.min_int);
+    let mut out = Vec::new();
+    for (i, g) in grouped(cfg, &int).iter().enumerate() {
+        if i > 0 {
+            out.push(part("group", sym.group.clone()));
+        }
+        out.push(part("integer", map(g)));
+    }
+    if !digits.frac.is_empty() {
+        out.push(part("decimal", sym.decimal.clone()));
+        out.push(part("fraction", map(&digits.frac)));
+    }
+    out
+}
+
+fn text_parts(text: &str, kind: &'static str) -> Vec<Part> {
+    let mut out = Vec::new();
+    let mut run = String::new();
+    let mut run_blank = false;
+    for c in text.chars() {
+        let blank = c.is_whitespace();
+        if !run.is_empty() && blank != run_blank {
+            out.push(part(if run_blank { "literal" } else { kind }, std::mem::take(&mut run)));
+        }
+        run_blank = blank;
+        run.push(c);
+    }
+    if !run.is_empty() {
+        out.push(part(if run_blank { "literal" } else { kind }, run));
+    }
+    out
+}
+
+fn literal_parts(text: &str) -> Vec<Part> {
+    if text.is_empty() { Vec::new() } else { vec![part("literal", text)] }
+}
+
+fn expand(template: &str, number: &[Part], cfg_syms: &Symbols, currency: &[Part], out: &mut Vec<Part>) {
+    let mut literal = String::new();
+    for c in template.chars() {
+        let special = matches!(c, N | C | P | MINUS | PLUS);
+        if special && !literal.is_empty() {
+            out.extend(literal_parts(&std::mem::take(&mut literal)));
+        }
+        match c {
+            N => out.extend(number.iter().cloned()),
+            C => out.extend(currency.iter().cloned()),
+            P => out.push(part("percentSign", cfg_syms.percent.clone())),
+            MINUS => out.push(part("minusSign", cfg_syms.minus.clone())),
+            PLUS => out.push(part("plusSign", cfg_syms.plus.clone())),
+            _ => literal.push(c),
+        }
+    }
+    out.extend(literal_parts(&literal));
+}
+
+fn category(cfg: &Config, digits: &Digits, exponent: u32) -> &'static str {
+    plural::select(&cfg.locale, false, &operands(&digits.int, &digits.frac, exponent))
+}
+
+fn compact_pattern(cfg: &Config, k: i64, cat: &str) -> Option<&'static str> {
+    let w = if cfg.long_compact { 'l' } else { 's' };
+    get("ncpt", &cfg.locale, &format!("{w}.{k}.{cat}")).or_else(|| get("ncpt", &cfg.locale, &format!("{w}.{k}.other")))
+}
+
+fn unit_template(cfg: &Config, cat: &str) -> Option<String> {
+    let w = &cfg.unit_display[..1];
+    let find = |unit: &str| get("nun", &cfg.locale, &format!("{w}.{unit}.{cat}")).or_else(|| get("nun", &cfg.locale, &format!("{w}.{unit}.other")));
+    if let Some(t) = find(&cfg.unit) {
+        return Some(t.to_string());
+    }
+    let (a, b) = cfg.unit.split_once("-per-")?;
+    let numerator = find(a)?;
+    let per = get("nun", &cfg.locale, &format!("{w}.{b}.per"))?;
+    Some(per.replace(NUMERATOR, numerator))
+}
+
+fn currency_text(cfg: &Config, cat: &str) -> String {
+    let code = &cfg.currency;
+    match cfg.currency_display.as_str() {
+        "code" => code.clone(),
+        "name" => get("ncnm", &cfg.locale, &format!("{code}.{cat}")).or_else(|| get("ncnm", &cfg.locale, &format!("{code}.other"))).unwrap_or(code).to_string(),
+        "narrowSymbol" => get("ncsy", &cfg.locale, &format!("n.{code}")).or_else(|| get("ncsy", &cfg.locale, &format!("s.{code}"))).unwrap_or(code).to_string(),
+        _ => get("ncsy", &cfg.locale, &format!("s.{code}")).unwrap_or(code).to_string(),
+    }
+}
+
+struct Body {
+    number: Vec<Part>,
+    zero: bool,
+    category: &'static str,
+}
+
+fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
+    let mut d = dec.clone();
+    if cfg.style == Style::Percent {
+        d.shift(2);
+    }
+    match cfg.notation {
+        Notation::Scientific | Notation::Engineering => {
+            let engineering = cfg.notation == Notation::Engineering;
+            let mut exponent = if d.is_zero() { 0 } else { d.magnitude() };
+            if engineering {
+                exponent -= exponent.rem_euclid(3);
+            }
+            let mut digits;
+            loop {
+                let mut m = d.clone();
+                m.shift(-exponent);
+                digits = round_digits(cfg, &m, false);
+                let limit = if engineering { 3 } else { 1 };
+                if digits.int.len() > limit && digits.int != "0" && !d.is_zero() {
+                    exponent += if engineering { 3 } else { 1 };
+                    continue;
+                }
+                break;
+            }
+            let mut number = number_parts(cfg, sym, &digits);
+            number.push(part("exponentSeparator", sym.exp.clone()));
+            if exponent < 0 {
+                number.push(part("exponentMinusSign", sym.exp_minus.clone()));
+            }
+            let e: String = exponent.abs().to_string().chars().map(|c| sym.digits[(c as u8 - b'0') as usize]).collect();
+            number.push(part("exponentInteger", e));
+            Body { number, zero: digits.zero, category: category(cfg, &digits, 0) }
+        }
+        Notation::Compact => {
+            let mut k = if d.is_zero() { 0 } else { d.magnitude() };
+            loop {
+                let clamped = k.min(14);
+                let Some(pattern) = (clamped >= 3).then(|| compact_pattern(cfg, clamped, "other")).flatten() else {
+                    let digits = round_digits(cfg, &d, true);
+                    return Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0) };
+                };
+                let zeros = pattern.chars().filter(|c| *c == '0').count() as i64;
+                let divisor = clamped - (zeros - 1);
+                let mut m = d.clone();
+                m.shift(-divisor);
+                let digits = round_digits(cfg, &m, true);
+                if k <= 14 && digits.int.len() as i64 > zeros && digits.int != "0" && k < 14 {
+                    k += 1;
+                    continue;
+                }
+                let cat = category(cfg, &digits, divisor as u32);
+                let chosen = compact_pattern(cfg, clamped, cat).unwrap_or(pattern);
+                let number = number_parts(cfg, sym, &digits);
+                let mut out = Vec::new();
+                let (before, after) = match chosen.find('0') {
+                    Some(at) => {
+                        let end = chosen.rfind('0').unwrap_or(at) + 1;
+                        (&chosen[..at], &chosen[end..])
+                    }
+                    None => ("", chosen),
+                };
+                out.extend(text_parts(before, "compact"));
+                out.extend(number);
+                out.extend(text_parts(after, "compact"));
+                return Body { number: out, zero: digits.zero, category: cat };
+            }
+        }
+        Notation::Standard => {
+            let digits = round_digits(cfg, &d, false);
+            Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0) }
+        }
+    }
+}
+
+fn non_digit_boundary(parts: &[Part]) -> bool {
+    parts.iter().any(|p| !matches!(p.kind, "integer" | "group" | "decimal" | "fraction"))
+}
+
+pub fn format_to_parts(cfg: &Config, value: &Value) -> Vec<Part> {
+    let sym = symbols(cfg);
+    let (negative, special, dec) = match value {
+        Value::NaN => (false, Some(("nan", sym.nan.clone())), Dec::zero()),
+        Value::Infinity(n) => (*n, Some(("infinity", sym.inf.clone())), Dec::zero()),
+        Value::Finite(d) => (d.negative, None, d.clone()),
+    };
+    let mut b = match &special {
+        Some((kind, text)) => Body { number: vec![part(kind, text.clone())], zero: false, category: "other" },
+        None => body(cfg, &sym, &dec),
+    };
+    let is_nan = matches!(value, Value::NaN);
+    let sign = match cfg.sign.as_str() {
+        "never" => None,
+        "always" => Some(negative && !is_nan),
+        "exceptZero" => (!(b.zero && special.is_none()) && !is_nan).then_some(negative),
+        "negative" => (negative && !(b.zero && special.is_none()) && !is_nan).then_some(true),
+        _ => (negative && !is_nan).then_some(true),
+    };
+    let style_key = match (cfg.style, cfg.accounting) {
+        (Style::Percent, _) => "percent",
+        (Style::Currency, true) => "accounting",
+        (Style::Currency, false) => "currency",
+        _ => "decimal",
+    };
+    let mode = match sign {
+        None => "pos",
+        Some(true) => "neg",
+        Some(false) => "plus",
+    };
+    let mut out = Vec::new();
+    match cfg.style {
+        Style::Unit => {
+            let cat = b.category;
+            let template = unit_template(cfg, cat).unwrap_or_else(|| format!("{N} {}", cfg.unit));
+            let mut inner = Vec::new();
+            let mut literal_free = String::new();
+            let _ = &mut literal_free;
+            for (i, seg) in template.split(N).enumerate() {
+                if i > 0 {
+                    inner.append(&mut b.number);
+                }
+                inner.extend(text_parts(seg, "unit"));
+            }
+            let outer = get("npat", &cfg.locale, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            expand(outer, &inner, &sym, &[], &mut out);
+        }
+        Style::Currency if cfg.currency_display == "name" => {
+            let pattern = get("npat", &cfg.locale, "name").unwrap_or("\u{1} \u{2}");
+            let name = currency_text(cfg, b.category);
+            let mut inner = Vec::new();
+            expand(pattern, &b.number, &sym, &[part("currency", name)], &mut inner);
+            let outer = get("npat", &cfg.locale, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            expand(outer, &inner, &sym, &[], &mut out);
+        }
+        _ => {
+            let template = get("npat", &cfg.locale, &format!("{style_key}.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let currency = if cfg.style == Style::Currency { vec![part("currency", currency_text(cfg, b.category))] } else { Vec::new() };
+            let mut template = template.to_string();
+            if cfg.style == Style::Currency && cfg.currency_display != "name" {
+                template = apply_spacing(&template, &currency[0].value, &b.number);
+            }
+            expand(&template, &b.number, &sym, &currency, &mut out);
+        }
+    }
+    let _ = non_digit_boundary;
+    out
+}
+
+fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {
+    let chars: Vec<char> = template.chars().collect();
+    let Some(at) = chars.iter().position(|c| *c == C) else { return template.to_string() };
+    let starts_with_digit = number.first().is_some_and(|p| p.kind == "integer");
+    let mut out: Vec<char> = Vec::new();
+    for (i, c) in chars.iter().enumerate() {
+        if i == at {
+            if chars.get(i + 1) == Some(&N) && starts_with_digit && symbol.chars().last().is_some_and(|l| !is_symbol_char(l)) {
+                out.push(C);
+                out.push('\u{a0}');
+                continue;
+            }
+            if i > 0 && chars[i - 1] == N && symbol.chars().next().is_some_and(|f| !is_symbol_char(f)) {
+                out.push('\u{a0}');
+            }
+        }
+        out.push(*c);
+    }
+    out.into_iter().collect()
+}
+
+pub fn select(cfg: &Config, value: &Value, ordinal: bool) -> &'static str {
+    let Value::Finite(d) = value else { return "other" };
+    let digits = round_digits(cfg, d, false);
+    plural::select(&cfg.locale, ordinal, &operands(&digits.int, &digits.frac, 0))
+}
+
+pub fn range_parts(cfg: &Config, from: &Value, to: &Value) -> Vec<Part> {
+    let mut start = format_to_parts(cfg, from);
+    let mut end = format_to_parts(cfg, to);
+    if start.iter().map(|p| &p.value).eq(end.iter().map(|p| &p.value)) {
+        let mut out = vec![part("approximatelySign", "~")];
+        out.append(&mut start);
+        return out;
+    }
+    let separator = get("npat", &cfg.locale, "range").map_or("–", |t| t.trim_matches(N));
+    let spaced = non_digit_boundary(&start) || non_digit_boundary(&end);
+    let separator = if spaced && !separator.starts_with(' ') { format!(" {} ", separator.trim()) } else { separator.to_string() };
+    for p in &mut start {
+        p.source = 1;
+    }
+    for p in &mut end {
+        p.source = 2;
+    }
+    let mut out = start;
+    out.push(part("literal", separator));
+    out.extend(end);
+    out
+}
+
+pub fn format(cfg: &Config, value: &Value) -> String {
+    format_to_parts(cfg, value).into_iter().map(|p| p.value).collect()
+}
+
+pub fn encode(parts: &[Part]) -> String {
+    let mut out = String::new();
+    for (i, p) in parts.iter().enumerate() {
+        if i > 0 {
+            out.push('\u{1e}');
+        }
+        out.push_str(p.kind);
+        out.push('\u{1f}');
+        out.push_str(&p.value);
+        out.push('\u{1f}');
+        out.push((b'0' + p.source) as char);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(options: &str, input: &str) -> String {
+        format(&Config::parse(options), &Value::parse(input))
+    }
+
+    #[test]
+    fn rounds_to_fraction_digits() {
+        assert_eq!(run("maxf=2;minf=0", "1.005"), "1.01");
+        assert_eq!(run("maxf=3", "-0.0001"), "-0");
+        assert_eq!(run("maxf=2;minf=2", "5"), "5.00");
+    }
+
+    #[test]
+    fn groups_integers() {
+        assert_eq!(run("maxf=3", "1234567.891"), "1,234,567.891");
+        assert_eq!(run("grp=false", "1234567"), "1234567");
+    }
+}
