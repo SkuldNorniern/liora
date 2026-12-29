@@ -49,8 +49,58 @@ fn is_js_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
+fn pow2(n: u32) -> Vec<u8> {
+    let mut digits = vec![1u8];
+    for _ in 0..n {
+        let mut carry = 0;
+        for d in digits.iter_mut().rev() {
+            let v = *d * 2 + carry;
+            *d = v % 10;
+            carry = v / 10;
+        }
+        if carry > 0 {
+            digits.insert(0, carry);
+        }
+    }
+    digits
+}
+
+fn rounds_to_infinity(dec: &Dec) -> bool {
+    let size = dec.digits.len() as i64 + dec.scale;
+    if size != 309 {
+        return size > 309;
+    }
+    let mut limit = pow2(1024);
+    let low = pow2(970);
+    let n = limit.len();
+    let mut borrow = 0i8;
+    for i in (0..n).rev() {
+        let l = (low.len() + i).checked_sub(n).map_or(0, |at| low[at]) as i8;
+        let mut v = limit[i] as i8 - l - borrow;
+        borrow = 0;
+        if v < 0 {
+            v += 10;
+            borrow = 1;
+        }
+        limit[i] = v as u8;
+    }
+    let mut mine = dec.digits.clone();
+    mine.resize(309, 0);
+    mine >= limit
+}
+
 impl Value {
     pub fn parse(text: &str) -> Value {
+        match text.strip_suffix('n') {
+            Some(exact) => Self::parse_exact(exact),
+            None => match Self::parse_exact(text) {
+                Value::Finite(dec) if rounds_to_infinity(&dec) => Value::Infinity(dec.negative),
+                other => other,
+            },
+        }
+    }
+
+    fn parse_exact(text: &str) -> Value {
         let text = text.trim_matches(is_js_space);
         if text.is_empty() {
             return Value::Finite(Dec::zero());
@@ -320,6 +370,11 @@ mod tests {
     #[test]
     fn parses_literals() {
         assert_eq!(Value::parse("NaN"), Value::NaN);
+        let barely = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792";
+        let almost = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791";
+        assert_eq!(Value::parse(barely), Value::Infinity(false));
+        assert!(matches!(Value::parse(almost), Value::Finite(_)));
+        assert!(matches!(Value::parse(&format!("{barely}n")), Value::Finite(_)));
         assert_eq!(Value::parse("-Infinity"), Value::Infinity(true));
         assert_eq!(dec("1e3").plain().0, "1000");
         assert_eq!(dec("0x10").plain().0, "16");
