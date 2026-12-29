@@ -134,7 +134,7 @@ pub fn currency_digits(args: &[Value], _heap: &mut Heap) -> Value {
 pub fn numbering_system(args: &[Value], _heap: &mut Heap) -> Value {
     let a = strings(args);
     let name = a.first().cloned().flatten().unwrap_or_default();
-    text(plural::NUMBERS.section("nudigits").get(&name).map(|_| "1".to_string()))
+    text(plural::NUMBERS.section("nudigits").get(&name).map(str::to_string))
 }
 
 pub fn default_numbering_system(args: &[Value], _heap: &mut Heap) -> Value {
