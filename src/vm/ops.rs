@@ -220,8 +220,18 @@ fn add_other(a: &Value, b: &Value) -> Value {
         (Value::BigInt(x), Value::String(y)) => Value::String(x.append(y)),
         (x, Value::String(y)) if y.has_lone() => Value::String(JsStr::from(x.to_string()).append(y)),
         (x, Value::String(y)) => Value::String(JsStr::from(format!("{}{}", x, y))),
+        (Value::Object(_), _) | (_, Value::Object(_)) => Value::String(JsStr::from(format!("{a}{b}"))),
         _ => Value::Number(builtins::to_number(a) + builtins::to_number(b)),
     }
+}
+
+/// Plain objects, whose conversion to a primitive runs no script, as the text they become.
+fn flatten_objects(a: &Value, b: &Value) -> Option<(Value, Value)> {
+    if !matches!(a, Value::Object(_)) && !matches!(b, Value::Object(_)) {
+        return None;
+    }
+    let flat = |value: &Value| if matches!(value, Value::Object(_)) { Value::String(JsStr::from(value.to_string())) } else { value.clone() };
+    Some((flat(a), flat(b)))
 }
 
 #[inline(always)]
@@ -362,6 +372,7 @@ pub(crate) fn lt_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x < (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => compare_bigint_decimal(x, y).is_lt(),
         (Value::String(x), Value::String(y)) => x < y,
+        _ if let Some((x, y)) = flatten_objects(a, b) => return lt_values(&x, &y),
         _ => relate_mixed(a, b, Ordering::is_lt).unwrap_or_else(|| builtins::to_number(a) < builtins::to_number(b)),
     };
     Value::Bool(result)
@@ -376,6 +387,7 @@ pub(crate) fn lte_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x <= (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => !compare_bigint_decimal(x, y).is_gt(),
         (Value::String(x), Value::String(y)) => x <= y,
+        _ if let Some((x, y)) = flatten_objects(a, b) => return lte_values(&x, &y),
         _ => relate_mixed(a, b, Ordering::is_le).unwrap_or_else(|| builtins::to_number(a) <= builtins::to_number(b)),
     };
     Value::Bool(result)
@@ -390,6 +402,7 @@ pub(crate) fn gt_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x > (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => compare_bigint_decimal(x, y).is_gt(),
         (Value::String(x), Value::String(y)) => x > y,
+        _ if let Some((x, y)) = flatten_objects(a, b) => return gt_values(&x, &y),
         _ => relate_mixed(a, b, Ordering::is_gt).unwrap_or_else(|| builtins::to_number(a) > builtins::to_number(b)),
     };
     Value::Bool(result)
@@ -404,6 +417,7 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
         (Value::Number(x), Value::Int(y)) => *x >= (*y as f64),
         (Value::BigInt(x), Value::BigInt(y)) => !compare_bigint_decimal(x, y).is_lt(),
         (Value::String(x), Value::String(y)) => x >= y,
+        _ if let Some((x, y)) = flatten_objects(a, b) => return gte_values(&x, &y),
         _ => relate_mixed(a, b, Ordering::is_ge).unwrap_or_else(|| builtins::to_number(a) >= builtins::to_number(b)),
     };
     Value::Bool(result)

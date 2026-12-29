@@ -10690,6 +10690,33 @@ mod tests {
     }
 
     #[test]
+    fn plain_objects_add_and_compare_as_text() {
+        let result = crate::driver::Driver::run(
+            "function main() { var a = {}, b = {}; return (a + b === '[object Object][object Object]' ? 1 : 0) + (a + 1 === '[object Object]1' ? 2 : 0) + (a >= b ? 4 : 0) + (a < b ? 0 : 8); }",
+        )
+        .expect("run");
+        assert_eq!(result, 15);
+    }
+
+    #[test]
+    fn arithmetic_converts_left_operand_to_number_before_right_to_primitive() {
+        let result = crate::driver::Driver::run(
+            "function main() { var trace = ''; var l = { valueOf() { trace += 'l'; return Symbol(); } }; var r = { valueOf() { trace += 'r'; return 1; } }; try { l - r; } catch (e) { return e instanceof TypeError && trace === 'l' ? 1 : 0; } return 2; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
+    fn bigint_compares_with_prefixed_string() {
+        let result = crate::driver::Driver::run(
+            "function main() { return ('0x10' > 15n ? 1 : 0) + ('0x10' < 17n ? 2 : 0) + (16n == '0x10' ? 4 : 0) + ('1e3' < 1000n ? 0 : 8); }",
+        )
+        .expect("run");
+        assert_eq!(result, 15);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {
