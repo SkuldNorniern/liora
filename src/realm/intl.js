@@ -793,54 +793,214 @@
   for (var prKey in prMethods) hidden(PluralRules.prototype, prKey, prMethods[prKey]);
   hidden(PluralRules, 'supportedLocalesOf', supportedLocalesOf);
 
-  var relativeUnits = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute', 'second'];
-  function RelativeTimeFormat(locales, opts) {
-    if (!(this instanceof RelativeTimeFormat)) throw new TypeError("Constructor Intl.RelativeTimeFormat requires 'new'");
-    var o = options(opts);
-    this._r = { locale: resolveLocale(locales), style: getOption(o, 'style', ['long', 'short', 'narrow'], 'long'), numeric: getOption(o, 'numeric', ['always', 'auto'], 'always'), numberingSystem: resolveNumbering(locales, numberingOption(o)).numberingSystem };
+  var slots = new WeakMap();
+  function slotFor(o, what) {
+    var s = (typeof o === 'object' && o !== null) || typeof o === 'function' ? apply(wmGet, slots, [o]) : undefined;
+    if (s === undefined || s.what !== what) throw new TypeError('Method called on incompatible receiver: not an Intl.' + what);
+    return s;
   }
-  hidden(RelativeTimeFormat.prototype, 'format', function (value, unit) {
+  function optionsObject(value) {
+    if (value === undefined) return Object.create(null);
+    if ((typeof value === 'object' && value !== null) || typeof value === 'function') return value;
+    throw new TypeError('Options must be an object');
+  }
+  function construct(self, what, data) {
+    data.what = what;
+    apply(wmSet, slots, [self, data]);
+    return self;
+  }
+  function plain(text, items) {
+    var out = '', k = 0;
+    if (text === '') return out;
+    for (var i = 0, list = text.split('\x1e'); i < list.length; i++) {
+      var f = list[i].split('\x1f');
+      out += f[0] === 'element' && items ? items[k++] : f[1];
+    }
+    return out;
+  }
+  function partList(text, unitOf, items) {
+    var out = [], k = 0;
+    if (text === '') return out;
+    for (var i = 0, list = text.split('\x1e'); i < list.length; i++) {
+      var f = list[i].split('\x1f'), part = { type: f[0], value: f[0] === 'element' && items ? items[k++] : f[1] };
+      var unit = unitOf(f);
+      if (unit !== undefined) part.unit = unit;
+      append(out, part);
+    }
+    return out;
+  }
+  function copy(r) {
+    var out = {};
+    for (var key in r) put(out, key, r[key]);
+    return out;
+  }
+  function noUnit() { return undefined; }
+  function defineMethods(proto, methods) {
+    for (var key in methods) hidden(proto, key, methods[key]);
+  }
+
+  var relativeUnits = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute', 'second'];
+  function RelativeTimeFormat() {
+    if (new.target === undefined) throw new TypeError("Constructor Intl.RelativeTimeFormat requires 'new'");
+    var requested = localeList(arguments[0]);
+    var o = options(arguments[1]);
+    matcherOption(o);
+    var found = resolveNumbering(requested, numberingOption(o));
+    var r = Object.assign(Object.create(null), { locale: found.locale });
+    r.style = getOption(o, 'style', ['long', 'short', 'narrow'], 'long');
+    r.numeric = getOption(o, 'numeric', ['always', 'auto'], 'always');
+    r.numberingSystem = found.numberingSystem;
+    return construct(this, 'RelativeTimeFormat', { r: r, cfg: 'loc=' + found.data + ';nu=' + found.numberingSystem });
+  }
+  define(RelativeTimeFormat, 'prototype', { writable: false });
+  function relativeText(s, value, unit) {
     value = Number(value);
-    unit = String(unit).replace(/s$/, '');
-    if (relativeUnits.indexOf(unit) < 0) throw new RangeError('Invalid unit argument for format() \'' + unit + '\'');
-    var r = this._r;
-    if (r.numeric === 'auto') {
-      var special = { day: { '-1': 'yesterday', '0': 'today', '1': 'tomorrow' }, year: { '-1': 'last year', '0': 'this year', '1': 'next year' }, month: { '-1': 'last month', '0': 'this month', '1': 'next month' }, week: { '-1': 'last week', '0': 'this week', '1': 'next week' }, second: { '0': 'now' } };
-      if (special[unit] && special[unit][String(value)] !== undefined && language(r.locale) !== 'ko') return special[unit][String(value)];
-    }
-    var abs = Math.abs(value);
-    var formatted = new NumberFormat(r.locale, { numberingSystem: r.numberingSystem }).format(abs);
-    if (language(r.locale) === 'ko') {
-      var koUnits = { year: '년', quarter: '분기', month: '개월', week: '주', day: '일', hour: '시간', minute: '분', second: '초' };
-      return formatted + koUnits[unit] + (value < 0 || (value === 0 && 1 / value < 0) ? ' 전' : ' 후');
-    }
-    var label = unit + (abs === 1 ? '' : 's');
-    return value < 0 || (value === 0 && 1 / value < 0) ? formatted + ' ' + label + ' ago' : 'in ' + formatted + ' ' + label;
+    unit = `${unit}`;
+    if (!isFinite(value)) throw new RangeError('Invalid value argument for format()');
+    var singular = unit.charAt(unit.length - 1) === 's' ? unit.slice(0, -1) : unit;
+    if (relativeUnits.indexOf(singular) < 0) throw new RangeError("Invalid unit argument for format() '" + unit + "'");
+    var auto = s.r.numeric === 'auto' && value === Math.trunc(value) && value >= -2 && value <= 2 ? String(value) : '';
+    return { text: N.rtf(s.cfg, s.r.style, singular, value === 0 && 1 / value < 0 ? '-0' : String(value), auto), unit: singular, auto: auto !== '' };
+  }
+  defineMethods(RelativeTimeFormat.prototype, {
+    format(value, unit) {
+      var s = slotFor(this, 'RelativeTimeFormat');
+      return plain(relativeText(s, value, unit).text);
+    },
+    formatToParts(value, unit) {
+      var s = slotFor(this, 'RelativeTimeFormat');
+      var done = relativeText(s, value, unit);
+      return partList(done.text, function (f) { return f[0] === 'literal' ? undefined : done.unit; });
+    },
+    resolvedOptions() { return copy(slotFor(this, 'RelativeTimeFormat').r); },
   });
-  hidden(RelativeTimeFormat.prototype, 'formatToParts', function (value, unit) { return [{ type: 'literal', value: this.format(value, unit) }]; });
-  hidden(RelativeTimeFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
   hidden(RelativeTimeFormat, 'supportedLocalesOf', supportedAnyOf);
 
-  function ListFormat(locales, opts) {
-    if (!(this instanceof ListFormat)) throw new TypeError("Constructor Intl.ListFormat requires 'new'");
-    var o = options(opts);
-    this._r = { locale: resolveLocale(locales), type: getOption(o, 'type', ['conjunction', 'disjunction', 'unit'], 'conjunction'), style: getOption(o, 'style', ['long', 'short', 'narrow'], 'long') };
+  function ListFormat() {
+    if (new.target === undefined) throw new TypeError("Constructor Intl.ListFormat requires 'new'");
+    var requested = localeList(arguments[0]);
+    var o = optionsObject(arguments[1]);
+    matcherOption(o);
+    var r = Object.assign(Object.create(null), { locale: splitExtension(resolveData(requested)).base });
+    r.type = getOption(o, 'type', ['conjunction', 'disjunction', 'unit'], 'conjunction');
+    r.style = getOption(o, 'style', ['long', 'short', 'narrow'], 'long');
+    return construct(this, 'ListFormat', { r: r, args: [r.locale, r.type, r.style] });
   }
-  hidden(ListFormat.prototype, 'format', function (list) {
+  define(ListFormat, 'prototype', { writable: false });
+  function listItems(list) {
     var items = [];
-    for (var item of list) {
-      if (typeof item !== 'string') throw new TypeError('Iterable yielded ' + item + ' which is not a string');
-      items.push(item);
+    if (list !== undefined) {
+      for (var item of list) {
+        if (typeof item !== 'string') throw new TypeError('Iterable yielded ' + String(typeof item === 'symbol' ? 'a symbol' : item) + ' which is not a string');
+        append(items, item);
+      }
     }
-    var r = this._r;
-    var ko = language(r.locale) === 'ko';
-    var word = r.type === 'disjunction' ? (ko ? ' 또는 ' : ' or ') : r.type === 'unit' ? ' ' : (ko ? ' 및 ' : r.style === 'long' ? ' and ' : ' & ');
-    if (items.length < 2) return items.join('');
-    if (items.length === 2) return items[0] + (r.type === 'unit' ? ', ' : word) + items[1];
-    return items.slice(0, -1).join(', ') + (ko || r.type === 'unit' ? ', ' : ',' + word) + items[items.length - 1];
+    return items;
+  }
+  function listText(s, items) { return items.length ? apply(N.list, N, s.args.concat(items)) : ''; }
+  defineMethods(ListFormat.prototype, {
+    format(list) {
+      var s = slotFor(this, 'ListFormat'), items = listItems(list);
+      return plain(listText(s, items), items);
+    },
+    formatToParts(list) {
+      var s = slotFor(this, 'ListFormat'), items = listItems(list);
+      return partList(listText(s, items), noUnit, items);
+    },
+    resolvedOptions() { return copy(slotFor(this, 'ListFormat').r); },
   });
-  hidden(ListFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
   hidden(ListFormat, 'supportedLocalesOf', supportedAnyOf);
+
+  var durationUnits = ['years', 'months', 'weeks', 'days', 'hours', 'minutes', 'seconds', 'milliseconds', 'microseconds', 'nanoseconds'];
+  var durationStyles = [['long', 'short', 'narrow'], ['long', 'short', 'narrow', 'numeric', '2-digit'], ['long', 'short', 'narrow', 'numeric']];
+  var digitalBase = ['short', 'short', 'short', 'short', 'numeric', '2-digit', '2-digit', 'numeric', 'numeric', 'numeric'];
+  function DurationFormat() {
+    if (new.target === undefined) throw new TypeError("Constructor Intl.DurationFormat requires 'new'");
+    var requested = localeList(arguments[0]);
+    var o = optionsObject(arguments[1]);
+    matcherOption(o);
+    var found = resolveNumbering(requested, numberingOption(o));
+    var r = Object.assign(Object.create(null), { locale: found.locale, numberingSystem: found.numberingSystem });
+    var base = getOption(o, 'style', ['long', 'short', 'narrow', 'digital'], 'short');
+    r.style = base;
+    var previous = '', units = [];
+    for (var i = 0; i < 10; i++) {
+      var allowed = durationStyles[i < 4 ? 0 : i < 7 ? 1 : 2];
+      var unit = durationUnits[i];
+      var style = getOption(o, unit, allowed, undefined), display = 'always';
+      if (style === undefined) {
+        if (base === 'digital') {
+          if (i < 4 || i > 6) display = 'auto';
+          style = digitalBase[i];
+        } else if (previous === 'numeric' || previous === '2-digit') {
+          if (i !== 5 && i !== 6) display = 'auto';
+          style = 'numeric';
+        } else {
+          display = 'auto';
+          style = base;
+        }
+      }
+      if (style === 'numeric' && i > 6) display = 'auto';
+      display = getOption(o, unit + 'Display', ['auto', 'always'], display);
+      if (display === 'always' && style === 'numeric' && i > 6) throw new RangeError('Invalid ' + unit + 'Display option');
+      if ((previous === 'numeric' || previous === '2-digit') && style !== 'numeric' && style !== '2-digit') throw new RangeError('Invalid ' + unit + ' option');
+      if ((i === 5 || i === 6) && (previous === 'numeric' || previous === '2-digit')) style = '2-digit';
+      put(r, unit, style);
+      put(r, unit + 'Display', display);
+      append(units, style + '/' + (display === 'auto' ? 'a' : 'w'));
+      previous = style === 'numeric' || style === '2-digit' ? style : '';
+    }
+    var digits = getNumber(o, 'fractionalDigits', 0, 9, undefined);
+    if (digits !== undefined) put(r, 'fractionalDigits', digits);
+    return construct(this, 'DurationFormat', { r: r, cfg: 'loc=' + found.data + ';nu=' + found.numberingSystem + ';st=' + base + (digits === undefined ? '' : ';fd=' + digits) + ';u=' + units.join(',') });
+  }
+  define(DurationFormat, 'prototype', { writable: false });
+  function durationValues(input) {
+    var values = [], any = false;
+    if (typeof input === 'string') input = Temporal.Duration.from(input);
+    else if (typeof input !== 'object' || input === null) throw new TypeError('Duration must be an object or string');
+    var known = natives.info(input);
+    if (known !== undefined && known.split(';')[0] === 'duration') {
+      values = known.split(';')[2].split(',');
+      any = true;
+    } else {
+      for (var i = 0; i < 10; i++) {
+        var value = input[durationUnits[i]];
+        if (value === undefined) { append(values, '0'); continue; }
+        value = Number(value);
+        if (!isFinite(value) || value !== Math.trunc(value)) throw new RangeError('Duration field ' + durationUnits[i] + ' must be an integer');
+        any = true;
+        append(values, String(BigInt(value)));
+      }
+    }
+    if (!any) throw new TypeError('Duration needs at least one field');
+    var sign = 0;
+    for (var j = 0; j < 10; j++) {
+      var v = BigInt(values[j]);
+      if (v !== 0n) {
+        var s = v < 0n ? -1 : 1;
+        if (sign !== 0 && sign !== s) throw new RangeError('Duration fields must share a sign');
+        sign = s;
+      }
+    }
+    var abs = function (k) { var v = BigInt(values[k]); return v < 0n ? -v : v; };
+    if (abs(0) >= 4294967296n || abs(1) >= 4294967296n || abs(2) >= 4294967296n) throw new RangeError('Duration field out of range');
+    var ns = abs(3) * 86400000000000n + abs(4) * 3600000000000n + abs(5) * 60000000000n + abs(6) * 1000000000n + abs(7) * 1000000n + abs(8) * 1000n + abs(9);
+    if (ns >= 9007199254740992000000000n) throw new RangeError('Duration out of range');
+    return values.join(',');
+  }
+  function durationText(self, input) {
+    var s = slotFor(self, 'DurationFormat');
+    return N.dur(s.cfg, durationValues(input));
+  }
+  defineMethods(DurationFormat.prototype, {
+    format(duration) { return plain(durationText(this, duration)); },
+    formatToParts(duration) {
+      return partList(durationText(this, duration), function (f) { return f[2] === '0' ? undefined : durationUnits[f[2].charCodeAt(0) - 49].slice(0, -1); });
+    },
+    resolvedOptions() { return copy(slotFor(this, 'DurationFormat').r); },
+  });
+  hidden(DurationFormat, 'supportedLocalesOf', supportedAnyOf);
 
   // ---- locales, segments, names -------------------------------------------
   var typeSyntax = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
@@ -966,7 +1126,7 @@
 
   // ---- the Intl object -----------------------------------------------------
   var Intl = {};
-  var constructors = { Collator: Collator, DateTimeFormat: DateTimeFormat, DisplayNames: DisplayNames, ListFormat: ListFormat, Locale: Locale, NumberFormat: NumberFormat, PluralRules: PluralRules, RelativeTimeFormat: RelativeTimeFormat, Segmenter: Segmenter };
+  var constructors = { Collator: Collator, DateTimeFormat: DateTimeFormat, DisplayNames: DisplayNames, DurationFormat: DurationFormat, ListFormat: ListFormat, Locale: Locale, NumberFormat: NumberFormat, PluralRules: PluralRules, RelativeTimeFormat: RelativeTimeFormat, Segmenter: Segmenter };
   for (var name in constructors) {
     hidden(Intl, name, constructors[name]);
     define(constructors[name].prototype, Symbol.toStringTag, { value: 'Intl.' + name, configurable: true });
