@@ -24,7 +24,7 @@ impl TokenList {
     pub fn push(&mut self, token: Token) {
         if self.blocks.last().is_none_or(|block| block.len() >= BLOCK) {
             self.starts.push(self.len);
-            self.blocks.push(Vec::new());
+            self.blocks.push(Vec::with_capacity(if self.blocks.is_empty() { 0 } else { BLOCK }));
         }
         if let Some(block) = self.blocks.last_mut() {
             block.push(token);

@@ -5,8 +5,8 @@ pub mod later;
 pub mod lexer;
 pub mod parser;
 mod token_list;
+mod token_text;
 pub mod token_type;
-pub mod trie;
 
 pub use ast::*;
 pub use early_errors::{EarlyError, check as check_early_errors};

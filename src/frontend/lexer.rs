@@ -3,14 +3,13 @@ use std::rc::Rc;
 
 use super::html_comments;
 use super::token_type::{Token, TokenType};
-use super::trie::Trie;
+use super::token_text;
 use crate::diagnostics::{Position, Span};
 
-pub struct Lexer<'a> {
+pub struct Lexer {
     source: Rc<str>,
     position: Position,
     current_char: Option<char>,
-    keywords_trie: &'a Trie,
     prev_token_type: Option<TokenType>,
     module: bool,
 }
@@ -78,7 +77,7 @@ pub(crate) fn substitution_len(source: &str) -> usize {
     source.len()
 }
 
-impl Lexer<'_> {
+impl Lexer {
     pub fn new(source: String) -> Self {
         Self::from_shared(source.into())
     }
@@ -91,7 +90,6 @@ impl Lexer<'_> {
             source,
             position,
             current_char: first_char,
-            keywords_trie: Trie::js_trie(),
             prev_token_type: None,
             module: false,
         };
@@ -144,6 +142,25 @@ impl Lexer<'_> {
         }
     }
 
+    /// Moves past the ASCII characters that satisfy `wanted`, which accepts no newline.
+    #[inline(always)]
+    fn skip_ascii(&mut self, wanted: impl Fn(u8) -> bool) {
+        let start = self.position.byte_offset as usize;
+        let run = self.source.as_bytes().get(start..).unwrap_or_default().iter().take_while(|&&byte| byte < 0x80 && wanted(byte)).count();
+        self.position.column += run as u32;
+        self.position.byte_offset += run as u32;
+        self.current_char = self.char_at(start + run);
+    }
+
+    /// The token of the punctuation `text` that starts here.
+    fn punctuator(&mut self, token_type: TokenType, text: &'static str) -> Token {
+        let start = self.position;
+        self.position.column += text.len() as u32;
+        self.position.byte_offset += text.len() as u32;
+        self.current_char = self.char_at(self.position.byte_offset as usize);
+        Token::new(token_type, text, Span::new(start, self.position))
+    }
+
     /// The character starting at byte `offset`; ASCII is read without decoding.
     #[inline(always)]
     fn char_at(&self, offset: usize) -> Option<char> {
@@ -159,6 +176,7 @@ impl Lexer<'_> {
         while let Some(ch) = self.current_char {
             if ch.is_whitespace() {
                 self.advance();
+                self.skip_ascii(|byte| byte == b' ');
             } else {
                 break;
             }
@@ -207,7 +225,7 @@ impl Lexer<'_> {
     }
 
     fn scan_html_comment(&mut self) -> bool {
-        !self.module && (self.scan_html_open_comment() || self.scan_html_close_comment())
+        !self.module && matches!(self.current_char, Some('<' | '-')) && (self.scan_html_open_comment() || self.scan_html_close_comment())
     }
 
     /// `IdentifierStartChar`: `$`, `_` or Unicode ID_Start.
@@ -275,6 +293,7 @@ impl Lexer<'_> {
         let mut owned: Option<String> = None;
         let mut had_escape = false;
 
+        self.skip_ascii(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'));
         while let Some(ch) = self.current_char {
             if ch == '\\' {
                 let before = self.position.byte_offset as usize;
@@ -328,53 +347,8 @@ impl Lexer<'_> {
             Lexeme::Source { .. } => Span::new(start_pos, self.position),
             _ => Span::from_text(start_pos, &lexeme),
         };
-        let token_type = if !had_escape && self.keywords_trie.is_keyword(&lexeme) {
-            match lexeme.as_str() {
-                "break" => TokenType::Break,
-                "case" => TokenType::Case,
-                "catch" => TokenType::Catch,
-                "class" => TokenType::Class,
-                "const" => TokenType::Const,
-                "continue" => TokenType::Continue,
-                "debugger" => TokenType::Debugger,
-                "default" => TokenType::Default,
-                "delete" => TokenType::Delete,
-                "do" => TokenType::Do,
-                "else" => TokenType::Else,
-                "export" => TokenType::Export,
-                "extends" => TokenType::Extends,
-                "finally" => TokenType::Finally,
-                "for" => TokenType::For,
-                "function" => TokenType::Function,
-                "if" => TokenType::If,
-                "import" => TokenType::Import,
-                "in" => TokenType::In,
-                "instanceof" => TokenType::Instanceof,
-                "of" => TokenType::Of,
-                "let" => TokenType::Let,
-                "new" => TokenType::New,
-                "return" => TokenType::Return,
-                "super" => TokenType::Super,
-                "switch" => TokenType::Switch,
-                "this" => TokenType::This,
-                "throw" => TokenType::Throw,
-                "try" => TokenType::Try,
-                "typeof" => TokenType::Typeof,
-                "var" => TokenType::Var,
-                "void" => TokenType::Void,
-                "while" => TokenType::While,
-                "with" => TokenType::With,
-                "yield" => TokenType::Yield,
-                "async" => TokenType::Async,
-                "await" => TokenType::Await,
-                "null" => TokenType::Null,
-                "true" => TokenType::True,
-                "false" => TokenType::False,
-                _ => TokenType::Identifier,
-            }
-        } else {
-            TokenType::Identifier
-        };
+        let keyword = if had_escape { None } else { token_text::keyword(&lexeme) };
+        let token_type = keyword.unwrap_or(TokenType::Identifier);
 
         Token::new(token_type, lexeme, span)
     }
@@ -785,6 +759,7 @@ impl Lexer<'_> {
                     break;
                 }
                 self.advance();
+                self.skip_ascii(|byte| !matches!(byte, b'\n' | b'\r'));
             }
             true
         } else if self.current_char == Some('*') {
@@ -796,6 +771,7 @@ impl Lexer<'_> {
                     break;
                 }
                 self.advance();
+                self.skip_ascii(|byte| !matches!(byte, b'*' | b'\n'));
             }
             true
         } else {
@@ -825,176 +801,35 @@ impl Lexer<'_> {
         let ch = self.current_char.unwrap();
 
         match ch {
-            '(' => {
-                self.advance();
-                Token::new(
-                    TokenType::LeftParen,
-                    "(".to_string(),
-                    Span::from_text(start_pos, "("),
-                )
-            }
-            ')' => {
-                self.advance();
-                Token::new(
-                    TokenType::RightParen,
-                    ")".to_string(),
-                    Span::from_text(start_pos, ")"),
-                )
-            }
-            '[' => {
-                self.advance();
-                Token::new(
-                    TokenType::LeftBracket,
-                    "[".to_string(),
-                    Span::from_text(start_pos, "["),
-                )
-            }
-            ']' => {
-                self.advance();
-                Token::new(
-                    TokenType::RightBracket,
-                    "]".to_string(),
-                    Span::from_text(start_pos, "]"),
-                )
-            }
-            '{' => {
-                self.advance();
-                Token::new(
-                    TokenType::LeftBrace,
-                    "{".to_string(),
-                    Span::from_text(start_pos, "{"),
-                )
-            }
-            '}' => {
-                self.advance();
-                Token::new(
-                    TokenType::RightBrace,
-                    "}".to_string(),
-                    Span::from_text(start_pos, "}"),
-                )
-            }
-            ';' => {
-                self.advance();
-                Token::new(
-                    TokenType::Semicolon,
-                    ";".to_string(),
-                    Span::from_text(start_pos, ";"),
-                )
-            }
-            ',' => {
-                self.advance();
-                Token::new(
-                    TokenType::Comma,
-                    ",".to_string(),
-                    Span::from_text(start_pos, ","),
-                )
-            }
-            '.' => {
-                if self.peek() == Some('.')
-                    && self
-                        .source
-                        .get(self.position.byte_offset as usize + 2..)
-                        .and_then(|s| s.chars().next())
-                        == Some('.')
-                {
-                    self.advance();
-                    self.advance();
-                    self.advance();
-                    Token::new(
-                        TokenType::Spread,
-                        "...".to_string(),
-                        Span::from_text(start_pos, "..."),
-                    )
-                } else if self.peek().map(|c| c.is_ascii_digit()).unwrap_or(false) {
-                    self.scan_decimal_literal()
-                } else {
-                    self.advance();
-                    Token::new(
-                        TokenType::Dot,
-                        ".".to_string(),
-                        Span::from_text(start_pos, "."),
-                    )
-                }
-            }
+            '(' => self.punctuator(TokenType::LeftParen, "("),
+            ')' => self.punctuator(TokenType::RightParen, ")"),
+            '[' => self.punctuator(TokenType::LeftBracket, "["),
+            ']' => self.punctuator(TokenType::RightBracket, "]"),
+            '{' => self.punctuator(TokenType::LeftBrace, "{"),
+            '}' => self.punctuator(TokenType::RightBrace, "}"),
+            ';' => self.punctuator(TokenType::Semicolon, ";"),
+            ',' => self.punctuator(TokenType::Comma, ","),
+            '.' if self.peek().is_some_and(|c| c.is_ascii_digit()) => self.scan_decimal_literal(),
             '?' if self.source.as_bytes().get(self.position.byte_offset as usize + 1) == Some(&b'.')
                 && self.source.as_bytes().get(self.position.byte_offset as usize + 2).is_some_and(u8::is_ascii_digit) => {
                 // ?. followed by a digit is a conditional and decimal literal.
-                self.advance();
-                Token::new(TokenType::Question, "?", Span::from_text(start_pos, "?"))
+                self.punctuator(TokenType::Question, "?")
             }
-            '#' => {
-                self.advance();
-                Token::new(
-                    TokenType::Hash,
-                    "#".to_string(),
-                    Span::from_text(start_pos, "#"),
-                )
-            }
-            '~' => {
-                self.advance();
-                Token::new(
-                    TokenType::BitwiseNot,
-                    "~".to_string(),
-                    Span::from_text(start_pos, "~"),
-                )
-            }
+            '#' => self.punctuator(TokenType::Hash, "#"),
+            '~' => self.punctuator(TokenType::BitwiseNot, "~"),
             '"' | '\'' => self.scan_string(),
             '`' => self.scan_template_literal(),
             '0'..='9' => self.scan_number(),
-            '/' => {
-                if let Some((token_type, length)) = self
-                    .keywords_trie
-                    .find_longest_match(&self.source, self.position.byte_offset as usize)
-                {
-                    if matches!(token_type, TokenType::DivideAssign) {
-                        let lexeme = self.source
-                            [self.position.byte_offset as usize..self.position.byte_offset as usize + length]
-                            .to_string();
-                        let mut end_pos = start_pos;
-                        end_pos.advance_by(&lexeme);
-                        let span = Span::new(start_pos, end_pos);
-                        for _ in 0..length {
-                            self.advance();
-                        }
-                        Token::new(token_type, lexeme, span)
-                    } else if self.prev_could_end_expression() {
-                        self.advance();
-                        Token::new(
-                            TokenType::Divide,
-                            "/".to_string(),
-                            Span::from_text(start_pos, "/"),
-                        )
-                    } else {
-                        self.scan_regex_literal()
-                    }
-                } else if self.prev_could_end_expression() {
-                    self.advance();
-                    Token::new(
-                        TokenType::Divide,
-                        "/".to_string(),
-                        Span::from_text(start_pos, "/"),
-                    )
-                } else {
-                    self.scan_regex_literal()
-                }
-            }
+            '/' if self.prev_could_end_expression() || self.peek() == Some('=') => match self.peek() {
+                Some('=') => self.punctuator(TokenType::DivideAssign, "/="),
+                _ => self.punctuator(TokenType::Divide, "/"),
+            },
+            '/' => self.scan_regex_literal(),
             _ if Self::is_identifier_start(ch) => self.scan_identifier(),
             '\\' if self.peek() == Some('u') => self.scan_identifier(),
             _ => {
-                if let Some((token_type, length)) = self
-                    .keywords_trie
-                    .find_longest_match(&self.source, self.position.byte_offset as usize)
-                {
-                    let lexeme = self.source
-                        [self.position.byte_offset as usize..self.position.byte_offset as usize + length]
-                        .to_string();
-                    let mut end_pos = start_pos;
-                    end_pos.advance_by(&lexeme);
-                    let span = Span::new(start_pos, end_pos);
-                    for _ in 0..length {
-                        self.advance();
-                    }
-                    Token::new(token_type, lexeme, span)
+                if let Some((token_type, text)) = token_text::punctuator(&self.source.as_bytes()[self.position.byte_offset as usize..]) {
+                    self.punctuator(token_type, text)
                 } else {
                     self.advance();
                     let span = Span::from_text(start_pos, &ch.to_string());
