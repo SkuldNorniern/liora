@@ -158,31 +158,21 @@ pub fn fill(args: &[Value], heap: &mut Heap) -> Value {
         _ => return Value::Undefined,
     };
     let value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    let len = heap.array_elements(arr).map(|e| e.len()).unwrap_or(0);
-    let start = args
-        .get(2)
-        .map(super::to_number)
-        .map(|n| {
-            if n.is_nan() || n < 0.0 {
-                0
-            } else {
-                (n as usize).min(len)
-            }
-        })
-        .unwrap_or(0);
-    let end = args
-        .get(3)
-        .map(super::to_number)
-        .map(|n| {
-            if n.is_nan() || n < 0.0 {
-                len
-            } else {
-                (n as usize).min(len)
-            }
-        })
-        .unwrap_or(len);
+    let len = heap.array_len(arr);
+    let start = relative_position(args.get(2), len, 0);
+    let end = relative_position(args.get(3), len, len);
     heap.array_fill(arr, value, start, end);
     Value::Array(arr)
+}
+
+/// A start or end argument of a method on `len` elements: negative counts from the end, and an
+/// absent one or `undefined` is `default`.
+fn relative_position(value: Option<&Value>, len: usize, default: usize) -> usize {
+    let Some(value) = value.filter(|value| !matches!(value, Value::Undefined)) else { return default };
+    let number = super::to_number(value);
+    let number = if number.is_nan() { 0.0 } else { number.trunc() };
+    let len = len as f64;
+    (if number < 0.0 { (len + number).max(0.0) } else { number.min(len) }) as usize
 }
 
 pub fn reverse(args: &[Value], heap: &mut Heap) -> Value {
@@ -263,7 +253,7 @@ pub fn to_spliced(args: &[Value], heap: &mut Heap) -> Value {
                 n.min((len - start as i32).max(0) as f64) as i32
             }
         })
-        .unwrap_or((len - start as i32).max(0))
+        .unwrap_or(if args.len() < 2 { 0 } else { (len - start as i32).max(0) })
         .max(0) as usize;
     let mut new_elements: Vec<Value> = elements[..start].to_vec();
     for v in args.iter().skip(3) {
