@@ -43,7 +43,8 @@ fn kind_of(index: usize) -> Option<Kind> {
                         ("Array", "isArray" | "create" | "appendOne" | "appendSpread") => return None,
                         ("Array", _) => Kind::ArrayRead,
                         ("Object", "keys" | "values" | "entries" | "assign" | "getOwnPropertyNames" | "getOwnPropertySymbols" | "getOwnPropertyDescriptors" | "defineProperties" | "defineProperty" | "toString"
-                            | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed" | "forInKeys") => Kind::Object,
+                            | "hasOwnProperty" | "hasOwn" | "propertyIsEnumerable" | "freeze" | "seal" | "isFrozen" | "isSealed" | "forInKeys"
+                            | "protoGet" | "protoSet" | "__defineGetter__" | "__defineSetter__" | "__lookupGetter__" | "__lookupSetter__") => Kind::Object,
                         ("RegExp", "symbol_replace" | "symbol_match" | "symbol_search" | "test" | "toString" | "get_flags") => Kind::RegExp,
                         ("RegExp", "symbol_matchAll" | "symbol_split") => Kind::RegExpSpecies,
                         ("TypedArray", "subarray") => Kind::Subarray,
@@ -284,6 +285,22 @@ pub(super) fn proxy_iterate(value: &Value, heap: &Heap) -> Option<Value> {
     if is_proxy(value, heap) { heap.generic_builtin("iterate") } else { None }
 }
 
+fn proxy_in_chain(value: &Value, heap: &mut Heap) -> bool {
+    let mut current = heap.chain_object(value);
+    let mut steps = 0;
+    while let Some(id) = current {
+        if heap.is_proxy_object(id) {
+            return true;
+        }
+        steps += 1;
+        if steps > 10_000 {
+            return false;
+        }
+        current = heap.get_proto(id);
+    }
+    false
+}
+
 /// The arguments the native builtin sees, or the call that replaces it.
 pub(super) enum Route<'a> {
     Native(&'a [Value]),
@@ -322,7 +339,8 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         // Functions and numbers have properties like any object.
         (Kind::Array | Kind::ArrayRead, _) => false,
         (Kind::Object, _) => {
-            if args.iter().any(|value| is_proxy(value, heap))
+            let lookup = matches!(BUILTINS[index].name, "__lookupGetter__" | "__lookupSetter__");
+            if (args.iter().any(|value| is_proxy(value, heap)) || (lookup && proxy_in_chain(this, heap)))
                 && let Some(callee) = heap.generic_builtin(&format!("Object.{}", BUILTINS[index].name))
             {
                 return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });

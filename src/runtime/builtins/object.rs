@@ -1348,13 +1348,18 @@ pub fn proto_get(args: &[Value], heap: &mut Heap) -> Value {
 
 /// `Object.prototype.__proto__` setter: an object or null value replaces the
 /// receiver's prototype; anything else, or a primitive receiver, is ignored.
-pub fn proto_set(args: &[Value], heap: &mut Heap) -> Value {
+pub fn proto_set(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, BuiltinError> {
     let receiver = args.first().cloned().unwrap_or(Value::Undefined);
     let value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if matches!(value, Value::Object(_) | Value::Function(_) | Value::DynamicFunction(_) | Value::Array(_) | Value::Null) {
-        let _ = set_prototype_of(&[receiver, value], heap);
+    if matches!(receiver, Value::Undefined | Value::Null) {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Object.prototype.__proto__ called on null or undefined".to_string()))], ctx.heap)));
     }
-    Value::Undefined
+    if matches!(value, Value::Null) || super::native_call::is_object(&value) {
+        if super::native_call::is_object(&receiver) && matches!(set_prototype_of(&[receiver.clone(), value], ctx.heap), Value::Bool(false)) && matches!(receiver, Value::Object(_)) {
+            return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot set the prototype of this object".to_string()))], ctx.heap)));
+        }
+    }
+    Ok(Value::Undefined)
 }
 
 #[cfg(test)]

@@ -387,6 +387,42 @@
     var tag = this[Symbol.toStringTag];
     return `[object ${typeof tag === 'string' ? tag : isArray(this) ? 'Array' : typeof this === 'function' ? 'Function' : 'Object'}]`;
   };
+  generic['Object.protoGet'] = function () {
+    return getPrototypeOf(objectOf(this));
+  };
+  generic['Object.protoSet'] = function (proto) {
+    if (this === undefined || this === null) throw new TypeError('Object.prototype.__proto__ called on null or undefined');
+    if (proto !== null && !isObject(proto) || !isObject(this)) return undefined;
+    if (!Reflect.setPrototypeOf(this, proto)) throw new TypeError('Cannot set the prototype of this object');
+    return undefined;
+  };
+  function lookup(name, field) {
+    generic['Object.' + name] = function (key) {
+      var object = objectOf(this);
+      key = typeof key === 'symbol' ? key : `${key}`;
+      while (object !== null) {
+        var found = descriptorOf(object, key);
+        if (found !== undefined) return found[field];
+        object = getPrototypeOf(object);
+      }
+      return undefined;
+    };
+  }
+  lookup('__lookupGetter__', 'get');
+  lookup('__lookupSetter__', 'set');
+  function define(name, field) {
+    generic['Object.' + name] = function (key, handler) {
+      var object = objectOf(this);
+      if (typeof handler !== 'function') throw new TypeError('accessor must be a function');
+      var descriptor = { enumerable: true, configurable: true };
+      descriptor[field] = handler;
+      key = typeof key === 'symbol' ? key : `${key}`;
+      if (!Reflect.defineProperty(object, key, descriptor)) throw new TypeError(`Cannot define property ${String(key)}`);
+      return undefined;
+    };
+  }
+  define('__defineGetter__', 'get');
+  define('__defineSetter__', 'set');
   function restrict(name, writable) {
     generic['Object.' + name] = function () {
       if (!Reflect.preventExtensions(this)) throw new TypeError(`Object.${name} was refused by the proxy`);
