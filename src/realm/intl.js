@@ -653,6 +653,7 @@
   natives.format = function (value, locales, opts) {
     var info = natives.info(value).split(';');
     var kind = info[0];
+    if (kind === 'duration') return new DurationFormat(locales, opts).format(value);
     var spec = { date: ['date', 'date'], dateTime: ['any', 'all'], instant: ['any', 'all'], monthDay: ['date', 'date'], yearMonth: ['date', 'date'], time: ['time', 'time'], zoned: ['any', 'all'] }[kind];
     var s = setup(locales, opts, spec[0], spec[1], kind === 'zoned' ? info[3] : undefined);
     if (kind !== 'zoned') return dateText(s, value);
@@ -661,7 +662,6 @@
     return plain(renderParts(s, record, record.ms));
   };
 
-  // ---- plurals, relative time, lists -------------------------------------
   // ---- collation -----------------------------------------------------------
   var collSlots = new WeakMap();
   function isCollator(o) { return apply(hasInstance, Collator, [o]); }
@@ -683,10 +683,7 @@
     var found = resolveNumbering(requested, undefined);
     var keys = unicodeKeys(found.ext);
     var lang = language(found.data);
-    var listed = ['eor'];
-    if (lang === 'de') append(listed, 'phonebk');
-    if (lang === 'es') append(listed, 'trad');
-    if (lang === 'zh') { append(listed, 'pinyin'); append(listed, 'stroke'); append(listed, 'zhuyin'); append(listed, 'unihan'); }
+    var listed = N.info(found.data, 'collations').split(',');
     var collation = 'default', kept = '';
     if (keys.co !== undefined && keys.co !== 'standard' && keys.co !== 'search' && has(listed, keys.co)) { collation = keys.co; kept += '-co-' + keys.co; }
     if (collationOption !== undefined && collationOption !== 'standard' && collationOption !== 'search' && has(listed, collationOption) && collationOption !== collation) { collation = collationOption; kept = kept.replace(/-co-[a-z0-9]+/, ''); }
@@ -1267,6 +1264,8 @@
     } }[name]);
   }
   caseMethod('toLocaleLowerCase', false, String.prototype.toLowerCase);
+  define(String.prototype.toLocaleLowerCase, 'length', { value: 0, configurable: true });
   caseMethod('toLocaleUpperCase', true, String.prototype.toUpperCase);
+  define(String.prototype.toLocaleUpperCase, 'length', { value: 0, configurable: true });
   hidden(globalThis, 'Intl', Intl);
 })();

@@ -4,6 +4,7 @@ use super::coerce::{self, is_object};
 use super::cx::{Cx, R, Throw, range, type_error};
 use super::format::duration_text;
 use super::iso::{Date, NS_PER_DAY, Overflow};
+use super::locale;
 use super::options::{Group, Opts, to_integer_if_integral, validate_increment, validate_unit};
 use super::parse::{Goal, parse_duration, parse_iso_date_time};
 use super::plain_date::arg;
@@ -38,7 +39,7 @@ pub static DEFS: &[Def] = &[
     def!(method DURATION, "round", 1, task round_duration),
     def!(method DURATION, "total", 1, task total),
     def!(method DURATION, "toString", 0, task to_string),
-    def!(method DURATION, "toLocaleString", 0, sync to_locale_string),
+    def!(method DURATION, "toLocaleString", 0, task to_locale_string),
     def!(method DURATION, "toJSON", 0, sync to_json),
     def!(method DURATION, "valueOf", 0, sync value_of),
 ];
@@ -397,13 +398,13 @@ async fn to_string(cx: Cx, args: Vec<Value>) -> R<Value> {
     Ok(Value::String(JsStr::from(duration_text(&duration, precision.digits))))
 }
 
-fn to_locale_string(args: &[Value], heap: &mut Heap) -> R<Value> {
-    let duration = this_duration(heap, args)?;
-    Ok(Value::String(JsStr::from(duration_text(&duration, None))))
+async fn to_locale_string(cx: Cx, args: Vec<Value>) -> R<Value> {
+    locale::format(cx, args, DURATION).await
 }
 
 fn to_json(args: &[Value], heap: &mut Heap) -> R<Value> {
-    to_locale_string(args, heap)
+    let duration = this_duration(heap, args)?;
+    Ok(Value::String(JsStr::from(duration_text(&duration, None))))
 }
 
 fn value_of(_: &[Value], _: &mut Heap) -> R<Value> {
