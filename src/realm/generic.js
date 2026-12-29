@@ -357,6 +357,32 @@
     }
     return target;
   };
+  var NativeMap = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set;
+  function grouped(items, callback, byProperty) {
+    if (items === undefined || items === null) throw new TypeError('groupBy called on null or undefined');
+    if (typeof callback !== 'function') throw new TypeError('groupBy: callback is not a function');
+    var table = new NativeMap(), order = [], position = 0;
+    for (var value of items) {
+      var key = callback(value, position++);
+      if (byProperty) key = typeof key === 'symbol' ? key : `${key}`;
+      else if (key === 0) key = 0;
+      var list = call(mapGet, table, key);
+      if (list === undefined) {
+        list = [];
+        call(mapSet, table, key, list);
+        put(order, order.length, key);
+      }
+      put(list, list.length, value);
+    }
+    var result = byProperty ? create(null) : new NativeMap();
+    for (var i = 0; i < order.length; i++) {
+      if (byProperty) put(result, order[i], call(mapGet, table, order[i]));
+      else call(mapSet, result, order[i], call(mapGet, table, order[i]));
+    }
+    return result;
+  }
+  generic['Object.groupBy'] = function (callback) { return grouped(this, callback, true); };
+  generic['Map.groupBy'] = function (callback) { return grouped(this, callback, false); };
   generic['Object.getOwnPropertyDescriptors'] = function () {
     var keys = ownKeys(this), out = {};
     for (var i = 0; i < keys.length; i++) {
