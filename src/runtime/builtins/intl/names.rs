@@ -16,6 +16,21 @@ fn lookup(locale: &str, key: &str) -> Option<&'static str> {
     None
 }
 
+fn dialect_name(locale: &str, code: &str) -> Option<&'static str> {
+    let section = NAMES.section("names");
+    let mut tag = locale.to_string();
+    for _ in 0..6 {
+        if let Some(v) = section.get(&format!("{tag}/dialect.{code}")) {
+            return Some(v);
+        }
+        if section.get(&format!("{tag}/language.en.l")).is_some() {
+            return None;
+        }
+        tag = NUMBERS.section("nparent").get(&tag)?.to_string();
+    }
+    None
+}
+
 fn name(locale: &str, kind: &str, code: &str, style: &str) -> Option<String> {
     let initial = &style[..1];
     if initial != "l" {
@@ -28,7 +43,7 @@ fn name(locale: &str, kind: &str, code: &str, style: &str) -> Option<String> {
 
 fn language(locale: &str, code: &str, style: &str, dialect: bool) -> Option<String> {
     if dialect {
-        if let Some(v) = lookup(locale, &format!("dialect.{code}")) {
+        if let Some(v) = dialect_name(locale, code) {
             return Some(v.to_string());
         }
     }

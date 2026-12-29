@@ -4279,9 +4279,16 @@ ar-SA/l0tt	مليمتران
 ar-SA/l12f	 ثوانٍ
 ar-SA/l17f	 ياردات
 ar-SA/l17t	ياردتان
+ar-SA/n09f	 قدم
 ar-SA/n09m	 
+ar-SA/n09t	 قدم
 ar-SA/n0dx	 غم
+ar-SA/n0jf	 كغم
+ar-SA/n0jm	 كغم
+ar-SA/n0jo	 كغم
+ar-SA/n0jt	 كغم
 ar-SA/n0jx	 
+ar-SA/n0jz	 كغم
 ar-SA/n0q0af	 
 ar-SA/n0q0am	 
 ar-SA/n0q0at	ميلان/غالون
@@ -4289,6 +4296,9 @@ ar-SA/n0q0ff	 
 ar-SA/n0q0fm	 
 ar-SA/n0q0ft	ميلان/س
 ar-SA/n0qf	 
+ar-SA/n0qt	 ميل
+ar-SA/n17f	 ياردة
+ar-SA/n17t	 ياردة
 ar-SA/s00f	 أفدنة
 ar-SA/s00m	 فدانًا
 ar-SA/s00t	فدانان
@@ -4796,6 +4806,8 @@ ar/l18x	 سنة
 ar/n02p	/ب
 ar/n02x	 ب
 ar/n05x	 ي
+ar/n06o	 درجة
+ar/n08o	أونصة س
 ar/n08x	 أونصة س
 ar/n09m	 قدمًا
 ar/n0bp	/غ.بت
@@ -4818,11 +4830,16 @@ ar/n0q0ff	 ميل/س
 ar/n0q0fm	 ميل/س
 ar/n0qf	 أميال
 ar/n0qm	 ميلاً
+ar/n0qo	 ميل
 ar/n14p	/ت.بت
 ar/n14x	 ت.بت
 ar/n15p	/ت.ب
 ar/n15x	 ت.ب
 ar/n16x	 أ
+ar/n17o	 ياردة
+ar/n18f	 سنة
+ar/n18o	 سنة
+ar/n18t	 سنة
 ar/s00o	فدان
 ar/s00p	/فدان
 ar/s00x	 فدان
@@ -5089,6 +5106,7 @@ bn/l18p	 প্রতি বছর
 bn/l18x	 বছর
 bn/n04p	/সেমি
 bn/n0ap	/gal
+bn/n0do	 গ্রাম
 bn/n0dp	/গ্রা:
 bn/n0fp	/ঘ:
 bn/n0fx	 ঘঃ
@@ -11025,6 +11043,7 @@ hi-Latn/n04p	 
 hi-Latn/n04x	cm
 hi-Latn/n05p	 
 hi-Latn/n05x	d
+hi-Latn/n07o	°F
 hi-Latn/n07p	 
 hi-Latn/n07x	 
 hi-Latn/n08x	fl oz
@@ -14251,16 +14270,20 @@ pt-AO/n05p	/d
 pt-AO/n06m	 
 pt-AO/n06x	°
 pt-AO/n08m	 fl oz
+pt-AO/n08o	 fl oz
 pt-AO/n08p	 
 pt-AO/n08x	 
 pt-AO/n09p	/pé
 pt-AO/n0dm	 g
+pt-AO/n0do	 g
 pt-AO/n0dx	 
 pt-AO/n0jm	 kg
+pt-AO/n0jo	 kg
 pt-AO/n0jx	 
 pt-AO/n0k0fx	 
 pt-AO/n0l0kx	 
 pt-AO/n0lm	 l
+pt-AO/n0lo	 l
 pt-AO/n0lx	 
 pt-AO/n0q0fm	 
 pt-AO/s00o	 acre
@@ -14296,16 +14319,20 @@ pt-CH/n05p	/d
 pt-CH/n06m	 
 pt-CH/n06x	°
 pt-CH/n08m	 fl oz
+pt-CH/n08o	 fl oz
 pt-CH/n08p	 
 pt-CH/n08x	 
 pt-CH/n09p	/pé
 pt-CH/n0dm	 g
+pt-CH/n0do	 g
 pt-CH/n0dx	 
 pt-CH/n0jm	 kg
+pt-CH/n0jo	 kg
 pt-CH/n0jx	 
 pt-CH/n0k0fx	 
 pt-CH/n0l0kx	 
 pt-CH/n0lm	 l
+pt-CH/n0lo	 l
 pt-CH/n0lx	 
 pt-CH/n0q0fm	 
 pt-CH/s00o	 acre
@@ -14341,16 +14368,20 @@ pt-CV/n05p	/d
 pt-CV/n06m	 
 pt-CV/n06x	°
 pt-CV/n08m	 fl oz
+pt-CV/n08o	 fl oz
 pt-CV/n08p	 
 pt-CV/n08x	 
 pt-CV/n09p	/pé
 pt-CV/n0dm	 g
+pt-CV/n0do	 g
 pt-CV/n0dx	 
 pt-CV/n0jm	 kg
+pt-CV/n0jo	 kg
 pt-CV/n0jx	 
 pt-CV/n0k0fx	 
 pt-CV/n0l0kx	 
 pt-CV/n0lm	 l
+pt-CV/n0lo	 l
 pt-CV/n0lx	 
 pt-CV/n0q0fm	 
 pt-CV/s00o	 acre
@@ -14386,16 +14417,20 @@ pt-GQ/n05p	/d
 pt-GQ/n06m	 
 pt-GQ/n06x	°
 pt-GQ/n08m	 fl oz
+pt-GQ/n08o	 fl oz
 pt-GQ/n08p	 
 pt-GQ/n08x	 
 pt-GQ/n09p	/pé
 pt-GQ/n0dm	 g
+pt-GQ/n0do	 g
 pt-GQ/n0dx	 
 pt-GQ/n0jm	 kg
+pt-GQ/n0jo	 kg
 pt-GQ/n0jx	 
 pt-GQ/n0k0fx	 
 pt-GQ/n0l0kx	 
 pt-GQ/n0lm	 l
+pt-GQ/n0lo	 l
 pt-GQ/n0lx	 
 pt-GQ/n0q0fm	 
 pt-GQ/s00o	 acre
@@ -14431,16 +14466,20 @@ pt-GW/n05p	/d
 pt-GW/n06m	 
 pt-GW/n06x	°
 pt-GW/n08m	 fl oz
+pt-GW/n08o	 fl oz
 pt-GW/n08p	 
 pt-GW/n08x	 
 pt-GW/n09p	/pé
 pt-GW/n0dm	 g
+pt-GW/n0do	 g
 pt-GW/n0dx	 
 pt-GW/n0jm	 kg
+pt-GW/n0jo	 kg
 pt-GW/n0jx	 
 pt-GW/n0k0fx	 
 pt-GW/n0l0kx	 
 pt-GW/n0lm	 l
+pt-GW/n0lo	 l
 pt-GW/n0lx	 
 pt-GW/n0q0fm	 
 pt-GW/s00o	 acre
@@ -14476,16 +14515,20 @@ pt-LU/n05p	/d
 pt-LU/n06m	 
 pt-LU/n06x	°
 pt-LU/n08m	 fl oz
+pt-LU/n08o	 fl oz
 pt-LU/n08p	 
 pt-LU/n08x	 
 pt-LU/n09p	/pé
 pt-LU/n0dm	 g
+pt-LU/n0do	 g
 pt-LU/n0dx	 
 pt-LU/n0jm	 kg
+pt-LU/n0jo	 kg
 pt-LU/n0jx	 
 pt-LU/n0k0fx	 
 pt-LU/n0l0kx	 
 pt-LU/n0lm	 l
+pt-LU/n0lo	 l
 pt-LU/n0lx	 
 pt-LU/n0q0fm	 
 pt-LU/s00o	 acre
@@ -14521,16 +14564,20 @@ pt-MO/n05p	/d
 pt-MO/n06m	 
 pt-MO/n06x	°
 pt-MO/n08m	 fl oz
+pt-MO/n08o	 fl oz
 pt-MO/n08p	 
 pt-MO/n08x	 
 pt-MO/n09p	/pé
 pt-MO/n0dm	 g
+pt-MO/n0do	 g
 pt-MO/n0dx	 
 pt-MO/n0jm	 kg
+pt-MO/n0jo	 kg
 pt-MO/n0jx	 
 pt-MO/n0k0fx	 
 pt-MO/n0l0kx	 
 pt-MO/n0lm	 l
+pt-MO/n0lo	 l
 pt-MO/n0lx	 
 pt-MO/n0q0fm	 
 pt-MO/s00o	 acre
@@ -14566,16 +14613,20 @@ pt-MZ/n05p	/d
 pt-MZ/n06m	 
 pt-MZ/n06x	°
 pt-MZ/n08m	 fl oz
+pt-MZ/n08o	 fl oz
 pt-MZ/n08p	 
 pt-MZ/n08x	 
 pt-MZ/n09p	/pé
 pt-MZ/n0dm	 g
+pt-MZ/n0do	 g
 pt-MZ/n0dx	 
 pt-MZ/n0jm	 kg
+pt-MZ/n0jo	 kg
 pt-MZ/n0jx	 
 pt-MZ/n0k0fx	 
 pt-MZ/n0l0kx	 
 pt-MZ/n0lm	 l
+pt-MZ/n0lo	 l
 pt-MZ/n0lx	 
 pt-MZ/n0q0fm	 
 pt-MZ/s00o	 acre
@@ -15244,9 +15295,17 @@ pt/s17x	 yd
 pt/s18o	 ano
 pt/s18p	/ano
 pt/s18x	 anos
+ro-MD/n05f	 zile
+ro-MD/n05o	 zi
 ro-MD/n05x	 
+ro-MD/n0vf	 min.
+ro-MD/n0vo	 min.
 ro-MD/n0vx	 
+ro-MD/n0wf	 luni
+ro-MD/n0wo	 lună
 ro-MD/n0wx	 
+ro-MD/n18f	 ani
+ro-MD/n18o	 an
 ro-MD/n18x	 
 ro/l00f	 acri
 ro/l00o	 acru
@@ -15762,6 +15821,7 @@ ru/n05p	/д.
 ru/n05x	 д.
 ru/n07f	 °F
 ru/n07x	°F
+ru/n0go	 дюйм.
 ru/n0wp	/м.
 ru/n0wx	 м.
 ru/n13p	/стн
@@ -16390,6 +16450,9 @@ sl/l18x	 let
 sl/n00f	 ac
 sl/n00o	 ac
 sl/n00t	 ac
+sl/n02f	 bajti
+sl/n02o	 bajt
+sl/n02t	 bajta
 sl/n02x	 B
 sl/n03p	/°
 sl/n03x	 °
