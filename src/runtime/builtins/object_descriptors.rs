@@ -233,7 +233,9 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
         Value::Array(id) => {
             let mut keys = Vec::new();
             for index in 0..heap.array_len(*id) {
-                keys.push(index.to_string());
+                if !heap.array_is_hole(*id, index) {
+                    keys.push(index.to_string());
+                }
             }
             keys.push("length".to_string());
             keys
