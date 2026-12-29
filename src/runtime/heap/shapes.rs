@@ -176,7 +176,7 @@ impl Heap {
     }
 
     /// The built-in prototype of a collection, date, promise or number that has nothing of its own.
-    fn plain_home(&self, value: &Value) -> Option<usize> {
+    pub(crate) fn plain_home(&self, value: &Value) -> Option<usize> {
         let (at, name) = match value {
             Value::Map(id) => match self.map_table(*id)?.weak {
                 false => (0, "Map"),

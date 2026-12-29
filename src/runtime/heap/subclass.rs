@@ -279,3 +279,15 @@ impl Heap {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn changed_prototype_methods_reach_built_in_values() {
+        let result = crate::driver::Driver::run(
+            "function main() { var m = new Map([[1, 2]]), d = new Date(5), ok = 1; for (var i = 0; i < 5; i++) if (m.get(1) !== 2 || (5).toFixed(1) !== '5.0') ok = 0; var get = Map.prototype.get; Map.prototype.get = function (k) { return 'p' + get.call(this, k); }; if (m.get(1) !== 'p2') ok = 0; delete Map.prototype.get; if (m.get !== undefined) ok = 0; Object.defineProperty(Date.prototype, 'own', { get() { return this === d; } }); return d.own ? ok : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+}
