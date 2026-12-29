@@ -8992,9 +8992,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             ctx.blocks[ctx.current_block]
                                 .ops
                                 .push(HirOp::Swap { span: e.span });
-                            if method {
-                                op(ctx, HirOp::DefineNext { span: e.span });
-                            }
+                            op(ctx, HirOp::DefineNext { span: e.span });
                             ctx.blocks[ctx.current_block].ops.push(HirOp::SetProp {
                                 key: key.clone(),
                                 span: e.span,

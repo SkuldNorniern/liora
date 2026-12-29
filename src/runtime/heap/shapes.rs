@@ -344,6 +344,26 @@ impl Heap {
         true
     }
 
+    /// Defines a new property by a name in compiled code, when adding it is remembered for its kind.
+    #[inline(always)]
+    pub(crate) fn quick_add(&mut self, target: &Value, name: &JsStr, value: &Value) -> bool {
+        let Value::Object(id) = target else { return false };
+        let Some(object) = self.objects.get_mut(*id) else { return false };
+        let shapes = self.shapes.get_mut();
+        let keys = object.props.keys_id();
+        let Some(entry) = shapes.get(keys, name, true) else { return false };
+        if entry.count as usize != object.props.len() || entry.prototype != object.prototype || entry.epoch != self.chain_epoch || !object.extensible {
+            return false;
+        }
+        object.props.append(name, value.clone());
+        if object.on_chain.get() {
+            self.chain_epoch += 1;
+        }
+        self.prop_epochs[entry.bucket as usize] += 1;
+        self.charge(Self::PROP_BYTES + name.len() + Self::value_bytes(value));
+        true
+    }
+
     /// Remembers an assignment just made to `id`, which was of kind `before`.
     pub(crate) fn learn_write(&self, id: usize, name: &JsStr, before: Option<Kind>) {
         let (Some(before), Some(now), Some(object)) = (before, self.kind(id), self.objects.get(id)) else { return };

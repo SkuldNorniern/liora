@@ -3628,10 +3628,10 @@ fn run_frames(
                 pc += 1;
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let value = state.stack.pop().ok_or_else(underflow)?;
-                if !state.define_next
-                    && let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && heap.quick_write(&obj, key, &value)
+                if let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && (if state.define_next { heap.quick_add(&obj, key, &value) } else { heap.quick_write(&obj, key, &value) })
                 {
+                    state.define_next = false;
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
                     continue;
@@ -4098,10 +4098,10 @@ fn run_frames(
                 };
                 let obj = state.stack.pop().ok_or_else(underflow)?;
                 let value = state.stack.pop().ok_or_else(underflow)?;
-                if !state.define_next
-                    && let Some(ConstEntry::String(key)) = constants.get(key_idx)
-                    && heap.quick_write(&obj, key, &value)
+                if let Some(ConstEntry::String(key)) = constants.get(key_idx)
+                    && (if state.define_next { heap.quick_add(&obj, key, &value) } else { heap.quick_write(&obj, key, &value) })
                 {
+                    state.define_next = false;
                     state.frames[frame_idx].pc = pc;
                     state.stack.push(value);
                     continue;
