@@ -76,37 +76,47 @@ const SECONDS: usize = 5;
 const MILLIS: usize = 6;
 const WEEKDAY: usize = 7;
 
-/// Runs a method of the Date prototype: the receiver must be a date, and the date's time value
-/// is read before the arguments at `positions` convert, so a conversion that changes the date
-/// does not change the result.
-pub(super) fn call(method: BuiltinFn, positions: &'static [usize], args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(id) = args.first().and_then(Value::as_date_id) else {
+fn receiver(args: &[Value], ctx: &mut BuiltinContext) -> Result<usize, BuiltinError> {
+    args.first().and_then(Value::as_date_id).ok_or_else(|| {
         let message = Value::String(JsStr::from("this is not a Date object".to_string()));
-        return Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
-    };
+        BuiltinError::Throw(super::error::type_error(&[message], ctx.heap))
+    })
+}
+
+/// Runs a method of the Date prototype on a receiver that must be a date.
+pub(super) fn call(method: BuiltinFn, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    receiver(args, ctx)?;
+    Ok(method(args, ctx.heap))
+}
+
+/// A setter: `plain` sets from numbers, `after` is `plain` for arguments that converted after
+/// its receiver's time value was read, which is the last argument.
+pub(super) struct Setter {
+    plain: BuiltinFn,
+    after: BuiltinFn,
+    positions: &'static [usize],
+}
+
+pub(super) fn call_setter(setter: &Setter, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let id = receiver(args, ctx)?;
     let unusual = |value: &Value| native_call::is_object(value) || matches!(value, Value::Symbol(_) | Value::BigInt(_));
-    if !positions.iter().any(|&position| args.get(position).is_some_and(unusual)) {
-        return Ok(method(args, ctx.heap));
+    if !setter.positions.iter().any(|&position| args.get(position).is_some_and(unusual)) {
+        return Ok((setter.plain)(args, ctx.heap));
     }
     let mut held = args.to_vec();
     held.push(Value::Number(ctx.heap.date_timestamp(id)));
-    let converted = native_call::with_numbers_at(&held, positions, false, restore_time, ctx.heap)?;
-    let Value::Array(list) = converted else { return Ok(Value::Undefined) };
-    let values: Vec<Value> = ctx.heap.array_elements(list).map(<[Value]>::to_vec).unwrap_or_default();
-    Ok(method(&values, ctx.heap))
+    native_call::with_numbers_at(&held, setter.positions, false, setter.after, ctx.heap)
 }
 
-/// Puts back the time value read before the arguments converted and returns the arguments.
-fn restore_time(args: &[Value], heap: &mut Heap) -> Value {
+fn after(args: &[Value], heap: &mut Heap, plain: BuiltinFn, revives: bool) -> Value {
     let Some((Value::Number(time), rest)) = args.split_last() else { return Value::Undefined };
+    if time.is_nan() && !revives {
+        return Value::Number(f64::NAN);
+    }
     if let Some(id) = rest.first().and_then(Value::as_date_id) {
         heap.set_date_timestamp(id, *time);
     }
-    let list = heap.alloc_array();
-    for value in rest {
-        heap.array_push(list, value.clone());
-    }
-    Value::Array(list)
+    plain(rest, heap)
 }
 
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
@@ -148,15 +158,28 @@ pub fn create(args: &[Value], heap: &mut Heap) -> Value {
 /// `new Date(value)` and `new Date(year, month, ...)`: objects convert first, which may run script.
 pub fn create_converting(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
     use super::native_call::{self, Hint};
+    if !ctx.heap.constructing_builtin {
+        let now = create(&[], ctx.heap);
+        return Ok(to_string(&[now], ctx.heap));
+    }
     match args {
         [Value::Date(_)] => Ok(create(args, ctx.heap)),
         [value] if native_call::needs_to_primitive(value, ctx.heap) => {
-            let step = native_call::to_primitive(value.clone(), Hint::Default, ctx.heap, Box::new(|primitive, heap| NativeStep::Done(create(&[primitive], heap))));
+            let step = native_call::to_primitive(value.clone(), Hint::Default, ctx.heap, Box::new(|primitive, heap| match primitive {
+                Value::Symbol(_) | Value::BigInt(_) => NativeStep::Throw(not_a_number(heap)),
+                primitive => NativeStep::Done(create(&[primitive], heap)),
+            }));
             native_call::run(step, ctx.heap)
         }
+        [Value::Symbol(_) | Value::BigInt(_)] => Err(BuiltinError::Throw(not_a_number(ctx.heap))),
         [_, _, ..] => native_call::with_primitives_if_needed(args, Hint::Number, create, ctx.heap),
         _ => Ok(create(args, ctx.heap)),
     }
+}
+
+fn not_a_number(heap: &mut Heap) -> Value {
+    let message = Value::String(JsStr::from("Cannot convert a Symbol or BigInt value to a number".to_string()));
+    super::error::type_error(&[message], heap)
 }
 
 pub fn now(_args: &[Value], _heap: &mut Heap) -> Value {
@@ -377,31 +400,49 @@ fn set_parts(args: &[Value], heap: &mut Heap, first: usize, max: usize, utc: boo
 }
 
 macro_rules! date_setters {
-    ($($name:ident => $first:ident, $max:expr, $utc:expr;)*) => {
+    ($($name:ident, $after:ident, $konst:ident => $first:ident, $max:expr, $utc:expr, $positions:expr;)*) => {
         $(
             pub fn $name(args: &[Value], heap: &mut Heap) -> Value {
                 set_parts(args, heap, $first, $max, $utc)
             }
+
+            fn $after(args: &[Value], heap: &mut Heap) -> Value {
+                after(args, heap, $name, $first == YEAR)
+            }
+
+            pub(super) const $konst: Setter = Setter { plain: $name, after: $after, positions: $positions };
         )*
     };
 }
 
 date_setters! {
-    set_milliseconds => MILLIS, 1, false;
-    set_seconds => SECONDS, 2, false;
-    set_minutes => MINUTES, 3, false;
-    set_hours => HOURS, 4, false;
-    set_date => DATE, 1, false;
-    set_month => MONTH, 2, false;
-    set_full_year => YEAR, 3, false;
-    set_utc_milliseconds => MILLIS, 1, true;
-    set_utc_seconds => SECONDS, 2, true;
-    set_utc_minutes => MINUTES, 3, true;
-    set_utc_hours => HOURS, 4, true;
-    set_utc_date => DATE, 1, true;
-    set_utc_month => MONTH, 2, true;
-    set_utc_full_year => YEAR, 3, true;
+    set_milliseconds, set_milliseconds_after, SET_MILLISECONDS => MILLIS, 1, false, &[1];
+    set_seconds, set_seconds_after, SET_SECONDS => SECONDS, 2, false, &[1, 2];
+    set_minutes, set_minutes_after, SET_MINUTES => MINUTES, 3, false, &[1, 2, 3];
+    set_hours, set_hours_after, SET_HOURS => HOURS, 4, false, &[1, 2, 3, 4];
+    set_date, set_date_after, SET_DATE => DATE, 1, false, &[1];
+    set_month, set_month_after, SET_MONTH => MONTH, 2, false, &[1, 2];
+    set_full_year, set_full_year_after, SET_FULL_YEAR => YEAR, 3, false, &[1, 2, 3];
+    set_utc_milliseconds, set_utc_milliseconds_after, SET_UTC_MILLISECONDS => MILLIS, 1, true, &[1];
+    set_utc_seconds, set_utc_seconds_after, SET_UTC_SECONDS => SECONDS, 2, true, &[1, 2];
+    set_utc_minutes, set_utc_minutes_after, SET_UTC_MINUTES => MINUTES, 3, true, &[1, 2, 3];
+    set_utc_hours, set_utc_hours_after, SET_UTC_HOURS => HOURS, 4, true, &[1, 2, 3, 4];
+    set_utc_date, set_utc_date_after, SET_UTC_DATE => DATE, 1, true, &[1];
+    set_utc_month, set_utc_month_after, SET_UTC_MONTH => MONTH, 2, true, &[1, 2];
+    set_utc_full_year, set_utc_full_year_after, SET_UTC_FULL_YEAR => YEAR, 3, true, &[1, 2, 3];
 }
+
+fn set_time_after(args: &[Value], heap: &mut Heap) -> Value {
+    after(args, heap, set_time, true)
+}
+
+pub(super) const SET_TIME: Setter = Setter { plain: set_time, after: set_time_after, positions: &[1] };
+
+fn set_year_after(args: &[Value], heap: &mut Heap) -> Value {
+    after(args, heap, set_year, true)
+}
+
+pub(super) const SET_YEAR: Setter = Setter { plain: set_year, after: set_year_after, positions: &[1] };
 
 /// `Date.UTC(year, month = 0, day = 1, h = 0, m = 0, s = 0, ms = 0)`.
 pub fn utc(args: &[Value], _heap: &mut Heap) -> Value {
@@ -626,7 +667,7 @@ fn time_clip(time: f64) -> f64 {
     if !time.is_finite() || time.abs() > 8.64e15 {
         f64::NAN
     } else {
-        time.trunc()
+        time.trunc() + 0.0
     }
 }
 
@@ -634,8 +675,8 @@ fn ymd_to_days(y: i32, mo: i32, d: i32) -> i64 {
     let adj = if mo <= 2 { 1 } else { 0 };
     let y_adj = (y as i64).saturating_sub(adj as i64);
     let m = (mo + 9) % 12;
-    let era = y_adj / 400;
-    let yoe = y_adj % 400;
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj.rem_euclid(400);
     let doy = (153 * (m as i64) + 2) / 5 + (d as i64) - 1;
     let doe = 365 * yoe + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
@@ -784,11 +825,41 @@ pub fn to_iso_string(args: &[Value], heap: &mut Heap) -> Value {
     )))
 }
 
-pub fn to_json(args: &[Value], heap: &mut Heap) -> Value {
-    match finite_time(args, heap) {
-        Some(_) => to_iso_string(args, heap),
-        None => Value::Null,
+pub fn to_iso_string_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    receiver(args, ctx)?;
+    if finite_time(args, ctx.heap).is_none() {
+        let message = Value::String(JsStr::from("Invalid time value".to_string()));
+        return Err(BuiltinError::Throw(super::error::range_error(&[message], ctx.heap)));
     }
+    Ok(to_iso_string(args, ctx.heap))
+}
+
+/// `Date.prototype.toJSON`: works on any object, through `toISOString`.
+pub fn to_json(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let this = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(this, Value::Undefined | Value::Null) {
+        let message = Value::String(JsStr::from("Cannot convert undefined or null to object".to_string()));
+        return Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    }
+    let object = super::object::to_object(&[this], ctx.heap);
+    let step = native_call::to_primitive_with(object.clone(), native_call::Hint::Number, ctx.heap, vec![object], json_after_primitive);
+    native_call::run(step, ctx.heap)
+}
+
+fn json_after_primitive(state: Vec<Value>, primitive: Value, heap: &mut Heap) -> NativeStep {
+    if matches!(primitive, Value::Number(number) if !number.is_finite()) {
+        return NativeStep::Done(Value::Null);
+    }
+    let object = state[0].clone();
+    let method = match &object {
+        Value::Object(id) => heap.get_prop(*id, "toISOString"),
+        other => crate::vm::props::resolve_get_prop(other, "toISOString", None, heap),
+    };
+    if !super::is_callable_value(&method, heap) {
+        let message = Value::String(JsStr::from("toISOString is not a function".to_string()));
+        return NativeStep::Throw(super::error::type_error(&[message], heap));
+    }
+    NativeStep::call_with(method, object, Vec::new(), Vec::new(), |_, result, _| NativeStep::Done(result))
 }
 
 fn locale_date(f: &Fields) -> String {
