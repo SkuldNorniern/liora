@@ -7,6 +7,7 @@ use crate::runtime::js_str::lone;
 use crate::runtime::stack;
 
 mod cover;
+mod using;
 pub(crate) use cover::assignment_binding;
 
 const MAX_RECURSION: u32 = 2_000;
@@ -425,6 +426,7 @@ pub struct Parser {
     cover_ok: bool,
     /// The classes being read, innermost last: an id and the private names that class declares.
     private_scopes: Vec<(u64, Vec<String>)>,
+    using: using::Using,
 }
 
 /// Numbers classes with private names over all scripts: one object can hold `#x` of several.
@@ -502,6 +504,7 @@ impl Parser {
             cover_init: None,
             cover_ok: false,
             private_scopes: Vec::new(),
+            using: using::Using::default(),
         }
     }
 
@@ -1016,6 +1019,7 @@ impl Parser {
 
         let mut body = Vec::new();
         while !matches!(self.current().map(|t| &t.token_type), Some(TokenType::Eof) | None) {
+            self.using.forbidden = true;
             body.push(self.parse_statement()?);
         }
 
@@ -1051,6 +1055,7 @@ impl Parser {
         }
         self.async_depth -= 1;
         let end_span = self.current().map(|t| t.span).unwrap_or(start_span);
+        let items = if self.using.seen == 0 { items } else { self.dispose_module(items, start_span)? };
         Ok(Module { span: start_span.merge(end_span), items, export_attributes: std::mem::take(&mut self.export_attributes) })
     }
 
@@ -1343,6 +1348,13 @@ impl Parser {
 
     fn parse_statement_inner(&mut self) -> Result<Statement, ParseError> {
         let substatement = std::mem::take(&mut self.substatement);
+        let using_forbidden = std::mem::take(&mut self.using.forbidden) || substatement;
+        if let Some(is_await) = self.using_ahead() {
+            if using_forbidden {
+                return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "a using declaration is not allowed here".to_string(), span: self.current().map(|t| t.span) });
+            }
+            return self.parse_using_decl(is_await, false);
+        }
         let token = self
             .current()
             .ok_or_else(|| ParseError {
@@ -1486,17 +1498,21 @@ impl Parser {
     fn parse_block_inner(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.expect_span(TokenType::LeftBrace)?;
         let id = self.next_id();
+        let wrapper = std::mem::take(&mut self.using.wrapper_body);
+        let seen = self.using.seen;
 
         let mut body = Vec::new();
         while !matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::RightBrace) | None
         ) {
+            self.using.forbidden = wrapper;
             body.push(self.parse_statement()?);
         }
 
         let end_token = self.expect(TokenType::RightBrace)?;
         let span = start_span.merge(end_token.span);
+        let body = self.dispose_scope(body, seen, span);
 
         Ok(Statement::Block(BlockStmt { id, span, body }))
     }
@@ -1540,6 +1556,7 @@ impl Parser {
 
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
+        self.using.wrapper_body = matches!(name.as_str(), "__liora_script__" | "__liora_eval__");
         let body = self.function_body()?;
         let contains_arrow = self.arrow_count != arrows_before;
         let has_eval = self.eval_calls != evals_before;
@@ -2627,6 +2644,7 @@ impl Parser {
                         | Some(TokenType::Default)
                         | None
                 ) {
+                    self.using.forbidden = true;
                     body.push(self.parse_statement()?);
                 }
                 cases.push(crate::frontend::ast::SwitchCase {
@@ -2645,6 +2663,7 @@ impl Parser {
                         | Some(TokenType::Default)
                         | None
                 ) {
+                    self.using.forbidden = true;
                     body.push(self.parse_statement()?);
                 }
                 cases.push(crate::frontend::ast::SwitchCase {
@@ -2868,6 +2887,9 @@ impl Parser {
         };
 
         self.expect(TokenType::LeftParen)?;
+        if let Some(using_await) = self.for_using_ahead() {
+            return self.parse_for_using(start_span, id, is_await, using_await);
+        }
 
         let init = if matches!(
             self.current().map(|t| &t.token_type),
