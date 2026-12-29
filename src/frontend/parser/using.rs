@@ -15,6 +15,8 @@ pub(super) struct Using {
     pub(super) forbidden: bool,
     /// The block read next is the body of a script's wrapper function.
     pub(super) wrapper_body: bool,
+    /// Inside an arrow function in a static block, where `await` names a binding.
+    pub(super) arrow_awaits: bool,
 }
 
 impl Parser {

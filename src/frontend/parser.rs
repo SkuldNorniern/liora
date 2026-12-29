@@ -844,7 +844,7 @@ impl Parser {
                 });
             }
         };
-        if (name == "await" && (self.async_depth > 0 || self.static_block)) || (name == "arguments" && self.static_block) {
+        if (name == "await" && (self.async_depth > 0 || self.static_block && !self.using.arrow_awaits)) || (name == "arguments" && self.static_block) {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
                 message: format!("'{name}' is reserved here"),
@@ -2336,7 +2336,10 @@ impl Parser {
             Some(TokenType::LeftBrace)
         ) {
             let first_id = NodeId(self.next_id);
-            let body = self.function_body()?;
+            let outer = std::mem::replace(&mut self.using.arrow_awaits, self.static_block);
+            let body = self.function_body();
+            self.using.arrow_awaits = outer;
+            let body = body?;
             ArrowBody::Block(if at_once {
                 std::rc::Rc::new(body)
             } else {
@@ -3410,7 +3413,7 @@ impl Parser {
                     if self.escaped_reserved_word(&key_tok) {
                         return Err(self.reserved_word_error(&key_tok));
                     }
-                    if (key == "yield" && self.generator_depth > 0) || (key == "await" && (self.async_depth > 0 || self.static_block)) || (key == "arguments" && self.static_block) {
+                    if (key == "yield" && self.generator_depth > 0) || (key == "await" && (self.async_depth > 0 || self.static_block && !self.using.arrow_awaits)) || (key == "arguments" && self.static_block) {
                         return Err(ParseError {
                             code: ErrorCode::ParseUnexpectedToken,
                             message: format!("'{key}' is reserved here"),
@@ -4578,7 +4581,7 @@ impl Parser {
                 if self.escaped_reserved_word(&token) {
                     return Err(self.reserved_word_error(&token));
                 }
-                if (self.async_depth > 0 && name == "await") || (self.static_block && matches!(name.as_str(), "await" | "arguments")) {
+                if (self.async_depth > 0 && name == "await") || (self.static_block && (name == "arguments" || name == "await" && !self.using.arrow_awaits)) {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
                         message: format!("'{name}' is reserved here"),
