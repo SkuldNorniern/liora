@@ -148,7 +148,11 @@ impl Heap {
     /// An array element read by a number key, when the array has it in place.
     #[inline(always)]
     pub(crate) fn element(&self, obj: &Value, key: &Value) -> Option<Value> {
-        let (Value::Array(id), Value::Int(index)) = (obj, key) else { return None };
+        let (id, index) = match (obj, key) {
+            (Value::Array(id), Value::Int(index)) => (id, index),
+            (Value::Object(id), Value::Int(index)) => return self.typed_element(*id, *index),
+            _ => return None,
+        };
         if !self.array_attrs.is_empty() && self.array_has_accessors(*id) {
             return None;
         }
@@ -164,7 +168,11 @@ impl Heap {
     /// to the full path.
     #[inline(always)]
     pub(crate) fn replace_element(&mut self, obj: &Value, key: &Value, value: &Value) -> bool {
-        let (Value::Array(id), Value::Int(index)) = (obj, key) else { return false };
+        let (id, index) = match (obj, key) {
+            (Value::Array(id), Value::Int(index)) => (id, index),
+            (Value::Object(id), Value::Int(index)) => return self.replace_typed_element(*id, *index, value),
+            _ => return false,
+        };
         let Ok(index) = usize::try_from(*index) else { return false };
         if self.array_has_holes(*id) || (!self.array_attrs.is_empty() && self.array_attrs.contains_key(id)) {
             return false;

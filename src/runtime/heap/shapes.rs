@@ -22,6 +22,8 @@ enum Found {
     /// A data property at this position of an object up the chain.
     Inherited { holder: u32, at: u32 },
     Nowhere,
+    /// The `length` of a typed array, by the built-in getter.
+    TypedLength,
     /// Not there, and assigning makes it the object's own next property.
     Addable,
 }
@@ -136,8 +138,22 @@ impl Heap {
         }
         match entry.found {
             Found::Inherited { holder, at } => self.objects.get(holder as usize)?.props.at(at as usize).cloned(),
+            Found::TypedLength => i32::try_from(self.typed_length(self.typed_view(id)?)).ok().map(Value::Int),
             _ => Some(Value::Undefined),
         }
+    }
+
+    /// Remembers that `length` of typed arrays of this kind is the built-in one.
+    #[cold]
+    fn learn_typed_length(&self, id: usize, name: &JsStr) -> Option<Value> {
+        let view = self.typed_view(id)?;
+        if !self.has_builtin_typed_length(id) {
+            return None;
+        }
+        let kind = self.kind(id)?;
+        self.search_chain(id, name)?;
+        self.shapes.borrow_mut().put(kind, name, self.chain_epoch, Found::TypedLength);
+        i32::try_from(self.typed_length(view)).ok().map(Value::Int)
     }
 
     /// What the global record says of `name`, when that is remembered for its kind.
@@ -161,7 +177,10 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn quick_read(&self, value: &Value, name: &JsStr) -> Option<Value> {
         let found = match value {
-            Value::Object(id) => self.read_known(*id, name),
+            Value::Object(id) => match self.read_known(*id, name) {
+                None if !self.typed_views.is_empty() && &**name == "length" => self.learn_typed_length(*id, name),
+                found => found,
+            },
             Value::Function(index) => self.function_object(false, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined),
             Value::DynamicFunction(index) => {
                 self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)

@@ -477,7 +477,7 @@ impl Heap {
                 Some(super::buffers::NumericKey::Invalid) => return Value::Undefined,
                 None => {}
             }
-            if key == "length" {
+            if key == "length" && self.has_builtin_typed_length(object_id) {
                 return super::buffers::int_or_number(self.typed_length(*view));
             }
         }

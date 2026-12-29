@@ -107,20 +107,31 @@ impl ElementKind {
     /// Converts a number as the spec's `ToInt8`/`ToUint8Clamp`/... do and
     /// returns its little-endian bytes.
     pub fn encode(self, number: f64) -> Vec<u8> {
+        self.word(number).to_le_bytes()[..self.size()].to_vec()
+    }
+
+    /// The same bytes in the low end of a word.
+    #[inline]
+    fn word(self, number: f64) -> u64 {
         match self {
-            Self::Int8 | Self::Uint8 => vec![to_uint32(number) as u8],
-            Self::Uint8Clamped => vec![clamp_u8(number)],
-            Self::Int16 | Self::Uint16 => (to_uint32(number) as u16).to_le_bytes().to_vec(),
-            Self::Int32 | Self::Uint32 => to_uint32(number).to_le_bytes().to_vec(),
-            Self::Float32 => (number as f32).to_le_bytes().to_vec(),
-            Self::Float64 => number.to_le_bytes().to_vec(),
-            Self::BigInt64 | Self::BigUint64 => vec![0; 8],
+            Self::Int8 | Self::Uint8 => u64::from(to_uint32(number) as u8),
+            Self::Uint8Clamped => u64::from(clamp_u8(number)),
+            Self::Int16 | Self::Uint16 => u64::from(to_uint32(number) as u16),
+            Self::Int32 | Self::Uint32 => u64::from(to_uint32(number)),
+            Self::Float32 => u64::from((number as f32).to_bits()),
+            Self::Float64 => number.to_bits(),
+            Self::BigInt64 | Self::BigUint64 => 0,
         }
     }
 }
 
 /// `ToUint32`: modulo 2^32 of the truncated number; NaN and infinities are 0.
+#[inline]
 pub fn to_uint32(number: f64) -> u32 {
+    let whole = number as i32;
+    if f64::from(whole) == number {
+        return whole as u32;
+    }
     if !number.is_finite() {
         return 0;
     }
@@ -353,6 +364,47 @@ impl Heap {
         }
     }
 
+    /// Whether `length` of typed array `id` is what the built-in getter gives.
+    pub(super) fn has_builtin_typed_length(&self, id: usize) -> bool {
+        static GETTER: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        let expected = *GETTER.get_or_init(|| super::b("TypedArray", "ta_length"));
+        matches!(self.accessor_getter(id, "length"), Some(Value::Builtin(found)) if found == expected)
+    }
+
+    /// An element of a typed array read by a number key, when it has one there.
+    pub(super) fn typed_element(&self, id: usize, index: i32) -> Option<Value> {
+        let view = self.typed_views.get(&id)?;
+        let buffer = self.array_buffers.get(&view.buffer)?;
+        let (index, size) = (usize::try_from(index).ok()?, view.kind.size());
+        if buffer.block.is_some() || index >= span_length(buffer, view)? {
+            return None;
+        }
+        let start = view.offset + index * size;
+        buffer.bytes.get(start..start + size).map(|bytes| view.kind.read(bytes))
+    }
+
+    /// Writes a number to an element that is there. Returns whether it did.
+    pub(super) fn replace_typed_element(&mut self, id: usize, index: i32, value: &Value) -> bool {
+        let number = match value {
+            Value::Int(whole) => f64::from(*whole),
+            Value::Number(number) => *number,
+            _ => return false,
+        };
+        let Some(view) = self.typed_views.get(&id) else { return false };
+        let (Ok(index), size) = (usize::try_from(index), view.kind.size()) else { return false };
+        if matches!(view.kind, ElementKind::BigInt64 | ElementKind::BigUint64) {
+            return false;
+        }
+        let Some(buffer) = self.array_buffers.get_mut(&view.buffer) else { return false };
+        if buffer.block.is_some() || buffer.immutable || span_length(buffer, view).is_none_or(|length| index >= length) {
+            return false;
+        }
+        let start = view.offset + index * size;
+        let Some(target) = buffer.bytes.get_mut(start..start + size) else { return false };
+        target.copy_from_slice(&view.kind.word(number).to_le_bytes()[..size]);
+        true
+    }
+
     /// Writes a value as the element kind expects: BigInt kinds take BigInts, others numbers.
     /// Writes are ignored out of range.
     pub fn typed_set_value(&mut self, view: TypedView, index: usize, value: &Value) {
@@ -369,8 +421,7 @@ impl Heap {
     }
 
     pub fn typed_set_number(&mut self, view: TypedView, index: usize, number: f64) {
-        let encoded = view.kind.encode(number);
-        self.typed_store(view, index, &encoded);
+        self.typed_store(view, index, &view.kind.word(number).to_le_bytes()[..view.kind.size()]);
     }
 
     fn typed_store(&mut self, view: TypedView, index: usize, encoded: &[u8]) {
@@ -454,6 +505,15 @@ impl Heap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typed_length_follows_changed_getter_and_buffer() {
+        let result = crate::driver::Driver::run(
+            "function main() { var b = new ArrayBuffer(4, { maxByteLength: 8 }), a = new Uint8Array(b), ok = 1; function len() { var n = 0; for (var i = 0; i < 9; i++) n = a.length; return n; } if (len() !== 4) ok = 0; b.resize(8); if (len() !== 8) ok = 0; a[7] = 257; a[8] = 1; if (a[7] !== 1 || a[8] !== undefined) ok = 0; Object.defineProperty(Uint8Array.prototype, 'length', { get() { return 1; }, configurable: true }); if (len() !== 1) ok = 0; delete Uint8Array.prototype.length; return len() === 8 ? ok : 0; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
     #[test]
     fn range_of_shared_and_own_buffer_stops_at_its_end() {
         let mut heap = crate::runtime::Heap::new();

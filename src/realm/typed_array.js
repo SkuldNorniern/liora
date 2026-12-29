@@ -679,26 +679,6 @@
   });
   define(TypedArrayPrototype, 'toString', arrayToString);
 
-  var protoGetters = {
-    get buffer() {
-      if (t.taKind(this) < 0) throw new TypeError('this is not a typed array');
-      return t.taBuffer(this);
-    },
-    get byteLength() {
-      var kind = t.taKind(this);
-      if (kind < 0) throw new TypeError('this is not a typed array');
-      return max(t.taLength(this), 0) * SIZES[kind];
-    },
-    get byteOffset() {
-      if (t.taKind(this) < 0) throw new TypeError('this is not a typed array');
-      return t.taLength(this) < 0 ? 0 : t.taOffset(this);
-    },
-    get length() {
-      if (t.taKind(this) < 0) throw new TypeError('this is not a typed array');
-      return max(t.taLength(this), 0);
-    }
-  };
-
   // Constructors
   function allocate(kind, newTarget, length) {
     return t.taNew(kind, undefined, 0, length, prototypeOf(newTarget, intrinsicPrototypes[kind]));
