@@ -126,8 +126,11 @@ fn integer(value: f64) -> Value {
 
 impl Coercing {
     fn kind(&self) -> Arg {
+        if self.this && self.at == 0 {
+            return Arg::Text;
+        }
         let slot = self.at - usize::from(self.this);
-        if self.this && self.at == 0 { Arg::Text } else { self.kinds[slot.min(self.kinds.len() - 1)] }
+        self.kinds[slot.min(self.kinds.len() - 1)]
     }
 
     fn end(&self) -> usize {
