@@ -2324,7 +2324,10 @@ fn run_frames(
                         }
                         continue;
                     }
-                    other => builtins::proxy::ordinary_delete(other, &key_str, heap),
+                    other => {
+                        ensure_prototype_for_read(other, &key_str, program, heap);
+                        builtins::proxy::ordinary_delete(other, &key_str, heap)
+                    }
                 };
                 if !result && chunk.is_strict {
                     let thrown = create_native_error(heap, "TypeError", format!("Cannot delete property '{key_str}' of object"));

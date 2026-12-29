@@ -364,6 +364,9 @@ impl Heap {
     /// refuses it.
     pub fn assignment_allowed(&self, object_id: usize, key: &str) -> bool {
         use super::property_map::attr;
+        if self.typed_views.contains_key(&object_id) && super::buffers::numeric_key(key).is_some() {
+            return true;
+        }
         let mut current = Some(object_id);
         while let Some(id) = current {
             let Some(object) = self.objects.get(id) else { break };
