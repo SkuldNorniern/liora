@@ -1187,6 +1187,10 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Intl", name: "dtf", entry: BuiltinEntry::Normal(intl::date_format) },
     BuiltinDef { category: "Intl", name: "dtp", entry: BuiltinEntry::Normal(intl::date_pattern) },
     BuiltinDef { category: "Intl", name: "dtr", entry: BuiltinEntry::Normal(intl::date_range) },
+    BuiltinDef { category: "Intl", name: "coll", entry: BuiltinEntry::Normal(intl::collate) },
+    BuiltinDef { category: "Intl", name: "seg", entry: BuiltinEntry::Normal(intl::segment) },
+    BuiltinDef { category: "Intl", name: "dname", entry: BuiltinEntry::Normal(intl::display_name) },
+    BuiltinDef { category: "Intl", name: "lcase", entry: BuiltinEntry::Normal(intl::locale_case) },
     BuiltinDef { category: "Intl", name: "dget", entry: BuiltinEntry::Normal(intl::date_data) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {

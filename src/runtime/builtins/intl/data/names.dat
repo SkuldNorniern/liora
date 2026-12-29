@@ -1,0 +1,6541 @@
+@names
+en/calendar.buddhist.l	Buddhist Calendar
+en/calendar.chinese.l	Chinese Calendar
+en/calendar.coptic.l	Coptic Calendar
+en/calendar.dangi.l	Dangi Calendar
+en/calendar.ethioaa.l	Ethiopic Amete Alem Calendar
+en/calendar.ethiopic-amete-alem.l	Ethiopic Amete Alem Calendar
+en/calendar.ethiopic.l	Ethiopic Calendar
+en/calendar.gregory.l	Gregorian Calendar
+en/calendar.hebrew.l	Hebrew Calendar
+en/calendar.indian.l	Indian National Calendar
+en/calendar.islamic-civil.l	Hijri Calendar (tabular, civil epoch)
+en/calendar.islamic-rgsa.l	Hijri Calendar (Saudi Arabia, sighting)
+en/calendar.islamic-tbla.l	Hijri Calendar (tabular, astronomical epoch)
+en/calendar.islamic-umalqura.l	Hijri Calendar (Umm al-Qura)
+en/calendar.islamic.l	Hijri Calendar
+en/calendar.iso8601.l	Gregorian Calendar (ISO 8601 Weeks)
+en/calendar.japanese.l	Japanese Calendar
+en/calendar.persian.l	Persian Calendar
+en/calendar.roc.l	Minguo Calendar
+en/currency.AED.l	United Arab Emirates Dirham
+en/currency.AFN.l	Afghan Afghani
+en/currency.ALL.l	Albanian Lek
+en/currency.AMD.l	Armenian Dram
+en/currency.ANG.l	Netherlands Antillean Guilder
+en/currency.AOA.l	Angolan Kwanza
+en/currency.ARS.l	Argentine Peso
+en/currency.AUD.l	Australian Dollar
+en/currency.AWG.l	Aruban Florin
+en/currency.AZN.l	Azerbaijani Manat
+en/currency.BAM.l	Bosnia-Herzegovina Convertible Mark
+en/currency.BBD.l	Barbadian Dollar
+en/currency.BDT.l	Bangladeshi Taka
+en/currency.BGN.l	Bulgarian Lev
+en/currency.BHD.l	Bahraini Dinar
+en/currency.BIF.l	Burundian Franc
+en/currency.BMD.l	Bermudan Dollar
+en/currency.BND.l	Brunei Dollar
+en/currency.BOB.l	Bolivian Boliviano
+en/currency.BRL.l	Brazilian Real
+en/currency.BSD.l	Bahamian Dollar
+en/currency.BTN.l	Bhutanese Ngultrum
+en/currency.BWP.l	Botswanan Pula
+en/currency.BYN.l	Belarusian Ruble
+en/currency.BZD.l	Belize Dollar
+en/currency.CAD.l	Canadian Dollar
+en/currency.CDF.l	Congolese Franc
+en/currency.CHF.l	Swiss Franc
+en/currency.CLP.l	Chilean Peso
+en/currency.CNY.l	Chinese Yuan
+en/currency.COP.l	Colombian Peso
+en/currency.CRC.l	Costa Rican Colón
+en/currency.CUC.l	Cuban Convertible Peso
+en/currency.CUP.l	Cuban Peso
+en/currency.CVE.l	Cape Verdean Escudo
+en/currency.CZK.l	Czech Koruna
+en/currency.DJF.l	Djiboutian Franc
+en/currency.DKK.l	Danish Krone
+en/currency.DOP.l	Dominican Peso
+en/currency.DZD.l	Algerian Dinar
+en/currency.EGP.l	Egyptian Pound
+en/currency.ERN.l	Eritrean Nakfa
+en/currency.ETB.l	Ethiopian Birr
+en/currency.EUR.l	Euro
+en/currency.FJD.l	Fijian Dollar
+en/currency.FKP.l	Falkland Islands Pound
+en/currency.GBP.l	British Pound
+en/currency.GEL.l	Georgian Lari
+en/currency.GHS.l	Ghanaian Cedi
+en/currency.GIP.l	Gibraltar Pound
+en/currency.GMD.l	Gambian Dalasi
+en/currency.GNF.l	Guinean Franc
+en/currency.GTQ.l	Guatemalan Quetzal
+en/currency.GYD.l	Guyanaese Dollar
+en/currency.HKD.l	Hong Kong Dollar
+en/currency.HNL.l	Honduran Lempira
+en/currency.HRK.l	Croatian Kuna
+en/currency.HTG.l	Haitian Gourde
+en/currency.HUF.l	Hungarian Forint
+en/currency.IDR.l	Indonesian Rupiah
+en/currency.ILS.l	Israeli New Shekel
+en/currency.INR.l	Indian Rupee
+en/currency.IQD.l	Iraqi Dinar
+en/currency.IRR.l	Iranian Rial
+en/currency.ISK.l	Icelandic Króna
+en/currency.JMD.l	Jamaican Dollar
+en/currency.JOD.l	Jordanian Dinar
+en/currency.JPY.l	Japanese Yen
+en/currency.KES.l	Kenyan Shilling
+en/currency.KGS.l	Kyrgyz Som
+en/currency.KHR.l	Cambodian Riel
+en/currency.KMF.l	Comorian Franc
+en/currency.KPW.l	North Korean Won
+en/currency.KRW.l	South Korean Won
+en/currency.KWD.l	Kuwaiti Dinar
+en/currency.KYD.l	Cayman Islands Dollar
+en/currency.KZT.l	Kazakhstani Tenge
+en/currency.LAK.l	Laotian Kip
+en/currency.LBP.l	Lebanese Pound
+en/currency.LKR.l	Sri Lankan Rupee
+en/currency.LRD.l	Liberian Dollar
+en/currency.LSL.l	Lesotho Loti
+en/currency.LYD.l	Libyan Dinar
+en/currency.MAD.l	Moroccan Dirham
+en/currency.MDL.l	Moldovan Leu
+en/currency.MGA.l	Malagasy Ariary
+en/currency.MKD.l	Macedonian Denar
+en/currency.MMK.l	Myanmar Kyat
+en/currency.MNT.l	Mongolian Tugrik
+en/currency.MOP.l	Macanese Pataca
+en/currency.MRU.l	Mauritanian Ouguiya
+en/currency.MUR.l	Mauritian Rupee
+en/currency.MVR.l	Maldivian Rufiyaa
+en/currency.MWK.l	Malawian Kwacha
+en/currency.MXN.l	Mexican Peso
+en/currency.MYR.l	Malaysian Ringgit
+en/currency.MZN.l	Mozambican Metical
+en/currency.NAD.l	Namibian Dollar
+en/currency.NGN.l	Nigerian Naira
+en/currency.NIO.l	Nicaraguan Córdoba
+en/currency.NOK.l	Norwegian Krone
+en/currency.NPR.l	Nepalese Rupee
+en/currency.NZD.l	New Zealand Dollar
+en/currency.OMR.l	Omani Rial
+en/currency.PAB.l	Panamanian Balboa
+en/currency.PEN.l	Peruvian Sol
+en/currency.PGK.l	Papua New Guinean Kina
+en/currency.PHP.l	Philippine Peso
+en/currency.PKR.l	Pakistani Rupee
+en/currency.PLN.l	Polish Zloty
+en/currency.PYG.l	Paraguayan Guarani
+en/currency.QAR.l	Qatari Riyal
+en/currency.RON.l	Romanian Leu
+en/currency.RSD.l	Serbian Dinar
+en/currency.RUB.l	Russian Ruble
+en/currency.RWF.l	Rwandan Franc
+en/currency.SAR.l	Saudi Riyal
+en/currency.SBD.l	Solomon Islands Dollar
+en/currency.SCR.l	Seychellois Rupee
+en/currency.SDG.l	Sudanese Pound
+en/currency.SEK.l	Swedish Krona
+en/currency.SGD.l	Singapore Dollar
+en/currency.SHP.l	St. Helena Pound
+en/currency.SLE.l	Sierra Leonean Leone
+en/currency.SLL.l	Sierra Leonean Leone (1964—2022)
+en/currency.SOS.l	Somali Shilling
+en/currency.SRD.l	Surinamese Dollar
+en/currency.SSP.l	South Sudanese Pound
+en/currency.STN.l	São Tomé & Príncipe Dobra
+en/currency.SVC.l	Salvadoran Colón
+en/currency.SYP.l	Syrian Pound
+en/currency.SZL.l	Swazi Lilangeni
+en/currency.THB.l	Thai Baht
+en/currency.TJS.l	Tajikistani Somoni
+en/currency.TMT.l	Turkmenistani Manat
+en/currency.TND.l	Tunisian Dinar
+en/currency.TOP.l	Tongan Paʻanga
+en/currency.TRY.l	Turkish Lira
+en/currency.TTD.l	Trinidad & Tobago Dollar
+en/currency.TWD.l	New Taiwan Dollar
+en/currency.TZS.l	Tanzanian Shilling
+en/currency.UAH.l	Ukrainian Hryvnia
+en/currency.UGX.l	Ugandan Shilling
+en/currency.USD.l	US Dollar
+en/currency.UYU.l	Uruguayan Peso
+en/currency.UZS.l	Uzbekistani Som
+en/currency.VES.l	Venezuelan Bolívar
+en/currency.VND.l	Vietnamese Dong
+en/currency.VUV.l	Vanuatu Vatu
+en/currency.WST.l	Samoan Tala
+en/currency.XAF.l	Central African CFA Franc
+en/currency.XCD.l	East Caribbean Dollar
+en/currency.XCG.l	Caribbean guilder
+en/currency.XDR.l	Special Drawing Rights
+en/currency.XOF.l	West African CFA Franc
+en/currency.XPF.l	CFP Franc
+en/currency.XSU.l	Sucre
+en/currency.YER.l	Yemeni Rial
+en/currency.ZAR.l	South African Rand
+en/currency.ZMW.l	Zambian Kwacha
+en/currency.ZWG.l	Zimbabwean Gold
+en/currency.ZWL.l	Zimbabwean Dollar (2009–2024)
+en/dateTimeField.day.l	day
+en/dateTimeField.dayPeriod.l	AM/PM
+en/dateTimeField.era.l	era
+en/dateTimeField.hour.l	hour
+en/dateTimeField.hour.n	hr
+en/dateTimeField.hour.s	hr.
+en/dateTimeField.minute.l	minute
+en/dateTimeField.minute.n	min
+en/dateTimeField.minute.s	min.
+en/dateTimeField.month.l	month
+en/dateTimeField.month.n	mo
+en/dateTimeField.month.s	mo.
+en/dateTimeField.quarter.l	quarter
+en/dateTimeField.quarter.n	qtr
+en/dateTimeField.quarter.s	qtr.
+en/dateTimeField.second.l	second
+en/dateTimeField.second.n	sec
+en/dateTimeField.second.s	sec.
+en/dateTimeField.timeZoneName.l	time zone
+en/dateTimeField.timeZoneName.n	zone
+en/dateTimeField.timeZoneName.s	zone
+en/dateTimeField.weekOfYear.l	week
+en/dateTimeField.weekOfYear.n	wk
+en/dateTimeField.weekOfYear.s	wk.
+en/dateTimeField.weekday.l	day of the week
+en/dateTimeField.weekday.n	day of wk.
+en/dateTimeField.weekday.s	day of wk.
+en/dateTimeField.year.l	year
+en/dateTimeField.year.n	yr
+en/dateTimeField.year.s	yr.
+en/dialect.ar-001	Modern Standard Arabic
+en/dialect.de-040	Austrian German
+en/dialect.de-756	Swiss High German
+en/dialect.de-AT	Austrian German
+en/dialect.de-CH	Swiss High German
+en/dialect.en-036	Australian English
+en/dialect.en-124	Canadian English
+en/dialect.en-826	British English
+en/dialect.en-840	American English
+en/dialect.en-AU	Australian English
+en/dialect.en-CA	Canadian English
+en/dialect.en-GB	British English
+en/dialect.en-UK	British English
+en/dialect.en-US	American English
+en/dialect.es-419	Latin American Spanish
+en/dialect.es-484	Mexican Spanish
+en/dialect.es-724	European Spanish
+en/dialect.es-ES	European Spanish
+en/dialect.es-MX	Mexican Spanish
+en/dialect.fa-004	Dari
+en/dialect.fa-AF	Dari
+en/dialect.fr-124	Canadian French
+en/dialect.fr-756	Swiss French
+en/dialect.fr-CA	Canadian French
+en/dialect.fr-CH	Swiss French
+en/dialect.nl-056	Flemish
+en/dialect.nl-BE	Flemish
+en/dialect.pt-076	Brazilian Portuguese
+en/dialect.pt-620	European Portuguese
+en/dialect.pt-BR	Brazilian Portuguese
+en/dialect.pt-PT	European Portuguese
+en/dialect.ro-498	Moldavian
+en/dialect.ro-MD	Moldavian
+en/dialect.sw-180	Congo Swahili
+en/dialect.sw-CD	Congo Swahili
+en/dialect.sw-ZR	Congo Swahili
+en/dialect.zh-Hans	Simplified Chinese
+en/dialect.zh-Hant	Traditional Chinese
+en/language.aa.l	Afar
+en/language.aar.l	Afar
+en/language.ab.l	Abkhazian
+en/language.abk.l	Abkhazian
+en/language.ace.l	Acehnese
+en/language.ach.l	Acoli
+en/language.ada.l	Adangme
+en/language.adp.l	Dzongkha
+en/language.ady.l	Adyghe
+en/language.ae.l	Avestan
+en/language.aeb.l	Tunisian Arabic
+en/language.af.l	Afrikaans
+en/language.afh.l	Afrihili
+en/language.afr.l	Afrikaans
+en/language.agq.l	Aghem
+en/language.ain.l	Ainu
+en/language.ajt.l	Tunisian Arabic
+en/language.aju.l	Judeo-Arabic
+en/language.ak.l	Akan
+en/language.aka.l	Akan
+en/language.akk.l	Akkadian
+en/language.akz.l	Alabama
+en/language.alb.l	Albanian
+en/language.ale.l	Aleut
+en/language.aln.l	Gheg Albanian
+en/language.als.l	Albanian
+en/language.alt.l	Southern Altai
+en/language.am.l	Amharic
+en/language.amh.l	Amharic
+en/language.an.l	Aragonese
+en/language.ang.l	Old English
+en/language.ann.l	Obolo
+en/language.anp.l	Angika
+en/language.ar.l	Arabic
+en/language.ara.l	Arabic
+en/language.arb.l	Arabic
+en/language.arc.l	Aramaic
+en/language.arg.l	Aragonese
+en/language.arm.l	Armenian
+en/language.arn.l	Mapuche
+en/language.aro.l	Araona
+en/language.arp.l	Arapaho
+en/language.arq.l	Algerian Arabic
+en/language.ars.l	Najdi Arabic
+en/language.arw.l	Arawak
+en/language.ary.l	Moroccan Arabic
+en/language.arz.l	Egyptian Arabic
+en/language.as.l	Assamese
+en/language.asa.l	Asu
+en/language.ase.l	American Sign Language
+en/language.asm.l	Assamese
+en/language.ast.l	Asturian
+en/language.atj.l	Atikamekw
+en/language.av.l	Avaric
+en/language.ava.l	Avaric
+en/language.ave.l	Avestan
+en/language.avk.l	Kotava
+en/language.awa.l	Awadhi
+en/language.ay.l	Aymara
+en/language.aym.l	Aymara
+en/language.ayr.l	Aymara
+en/language.az.l	Azerbaijani
+en/language.az.n	Azeri
+en/language.az.s	Azeri
+en/language.aze.l	Azerbaijani
+en/language.aze.n	Azeri
+en/language.aze.s	Azeri
+en/language.azj.l	Azerbaijani
+en/language.azj.n	Azeri
+en/language.azj.s	Azeri
+en/language.ba.l	Bashkir
+en/language.bak.l	Bashkir
+en/language.bal.l	Baluchi
+en/language.bam.l	Bambara
+en/language.ban.l	Balinese
+en/language.baq.l	Basque
+en/language.bar.l	Bavarian
+en/language.bas.l	Basaa
+en/language.bax.l	Bamun
+en/language.bbc.l	Batak Toba
+en/language.bbj.l	Ghomala
+en/language.bcc.l	Baluchi
+en/language.bcl.l	Bikol
+en/language.be.l	Belarusian
+en/language.bej.l	Beja
+en/language.bel.l	Belarusian
+en/language.bem.l	Bemba
+en/language.ben.l	Bangla
+en/language.bew.l	Betawi
+en/language.bez.l	Bena
+en/language.bfd.l	Bafut
+en/language.bfq.l	Badaga
+en/language.bg.l	Bulgarian
+en/language.bgc.l	Haryanvi
+en/language.bgn.l	Western Balochi
+en/language.bh.l	Bhojpuri
+en/language.bho.l	Bhojpuri
+en/language.bi.l	Bislama
+en/language.bih.l	Bhojpuri
+en/language.bik.l	Bikol
+en/language.bin.l	Bini
+en/language.bis.l	Bislama
+en/language.bjn.l	Banjar
+en/language.bkm.l	Kom
+en/language.bla.l	Siksiká
+en/language.blg.l	Iban
+en/language.blo.l	Anii
+en/language.blt.l	Tai Dam
+en/language.bm.l	Bambara
+en/language.bn.l	Bangla
+en/language.bo.l	Tibetan
+en/language.bod.l	Tibetan
+en/language.bos.l	Bosnian
+en/language.bpy.l	Bishnupriya
+en/language.bqi.l	Bakhtiari
+en/language.br.l	Breton
+en/language.bra.l	Braj
+en/language.bre.l	Breton
+en/language.brh.l	Brahui
+en/language.brx.l	Bodo
+en/language.bs.l	Bosnian
+en/language.bss.l	Akoose
+en/language.bua.l	Buriat
+en/language.bug.l	Buginese
+en/language.bul.l	Bulgarian
+en/language.bum.l	Bulu
+en/language.bur.l	Burmese
+en/language.bxk.l	Luyia
+en/language.bxr.l	Buriat
+en/language.byn.l	Blin
+en/language.byv.l	Medumba
+en/language.ca.l	Catalan
+en/language.cad.l	Caddo
+en/language.car.l	Carib
+en/language.cat.l	Catalan
+en/language.cay.l	Cayuga
+en/language.cch.l	Atsam
+en/language.ccp.l	Chakma
+en/language.ce.l	Chechen
+en/language.ceb.l	Cebuano
+en/language.ces.l	Czech
+en/language.cgg.l	Chiga
+en/language.ch.l	Chamorro
+en/language.cha.l	Chamorro
+en/language.chb.l	Chibcha
+en/language.che.l	Chechen
+en/language.chg.l	Chagatai
+en/language.chi.l	Chinese
+en/language.chk.l	Chuukese
+en/language.chm.l	Mari
+en/language.chn.l	Chinook Jargon
+en/language.cho.l	Choctaw
+en/language.chp.l	Chipewyan
+en/language.chr.l	Cherokee
+en/language.chu.l	Church Slavic
+en/language.chv.l	Chuvash
+en/language.chy.l	Cheyenne
+en/language.cic.l	Chickasaw
+en/language.ckb.l	Central Kurdish
+en/language.clc.l	Chilcotin
+en/language.cld.l	Syriac
+en/language.cls.l	Sanskrit
+en/language.cmn.l	Chinese
+en/language.cnr.l	Serbian (Montenegro)
+en/language.co.l	Corsican
+en/language.cop.l	Coptic
+en/language.cor.l	Cornish
+en/language.cos.l	Corsican
+en/language.cps.l	Capiznon
+en/language.cr.l	Cree
+en/language.cre.l	Cree
+en/language.crg.l	Michif
+en/language.crh.l	Crimean Tatar
+en/language.crj.l	Southern East Cree
+en/language.crk.l	Plains Cree
+en/language.crl.l	Northern East Cree
+en/language.crm.l	Moose Cree
+en/language.crr.l	Carolina Algonquian
+en/language.crs.l	Seselwa Creole French
+en/language.cs.l	Czech
+en/language.csb.l	Kashubian
+en/language.csw.l	Swampy Cree
+en/language.cu.l	Church Slavic
+en/language.cv.l	Chuvash
+en/language.cwd.l	Cree
+en/language.cy.l	Welsh
+en/language.cym.l	Welsh
+en/language.cze.l	Czech
+en/language.da.l	Danish
+en/language.dak.l	Dakota
+en/language.dan.l	Danish
+en/language.dar.l	Dargwa
+en/language.dav.l	Taita
+en/language.de.l	German
+en/language.del.l	Delaware
+en/language.den.l	Slave
+en/language.deu.l	German
+en/language.dgo.l	Dogri
+en/language.dgr.l	Dogrib
+en/language.dhd.l	Marwari
+en/language.dik.l	Dinka
+en/language.din.l	Dinka
+en/language.diq.l	Zaza
+en/language.div.l	Divehi
+en/language.dje.l	Zarma
+en/language.doi.l	Dogri
+en/language.drh.l	Mongolian
+en/language.drw.l	Persian (Afghanistan)
+en/language.dsb.l	Lower Sorbian
+en/language.dtp.l	Central Dusun
+en/language.dua.l	Duala
+en/language.dum.l	Middle Dutch
+en/language.dut.l	Dutch
+en/language.dv.l	Divehi
+en/language.dyo.l	Jola-Fonyi
+en/language.dyu.l	Dyula
+en/language.dz.l	Dzongkha
+en/language.dzg.l	Dazaga
+en/language.dzo.l	Dzongkha
+en/language.ebu.l	Embu
+en/language.ee.l	Ewe
+en/language.efi.l	Efik
+en/language.egl.l	Emilian
+en/language.egy.l	Ancient Egyptian
+en/language.eka.l	Ekajuk
+en/language.ekk.l	Estonian
+en/language.el.l	Greek
+en/language.ell.l	Greek
+en/language.elx.l	Elamite
+en/language.emk.l	Mandingo
+en/language.en.l	English
+en/language.eng.l	English
+en/language.enm.l	Middle English
+en/language.eo.l	Esperanto
+en/language.epo.l	Esperanto
+en/language.es.l	Spanish
+en/language.esk.l	Inupiaq
+en/language.est.l	Estonian
+en/language.esu.l	Central Yupik
+en/language.et.l	Estonian
+en/language.eu.l	Basque
+en/language.eus.l	Basque
+en/language.ewe.l	Ewe
+en/language.ewo.l	Ewondo
+en/language.ext.l	Extremaduran
+en/language.fa.l	Persian
+en/language.fan.l	Fang
+en/language.fao.l	Faroese
+en/language.fas.l	Persian
+en/language.fat.l	Akan
+en/language.ff.l	Fula
+en/language.fi.l	Finnish
+en/language.fij.l	Fijian
+en/language.fil.l	Filipino
+en/language.fin.l	Finnish
+en/language.fit.l	Tornedalen Finnish
+en/language.fj.l	Fijian
+en/language.fo.l	Faroese
+en/language.fon.l	Fon
+en/language.fr.l	French
+en/language.fra.l	French
+en/language.frc.l	Cajun French
+en/language.fre.l	French
+en/language.frm.l	Middle French
+en/language.fro.l	Old French
+en/language.frp.l	Arpitan
+en/language.frr.l	Northern Frisian
+en/language.frs.l	Eastern Frisian
+en/language.fry.l	Western Frisian
+en/language.fuc.l	Fula
+en/language.ful.l	Fula
+en/language.fur.l	Friulian
+en/language.fy.l	Western Frisian
+en/language.ga.l	Irish
+en/language.gaa.l	Ga
+en/language.gag.l	Gagauz
+en/language.gan.l	Gan Chinese
+en/language.gay.l	Gayo
+en/language.gaz.l	Oromo
+en/language.gba.l	Gbaya
+en/language.gbo.l	Grebo
+en/language.gbz.l	Zoroastrian Dari
+en/language.gd.l	Scottish Gaelic
+en/language.geo.l	Georgian
+en/language.ger.l	German
+en/language.gez.l	Geez
+en/language.gil.l	Gilbertese
+en/language.gl.l	Galician
+en/language.gla.l	Scottish Gaelic
+en/language.gle.l	Irish
+en/language.glg.l	Galician
+en/language.glk.l	Gilaki
+en/language.glv.l	Manx
+en/language.gmh.l	Middle High German
+en/language.gn.l	Guarani
+en/language.gno.l	Gondi
+en/language.goh.l	Old High German
+en/language.gom.l	Konkani
+en/language.gon.l	Gondi
+en/language.gor.l	Gorontalo
+en/language.got.l	Gothic
+en/language.grb.l	Grebo
+en/language.grc.l	Ancient Greek
+en/language.gre.l	Greek
+en/language.grn.l	Guarani
+en/language.gsw.l	Swiss German
+en/language.gu.l	Gujarati
+en/language.guc.l	Wayuu
+en/language.gug.l	Guarani
+en/language.guj.l	Gujarati
+en/language.gur.l	Frafra
+en/language.guz.l	Gusii
+en/language.gv.l	Manx
+en/language.gwi.l	Gwichʼin
+en/language.gya.l	Gbaya
+en/language.ha.l	Hausa
+en/language.hai.l	Haida
+en/language.hak.l	Hakka Chinese
+en/language.hat.l	Haitian Creole
+en/language.hau.l	Hausa
+en/language.haw.l	Hawaiian
+en/language.hax.l	Southern Haida
+en/language.hbs.l	Serbian (Latin)
+en/language.hdn.l	Haida
+en/language.he.l	Hebrew
+en/language.hea.l	Hmong
+en/language.heb.l	Hebrew
+en/language.her.l	Herero
+en/language.hi.l	Hindi
+en/language.hif.l	Fiji Hindi
+en/language.hil.l	Hiligaynon
+en/language.hin.l	Hindi
+en/language.hit.l	Hittite
+en/language.hmn.l	Hmong
+en/language.hmo.l	Hiri Motu
+en/language.hnj.l	Hmong Njua
+en/language.ho.l	Hiri Motu
+en/language.hr.l	Croatian
+en/language.hrv.l	Croatian
+en/language.hsb.l	Upper Sorbian
+en/language.hsn.l	Xiang Chinese
+en/language.ht.l	Haitian Creole
+en/language.hu.l	Hungarian
+en/language.hun.l	Hungarian
+en/language.hup.l	Hupa
+en/language.hur.l	Halkomelem
+en/language.hy.l	Armenian
+en/language.hye.l	Armenian
+en/language.hz.l	Herero
+en/language.ia.l	Interlingua
+en/language.iba.l	Iban
+en/language.ibb.l	Ibibio
+en/language.ibo.l	Igbo
+en/language.ice.l	Icelandic
+en/language.id.l	Indonesian
+en/language.ido.l	Ido
+en/language.ie.l	Interlingue
+en/language.ig.l	Igbo
+en/language.ii.l	Sichuan Yi
+en/language.iii.l	Sichuan Yi
+en/language.ik.l	Inupiaq
+en/language.ike.l	Inuktitut
+en/language.ikt.l	Western Canadian Inuktitut
+en/language.iku.l	Inuktitut
+en/language.ile.l	Interlingue
+en/language.ilo.l	Iloko
+en/language.in.l	Indonesian
+en/language.ina.l	Interlingua
+en/language.ind.l	Indonesian
+en/language.inh.l	Ingush
+en/language.io.l	Ido
+en/language.ipk.l	Inupiaq
+en/language.is.l	Icelandic
+en/language.isl.l	Icelandic
+en/language.it.l	Italian
+en/language.ita.l	Italian
+en/language.iu.l	Inuktitut
+en/language.iw.l	Hebrew
+en/language.izh.l	Ingrian
+en/language.ja.l	Japanese
+en/language.jam.l	Jamaican Creole English
+en/language.jav.l	Javanese
+en/language.jaw.l	Javanese
+en/language.jbo.l	Lojban
+en/language.jgo.l	Ngomba
+en/language.ji.l	Yiddish
+en/language.jmc.l	Machame
+en/language.jpn.l	Japanese
+en/language.jpr.l	Judeo-Persian
+en/language.jrb.l	Judeo-Arabic
+en/language.jut.l	Jutish
+en/language.jv.l	Javanese
+en/language.jw.l	Javanese
+en/language.ka.l	Georgian
+en/language.kaa.l	Kara-Kalpak
+en/language.kab.l	Kabyle
+en/language.kac.l	Kachin
+en/language.kaj.l	Jju
+en/language.kal.l	Kalaallisut
+en/language.kam.l	Kamba
+en/language.kan.l	Kannada
+en/language.kas.l	Kashmiri
+en/language.kat.l	Georgian
+en/language.kau.l	Kanuri
+en/language.kaw.l	Kawi
+en/language.kaz.l	Kazakh
+en/language.kbd.l	Kabardian
+en/language.kbl.l	Kanembu
+en/language.kcg.l	Tyap
+en/language.kde.l	Makonde
+en/language.kea.l	Kabuverdianu
+en/language.kek.l	Qʼeqchiʼ
+en/language.ken.l	Kenyang
+en/language.kfo.l	Koro
+en/language.kg.l	Kongo
+en/language.kgp.l	Kaingang
+en/language.kha.l	Khasi
+en/language.khk.l	Mongolian
+en/language.khm.l	Khmer
+en/language.kho.l	Khotanese
+en/language.khq.l	Koyra Chiini
+en/language.khw.l	Khowar
+en/language.ki.l	Kikuyu
+en/language.kik.l	Kikuyu
+en/language.kin.l	Kinyarwanda
+en/language.kir.l	Kyrgyz
+en/language.kiu.l	Kirmanjki
+en/language.kj.l	Kuanyama
+en/language.kk.l	Kazakh
+en/language.kkj.l	Kako
+en/language.kl.l	Kalaallisut
+en/language.kln.l	Kalenjin
+en/language.km.l	Khmer
+en/language.kmb.l	Kimbundu
+en/language.kmr.l	Kurdish
+en/language.kn.l	Kannada
+en/language.knc.l	Kanuri
+en/language.kng.l	Kongo
+en/language.ko.l	Korean
+en/language.koi.l	Komi-Permyak
+en/language.kok.l	Konkani
+en/language.kom.l	Komi
+en/language.kon.l	Kongo
+en/language.kor.l	Korean
+en/language.kos.l	Kosraean
+en/language.kpe.l	Kpelle
+en/language.kpv.l	Komi
+en/language.kr.l	Kanuri
+en/language.krc.l	Karachay-Balkar
+en/language.kri.l	Krio
+en/language.krj.l	Kinaray-a
+en/language.krl.l	Karelian
+en/language.kru.l	Kurukh
+en/language.ks.l	Kashmiri
+en/language.ksb.l	Shambala
+en/language.ksf.l	Bafia
+en/language.ksh.l	Colognian
+en/language.ktr.l	Central Dusun
+en/language.ku.l	Kurdish
+en/language.kua.l	Kuanyama
+en/language.kum.l	Kumyk
+en/language.kur.l	Kurdish
+en/language.kut.l	Kutenai
+en/language.kv.l	Komi
+en/language.kw.l	Cornish
+en/language.kwk.l	Kwakʼwala
+en/language.kxl.l	Kurukh
+en/language.kxv.l	Kuvi
+en/language.ky.l	Kyrgyz
+en/language.kzj.l	Central Dusun
+en/language.kzt.l	Central Dusun
+en/language.la.l	Latin
+en/language.lad.l	Ladino
+en/language.lag.l	Langi
+en/language.lah.l	Western Panjabi
+en/language.lam.l	Lamba
+en/language.lao.l	Lao
+en/language.lat.l	Latin
+en/language.lav.l	Latvian
+en/language.lb.l	Luxembourgish
+en/language.lez.l	Lezghian
+en/language.lfn.l	Lingua Franca Nova
+en/language.lg.l	Ganda
+en/language.li.l	Limburgish
+en/language.lij.l	Ligurian
+en/language.lil.l	Lillooet
+en/language.lim.l	Limburgish
+en/language.lin.l	Lingala
+en/language.lit.l	Lithuanian
+en/language.liv.l	Livonian
+en/language.lkt.l	Lakota
+en/language.lmo.l	Lombard
+en/language.ln.l	Lingala
+en/language.lo.l	Lao
+en/language.lol.l	Mongo
+en/language.lou.l	Louisiana Creole
+en/language.loz.l	Lozi
+en/language.lrc.l	Northern Luri
+en/language.lsm.l	Saamia
+en/language.lt.l	Lithuanian
+en/language.ltg.l	Latgalian
+en/language.ltz.l	Luxembourgish
+en/language.lu.l	Luba-Katanga
+en/language.lua.l	Luba-Lulua
+en/language.lub.l	Luba-Katanga
+en/language.lug.l	Ganda
+en/language.lui.l	Luiseno
+en/language.lun.l	Lunda
+en/language.luo.l	Luo
+en/language.lus.l	Mizo
+en/language.luy.l	Luyia
+en/language.lv.l	Latvian
+en/language.lvs.l	Latvian
+en/language.lzh.l	Literary Chinese
+en/language.lzz.l	Laz
+en/language.mac.l	Macedonian
+en/language.mad.l	Madurese
+en/language.maf.l	Mafa
+en/language.mag.l	Magahi
+en/language.mah.l	Marshallese
+en/language.mai.l	Maithili
+en/language.mak.l	Makasar
+en/language.mal.l	Malayalam
+en/language.man.l	Mandingo
+en/language.mao.l	Māori
+en/language.mar.l	Marathi
+en/language.mas.l	Masai
+en/language.may.l	Malay
+en/language.mde.l	Maba
+en/language.mdf.l	Moksha
+en/language.mdr.l	Mandar
+en/language.men.l	Mende
+en/language.mer.l	Meru
+en/language.mfe.l	Morisyen
+en/language.mg.l	Malagasy
+en/language.mga.l	Middle Irish
+en/language.mgh.l	Makhuwa-Meetto
+en/language.mgo.l	Metaʼ
+en/language.mh.l	Marshallese
+en/language.mhr.l	Mari
+en/language.mi.l	Māori
+en/language.mic.l	Mi'kmaw
+en/language.min.l	Minangkabau
+en/language.mk.l	Macedonian
+en/language.mkd.l	Macedonian
+en/language.ml.l	Malayalam
+en/language.mlg.l	Malagasy
+en/language.mlt.l	Maltese
+en/language.mn.l	Mongolian
+en/language.mnc.l	Manchu
+en/language.mni.l	Manipuri
+en/language.mo.l	Romanian
+en/language.moe.l	Innu-aimun
+en/language.moh.l	Mohawk
+en/language.mol.l	Romanian
+en/language.mon.l	Mongolian
+en/language.mos.l	Mossi
+en/language.mr.l	Marathi
+en/language.mri.l	Māori
+en/language.mrj.l	Western Mari
+en/language.ms.l	Malay
+en/language.msa.l	Malay
+en/language.mt.l	Maltese
+en/language.mua.l	Mundang
+en/language.mul.l	Multiple languages
+en/language.mup.l	Rajasthani
+en/language.mus.l	Muscogee
+en/language.mwl.l	Mirandese
+en/language.mwr.l	Marwari
+en/language.mwv.l	Mentawai
+en/language.my.l	Burmese
+en/language.mya.l	Burmese
+en/language.mye.l	Myene
+en/language.myv.l	Erzya
+en/language.mzn.l	Mazanderani
+en/language.na.l	Nauru
+en/language.nan.l	Min Nan Chinese
+en/language.nap.l	Neapolitan
+en/language.naq.l	Nama
+en/language.nau.l	Nauru
+en/language.nav.l	Navajo
+en/language.nb.l	Norwegian Bokmål
+en/language.nbl.l	South Ndebele
+en/language.nd.l	North Ndebele
+en/language.nde.l	North Ndebele
+en/language.ndo.l	Ndonga
+en/language.nds.l	Low German
+en/language.ne.l	Nepali
+en/language.nep.l	Nepali
+en/language.new.l	Newari
+en/language.ng.l	Ndonga
+en/language.nia.l	Nias
+en/language.niu.l	Niuean
+en/language.njo.l	Ao Naga
+en/language.nl.l	Dutch
+en/language.nld.l	Dutch
+en/language.nmg.l	Kwasio
+en/language.nn.l	Norwegian Nynorsk
+en/language.nnh.l	Ngiemboon
+en/language.nno.l	Norwegian Nynorsk
+en/language.no.l	Norwegian
+en/language.nob.l	Norwegian Bokmål
+en/language.nog.l	Nogai
+en/language.non.l	Old Norse
+en/language.nor.l	Norwegian
+en/language.nov.l	Novial
+en/language.npi.l	Nepali
+en/language.nqo.l	N’Ko
+en/language.nr.l	South Ndebele
+en/language.nso.l	Northern Sotho
+en/language.nus.l	Nuer
+en/language.nv.l	Navajo
+en/language.nwc.l	Classical Newari
+en/language.ny.l	Nyanja
+en/language.nya.l	Nyanja
+en/language.nym.l	Nyamwezi
+en/language.nyn.l	Nyankole
+en/language.nyo.l	Nyoro
+en/language.nzi.l	Nzima
+en/language.oc.l	Occitan
+en/language.oci.l	Occitan
+en/language.oj.l	Ojibwa
+en/language.ojb.l	Northwestern Ojibwa
+en/language.ojc.l	Central Ojibwa
+en/language.ojg.l	Ojibwa
+en/language.oji.l	Ojibwa
+en/language.ojs.l	Oji-Cree
+en/language.ojw.l	Western Ojibwa
+en/language.oka.l	Okanagan
+en/language.om.l	Oromo
+en/language.or.l	Odia
+en/language.ori.l	Odia
+en/language.orm.l	Oromo
+en/language.ory.l	Odia
+en/language.os.l	Ossetic
+en/language.osa.l	Osage
+en/language.oss.l	Ossetic
+en/language.ota.l	Ottoman Turkish
+en/language.pa.l	Punjabi
+en/language.pag.l	Pangasinan
+en/language.pal.l	Pahlavi
+en/language.pam.l	Pampanga
+en/language.pan.l	Punjabi
+en/language.pap.l	Papiamento
+en/language.pau.l	Palauan
+en/language.pbu.l	Pashto
+en/language.pcd.l	Picard
+en/language.pcm.l	Nigerian Pidgin
+en/language.pdc.l	Pennsylvania German
+en/language.pdt.l	Plautdietsch
+en/language.peo.l	Old Persian
+en/language.per.l	Persian
+en/language.pes.l	Persian
+en/language.pfl.l	Palatine German
+en/language.phn.l	Phoenician
+en/language.pi.l	Pali
+en/language.pis.l	Pijin
+en/language.pl.l	Polish
+en/language.pli.l	Pali
+en/language.plt.l	Malagasy
+en/language.pmk.l	Carolina Algonquian
+en/language.pms.l	Piedmontese
+en/language.pnb.l	Western Panjabi
+en/language.pnt.l	Pontic
+en/language.pol.l	Polish
+en/language.pon.l	Pohnpeian
+en/language.por.l	Portuguese
+en/language.pqm.l	Maliseet-Passamaquoddy
+en/language.prg.l	Prussian
+en/language.pro.l	Old Provençal
+en/language.prp.l	Gujarati
+en/language.prs.l	Persian (Afghanistan)
+en/language.ps.l	Pashto
+en/language.pt.l	Portuguese
+en/language.pus.l	Pashto
+en/language.qu.l	Quechua
+en/language.quc.l	Kʼicheʼ
+en/language.que.l	Quechua
+en/language.qug.l	Chimborazo Highland Quichua
+en/language.quz.l	Quechua
+en/language.raj.l	Rajasthani
+en/language.rap.l	Rapanui
+en/language.rar.l	Rarotongan
+en/language.rgn.l	Romagnol
+en/language.rhg.l	Rohingya
+en/language.rif.l	Riffian
+en/language.rm.l	Romansh
+en/language.rmy.l	Romany
+en/language.rn.l	Rundi
+en/language.ro.l	Romanian
+en/language.rof.l	Rombo
+en/language.roh.l	Romansh
+en/language.rom.l	Romany
+en/language.ron.l	Romanian
+en/language.rtm.l	Rotuman
+en/language.ru.l	Russian
+en/language.rue.l	Rusyn
+en/language.rug.l	Roviana
+en/language.rum.l	Romanian
+en/language.run.l	Rundi
+en/language.rup.l	Aromanian
+en/language.rus.l	Russian
+en/language.rw.l	Kinyarwanda
+en/language.rwk.l	Rwa
+en/language.sa.l	Sanskrit
+en/language.sad.l	Sandawe
+en/language.sag.l	Sango
+en/language.sah.l	Yakut
+en/language.sam.l	Samaritan Aramaic
+en/language.san.l	Sanskrit
+en/language.saq.l	Samburu
+en/language.sas.l	Sasak
+en/language.sat.l	Santali
+en/language.saz.l	Saurashtra
+en/language.sba.l	Ngambay
+en/language.sbp.l	Sangu
+en/language.sc.l	Sardinian
+en/language.scc.l	Serbian
+en/language.scn.l	Sicilian
+en/language.sco.l	Scots
+en/language.scr.l	Croatian
+en/language.sd.l	Sindhi
+en/language.sdc.l	Sassarese Sardinian
+en/language.sdh.l	Southern Kurdish
+en/language.se.l	Northern Sami
+en/language.see.l	Seneca
+en/language.seh.l	Sena
+en/language.sei.l	Seri
+en/language.sel.l	Selkup
+en/language.ses.l	Koyraboro Senni
+en/language.sg.l	Sango
+en/language.sga.l	Old Irish
+en/language.sgs.l	Samogitian
+en/language.sh.l	Serbian (Latin)
+en/language.shi.l	Tachelhit
+en/language.shn.l	Shan
+en/language.shu.l	Chadian Arabic
+en/language.si.l	Sinhala
+en/language.sid.l	Sidamo
+en/language.sin.l	Sinhala
+en/language.sk.l	Slovak
+en/language.sl.l	Slovenian
+en/language.slh.l	Southern Lushootseed
+en/language.sli.l	Lower Silesian
+en/language.slk.l	Slovak
+en/language.slo.l	Slovak
+en/language.slv.l	Slovenian
+en/language.sly.l	Selayar
+en/language.sm.l	Samoan
+en/language.sma.l	Southern Sami
+en/language.smd.l	Kimbundu
+en/language.sme.l	Northern Sami
+en/language.smj.l	Lule Sami
+en/language.smn.l	Inari Sami
+en/language.smo.l	Samoan
+en/language.sms.l	Skolt Sami
+en/language.sn.l	Shona
+en/language.sna.l	Shona
+en/language.snb.l	Iban
+en/language.snd.l	Sindhi
+en/language.snk.l	Soninke
+en/language.so.l	Somali
+en/language.sog.l	Sogdien
+en/language.som.l	Somali
+en/language.sot.l	Southern Sotho
+en/language.spa.l	Spanish
+en/language.spy.l	Kalenjin
+en/language.sq.l	Albanian
+en/language.sqi.l	Albanian
+en/language.sr.l	Serbian
+en/language.src.l	Sardinian
+en/language.srd.l	Sardinian
+en/language.srn.l	Sranan Tongo
+en/language.srp.l	Serbian
+en/language.srr.l	Serer
+en/language.ss.l	Swati
+en/language.ssw.l	Swati
+en/language.ssy.l	Saho
+en/language.st.l	Southern Sotho
+en/language.stq.l	Saterland Frisian
+en/language.str.l	Straits Salish
+en/language.su.l	Sundanese
+en/language.suk.l	Sukuma
+en/language.sun.l	Sundanese
+en/language.sus.l	Susu
+en/language.sux.l	Sumerian
+en/language.sv.l	Swedish
+en/language.sw.l	Swahili
+en/language.swa.l	Swahili
+en/language.swb.l	Comorian
+en/language.swc.l	Swahili (Congo - Kinshasa)
+en/language.swe.l	Swedish
+en/language.swh.l	Swahili
+en/language.syc.l	Classical Syriac
+en/language.syr.l	Syriac
+en/language.szl.l	Silesian
+en/language.ta.l	Tamil
+en/language.tah.l	Tahitian
+en/language.tam.l	Tamil
+en/language.tat.l	Tatar
+en/language.tce.l	Southern Tutchone
+en/language.tcy.l	Tulu
+en/language.tdu.l	Central Dusun
+en/language.te.l	Telugu
+en/language.tel.l	Telugu
+en/language.tem.l	Timne
+en/language.teo.l	Teso
+en/language.ter.l	Tereno
+en/language.tet.l	Tetum
+en/language.tg.l	Tajik
+en/language.tgk.l	Tajik
+en/language.tgl.l	Filipino
+en/language.tgx.l	Tagish
+en/language.th.l	Thai
+en/language.tha.l	Thai
+en/language.tht.l	Tahltan
+en/language.ti.l	Tigrinya
+en/language.tib.l	Tibetan
+en/language.tig.l	Tigre
+en/language.tir.l	Tigrinya
+en/language.tiv.l	Tiv
+en/language.tk.l	Turkmen
+en/language.tkl.l	Tokelauan
+en/language.tkr.l	Tsakhur
+en/language.tl.l	Filipino
+en/language.tlh.l	Klingon
+en/language.tli.l	Tlingit
+en/language.tly.l	Talysh
+en/language.tmh.l	Tamashek
+en/language.tn.l	Tswana
+en/language.tnf.l	Persian (Afghanistan)
+en/language.to.l	Tongan
+en/language.tog.l	Nyasa Tonga
+en/language.tok.l	Toki Pona
+en/language.ton.l	Tongan
+en/language.tpi.l	Tok Pisin
+en/language.tr.l	Turkish
+en/language.tru.l	Turoyo
+en/language.trv.l	Taroko
+en/language.trw.l	Torwali
+en/language.ts.l	Tsonga
+en/language.tsd.l	Tsakonian
+en/language.tsi.l	Tsimshian
+en/language.tsn.l	Tswana
+en/language.tso.l	Tsonga
+en/language.tt.l	Tatar
+en/language.ttm.l	Northern Tutchone
+en/language.ttq.l	Tamashek
+en/language.ttt.l	Muslim Tat
+en/language.tuk.l	Turkmen
+en/language.tum.l	Tumbuka
+en/language.tur.l	Turkish
+en/language.tvl.l	Tuvalu
+en/language.tw.l	Akan
+en/language.twi.l	Akan
+en/language.twq.l	Tasawaq
+en/language.ty.l	Tahitian
+en/language.tyv.l	Tuvinian
+en/language.tzm.l	Central Atlas Tamazight
+en/language.udm.l	Udmurt
+en/language.ug.l	Uyghur
+en/language.uga.l	Ugaritic
+en/language.uig.l	Uyghur
+en/language.uk.l	Ukrainian
+en/language.ukr.l	Ukrainian
+en/language.umb.l	Umbundu
+en/language.umu.l	Delaware
+en/language.ur.l	Urdu
+en/language.urd.l	Urdu
+en/language.uz.l	Uzbek
+en/language.uzb.l	Uzbek
+en/language.uzn.l	Uzbek
+en/language.vai.l	Vai
+en/language.ve.l	Venda
+en/language.vec.l	Venetian
+en/language.ven.l	Venda
+en/language.vep.l	Veps
+en/language.vi.l	Vietnamese
+en/language.vie.l	Vietnamese
+en/language.vls.l	West Flemish
+en/language.vmf.l	Main-Franconian
+en/language.vmw.l	Makhuwa
+en/language.vo.l	Volapük
+en/language.vol.l	Volapük
+en/language.vot.l	Votic
+en/language.vro.l	Võro
+en/language.vun.l	Vunjo
+en/language.wa.l	Walloon
+en/language.wae.l	Walser
+en/language.wal.l	Wolaytta
+en/language.war.l	Waray
+en/language.was.l	Washo
+en/language.wbp.l	Warlpiri
+en/language.wel.l	Welsh
+en/language.wln.l	Walloon
+en/language.wo.l	Wolof
+en/language.wol.l	Wolof
+en/language.wuu.l	Wu Chinese
+en/language.xal.l	Kalmyk
+en/language.xh.l	Xhosa
+en/language.xho.l	Xhosa
+en/language.xmf.l	Mingrelian
+en/language.xnr.l	Kangri
+en/language.xog.l	Soga
+en/language.xpe.l	Kpelle
+en/language.xsl.l	Slave
+en/language.yao.l	Yao
+en/language.yap.l	Yapese
+en/language.yav.l	Yangben
+en/language.ybb.l	Yemba
+en/language.ydd.l	Yiddish
+en/language.yi.l	Yiddish
+en/language.yid.l	Yiddish
+en/language.yo.l	Yoruba
+en/language.yor.l	Yoruba
+en/language.yrl.l	Nheengatu
+en/language.yue.l	Cantonese
+en/language.za.l	Zhuang
+en/language.zai.l	Zapotec
+en/language.zap.l	Zapotec
+en/language.zbl.l	Blissymbols
+en/language.zea.l	Zeelandic
+en/language.zen.l	Zenaga
+en/language.zgh.l	Standard Moroccan Tamazight
+en/language.zh.l	Chinese
+en/language.zha.l	Zhuang
+en/language.zho.l	Chinese
+en/language.zsm.l	Malay
+en/language.zu.l	Zulu
+en/language.zul.l	Zulu
+en/language.zun.l	Zuni
+en/language.zxx.l	No linguistic content
+en/language.zyb.l	Zhuang
+en/language.zza.l	Zaza
+en/pattern.p	 ({0})
+en/pattern.s	, 
+en/region.001.l	world
+en/region.002.l	Africa
+en/region.003.l	North America
+en/region.005.l	South America
+en/region.009.l	Oceania
+en/region.011.l	Western Africa
+en/region.013.l	Central America
+en/region.014.l	Eastern Africa
+en/region.015.l	Northern Africa
+en/region.017.l	Middle Africa
+en/region.018.l	Southern Africa
+en/region.019.l	Americas
+en/region.021.l	Northern America
+en/region.029.l	Caribbean
+en/region.030.l	Eastern Asia
+en/region.034.l	Southern Asia
+en/region.035.l	Southeast Asia
+en/region.039.l	Southern Europe
+en/region.053.l	Australasia
+en/region.054.l	Melanesia
+en/region.057.l	Micronesian Region
+en/region.061.l	Polynesia
+en/region.142.l	Asia
+en/region.143.l	Central Asia
+en/region.145.l	Western Asia
+en/region.150.l	Europe
+en/region.151.l	Eastern Europe
+en/region.154.l	Northern Europe
+en/region.155.l	Western Europe
+en/region.202.l	Sub-Saharan Africa
+en/region.419.l	Latin America
+en/region.AC.l	Ascension Island
+en/region.AD.l	Andorra
+en/region.AE.l	United Arab Emirates
+en/region.AF.l	Afghanistan
+en/region.AG.l	Antigua & Barbuda
+en/region.AI.l	Anguilla
+en/region.AL.l	Albania
+en/region.AM.l	Armenia
+en/region.AN.l	Curaçao
+en/region.AO.l	Angola
+en/region.AQ.l	Antarctica
+en/region.AR.l	Argentina
+en/region.AS.l	American Samoa
+en/region.AT.l	Austria
+en/region.AU.l	Australia
+en/region.AW.l	Aruba
+en/region.AX.l	Åland Islands
+en/region.AZ.l	Azerbaijan
+en/region.BA.l	Bosnia & Herzegovina
+en/region.BA.n	Bosnia
+en/region.BA.s	Bosnia
+en/region.BB.l	Barbados
+en/region.BD.l	Bangladesh
+en/region.BE.l	Belgium
+en/region.BF.l	Burkina Faso
+en/region.BG.l	Bulgaria
+en/region.BH.l	Bahrain
+en/region.BI.l	Burundi
+en/region.BJ.l	Benin
+en/region.BL.l	St. Barthélemy
+en/region.BM.l	Bermuda
+en/region.BN.l	Brunei
+en/region.BO.l	Bolivia
+en/region.BQ.l	Caribbean Netherlands
+en/region.BR.l	Brazil
+en/region.BS.l	Bahamas
+en/region.BT.l	Bhutan
+en/region.BU.l	Myanmar (Burma)
+en/region.BV.l	Bouvet Island
+en/region.BW.l	Botswana
+en/region.BY.l	Belarus
+en/region.BZ.l	Belize
+en/region.CA.l	Canada
+en/region.CC.l	Cocos (Keeling) Islands
+en/region.CC.n	Cocos Islands
+en/region.CC.s	Cocos Islands
+en/region.CD.l	Congo - Kinshasa
+en/region.CF.l	Central African Republic
+en/region.CG.l	Congo - Brazzaville
+en/region.CH.l	Switzerland
+en/region.CI.l	Côte d’Ivoire
+en/region.CK.l	Cook Islands
+en/region.CL.l	Chile
+en/region.CM.l	Cameroon
+en/region.CN.l	China
+en/region.CO.l	Colombia
+en/region.CP.l	Clipperton Island
+en/region.CQ.l	Sark
+en/region.CR.l	Costa Rica
+en/region.CS.l	Serbia
+en/region.CU.l	Cuba
+en/region.CV.l	Cape Verde
+en/region.CW.l	Curaçao
+en/region.CX.l	Christmas Island
+en/region.CY.l	Cyprus
+en/region.CZ.l	Czechia
+en/region.DD.l	Germany
+en/region.DE.l	Germany
+en/region.DG.l	Diego Garcia
+en/region.DJ.l	Djibouti
+en/region.DK.l	Denmark
+en/region.DM.l	Dominica
+en/region.DO.l	Dominican Republic
+en/region.DY.l	Benin
+en/region.DZ.l	Algeria
+en/region.EA.l	Ceuta & Melilla
+en/region.EC.l	Ecuador
+en/region.EE.l	Estonia
+en/region.EG.l	Egypt
+en/region.EH.l	Western Sahara
+en/region.ER.l	Eritrea
+en/region.ES.l	Spain
+en/region.ET.l	Ethiopia
+en/region.EU.l	European Union
+en/region.EZ.l	Eurozone
+en/region.FI.l	Finland
+en/region.FJ.l	Fiji
+en/region.FK.l	Falkland Islands
+en/region.FM.l	Micronesia
+en/region.FO.l	Faroe Islands
+en/region.FR.l	France
+en/region.FX.l	France
+en/region.GA.l	Gabon
+en/region.GB.l	United Kingdom
+en/region.GB.n	UK
+en/region.GB.s	UK
+en/region.GD.l	Grenada
+en/region.GE.l	Georgia
+en/region.GF.l	French Guiana
+en/region.GG.l	Guernsey
+en/region.GH.l	Ghana
+en/region.GI.l	Gibraltar
+en/region.GL.l	Greenland
+en/region.GM.l	Gambia
+en/region.GN.l	Guinea
+en/region.GP.l	Guadeloupe
+en/region.GQ.l	Equatorial Guinea
+en/region.GR.l	Greece
+en/region.GS.l	South Georgia & South Sandwich Islands
+en/region.GT.l	Guatemala
+en/region.GU.l	Guam
+en/region.GW.l	Guinea-Bissau
+en/region.GY.l	Guyana
+en/region.HK.l	Hong Kong SAR China
+en/region.HK.n	Hong Kong
+en/region.HK.s	Hong Kong
+en/region.HM.l	Heard & McDonald Islands
+en/region.HN.l	Honduras
+en/region.HR.l	Croatia
+en/region.HT.l	Haiti
+en/region.HU.l	Hungary
+en/region.HV.l	Burkina Faso
+en/region.IC.l	Canary Islands
+en/region.ID.l	Indonesia
+en/region.IE.l	Ireland
+en/region.IL.l	Israel
+en/region.IM.l	Isle of Man
+en/region.IN.l	India
+en/region.IO.l	British Indian Ocean Territory
+en/region.IQ.l	Iraq
+en/region.IR.l	Iran
+en/region.IS.l	Iceland
+en/region.IT.l	Italy
+en/region.JE.l	Jersey
+en/region.JM.l	Jamaica
+en/region.JO.l	Jordan
+en/region.JP.l	Japan
+en/region.KE.l	Kenya
+en/region.KG.l	Kyrgyzstan
+en/region.KH.l	Cambodia
+en/region.KI.l	Kiribati
+en/region.KM.l	Comoros
+en/region.KN.l	St. Kitts & Nevis
+en/region.KP.l	North Korea
+en/region.KR.l	South Korea
+en/region.KW.l	Kuwait
+en/region.KY.l	Cayman Islands
+en/region.KZ.l	Kazakhstan
+en/region.LA.l	Laos
+en/region.LB.l	Lebanon
+en/region.LC.l	St. Lucia
+en/region.LI.l	Liechtenstein
+en/region.LK.l	Sri Lanka
+en/region.LR.l	Liberia
+en/region.LS.l	Lesotho
+en/region.LT.l	Lithuania
+en/region.LU.l	Luxembourg
+en/region.LV.l	Latvia
+en/region.LY.l	Libya
+en/region.MA.l	Morocco
+en/region.MC.l	Monaco
+en/region.MD.l	Moldova
+en/region.ME.l	Montenegro
+en/region.MF.l	St. Martin
+en/region.MG.l	Madagascar
+en/region.MH.l	Marshall Islands
+en/region.MK.l	North Macedonia
+en/region.ML.l	Mali
+en/region.MM.l	Myanmar (Burma)
+en/region.MM.n	Myanmar
+en/region.MM.s	Myanmar
+en/region.MN.l	Mongolia
+en/region.MO.l	Macao SAR China
+en/region.MO.n	Macao
+en/region.MO.s	Macao
+en/region.MP.l	Northern Mariana Islands
+en/region.MQ.l	Martinique
+en/region.MR.l	Mauritania
+en/region.MS.l	Montserrat
+en/region.MT.l	Malta
+en/region.MU.l	Mauritius
+en/region.MV.l	Maldives
+en/region.MW.l	Malawi
+en/region.MX.l	Mexico
+en/region.MY.l	Malaysia
+en/region.MZ.l	Mozambique
+en/region.NA.l	Namibia
+en/region.NC.l	New Caledonia
+en/region.NE.l	Niger
+en/region.NF.l	Norfolk Island
+en/region.NG.l	Nigeria
+en/region.NH.l	Vanuatu
+en/region.NI.l	Nicaragua
+en/region.NL.l	Netherlands
+en/region.NO.l	Norway
+en/region.NP.l	Nepal
+en/region.NR.l	Nauru
+en/region.NU.l	Niue
+en/region.NZ.l	New Zealand
+en/region.OM.l	Oman
+en/region.PA.l	Panama
+en/region.PE.l	Peru
+en/region.PF.l	French Polynesia
+en/region.PG.l	Papua New Guinea
+en/region.PH.l	Philippines
+en/region.PK.l	Pakistan
+en/region.PL.l	Poland
+en/region.PM.l	St. Pierre & Miquelon
+en/region.PN.l	Pitcairn Islands
+en/region.PN.n	Pitcairn
+en/region.PN.s	Pitcairn
+en/region.PR.l	Puerto Rico
+en/region.PS.l	Palestinian Territories
+en/region.PS.n	Palestine
+en/region.PS.s	Palestine
+en/region.PT.l	Portugal
+en/region.PW.l	Palau
+en/region.PY.l	Paraguay
+en/region.QA.l	Qatar
+en/region.QO.l	Outlying Oceania
+en/region.RE.l	Réunion
+en/region.RH.l	Zimbabwe
+en/region.RO.l	Romania
+en/region.RS.l	Serbia
+en/region.RU.l	Russia
+en/region.RW.l	Rwanda
+en/region.SA.l	Saudi Arabia
+en/region.SB.l	Solomon Islands
+en/region.SC.l	Seychelles
+en/region.SD.l	Sudan
+en/region.SE.l	Sweden
+en/region.SG.l	Singapore
+en/region.SH.l	St. Helena
+en/region.SI.l	Slovenia
+en/region.SJ.l	Svalbard & Jan Mayen
+en/region.SK.l	Slovakia
+en/region.SL.l	Sierra Leone
+en/region.SM.l	San Marino
+en/region.SN.l	Senegal
+en/region.SO.l	Somalia
+en/region.SR.l	Suriname
+en/region.SS.l	South Sudan
+en/region.ST.l	São Tomé & Príncipe
+en/region.SU.l	Russia
+en/region.SV.l	El Salvador
+en/region.SX.l	Sint Maarten
+en/region.SY.l	Syria
+en/region.SZ.l	Eswatini
+en/region.TA.l	Tristan da Cunha
+en/region.TC.l	Turks & Caicos Islands
+en/region.TD.l	Chad
+en/region.TF.l	French Southern Territories
+en/region.TG.l	Togo
+en/region.TH.l	Thailand
+en/region.TJ.l	Tajikistan
+en/region.TK.l	Tokelau
+en/region.TL.l	Timor-Leste
+en/region.TM.l	Turkmenistan
+en/region.TN.l	Tunisia
+en/region.TO.l	Tonga
+en/region.TP.l	Timor-Leste
+en/region.TR.l	Türkiye
+en/region.TT.l	Trinidad & Tobago
+en/region.TV.l	Tuvalu
+en/region.TW.l	Taiwan
+en/region.TZ.l	Tanzania
+en/region.UA.l	Ukraine
+en/region.UG.l	Uganda
+en/region.UK.l	United Kingdom
+en/region.UM.l	U.S. Outlying Islands
+en/region.UN.l	United Nations
+en/region.UN.n	UN
+en/region.UN.s	UN
+en/region.US.l	United States
+en/region.US.n	US
+en/region.US.s	US
+en/region.UY.l	Uruguay
+en/region.UZ.l	Uzbekistan
+en/region.VA.l	Vatican City
+en/region.VC.l	St. Vincent & Grenadines
+en/region.VD.l	Vietnam
+en/region.VE.l	Venezuela
+en/region.VG.l	British Virgin Islands
+en/region.VI.l	U.S. Virgin Islands
+en/region.VN.l	Vietnam
+en/region.VU.l	Vanuatu
+en/region.WF.l	Wallis & Futuna
+en/region.WS.l	Samoa
+en/region.XA.l	Pseudo-Accents
+en/region.XB.l	Pseudo-Bidi
+en/region.XK.l	Kosovo
+en/region.YD.l	Yemen
+en/region.YE.l	Yemen
+en/region.YT.l	Mayotte
+en/region.YU.l	Serbia
+en/region.ZA.l	South Africa
+en/region.ZM.l	Zambia
+en/region.ZR.l	Congo - Kinshasa
+en/region.ZW.l	Zimbabwe
+en/region.ZZ.l	Unknown Region
+en/script.Adlm.l	Adlam
+en/script.Afak.l	Afaka
+en/script.Aghb.l	Caucasian Albanian
+en/script.Ahom.l	Ahom
+en/script.Arab.l	Arabic
+en/script.Aran.l	Nastaliq
+en/script.Armi.l	Imperial Aramaic
+en/script.Armn.l	Armenian
+en/script.Avst.l	Avestan
+en/script.Bali.l	Balinese
+en/script.Bamu.l	Bamum
+en/script.Bass.l	Bassa Vah
+en/script.Batk.l	Batak
+en/script.Beng.l	Bangla
+en/script.Berf.l	Beria Erfe
+en/script.Bhks.l	Bhaiksuki
+en/script.Blis.l	Blissymbols
+en/script.Bopo.l	Bopomofo
+en/script.Brah.l	Brahmi
+en/script.Brai.l	Braille
+en/script.Bugi.l	Buginese
+en/script.Buhd.l	Buhid
+en/script.Cakm.l	Chakma
+en/script.Cans.l	Unified Canadian Aboriginal Syllabics
+en/script.Cans.n	UCAS
+en/script.Cans.s	UCAS
+en/script.Cari.l	Carian
+en/script.Cham.l	Cham
+en/script.Cher.l	Cherokee
+en/script.Chrs.l	Chorasmian
+en/script.Cirt.l	Cirth
+en/script.Copt.l	Coptic
+en/script.Cpmn.l	Cypro-Minoan
+en/script.Cprt.l	Cypriot
+en/script.Cyrl.l	Cyrillic
+en/script.Cyrs.l	Old Church Slavonic Cyrillic
+en/script.Deva.l	Devanagari
+en/script.Diak.l	Dives Akuru
+en/script.Dogr.l	Dogra
+en/script.Dsrt.l	Deseret
+en/script.Dupl.l	Duployan shorthand
+en/script.Egyd.l	Egyptian demotic
+en/script.Egyh.l	Egyptian hieratic
+en/script.Egyp.l	Egyptian hieroglyphs
+en/script.Elba.l	Elbasan
+en/script.Elym.l	Elymaic
+en/script.Ethi.l	Ethiopic
+en/script.Gara.l	Garay
+en/script.Geok.l	Georgian Khutsuri
+en/script.Geor.l	Georgian
+en/script.Glag.l	Glagolitic
+en/script.Gong.l	Gunjala Gondi
+en/script.Gonm.l	Masaram Gondi
+en/script.Goth.l	Gothic
+en/script.Gran.l	Grantha
+en/script.Grek.l	Greek
+en/script.Gujr.l	Gujarati
+en/script.Gukh.l	Gurung Khema
+en/script.Guru.l	Gurmukhi
+en/script.Hanb.l	Han with Bopomofo
+en/script.Hang.l	Hangul
+en/script.Hani.l	Han
+en/script.Hano.l	Hanunoo
+en/script.Hans.l	Simplified
+en/script.Hant.l	Traditional
+en/script.Hatr.l	Hatran
+en/script.Hebr.l	Hebrew
+en/script.Hira.l	Hiragana
+en/script.Hluw.l	Anatolian Hieroglyphs
+en/script.Hmng.l	Pahawh Hmong
+en/script.Hmnp.l	Nyiakeng Puachue Hmong
+en/script.Hrkt.l	Japanese syllabaries
+en/script.Hung.l	Old Hungarian
+en/script.Inds.l	Indus
+en/script.Ital.l	Old Italic
+en/script.Jamo.l	Jamo
+en/script.Java.l	Javanese
+en/script.Jpan.l	Japanese
+en/script.Jurc.l	Jurchen
+en/script.Kali.l	Kayah Li
+en/script.Kana.l	Katakana
+en/script.Kawi.l	Kawi
+en/script.Khar.l	Kharoshthi
+en/script.Khmr.l	Khmer
+en/script.Khoj.l	Khojki
+en/script.Kits.l	Khitan small script
+en/script.Knda.l	Kannada
+en/script.Kore.l	Korean
+en/script.Kpel.l	Kpelle
+en/script.Krai.l	Kirat Rai
+en/script.Kthi.l	Kaithi
+en/script.Lana.l	Lanna
+en/script.Laoo.l	Lao
+en/script.Latf.l	Fraktur Latin
+en/script.Latg.l	Gaelic Latin
+en/script.Latn.l	Latin
+en/script.Lepc.l	Lepcha
+en/script.Limb.l	Limbu
+en/script.Lina.l	Linear A
+en/script.Linb.l	Linear B
+en/script.Lisu.l	Fraser
+en/script.Loma.l	Loma
+en/script.Lyci.l	Lycian
+en/script.Lydi.l	Lydian
+en/script.Mahj.l	Mahajani
+en/script.Maka.l	Makasar
+en/script.Mand.l	Mandaean
+en/script.Mani.l	Manichaean
+en/script.Marc.l	Marchen
+en/script.Maya.l	Mayan hieroglyphs
+en/script.Medf.l	Medefaidrin
+en/script.Mend.l	Mende
+en/script.Merc.l	Meroitic Cursive
+en/script.Mero.l	Meroitic
+en/script.Mlym.l	Malayalam
+en/script.Modi.l	Modi
+en/script.Mong.l	Mongolian
+en/script.Moon.l	Moon
+en/script.Mroo.l	Mro
+en/script.Mtei.l	Meitei Mayek
+en/script.Mult.l	Multani
+en/script.Mymr.l	Myanmar
+en/script.Nagm.l	Nag Mundari
+en/script.Nand.l	Nandinagari
+en/script.Narb.l	Old North Arabian
+en/script.Nbat.l	Nabataean
+en/script.Newa.l	Newa
+en/script.Nkgb.l	Naxi Geba
+en/script.Nkoo.l	N’Ko
+en/script.Nshu.l	Nüshu
+en/script.Ogam.l	Ogham
+en/script.Olck.l	Ol Chiki
+en/script.Onao.l	Ol Onal
+en/script.Orkh.l	Orkhon
+en/script.Orya.l	Odia
+en/script.Osge.l	Osage
+en/script.Osma.l	Osmanya
+en/script.Ougr.l	Old Uyghur
+en/script.Palm.l	Palmyrene
+en/script.Pauc.l	Pau Cin Hau
+en/script.Perm.l	Old Permic
+en/script.Phag.l	Phags-pa
+en/script.Phli.l	Inscriptional Pahlavi
+en/script.Phlp.l	Psalter Pahlavi
+en/script.Phlv.l	Book Pahlavi
+en/script.Phnx.l	Phoenician
+en/script.Plrd.l	Pollard Phonetic
+en/script.Prti.l	Inscriptional Parthian
+en/script.Qaag.l	Zawgyi
+en/script.Rjng.l	Rejang
+en/script.Rohg.l	Hanifi
+en/script.Roro.l	Rongorongo
+en/script.Runr.l	Runic
+en/script.Samr.l	Samaritan
+en/script.Sara.l	Sarati
+en/script.Sarb.l	Old South Arabian
+en/script.Saur.l	Saurashtra
+en/script.Sgnw.l	SignWriting
+en/script.Shaw.l	Shavian
+en/script.Shrd.l	Sharada
+en/script.Sidd.l	Siddham
+en/script.Sidt.l	Sidetic
+en/script.Sind.l	Khudawadi
+en/script.Sinh.l	Sinhala
+en/script.Sogd.l	Sogdian
+en/script.Sogo.l	Old Sogdian
+en/script.Sora.l	Sora Sompeng
+en/script.Soyo.l	Soyombo
+en/script.Sund.l	Sundanese
+en/script.Sunu.l	Sunuwar
+en/script.Sylo.l	Syloti Nagri
+en/script.Syrc.l	Syriac
+en/script.Syre.l	Estrangelo Syriac
+en/script.Syrj.l	Western Syriac
+en/script.Syrn.l	Eastern Syriac
+en/script.Tagb.l	Tagbanwa
+en/script.Takr.l	Takri
+en/script.Tale.l	Tai Le
+en/script.Talu.l	New Tai Lue
+en/script.Taml.l	Tamil
+en/script.Tang.l	Tangut
+en/script.Tavt.l	Tai Viet
+en/script.Tayo.l	Tai Yo
+en/script.Telu.l	Telugu
+en/script.Teng.l	Tengwar
+en/script.Tfng.l	Tifinagh
+en/script.Tglg.l	Tagalog
+en/script.Thaa.l	Thaana
+en/script.Thai.l	Thai
+en/script.Tibt.l	Tibetan
+en/script.Tirh.l	Tirhuta
+en/script.Tnsa.l	Tangsa
+en/script.Todr.l	Todhri
+en/script.Tols.l	Tolong Siki
+en/script.Toto.l	Toto
+en/script.Tutg.l	Tulu-Tigalari
+en/script.Ugar.l	Ugaritic
+en/script.Vaii.l	Vai
+en/script.Visp.l	Visible Speech
+en/script.Vith.l	Vithkuqi
+en/script.Wara.l	Varang Kshiti
+en/script.Wcho.l	Wancho
+en/script.Wole.l	Woleai
+en/script.Xpeo.l	Old Persian
+en/script.Xsux.l	Sumero-Akkadian Cuneiform
+en/script.Xsux.n	S-A Cuneiform
+en/script.Xsux.s	S-A Cuneiform
+en/script.Yezi.l	Yezidi
+en/script.Yiii.l	Yi
+en/script.Zanb.l	Zanabazar Square
+en/script.Zinh.l	Inherited
+en/script.Zmth.l	Mathematical Notation
+en/script.Zsye.l	Emoji
+en/script.Zsym.l	Symbols
+en/script.Zxxx.l	Unwritten
+en/script.Zyyy.l	Common
+en/script.Zzzz.l	Unknown Script
+ja/calendar.buddhist.l	仏暦
+ja/calendar.chinese.l	中国暦
+ja/calendar.coptic.l	コプト暦
+ja/calendar.dangi.l	ダンギ暦
+ja/calendar.ethioaa.l	エチオピア創世紀元暦
+ja/calendar.ethiopic-amete-alem.l	エチオピア創世紀元暦
+ja/calendar.ethiopic.l	エチオピア暦
+ja/calendar.gregory.l	西暦(グレゴリオ暦)
+ja/calendar.hebrew.l	ユダヤ暦
+ja/calendar.indian.l	インド国定暦
+ja/calendar.islamic-civil.l	イスラム暦(定周期、公民紀元)
+ja/calendar.islamic-umalqura.l	イスラム暦(ウンム・アルクラー)
+ja/calendar.islamic.l	イスラム暦
+ja/calendar.iso8601.l	ISO-8601
+ja/calendar.japanese.l	和暦
+ja/calendar.persian.l	ペルシア暦
+ja/calendar.roc.l	中華民国暦
+ja/currency.AED.l	アラブ首長国連邦ディルハム
+ja/currency.AFN.l	アフガニスタン アフガニー
+ja/currency.ALL.l	アルバニア レク
+ja/currency.AMD.l	アルメニア ドラム
+ja/currency.ANG.l	オランダ領アンティル ギルダー
+ja/currency.AOA.l	アンゴラ クワンザ
+ja/currency.ARS.l	アルゼンチン ペソ
+ja/currency.AUD.l	オーストラリア ドル
+ja/currency.AWG.l	アルバ フロリン
+ja/currency.AZN.l	アゼルバイジャン マナト
+ja/currency.BAM.l	ボスニア・ヘルツェゴビナ 兌換マルク (BAM)
+ja/currency.BBD.l	バルバドス ドル
+ja/currency.BDT.l	バングラデシュ タカ
+ja/currency.BGN.l	ブルガリア 新レフ
+ja/currency.BHD.l	バーレーン ディナール
+ja/currency.BIF.l	ブルンジ フラン
+ja/currency.BMD.l	バミューダ ドル
+ja/currency.BND.l	ブルネイ ドル
+ja/currency.BOB.l	ボリビア ボリビアーノ
+ja/currency.BRL.l	ブラジル レアル
+ja/currency.BSD.l	バハマ ドル
+ja/currency.BTN.l	ブータン ニュルタム
+ja/currency.BWP.l	ボツワナ プラ
+ja/currency.BYN.l	ベラルーシ ルーブル
+ja/currency.BZD.l	ベリーズ ドル
+ja/currency.CAD.l	カナダ ドル
+ja/currency.CDF.l	コンゴ フラン
+ja/currency.CHF.l	スイス フラン
+ja/currency.CLP.l	チリ ペソ
+ja/currency.CNY.l	中国人民元
+ja/currency.COP.l	コロンビア ペソ
+ja/currency.CRC.l	コスタリカ コロン
+ja/currency.CUC.l	キューバ 兌換ペソ
+ja/currency.CUP.l	キューバ ペソ
+ja/currency.CVE.l	カーボベルデ エスクード
+ja/currency.CZK.l	チェコ コルナ
+ja/currency.DJF.l	ジブチ フラン
+ja/currency.DKK.l	デンマーク クローネ
+ja/currency.DOP.l	ドミニカ ペソ
+ja/currency.DZD.l	アルジェリア ディナール
+ja/currency.EGP.l	エジプト ポンド
+ja/currency.ERN.l	エリトリア ナクファ
+ja/currency.ETB.l	エチオピア ブル
+ja/currency.EUR.l	ユーロ
+ja/currency.FJD.l	フィジー ドル
+ja/currency.FKP.l	フォークランド（マルビナス）諸島 ポンド
+ja/currency.GBP.l	英国ポンド
+ja/currency.GEL.l	ジョージア ラリ
+ja/currency.GHS.l	ガーナ セディ
+ja/currency.GIP.l	ジブラルタル ポンド
+ja/currency.GMD.l	ガンビア ダラシ
+ja/currency.GNF.l	ギニア フラン
+ja/currency.GTQ.l	グアテマラ ケツァル
+ja/currency.GYD.l	ガイアナ ドル
+ja/currency.HKD.l	香港ドル
+ja/currency.HNL.l	ホンジュラス レンピラ
+ja/currency.HRK.l	クロアチア クーナ
+ja/currency.HTG.l	ハイチ グールド
+ja/currency.HUF.l	ハンガリー フォリント
+ja/currency.IDR.l	インドネシア ルピア
+ja/currency.ILS.l	イスラエル新シェケル
+ja/currency.INR.l	インド ルピー
+ja/currency.IQD.l	イラク ディナール
+ja/currency.IRR.l	イラン リアル
+ja/currency.ISK.l	アイスランド クローナ
+ja/currency.JMD.l	ジャマイカ ドル
+ja/currency.JOD.l	ヨルダン ディナール
+ja/currency.JPY.l	日本円
+ja/currency.KES.l	ケニア シリング
+ja/currency.KGS.l	キルギス ソム
+ja/currency.KHR.l	カンボジア リエル
+ja/currency.KMF.l	コモロ フラン
+ja/currency.KPW.l	北朝鮮ウォン
+ja/currency.KRW.l	韓国ウォン
+ja/currency.KWD.l	クウェート ディナール
+ja/currency.KYD.l	ケイマン諸島 ドル
+ja/currency.KZT.l	カザフスタン テンゲ
+ja/currency.LAK.l	ラオス キープ
+ja/currency.LBP.l	レバノン ポンド
+ja/currency.LKR.l	スリランカ ルピー
+ja/currency.LRD.l	リベリア ドル
+ja/currency.LSL.l	レソト ロティ
+ja/currency.LYD.l	リビア ディナール
+ja/currency.MAD.l	モロッコ ディルハム
+ja/currency.MDL.l	モルドバ レイ
+ja/currency.MGA.l	マダガスカル アリアリ
+ja/currency.MKD.l	マケドニア デナル
+ja/currency.MMK.l	ミャンマー チャット
+ja/currency.MNT.l	モンゴル トグログ
+ja/currency.MOP.l	マカオ パタカ
+ja/currency.MRU.l	モーリタニア ウギア
+ja/currency.MUR.l	モーリシャス ルピー
+ja/currency.MVR.l	モルディブ ルフィア
+ja/currency.MWK.l	マラウィ クワチャ
+ja/currency.MXN.l	メキシコ ペソ
+ja/currency.MYR.l	マレーシア リンギット
+ja/currency.MZN.l	モザンビーク メティカル
+ja/currency.NAD.l	ナミビア ドル
+ja/currency.NGN.l	ナイジェリア ナイラ
+ja/currency.NIO.l	ニカラグア コルドバ オロ
+ja/currency.NOK.l	ノルウェー クローネ
+ja/currency.NPR.l	ネパール ルピー
+ja/currency.NZD.l	ニュージーランド ドル
+ja/currency.OMR.l	オマーン リアル
+ja/currency.PAB.l	パナマ バルボア
+ja/currency.PEN.l	ペルー ソル
+ja/currency.PGK.l	パプアニューギニア キナ
+ja/currency.PHP.l	フィリピン ペソ
+ja/currency.PKR.l	パキスタン ルピー
+ja/currency.PLN.l	ポーランド ズウォティ
+ja/currency.PYG.l	パラグアイ グアラニ
+ja/currency.QAR.l	カタール リアル
+ja/currency.RON.l	ルーマニア レイ
+ja/currency.RSD.l	セルビア ディナール
+ja/currency.RUB.l	ロシア ルーブル
+ja/currency.RWF.l	ルワンダ フラン
+ja/currency.SAR.l	サウジ リヤル
+ja/currency.SBD.l	ソロモン諸島 ドル
+ja/currency.SCR.l	セーシェル ルピー
+ja/currency.SDG.l	スーダン ポンド
+ja/currency.SEK.l	スウェーデン クローナ
+ja/currency.SGD.l	シンガポール ドル
+ja/currency.SHP.l	セントヘレナ ポンド
+ja/currency.SLE.l	シエラレオネ レオン
+ja/currency.SLL.l	シエラレオネ レオン (1964—2022)
+ja/currency.SOS.l	ソマリア シリング
+ja/currency.SRD.l	スリナム ドル
+ja/currency.SSP.l	南スーダン ポンド
+ja/currency.STN.l	サントメ・プリンシペ ドブラ
+ja/currency.SVC.l	エルサルバドル コロン
+ja/currency.SYP.l	シリア ポンド
+ja/currency.SZL.l	スワジランド リランゲニ
+ja/currency.THB.l	タイ バーツ
+ja/currency.TJS.l	タジキスタン ソモニ
+ja/currency.TMT.l	トルクメニスタン マナト
+ja/currency.TND.l	チュニジア ディナール
+ja/currency.TOP.l	トンガ パ・アンガ
+ja/currency.TRY.l	トルコ リラ
+ja/currency.TTD.l	トリニダード・トバゴ ドル
+ja/currency.TWD.l	新台湾ドル
+ja/currency.TZS.l	タンザニア シリング
+ja/currency.UAH.l	ウクライナ フリヴニャ
+ja/currency.UGX.l	ウガンダ シリング
+ja/currency.USD.l	米ドル
+ja/currency.UYU.l	ウルグアイ ペソ
+ja/currency.UZS.l	ウズベキスタン スム
+ja/currency.VES.l	ベネズエラ ボリバル
+ja/currency.VND.l	ベトナム ドン
+ja/currency.VUV.l	バヌアツ バツ
+ja/currency.WST.l	サモア タラ
+ja/currency.XAF.l	中央アフリカ CFA フラン
+ja/currency.XCD.l	東カリブ ドル
+ja/currency.XCG.l	カリブ ギルダー
+ja/currency.XDR.l	特別引き出し権
+ja/currency.XOF.l	西アフリカ CFA フラン
+ja/currency.XPF.l	CFP フラン
+ja/currency.XSU.l	スクレ
+ja/currency.YER.l	イエメン リアル
+ja/currency.ZAR.l	南アフリカ ランド
+ja/currency.ZMW.l	ザンビア クワチャ
+ja/currency.ZWG.l	ジンバブエ ゴールド
+ja/currency.ZWL.l	ジンバブエ ドル (2009)
+ja/dateTimeField.day.l	日
+ja/dateTimeField.dayPeriod.l	午前/午後
+ja/dateTimeField.era.l	時代
+ja/dateTimeField.hour.l	時
+ja/dateTimeField.minute.l	分
+ja/dateTimeField.month.l	月
+ja/dateTimeField.quarter.l	四半期
+ja/dateTimeField.second.l	秒
+ja/dateTimeField.timeZoneName.l	タイムゾーン
+ja/dateTimeField.weekOfYear.l	週
+ja/dateTimeField.weekday.l	曜日
+ja/dateTimeField.year.l	年
+ja/dialect.ar-001	現代標準アラビア語
+ja/dialect.de-756	標準ドイツ語 (スイス)
+ja/dialect.de-CH	標準ドイツ語 (スイス)
+ja/dialect.en-036	オーストラリア英語
+ja/dialect.en-124	カナダ英語
+ja/dialect.en-826	イギリス英語
+ja/dialect.en-840	アメリカ英語
+ja/dialect.en-AU	オーストラリア英語
+ja/dialect.en-CA	カナダ英語
+ja/dialect.en-GB	イギリス英語
+ja/dialect.en-UK	イギリス英語
+ja/dialect.en-US	アメリカ英語
+ja/dialect.es-724	スペイン語 (イベリア半島)
+ja/dialect.es-ES	スペイン語 (イベリア半島)
+ja/dialect.fa-004	ダリー語
+ja/dialect.fa-AF	ダリー語
+ja/dialect.nl-056	フラマン語
+ja/dialect.nl-BE	フラマン語
+ja/dialect.pt-620	ポルトガル語 (イベリア半島)
+ja/dialect.pt-PT	ポルトガル語 (イベリア半島)
+ja/dialect.ro-498	モルダビア語
+ja/dialect.ro-MD	モルダビア語
+ja/dialect.sw-180	コンゴ・スワヒリ語
+ja/dialect.sw-CD	コンゴ・スワヒリ語
+ja/dialect.sw-ZR	コンゴ・スワヒリ語
+ja/dialect.zh-Hans	簡体中国語
+ja/dialect.zh-Hant	繁体中国語
+ja/language.aa.l	アファル語
+ja/language.aar.l	アファル語
+ja/language.ab.l	アブハズ語
+ja/language.abk.l	アブハズ語
+ja/language.ace.l	アチェ語
+ja/language.ach.l	アチョリ語
+ja/language.ada.l	アダングメ語
+ja/language.adp.l	ゾンカ語
+ja/language.ady.l	アディゲ語
+ja/language.ae.l	アヴェスタ語
+ja/language.aeb.l	チュニジア・アラビア語
+ja/language.af.l	アフリカーンス語
+ja/language.afh.l	アフリヒリ語
+ja/language.afr.l	アフリカーンス語
+ja/language.agq.l	アゲム語
+ja/language.ain.l	アイヌ語
+ja/language.ajt.l	チュニジア・アラビア語
+ja/language.aju.l	ユダヤ・アラビア語
+ja/language.ak.l	アカン語
+ja/language.aka.l	アカン語
+ja/language.akk.l	アッカド語
+ja/language.akz.l	アラバマ語
+ja/language.alb.l	アルバニア語
+ja/language.ale.l	アレウト語
+ja/language.aln.l	ゲグ・アルバニア語
+ja/language.als.l	アルバニア語
+ja/language.alt.l	南アルタイ語
+ja/language.am.l	アムハラ語
+ja/language.amh.l	アムハラ語
+ja/language.an.l	アラゴン語
+ja/language.ang.l	古英語
+ja/language.ann.l	オボロ語
+ja/language.anp.l	アンギカ語
+ja/language.ar.l	アラビア語
+ja/language.ara.l	アラビア語
+ja/language.arb.l	アラビア語
+ja/language.arc.l	アラム語
+ja/language.arg.l	アラゴン語
+ja/language.arm.l	アルメニア語
+ja/language.arn.l	マプチェ語
+ja/language.aro.l	アラオナ語
+ja/language.arp.l	アラパホー語
+ja/language.arq.l	アルジェリア・アラビア語
+ja/language.ars.l	ナジュド地方・アラビア語
+ja/language.arw.l	アラワク語
+ja/language.ary.l	モロッコ・アラビア語
+ja/language.arz.l	エジプト・アラビア語
+ja/language.as.l	アッサム語
+ja/language.asa.l	アス語
+ja/language.ase.l	アメリカ手話
+ja/language.asm.l	アッサム語
+ja/language.ast.l	アストゥリアス語
+ja/language.atj.l	アティカメク語
+ja/language.av.l	アヴァル語
+ja/language.ava.l	アヴァル語
+ja/language.ave.l	アヴェスタ語
+ja/language.avk.l	コタヴァ
+ja/language.awa.l	アワディー語
+ja/language.ay.l	アイマラ語
+ja/language.aym.l	アイマラ語
+ja/language.ayr.l	アイマラ語
+ja/language.az.l	アゼルバイジャン語
+ja/language.az.n	アゼリー語
+ja/language.az.s	アゼリー語
+ja/language.aze.l	アゼルバイジャン語
+ja/language.aze.n	アゼリー語
+ja/language.aze.s	アゼリー語
+ja/language.azj.l	アゼルバイジャン語
+ja/language.azj.n	アゼリー語
+ja/language.azj.s	アゼリー語
+ja/language.ba.l	バシキール語
+ja/language.bak.l	バシキール語
+ja/language.bal.l	バルーチー語
+ja/language.bam.l	バンバラ語
+ja/language.ban.l	バリ語
+ja/language.baq.l	バスク語
+ja/language.bar.l	バイエルン・オーストリア語
+ja/language.bas.l	バサ語
+ja/language.bax.l	バムン語
+ja/language.bbc.l	トバ・バタク語
+ja/language.bbj.l	ゴーマラ語
+ja/language.bcc.l	バルーチー語
+ja/language.bcl.l	ビコル語
+ja/language.be.l	ベラルーシ語
+ja/language.bej.l	ベジャ語
+ja/language.bel.l	ベラルーシ語
+ja/language.bem.l	ベンバ語
+ja/language.ben.l	ベンガル語
+ja/language.bew.l	ベタウィ語
+ja/language.bez.l	ベナ語
+ja/language.bfd.l	バフット語
+ja/language.bfq.l	バダガ語
+ja/language.bg.l	ブルガリア語
+ja/language.bgc.l	ハリヤーンウィー語
+ja/language.bgn.l	西バローチー語
+ja/language.bh.l	ボージュプリー語
+ja/language.bho.l	ボージュプリー語
+ja/language.bi.l	ビスラマ語
+ja/language.bih.l	ボージュプリー語
+ja/language.bik.l	ビコル語
+ja/language.bin.l	ビニ語
+ja/language.bis.l	ビスラマ語
+ja/language.bjn.l	バンジャル語
+ja/language.bkm.l	コム語
+ja/language.bla.l	シクシカ語
+ja/language.blg.l	イバン語
+ja/language.blo.l	アニ語 (ベナン)
+ja/language.bm.l	バンバラ語
+ja/language.bn.l	ベンガル語
+ja/language.bo.l	チベット語
+ja/language.bod.l	チベット語
+ja/language.bos.l	ボスニア語
+ja/language.bpy.l	ビシュヌプリヤ・マニプリ語
+ja/language.bqi.l	バフティヤーリー語
+ja/language.br.l	ブルトン語
+ja/language.bra.l	ブラジ語
+ja/language.bre.l	ブルトン語
+ja/language.brh.l	ブラフイ語
+ja/language.brx.l	ボド語
+ja/language.bs.l	ボスニア語
+ja/language.bss.l	アコース語
+ja/language.bua.l	ブリヤート語
+ja/language.bug.l	ブギ語
+ja/language.bul.l	ブルガリア語
+ja/language.bum.l	ブル語
+ja/language.bur.l	ミャンマー語
+ja/language.bxk.l	ルヒヤ語
+ja/language.bxr.l	ブリヤート語
+ja/language.byn.l	ビリン語
+ja/language.byv.l	メドゥンバ語
+ja/language.ca.l	カタロニア語
+ja/language.cad.l	カドー語
+ja/language.car.l	カリブ語
+ja/language.cat.l	カタロニア語
+ja/language.cay.l	カユーガ語
+ja/language.cch.l	チャワイ語
+ja/language.ccp.l	チャクマ語
+ja/language.ce.l	チェチェン語
+ja/language.ceb.l	セブアノ語
+ja/language.ces.l	チェコ語
+ja/language.cgg.l	チガ語
+ja/language.ch.l	チャモロ語
+ja/language.cha.l	チャモロ語
+ja/language.chb.l	チブチャ語
+ja/language.che.l	チェチェン語
+ja/language.chg.l	チャガタイ語
+ja/language.chi.l	中国語
+ja/language.chk.l	チューク語
+ja/language.chm.l	マリ語
+ja/language.chn.l	チヌーク混成語
+ja/language.cho.l	チョクトー語
+ja/language.chp.l	チペワイアン語
+ja/language.chr.l	チェロキー語
+ja/language.chu.l	教会スラブ語
+ja/language.chv.l	チュヴァシ語
+ja/language.chy.l	シャイアン語
+ja/language.ckb.l	中央クルド語
+ja/language.clc.l	チルコーティン語
+ja/language.cld.l	シリア語
+ja/language.cls.l	サンスクリット語
+ja/language.cmn.l	中国語
+ja/language.cnr.l	セルビア語 (モンテネグロ)
+ja/language.co.l	コルシカ語
+ja/language.cop.l	コプト語
+ja/language.cor.l	コーンウォール語
+ja/language.cos.l	コルシカ語
+ja/language.cps.l	カピス語
+ja/language.cr.l	クリー語
+ja/language.cre.l	クリー語
+ja/language.crg.l	ミチフ語
+ja/language.crh.l	クリミア・タタール語
+ja/language.crj.l	東部クリー語(南部)
+ja/language.crk.l	平原クリー語
+ja/language.crl.l	東部クリー語(北部)
+ja/language.crm.l	ムースクリー語
+ja/language.crr.l	カロライナ・アルゴンキン語
+ja/language.crs.l	セーシェル・クレオール語
+ja/language.cs.l	チェコ語
+ja/language.csb.l	カシューブ語
+ja/language.csw.l	湿原クリー語
+ja/language.cu.l	教会スラブ語
+ja/language.cv.l	チュヴァシ語
+ja/language.cwd.l	クリー語
+ja/language.cy.l	ウェールズ語
+ja/language.cym.l	ウェールズ語
+ja/language.cze.l	チェコ語
+ja/language.da.l	デンマーク語
+ja/language.dak.l	ダコタ語
+ja/language.dan.l	デンマーク語
+ja/language.dar.l	ダルグワ語
+ja/language.dav.l	タイタ語
+ja/language.de.l	ドイツ語
+ja/language.del.l	デラウェア語
+ja/language.den.l	スレイビー語
+ja/language.deu.l	ドイツ語
+ja/language.dgo.l	ドーグリー語
+ja/language.dgr.l	ドグリブ語
+ja/language.dhd.l	マールワーリー語
+ja/language.dik.l	ディンカ語
+ja/language.din.l	ディンカ語
+ja/language.diq.l	ザザ語
+ja/language.div.l	ディベヒ語
+ja/language.dje.l	ザルマ語
+ja/language.doi.l	ドーグリー語
+ja/language.drh.l	モンゴル語
+ja/language.drw.l	ペルシア語 (アフガニスタン)
+ja/language.dsb.l	低地ソルブ語
+ja/language.dtp.l	中央ドゥスン語
+ja/language.dua.l	ドゥアラ語
+ja/language.dum.l	中世オランダ語
+ja/language.dut.l	オランダ語
+ja/language.dv.l	ディベヒ語
+ja/language.dyo.l	ジョラ＝フォニィ語
+ja/language.dyu.l	ジュラ語
+ja/language.dz.l	ゾンカ語
+ja/language.dzg.l	ダザガ語
+ja/language.dzo.l	ゾンカ語
+ja/language.ebu.l	エンブ語
+ja/language.ee.l	エウェ語
+ja/language.efi.l	エフィク語
+ja/language.egl.l	エミリア語
+ja/language.egy.l	古代エジプト語
+ja/language.eka.l	エカジュク語
+ja/language.ekk.l	エストニア語
+ja/language.el.l	ギリシャ語
+ja/language.ell.l	ギリシャ語
+ja/language.elx.l	エラム語
+ja/language.emk.l	マンディンゴ語
+ja/language.en.l	英語
+ja/language.eng.l	英語
+ja/language.enm.l	中英語
+ja/language.eo.l	エスペラント語
+ja/language.epo.l	エスペラント語
+ja/language.es.l	スペイン語
+ja/language.esk.l	イヌピアック語
+ja/language.est.l	エストニア語
+ja/language.esu.l	中央アラスカ・ユピック語
+ja/language.et.l	エストニア語
+ja/language.eu.l	バスク語
+ja/language.eus.l	バスク語
+ja/language.ewe.l	エウェ語
+ja/language.ewo.l	エウォンド語
+ja/language.ext.l	エストレマドゥーラ語
+ja/language.fa.l	ペルシア語
+ja/language.fan.l	ファング語
+ja/language.fao.l	フェロー語
+ja/language.fas.l	ペルシア語
+ja/language.fat.l	アカン語
+ja/language.ff.l	フラ語
+ja/language.fi.l	フィンランド語
+ja/language.fij.l	フィジー語
+ja/language.fil.l	フィリピノ語
+ja/language.fin.l	フィンランド語
+ja/language.fit.l	トルネダール・フィンランド語
+ja/language.fj.l	フィジー語
+ja/language.fo.l	フェロー語
+ja/language.fon.l	フォン語
+ja/language.fr.l	フランス語
+ja/language.fra.l	フランス語
+ja/language.frc.l	ケイジャン・フランス語
+ja/language.fre.l	フランス語
+ja/language.frm.l	中期フランス語
+ja/language.fro.l	古フランス語
+ja/language.frp.l	アルピタン語
+ja/language.frr.l	北フリジア語
+ja/language.frs.l	東フリジア語
+ja/language.fry.l	西フリジア語
+ja/language.fuc.l	フラ語
+ja/language.ful.l	フラ語
+ja/language.fur.l	フリウリ語
+ja/language.fy.l	西フリジア語
+ja/language.ga.l	アイルランド語
+ja/language.gaa.l	ガ語
+ja/language.gag.l	ガガウズ語
+ja/language.gan.l	贛語
+ja/language.gay.l	ガヨ語
+ja/language.gaz.l	オロモ語
+ja/language.gba.l	バヤ語
+ja/language.gbo.l	グレボ語
+ja/language.gbz.l	ダリー語(ゾロアスター教)
+ja/language.gd.l	スコットランド・ゲール語
+ja/language.geo.l	ジョージア語
+ja/language.ger.l	ドイツ語
+ja/language.gez.l	ゲエズ語
+ja/language.gil.l	キリバス語
+ja/language.gl.l	ガリシア語
+ja/language.gla.l	スコットランド・ゲール語
+ja/language.gle.l	アイルランド語
+ja/language.glg.l	ガリシア語
+ja/language.glk.l	ギラキ語
+ja/language.glv.l	マン島語
+ja/language.gmh.l	中高ドイツ語
+ja/language.gn.l	グアラニー語
+ja/language.gno.l	ゴーンディー語
+ja/language.goh.l	古高ドイツ語
+ja/language.gom.l	コンカニ語
+ja/language.gon.l	ゴーンディー語
+ja/language.gor.l	ゴロンタロ語
+ja/language.got.l	ゴート語
+ja/language.grb.l	グレボ語
+ja/language.grc.l	古代ギリシャ語
+ja/language.gre.l	ギリシャ語
+ja/language.grn.l	グアラニー語
+ja/language.gsw.l	スイスドイツ語
+ja/language.gu.l	グジャラート語
+ja/language.guc.l	ワユ語
+ja/language.gug.l	グアラニー語
+ja/language.guj.l	グジャラート語
+ja/language.gur.l	フラフラ語
+ja/language.guz.l	グシイ語
+ja/language.gv.l	マン島語
+ja/language.gwi.l	グウィッチン語
+ja/language.gya.l	バヤ語
+ja/language.ha.l	ハウサ語
+ja/language.hai.l	ハイダ語
+ja/language.hak.l	客家語
+ja/language.hat.l	ハイチ・クレオール語
+ja/language.hau.l	ハウサ語
+ja/language.haw.l	ハワイ語
+ja/language.hax.l	南部ハイダ語
+ja/language.hbs.l	セルビア語 (ラテン文字)
+ja/language.hdn.l	ハイダ語
+ja/language.he.l	ヘブライ語
+ja/language.hea.l	フモン語
+ja/language.heb.l	ヘブライ語
+ja/language.her.l	ヘレロ語
+ja/language.hi.l	ヒンディー語
+ja/language.hif.l	フィジー・ヒンディー語
+ja/language.hil.l	ヒリガイノン語
+ja/language.hin.l	ヒンディー語
+ja/language.hit.l	ヒッタイト語
+ja/language.hmn.l	フモン語
+ja/language.hmo.l	ヒリモツ語
+ja/language.ho.l	ヒリモツ語
+ja/language.hr.l	クロアチア語
+ja/language.hrv.l	クロアチア語
+ja/language.hsb.l	高地ソルブ語
+ja/language.hsn.l	湘語
+ja/language.ht.l	ハイチ・クレオール語
+ja/language.hu.l	ハンガリー語
+ja/language.hun.l	ハンガリー語
+ja/language.hup.l	フパ語
+ja/language.hur.l	ハルコメレム語
+ja/language.hy.l	アルメニア語
+ja/language.hye.l	アルメニア語
+ja/language.hz.l	ヘレロ語
+ja/language.ia.l	インターリングア
+ja/language.iba.l	イバン語
+ja/language.ibb.l	イビビオ語
+ja/language.ibo.l	イボ語
+ja/language.ice.l	アイスランド語
+ja/language.id.l	インドネシア語
+ja/language.ido.l	イド語
+ja/language.ie.l	インターリング
+ja/language.ig.l	イボ語
+ja/language.ii.l	四川イ語
+ja/language.iii.l	四川イ語
+ja/language.ik.l	イヌピアック語
+ja/language.ike.l	イヌクティトット語
+ja/language.ikt.l	イヌイナクトゥン語
+ja/language.iku.l	イヌクティトット語
+ja/language.ile.l	インターリング
+ja/language.ilo.l	イロカノ語
+ja/language.in.l	インドネシア語
+ja/language.ina.l	インターリングア
+ja/language.ind.l	インドネシア語
+ja/language.inh.l	イングーシ語
+ja/language.io.l	イド語
+ja/language.ipk.l	イヌピアック語
+ja/language.is.l	アイスランド語
+ja/language.isl.l	アイスランド語
+ja/language.it.l	イタリア語
+ja/language.ita.l	イタリア語
+ja/language.iu.l	イヌクティトット語
+ja/language.iw.l	ヘブライ語
+ja/language.izh.l	イングリア語
+ja/language.ja.l	日本語
+ja/language.jam.l	ジャマイカ・クレオール語
+ja/language.jav.l	ジャワ語
+ja/language.jaw.l	ジャワ語
+ja/language.jbo.l	ロジバン語
+ja/language.jgo.l	ンゴンバ語
+ja/language.ji.l	イディッシュ語
+ja/language.jmc.l	マチャメ語
+ja/language.jpn.l	日本語
+ja/language.jpr.l	ユダヤ・ペルシア語
+ja/language.jrb.l	ユダヤ・アラビア語
+ja/language.jut.l	ユトランド語
+ja/language.jv.l	ジャワ語
+ja/language.jw.l	ジャワ語
+ja/language.ka.l	ジョージア語
+ja/language.kaa.l	カラカルパク語
+ja/language.kab.l	カビル語
+ja/language.kac.l	カチン語
+ja/language.kaj.l	カジェ語
+ja/language.kal.l	グリーンランド語
+ja/language.kam.l	カンバ語
+ja/language.kan.l	カンナダ語
+ja/language.kas.l	カシミール語
+ja/language.kat.l	ジョージア語
+ja/language.kau.l	カヌリ語
+ja/language.kaw.l	カウィ語
+ja/language.kaz.l	カザフ語
+ja/language.kbd.l	カバルド語
+ja/language.kbl.l	カネンブ語
+ja/language.kcg.l	カタブ語
+ja/language.kde.l	マコンデ語
+ja/language.kea.l	カーボベルデ・クレオール語
+ja/language.ken.l	ニャン語
+ja/language.kfo.l	コロ語
+ja/language.kg.l	コンゴ語
+ja/language.kgp.l	カインガング語
+ja/language.kha.l	カシ語
+ja/language.khk.l	モンゴル語
+ja/language.khm.l	クメール語
+ja/language.kho.l	コータン語
+ja/language.khq.l	コイラ・チーニ語
+ja/language.khw.l	コワール語
+ja/language.ki.l	キクユ語
+ja/language.kik.l	キクユ語
+ja/language.kin.l	キニアルワンダ語
+ja/language.kir.l	キルギス語
+ja/language.kiu.l	キルマンジュキ語
+ja/language.kj.l	クワニャマ語
+ja/language.kk.l	カザフ語
+ja/language.kkj.l	カコ語
+ja/language.kl.l	グリーンランド語
+ja/language.kln.l	カレンジン語
+ja/language.km.l	クメール語
+ja/language.kmb.l	キンブンド語
+ja/language.kmr.l	クルド語
+ja/language.kn.l	カンナダ語
+ja/language.knc.l	カヌリ語
+ja/language.kng.l	コンゴ語
+ja/language.ko.l	韓国語
+ja/language.koi.l	コミ・ペルミャク語
+ja/language.kok.l	コンカニ語
+ja/language.kom.l	コミ語
+ja/language.kon.l	コンゴ語
+ja/language.kor.l	韓国語
+ja/language.kos.l	コスラエ語
+ja/language.kpe.l	クペレ語
+ja/language.kpv.l	コミ語
+ja/language.kr.l	カヌリ語
+ja/language.krc.l	カラチャイ・バルカル語
+ja/language.kri.l	クリオ語
+ja/language.krj.l	キナライア語
+ja/language.krl.l	カレリア語
+ja/language.kru.l	クルク語
+ja/language.ks.l	カシミール語
+ja/language.ksb.l	サンバー語
+ja/language.ksf.l	バフィア語
+ja/language.ksh.l	ケルン語
+ja/language.ktr.l	中央ドゥスン語
+ja/language.ku.l	クルド語
+ja/language.kua.l	クワニャマ語
+ja/language.kum.l	クムク語
+ja/language.kur.l	クルド語
+ja/language.kut.l	クテナイ語
+ja/language.kv.l	コミ語
+ja/language.kw.l	コーンウォール語
+ja/language.kwk.l	クヮキゥワラ語
+ja/language.kxl.l	クルク語
+ja/language.kxv.l	クーヴィンガ語
+ja/language.ky.l	キルギス語
+ja/language.kzj.l	中央ドゥスン語
+ja/language.kzt.l	中央ドゥスン語
+ja/language.la.l	ラテン語
+ja/language.lad.l	ラディノ語
+ja/language.lag.l	ランギ語
+ja/language.lah.l	ラフンダー語
+ja/language.lam.l	ランバ語
+ja/language.lao.l	ラオ語
+ja/language.lat.l	ラテン語
+ja/language.lav.l	ラトビア語
+ja/language.lb.l	ルクセンブルク語
+ja/language.lez.l	レズギ語
+ja/language.lfn.l	リングア・フランカ・ノバ
+ja/language.lg.l	ガンダ語
+ja/language.li.l	リンブルフ語
+ja/language.lij.l	リグリア語
+ja/language.lil.l	リルエット語
+ja/language.lim.l	リンブルフ語
+ja/language.lin.l	リンガラ語
+ja/language.lit.l	リトアニア語
+ja/language.liv.l	リヴォニア語
+ja/language.lkt.l	ラコタ語
+ja/language.lmo.l	ロンバルド語
+ja/language.ln.l	リンガラ語
+ja/language.lo.l	ラオ語
+ja/language.lol.l	モンゴ語
+ja/language.lou.l	ルイジアナ・クレオール語
+ja/language.loz.l	ロジ語
+ja/language.lrc.l	北ロル語
+ja/language.lsm.l	サーミア語
+ja/language.lt.l	リトアニア語
+ja/language.ltg.l	ラトガリア語
+ja/language.ltz.l	ルクセンブルク語
+ja/language.lu.l	ルバ・カタンガ語
+ja/language.lua.l	ルバ・ルルア語
+ja/language.lub.l	ルバ・カタンガ語
+ja/language.lug.l	ガンダ語
+ja/language.lui.l	ルイセーニョ語
+ja/language.lun.l	ルンダ語
+ja/language.luo.l	ルオ語
+ja/language.lus.l	ミゾ語
+ja/language.luy.l	ルヒヤ語
+ja/language.lv.l	ラトビア語
+ja/language.lvs.l	ラトビア語
+ja/language.lzh.l	漢文
+ja/language.lzz.l	ラズ語
+ja/language.mac.l	マケドニア語
+ja/language.mad.l	マドゥラ語
+ja/language.maf.l	マファ語
+ja/language.mag.l	マガヒー語
+ja/language.mah.l	マーシャル語
+ja/language.mai.l	マイティリー語
+ja/language.mak.l	マカッサル語
+ja/language.mal.l	マラヤーラム語
+ja/language.man.l	マンディンゴ語
+ja/language.mao.l	マオリ語
+ja/language.mar.l	マラーティー語
+ja/language.mas.l	マサイ語
+ja/language.may.l	マレー語
+ja/language.mde.l	マバ語
+ja/language.mdf.l	モクシャ語
+ja/language.mdr.l	マンダル語
+ja/language.men.l	メンデ語
+ja/language.mer.l	メル語
+ja/language.mfe.l	モーリシャス・クレオール語
+ja/language.mg.l	マダガスカル語
+ja/language.mga.l	中期アイルランド語
+ja/language.mgh.l	マクア・ミート語
+ja/language.mgo.l	メタ語
+ja/language.mh.l	マーシャル語
+ja/language.mhr.l	マリ語
+ja/language.mi.l	マオリ語
+ja/language.mic.l	ミクマク語
+ja/language.min.l	ミナンカバウ語
+ja/language.mk.l	マケドニア語
+ja/language.mkd.l	マケドニア語
+ja/language.ml.l	マラヤーラム語
+ja/language.mlg.l	マダガスカル語
+ja/language.mlt.l	マルタ語
+ja/language.mn.l	モンゴル語
+ja/language.mnc.l	満洲語
+ja/language.mni.l	マニプリ語
+ja/language.mo.l	ルーマニア語
+ja/language.moe.l	イヌー＝アイムン語
+ja/language.moh.l	モーホーク語
+ja/language.mol.l	ルーマニア語
+ja/language.mon.l	モンゴル語
+ja/language.mos.l	モシ語
+ja/language.mr.l	マラーティー語
+ja/language.mri.l	マオリ語
+ja/language.mrj.l	山地マリ語
+ja/language.ms.l	マレー語
+ja/language.msa.l	マレー語
+ja/language.mt.l	マルタ語
+ja/language.mua.l	ムンダン語
+ja/language.mul.l	複数言語
+ja/language.mup.l	ラージャスターン語
+ja/language.mus.l	クリーク語
+ja/language.mwl.l	ミランダ語
+ja/language.mwr.l	マールワーリー語
+ja/language.mwv.l	メンタワイ語
+ja/language.my.l	ミャンマー語
+ja/language.mya.l	ミャンマー語
+ja/language.mye.l	ミエネ語
+ja/language.myv.l	エルジャ語
+ja/language.mzn.l	マーザンダラーン語
+ja/language.na.l	ナウル語
+ja/language.nan.l	閩南語
+ja/language.nap.l	ナポリ語
+ja/language.naq.l	ナマ語
+ja/language.nau.l	ナウル語
+ja/language.nav.l	ナバホ語
+ja/language.nb.l	ノルウェー語(ブークモール)
+ja/language.nbl.l	南ンデベレ語
+ja/language.nd.l	北ンデベレ語
+ja/language.nde.l	北ンデベレ語
+ja/language.ndo.l	ンドンガ語
+ja/language.nds.l	低地ドイツ語
+ja/language.ne.l	ネパール語
+ja/language.nep.l	ネパール語
+ja/language.new.l	ネワール語
+ja/language.ng.l	ンドンガ語
+ja/language.nia.l	ニアス語
+ja/language.niu.l	ニウーエイ語
+ja/language.njo.l	アオ・ナガ語
+ja/language.nl.l	オランダ語
+ja/language.nld.l	オランダ語
+ja/language.nmg.l	クワシオ語
+ja/language.nn.l	ノルウェー語(ニーノシュク)
+ja/language.nnh.l	ンジエムブーン語
+ja/language.nno.l	ノルウェー語(ニーノシュク)
+ja/language.no.l	ノルウェー語
+ja/language.nob.l	ノルウェー語(ブークモール)
+ja/language.nog.l	ノガイ語
+ja/language.non.l	古ノルド語
+ja/language.nor.l	ノルウェー語
+ja/language.nov.l	ノヴィアル
+ja/language.npi.l	ネパール語
+ja/language.nqo.l	ンコ語
+ja/language.nr.l	南ンデベレ語
+ja/language.nso.l	北部ソト語
+ja/language.nus.l	ヌエル語
+ja/language.nv.l	ナバホ語
+ja/language.nwc.l	古典ネワール語
+ja/language.ny.l	ニャンジャ語
+ja/language.nya.l	ニャンジャ語
+ja/language.nym.l	ニャムウェジ語
+ja/language.nyn.l	ニャンコレ語
+ja/language.nyo.l	ニョロ語
+ja/language.nzi.l	ンゼマ語
+ja/language.oc.l	オック語
+ja/language.oci.l	オック語
+ja/language.oj.l	オジブウェー語
+ja/language.ojb.l	北西部オジブワ語
+ja/language.ojc.l	中部オジブワ語
+ja/language.ojg.l	オジブウェー語
+ja/language.oji.l	オジブウェー語
+ja/language.ojs.l	セヴァーン・オジブワ語
+ja/language.ojw.l	西部オジブワ語
+ja/language.oka.l	オカナガン語
+ja/language.om.l	オロモ語
+ja/language.or.l	オディア語
+ja/language.ori.l	オディア語
+ja/language.orm.l	オロモ語
+ja/language.ory.l	オディア語
+ja/language.os.l	オセット語
+ja/language.osa.l	オセージ語
+ja/language.oss.l	オセット語
+ja/language.ota.l	オスマントルコ語
+ja/language.pa.l	パンジャブ語
+ja/language.pag.l	パンガシナン語
+ja/language.pal.l	パフラヴィー語
+ja/language.pam.l	パンパンガ語
+ja/language.pan.l	パンジャブ語
+ja/language.pap.l	パピアメント語
+ja/language.pau.l	パラオ語
+ja/language.pbu.l	パシュトゥー語
+ja/language.pcd.l	ピカルディ語
+ja/language.pcm.l	ナイジェリア・ピジン語
+ja/language.pdc.l	ペンシルベニア・ドイツ語
+ja/language.pdt.l	メノナイト低地ドイツ語
+ja/language.peo.l	古代ペルシア語
+ja/language.per.l	ペルシア語
+ja/language.pes.l	ペルシア語
+ja/language.pfl.l	プファルツ語
+ja/language.phn.l	フェニキア語
+ja/language.pi.l	パーリ語
+ja/language.pis.l	ピジン語
+ja/language.pl.l	ポーランド語
+ja/language.pli.l	パーリ語
+ja/language.plt.l	マダガスカル語
+ja/language.pmk.l	カロライナ・アルゴンキン語
+ja/language.pms.l	ピエモンテ語
+ja/language.pnb.l	ラフンダー語
+ja/language.pnt.l	ポントス・ギリシャ語
+ja/language.pol.l	ポーランド語
+ja/language.pon.l	ポンペイ語
+ja/language.por.l	ポルトガル語
+ja/language.pqm.l	マリシート＝パサマコディ語
+ja/language.prg.l	プロシア語
+ja/language.pro.l	古期プロバンス語
+ja/language.prp.l	グジャラート語
+ja/language.prs.l	ペルシア語 (アフガニスタン)
+ja/language.ps.l	パシュトゥー語
+ja/language.pt.l	ポルトガル語
+ja/language.pus.l	パシュトゥー語
+ja/language.qu.l	ケチュア語
+ja/language.quc.l	キチェ語
+ja/language.que.l	ケチュア語
+ja/language.qug.l	チンボラソ高地ケチュア語
+ja/language.quz.l	ケチュア語
+ja/language.raj.l	ラージャスターン語
+ja/language.rap.l	ラパヌイ語
+ja/language.rar.l	ラロトンガ語
+ja/language.rgn.l	ロマーニャ語
+ja/language.rhg.l	ロヒンギャ語
+ja/language.rif.l	リーフ語
+ja/language.rm.l	ロマンシュ語
+ja/language.rmy.l	ロマーニー語
+ja/language.rn.l	ルンディ語
+ja/language.ro.l	ルーマニア語
+ja/language.rof.l	ロンボ語
+ja/language.roh.l	ロマンシュ語
+ja/language.rom.l	ロマーニー語
+ja/language.ron.l	ルーマニア語
+ja/language.rtm.l	ロツマ語
+ja/language.ru.l	ロシア語
+ja/language.rue.l	ルシン語
+ja/language.rug.l	ロヴィアナ語
+ja/language.rum.l	ルーマニア語
+ja/language.run.l	ルンディ語
+ja/language.rup.l	アルーマニア語
+ja/language.rus.l	ロシア語
+ja/language.rw.l	キニアルワンダ語
+ja/language.rwk.l	ルワ語
+ja/language.sa.l	サンスクリット語
+ja/language.sad.l	サンダウェ語
+ja/language.sag.l	サンゴ語
+ja/language.sah.l	サハ語
+ja/language.sam.l	サマリア・アラム語
+ja/language.san.l	サンスクリット語
+ja/language.saq.l	サンブル語
+ja/language.sas.l	ササク語
+ja/language.sat.l	サンターリー語
+ja/language.saz.l	サウラーシュトラ語
+ja/language.sba.l	ンガムバイ語
+ja/language.sbp.l	サング語
+ja/language.sc.l	サルデーニャ語
+ja/language.scc.l	セルビア語
+ja/language.scn.l	シチリア語
+ja/language.sco.l	スコットランド語
+ja/language.scr.l	クロアチア語
+ja/language.sd.l	シンド語
+ja/language.sdc.l	サッサリ・サルデーニャ語
+ja/language.sdh.l	南部クルド語
+ja/language.se.l	北サーミ語
+ja/language.see.l	セネカ語
+ja/language.seh.l	セナ語
+ja/language.sei.l	セリ語
+ja/language.sel.l	セリクプ語
+ja/language.ses.l	コイラボロ・センニ語
+ja/language.sg.l	サンゴ語
+ja/language.sga.l	古アイルランド語
+ja/language.sgs.l	サモギティア語
+ja/language.sh.l	セルビア語 (ラテン文字)
+ja/language.shi.l	タシルハイト語
+ja/language.shn.l	シャン語
+ja/language.shu.l	チャド・アラビア語
+ja/language.si.l	シンハラ語
+ja/language.sid.l	シダモ語
+ja/language.sin.l	シンハラ語
+ja/language.sk.l	スロバキア語
+ja/language.sl.l	スロベニア語
+ja/language.slh.l	南部ルシュツィード語
+ja/language.sli.l	低シレジア語
+ja/language.slk.l	スロバキア語
+ja/language.slo.l	スロバキア語
+ja/language.slv.l	スロベニア語
+ja/language.sly.l	スラヤール語
+ja/language.sm.l	サモア語
+ja/language.sma.l	南サーミ語
+ja/language.smd.l	キンブンド語
+ja/language.sme.l	北サーミ語
+ja/language.smj.l	ルレ・サーミ語
+ja/language.smn.l	イナリ・サーミ語
+ja/language.smo.l	サモア語
+ja/language.sms.l	スコルト・サーミ語
+ja/language.sn.l	ショナ語
+ja/language.sna.l	ショナ語
+ja/language.snb.l	イバン語
+ja/language.snd.l	シンド語
+ja/language.snk.l	ソニンケ語
+ja/language.so.l	ソマリ語
+ja/language.sog.l	ソグド語
+ja/language.som.l	ソマリ語
+ja/language.sot.l	南部ソト語
+ja/language.spa.l	スペイン語
+ja/language.spy.l	カレンジン語
+ja/language.sq.l	アルバニア語
+ja/language.sqi.l	アルバニア語
+ja/language.sr.l	セルビア語
+ja/language.src.l	サルデーニャ語
+ja/language.srd.l	サルデーニャ語
+ja/language.srn.l	スリナム語
+ja/language.srp.l	セルビア語
+ja/language.srr.l	セレル語
+ja/language.ss.l	スワジ語
+ja/language.ssw.l	スワジ語
+ja/language.ssy.l	サホ語
+ja/language.st.l	南部ソト語
+ja/language.stq.l	ザーターフリジア語
+ja/language.str.l	ストレイツセイリッシュ語
+ja/language.su.l	スンダ語
+ja/language.suk.l	スクマ語
+ja/language.sun.l	スンダ語
+ja/language.sus.l	スス語
+ja/language.sux.l	シュメール語
+ja/language.sv.l	スウェーデン語
+ja/language.sw.l	スワヒリ語
+ja/language.swa.l	スワヒリ語
+ja/language.swb.l	コモロ語
+ja/language.swc.l	スワヒリ語 (コンゴ民主共和国[キンシャサ])
+ja/language.swe.l	スウェーデン語
+ja/language.swh.l	スワヒリ語
+ja/language.syc.l	古典シリア語
+ja/language.syr.l	シリア語
+ja/language.szl.l	シレジア語
+ja/language.ta.l	タミル語
+ja/language.tah.l	タヒチ語
+ja/language.tam.l	タミル語
+ja/language.tat.l	タタール語
+ja/language.tce.l	南部トゥショーニ語
+ja/language.tcy.l	トゥル語
+ja/language.tdu.l	中央ドゥスン語
+ja/language.te.l	テルグ語
+ja/language.tel.l	テルグ語
+ja/language.tem.l	テムネ語
+ja/language.teo.l	テソ語
+ja/language.ter.l	テレーノ語
+ja/language.tet.l	テトゥン語
+ja/language.tg.l	タジク語
+ja/language.tgk.l	タジク語
+ja/language.tgl.l	フィリピノ語
+ja/language.tgx.l	タギシュ語
+ja/language.th.l	タイ語
+ja/language.tha.l	タイ語
+ja/language.tht.l	タールタン語
+ja/language.ti.l	ティグリニア語
+ja/language.tib.l	チベット語
+ja/language.tig.l	ティグレ語
+ja/language.tir.l	ティグリニア語
+ja/language.tiv.l	ティブ語
+ja/language.tk.l	トルクメン語
+ja/language.tkl.l	トケラウ語
+ja/language.tkr.l	ツァフル語
+ja/language.tl.l	フィリピノ語
+ja/language.tlh.l	クリンゴン語
+ja/language.tli.l	トリンギット語
+ja/language.tly.l	タリシュ語
+ja/language.tmh.l	タマシェク語
+ja/language.tn.l	ツワナ語
+ja/language.tnf.l	ペルシア語 (アフガニスタン)
+ja/language.to.l	トンガ語
+ja/language.tog.l	トンガ語(ニアサ)
+ja/language.tok.l	トキポナ語
+ja/language.ton.l	トンガ語
+ja/language.tpi.l	トク・ピシン語
+ja/language.tr.l	トルコ語
+ja/language.tru.l	トゥロヨ語
+ja/language.trv.l	タロコ語
+ja/language.ts.l	ツォンガ語
+ja/language.tsd.l	ツァコン語
+ja/language.tsi.l	チムシュ語
+ja/language.tsn.l	ツワナ語
+ja/language.tso.l	ツォンガ語
+ja/language.tt.l	タタール語
+ja/language.ttm.l	北部トゥショーニ語
+ja/language.ttq.l	タマシェク語
+ja/language.ttt.l	ムスリム・タタール語
+ja/language.tuk.l	トルクメン語
+ja/language.tum.l	トゥンブカ語
+ja/language.tur.l	トルコ語
+ja/language.tvl.l	ツバル語
+ja/language.tw.l	アカン語
+ja/language.twi.l	アカン語
+ja/language.twq.l	タサワク語
+ja/language.ty.l	タヒチ語
+ja/language.tyv.l	トゥヴァ語
+ja/language.tzm.l	中央アトラス・タマジクト語
+ja/language.udm.l	ウドムルト語
+ja/language.ug.l	ウイグル語
+ja/language.uga.l	ウガリト語
+ja/language.uig.l	ウイグル語
+ja/language.uk.l	ウクライナ語
+ja/language.ukr.l	ウクライナ語
+ja/language.umb.l	ムブンドゥ語
+ja/language.umu.l	デラウェア語
+ja/language.ur.l	ウルドゥー語
+ja/language.urd.l	ウルドゥー語
+ja/language.uz.l	ウズベク語
+ja/language.uzb.l	ウズベク語
+ja/language.uzn.l	ウズベク語
+ja/language.vai.l	ヴァイ語
+ja/language.ve.l	ベンダ語
+ja/language.vec.l	ヴェネト語
+ja/language.ven.l	ベンダ語
+ja/language.vep.l	ヴェプス語
+ja/language.vi.l	ベトナム語
+ja/language.vie.l	ベトナム語
+ja/language.vls.l	西フラマン語
+ja/language.vmf.l	マインフランク語
+ja/language.vmw.l	マクア語
+ja/language.vo.l	ヴォラピュク語
+ja/language.vol.l	ヴォラピュク語
+ja/language.vot.l	ヴォート語
+ja/language.vro.l	ヴォロ語
+ja/language.vun.l	ヴンジョ語
+ja/language.wa.l	ワロン語
+ja/language.wae.l	ヴァリス語
+ja/language.wal.l	ウォライタ語
+ja/language.war.l	ワライ語
+ja/language.was.l	ワショ語
+ja/language.wbp.l	ワルピリ語
+ja/language.wel.l	ウェールズ語
+ja/language.wln.l	ワロン語
+ja/language.wo.l	ウォロフ語
+ja/language.wol.l	ウォロフ語
+ja/language.wuu.l	呉語
+ja/language.xal.l	カルムイク語
+ja/language.xh.l	コサ語
+ja/language.xho.l	コサ語
+ja/language.xmf.l	メグレル語
+ja/language.xnr.l	カーングリー語
+ja/language.xog.l	ソガ語
+ja/language.xpe.l	クペレ語
+ja/language.xsl.l	スレイビー語
+ja/language.yao.l	ヤオ語
+ja/language.yap.l	ヤップ語
+ja/language.yav.l	ヤンベン語
+ja/language.ybb.l	イエンバ語
+ja/language.ydd.l	イディッシュ語
+ja/language.yi.l	イディッシュ語
+ja/language.yid.l	イディッシュ語
+ja/language.yo.l	ヨルバ語
+ja/language.yor.l	ヨルバ語
+ja/language.yrl.l	ニェエンガトゥ語
+ja/language.yue.l	広東語
+ja/language.za.l	チワン語
+ja/language.zai.l	サポテカ語
+ja/language.zap.l	サポテカ語
+ja/language.zbl.l	ブリスシンボル
+ja/language.zea.l	ゼーラント語
+ja/language.zen.l	ゼナガ語
+ja/language.zgh.l	標準モロッコ タマジクト語
+ja/language.zh.l	中国語
+ja/language.zha.l	チワン語
+ja/language.zho.l	中国語
+ja/language.zsm.l	マレー語
+ja/language.zu.l	ズールー語
+ja/language.zul.l	ズールー語
+ja/language.zun.l	ズニ語
+ja/language.zxx.l	言語的内容なし
+ja/language.zyb.l	チワン語
+ja/language.zza.l	ザザ語
+ja/pattern.p	 ({0})
+ja/pattern.s	、
+ja/region.001.l	世界
+ja/region.002.l	アフリカ
+ja/region.003.l	北アメリカ大陸
+ja/region.005.l	南アメリカ
+ja/region.009.l	オセアニア
+ja/region.011.l	西アフリカ
+ja/region.013.l	中央アメリカ
+ja/region.014.l	東アフリカ
+ja/region.015.l	北アフリカ
+ja/region.017.l	中部アフリカ
+ja/region.018.l	南部アフリカ
+ja/region.019.l	アメリカ大陸
+ja/region.021.l	北アメリカ
+ja/region.029.l	カリブ
+ja/region.030.l	東アジア
+ja/region.034.l	南アジア
+ja/region.035.l	東南アジア
+ja/region.039.l	南ヨーロッパ
+ja/region.053.l	オーストララシア
+ja/region.054.l	メラネシア
+ja/region.057.l	ミクロネシア
+ja/region.061.l	ポリネシア
+ja/region.142.l	アジア
+ja/region.143.l	中央アジア
+ja/region.145.l	西アジア
+ja/region.150.l	ヨーロッパ
+ja/region.151.l	東ヨーロッパ
+ja/region.154.l	北ヨーロッパ
+ja/region.155.l	西ヨーロッパ
+ja/region.202.l	サブサハラアフリカ
+ja/region.419.l	ラテンアメリカ
+ja/region.AC.l	アセンション島
+ja/region.AD.l	アンドラ
+ja/region.AE.l	アラブ首長国連邦
+ja/region.AF.l	アフガニスタン
+ja/region.AG.l	アンティグア・バーブーダ
+ja/region.AI.l	アンギラ
+ja/region.AL.l	アルバニア
+ja/region.AM.l	アルメニア
+ja/region.AN.l	キュラソー
+ja/region.AO.l	アンゴラ
+ja/region.AQ.l	南極
+ja/region.AR.l	アルゼンチン
+ja/region.AS.l	米領サモア
+ja/region.AT.l	オーストリア
+ja/region.AU.l	オーストラリア
+ja/region.AW.l	アルバ
+ja/region.AX.l	オーランド諸島
+ja/region.AZ.l	アゼルバイジャン
+ja/region.BA.l	ボスニア・ヘルツェゴビナ
+ja/region.BB.l	バルバドス
+ja/region.BD.l	バングラデシュ
+ja/region.BE.l	ベルギー
+ja/region.BF.l	ブルキナファソ
+ja/region.BG.l	ブルガリア
+ja/region.BH.l	バーレーン
+ja/region.BI.l	ブルンジ
+ja/region.BJ.l	ベナン
+ja/region.BL.l	サン・バルテルミー
+ja/region.BM.l	バミューダ
+ja/region.BN.l	ブルネイ
+ja/region.BO.l	ボリビア
+ja/region.BQ.l	オランダ領カリブ
+ja/region.BR.l	ブラジル
+ja/region.BS.l	バハマ
+ja/region.BT.l	ブータン
+ja/region.BU.l	ミャンマー (ビルマ)
+ja/region.BV.l	ブーベ島
+ja/region.BW.l	ボツワナ
+ja/region.BY.l	ベラルーシ
+ja/region.BZ.l	ベリーズ
+ja/region.CA.l	カナダ
+ja/region.CC.l	ココス(キーリング)諸島
+ja/region.CD.l	コンゴ民主共和国(キンシャサ)
+ja/region.CF.l	中央アフリカ共和国
+ja/region.CG.l	コンゴ共和国(ブラザビル)
+ja/region.CH.l	スイス
+ja/region.CI.l	コートジボワール
+ja/region.CK.l	クック諸島
+ja/region.CL.l	チリ
+ja/region.CM.l	カメルーン
+ja/region.CN.l	中国
+ja/region.CO.l	コロンビア
+ja/region.CP.l	クリッパートン島
+ja/region.CQ.l	サーク島
+ja/region.CR.l	コスタリカ
+ja/region.CS.l	セルビア
+ja/region.CU.l	キューバ
+ja/region.CV.l	カーボベルデ
+ja/region.CW.l	キュラソー
+ja/region.CX.l	クリスマス島
+ja/region.CY.l	キプロス
+ja/region.CZ.l	チェコ
+ja/region.DD.l	ドイツ
+ja/region.DE.l	ドイツ
+ja/region.DG.l	ディエゴガルシア島
+ja/region.DJ.l	ジブチ
+ja/region.DK.l	デンマーク
+ja/region.DM.l	ドミニカ国
+ja/region.DO.l	ドミニカ共和国
+ja/region.DY.l	ベナン
+ja/region.DZ.l	アルジェリア
+ja/region.EA.l	セウタ・メリリャ
+ja/region.EC.l	エクアドル
+ja/region.EE.l	エストニア
+ja/region.EG.l	エジプト
+ja/region.EH.l	西サハラ
+ja/region.ER.l	エリトリア
+ja/region.ES.l	スペイン
+ja/region.ET.l	エチオピア
+ja/region.EU.l	欧州連合
+ja/region.EZ.l	ユーロ圏
+ja/region.FI.l	フィンランド
+ja/region.FJ.l	フィジー
+ja/region.FK.l	フォークランド諸島
+ja/region.FM.l	ミクロネシア連邦
+ja/region.FO.l	フェロー諸島
+ja/region.FR.l	フランス
+ja/region.FX.l	フランス
+ja/region.GA.l	ガボン
+ja/region.GB.l	イギリス
+ja/region.GB.n	英国
+ja/region.GB.s	英国
+ja/region.GD.l	グレナダ
+ja/region.GE.l	ジョージア
+ja/region.GF.l	仏領ギアナ
+ja/region.GG.l	ガーンジー
+ja/region.GH.l	ガーナ
+ja/region.GI.l	ジブラルタル
+ja/region.GL.l	グリーンランド
+ja/region.GM.l	ガンビア
+ja/region.GN.l	ギニア
+ja/region.GP.l	グアドループ
+ja/region.GQ.l	赤道ギニア
+ja/region.GR.l	ギリシャ
+ja/region.GS.l	サウスジョージア・サウスサンドウィッチ諸島
+ja/region.GT.l	グアテマラ
+ja/region.GU.l	グアム
+ja/region.GW.l	ギニアビサウ
+ja/region.GY.l	ガイアナ
+ja/region.HK.l	中華人民共和国香港特別行政区
+ja/region.HK.n	香港
+ja/region.HK.s	香港
+ja/region.HM.l	ハード島・マクドナルド諸島
+ja/region.HN.l	ホンジュラス
+ja/region.HR.l	クロアチア
+ja/region.HT.l	ハイチ
+ja/region.HU.l	ハンガリー
+ja/region.HV.l	ブルキナファソ
+ja/region.IC.l	カナリア諸島
+ja/region.ID.l	インドネシア
+ja/region.IE.l	アイルランド
+ja/region.IL.l	イスラエル
+ja/region.IM.l	マン島
+ja/region.IN.l	インド
+ja/region.IO.l	英領インド洋地域
+ja/region.IQ.l	イラク
+ja/region.IR.l	イラン
+ja/region.IS.l	アイスランド
+ja/region.IT.l	イタリア
+ja/region.JE.l	ジャージー
+ja/region.JM.l	ジャマイカ
+ja/region.JO.l	ヨルダン
+ja/region.JP.l	日本
+ja/region.KE.l	ケニア
+ja/region.KG.l	キルギス
+ja/region.KH.l	カンボジア
+ja/region.KI.l	キリバス
+ja/region.KM.l	コモロ
+ja/region.KN.l	セントクリストファー・ネーヴィス
+ja/region.KP.l	北朝鮮
+ja/region.KR.l	韓国
+ja/region.KW.l	クウェート
+ja/region.KY.l	ケイマン諸島
+ja/region.KZ.l	カザフスタン
+ja/region.LA.l	ラオス
+ja/region.LB.l	レバノン
+ja/region.LC.l	セントルシア
+ja/region.LI.l	リヒテンシュタイン
+ja/region.LK.l	スリランカ
+ja/region.LR.l	リベリア
+ja/region.LS.l	レソト
+ja/region.LT.l	リトアニア
+ja/region.LU.l	ルクセンブルク
+ja/region.LV.l	ラトビア
+ja/region.LY.l	リビア
+ja/region.MA.l	モロッコ
+ja/region.MC.l	モナコ
+ja/region.MD.l	モルドバ
+ja/region.ME.l	モンテネグロ
+ja/region.MF.l	サン・マルタン
+ja/region.MG.l	マダガスカル
+ja/region.MH.l	マーシャル諸島
+ja/region.MK.l	北マケドニア
+ja/region.ML.l	マリ
+ja/region.MM.l	ミャンマー (ビルマ)
+ja/region.MN.l	モンゴル
+ja/region.MO.l	中華人民共和国マカオ特別行政区
+ja/region.MO.n	マカオ
+ja/region.MO.s	マカオ
+ja/region.MP.l	北マリアナ諸島
+ja/region.MQ.l	マルティニーク
+ja/region.MR.l	モーリタニア
+ja/region.MS.l	モントセラト
+ja/region.MT.l	マルタ
+ja/region.MU.l	モーリシャス
+ja/region.MV.l	モルディブ
+ja/region.MW.l	マラウイ
+ja/region.MX.l	メキシコ
+ja/region.MY.l	マレーシア
+ja/region.MZ.l	モザンビーク
+ja/region.NA.l	ナミビア
+ja/region.NC.l	ニューカレドニア
+ja/region.NE.l	ニジェール
+ja/region.NF.l	ノーフォーク島
+ja/region.NG.l	ナイジェリア
+ja/region.NH.l	バヌアツ
+ja/region.NI.l	ニカラグア
+ja/region.NL.l	オランダ
+ja/region.NO.l	ノルウェー
+ja/region.NP.l	ネパール
+ja/region.NR.l	ナウル
+ja/region.NU.l	ニウエ
+ja/region.NZ.l	ニュージーランド
+ja/region.OM.l	オマーン
+ja/region.PA.l	パナマ
+ja/region.PE.l	ペルー
+ja/region.PF.l	仏領ポリネシア
+ja/region.PG.l	パプアニューギニア
+ja/region.PH.l	フィリピン
+ja/region.PK.l	パキスタン
+ja/region.PL.l	ポーランド
+ja/region.PM.l	サンピエール島・ミクロン島
+ja/region.PN.l	ピトケアン諸島
+ja/region.PR.l	プエルトリコ
+ja/region.PS.l	パレスチナ自治区
+ja/region.PS.n	パレスチナ
+ja/region.PS.s	パレスチナ
+ja/region.PT.l	ポルトガル
+ja/region.PW.l	パラオ
+ja/region.PY.l	パラグアイ
+ja/region.QA.l	カタール
+ja/region.QO.l	オセアニア周辺地域
+ja/region.RE.l	レユニオン
+ja/region.RH.l	ジンバブエ
+ja/region.RO.l	ルーマニア
+ja/region.RS.l	セルビア
+ja/region.RU.l	ロシア
+ja/region.RW.l	ルワンダ
+ja/region.SA.l	サウジアラビア
+ja/region.SB.l	ソロモン諸島
+ja/region.SC.l	セーシェル
+ja/region.SD.l	スーダン
+ja/region.SE.l	スウェーデン
+ja/region.SG.l	シンガポール
+ja/region.SH.l	セントヘレナ
+ja/region.SI.l	スロベニア
+ja/region.SJ.l	スバールバル諸島・ヤンマイエン島
+ja/region.SK.l	スロバキア
+ja/region.SL.l	シエラレオネ
+ja/region.SM.l	サンマリノ
+ja/region.SN.l	セネガル
+ja/region.SO.l	ソマリア
+ja/region.SR.l	スリナム
+ja/region.SS.l	南スーダン
+ja/region.ST.l	サントメ・プリンシペ
+ja/region.SU.l	ロシア
+ja/region.SV.l	エルサルバドル
+ja/region.SX.l	シント・マールテン
+ja/region.SY.l	シリア
+ja/region.SZ.l	エスワティニ
+ja/region.TA.l	トリスタン・ダ・クーニャ
+ja/region.TC.l	タークス・カイコス諸島
+ja/region.TD.l	チャド
+ja/region.TF.l	仏領極南諸島
+ja/region.TG.l	トーゴ
+ja/region.TH.l	タイ
+ja/region.TJ.l	タジキスタン
+ja/region.TK.l	トケラウ
+ja/region.TL.l	東ティモール
+ja/region.TM.l	トルクメニスタン
+ja/region.TN.l	チュニジア
+ja/region.TO.l	トンガ
+ja/region.TP.l	東ティモール
+ja/region.TR.l	トルコ
+ja/region.TT.l	トリニダード・トバゴ
+ja/region.TV.l	ツバル
+ja/region.TW.l	台湾
+ja/region.TZ.l	タンザニア
+ja/region.UA.l	ウクライナ
+ja/region.UG.l	ウガンダ
+ja/region.UK.l	イギリス
+ja/region.UM.l	合衆国領有小離島
+ja/region.UN.l	国際連合
+ja/region.UN.n	国連
+ja/region.UN.s	国連
+ja/region.US.l	アメリカ合衆国
+ja/region.US.n	アメリカ
+ja/region.US.s	アメリカ
+ja/region.UY.l	ウルグアイ
+ja/region.UZ.l	ウズベキスタン
+ja/region.VA.l	バチカン市国
+ja/region.VC.l	セントビンセント及びグレナディーン諸島
+ja/region.VD.l	ベトナム
+ja/region.VE.l	ベネズエラ
+ja/region.VG.l	英領ヴァージン諸島
+ja/region.VI.l	米領ヴァージン諸島
+ja/region.VN.l	ベトナム
+ja/region.VU.l	バヌアツ
+ja/region.WF.l	ウォリス・フツナ
+ja/region.WS.l	サモア
+ja/region.XA.l	疑似アクセント
+ja/region.XB.l	疑似 BIDI
+ja/region.XK.l	コソボ
+ja/region.YD.l	イエメン
+ja/region.YE.l	イエメン
+ja/region.YT.l	マヨット
+ja/region.YU.l	セルビア
+ja/region.ZA.l	南アフリカ
+ja/region.ZM.l	ザンビア
+ja/region.ZR.l	コンゴ民主共和国(キンシャサ)
+ja/region.ZW.l	ジンバブエ
+ja/region.ZZ.l	不明な地域
+ja/script.Adlm.l	アドラム文字
+ja/script.Afak.l	アファカ文字
+ja/script.Aghb.l	カフカス・アルバニア文字
+ja/script.Arab.l	アラビア文字
+ja/script.Aran.l	ナスタアリーク体
+ja/script.Armi.l	帝国アラム文字
+ja/script.Armn.l	アルメニア文字
+ja/script.Avst.l	アヴェスター文字
+ja/script.Bali.l	バリ文字
+ja/script.Bamu.l	バムン文字
+ja/script.Bass.l	バサ文字
+ja/script.Batk.l	バタク文字
+ja/script.Beng.l	ベンガル文字
+ja/script.Blis.l	ブリスシンボル
+ja/script.Bopo.l	注音字母
+ja/script.Brah.l	ブラーフミー文字
+ja/script.Brai.l	ブライユ点字
+ja/script.Bugi.l	ブギス文字
+ja/script.Buhd.l	ブヒッド文字
+ja/script.Cakm.l	チャクマ文字
+ja/script.Cans.l	統合カナダ先住民音節文字
+ja/script.Cari.l	カリア文字
+ja/script.Cham.l	チャム文字
+ja/script.Cher.l	チェロキー文字
+ja/script.Cirt.l	キアス文字
+ja/script.Copt.l	コプト文字
+ja/script.Cprt.l	キプロス文字
+ja/script.Cyrl.l	キリル文字
+ja/script.Cyrs.l	古代教会スラブ語キリル文字
+ja/script.Deva.l	デーバナーガリー文字
+ja/script.Dsrt.l	デセレット文字
+ja/script.Dupl.l	デュプロワエ式速記
+ja/script.Egyd.l	エジプト民衆文字
+ja/script.Egyh.l	エジプト神官文字
+ja/script.Egyp.l	エジプト聖刻文字
+ja/script.Elba.l	エルバサン文字
+ja/script.Ethi.l	エチオピア文字
+ja/script.Geok.l	ジョージア文字(フツリ)
+ja/script.Geor.l	ジョージア文字
+ja/script.Glag.l	グラゴル文字
+ja/script.Goth.l	ゴート文字
+ja/script.Gran.l	グランタ文字
+ja/script.Grek.l	ギリシャ文字
+ja/script.Gujr.l	グジャラート文字
+ja/script.Guru.l	グルムキー文字
+ja/script.Hanb.l	漢語注音字母
+ja/script.Hang.l	ハングル
+ja/script.Hani.l	漢字
+ja/script.Hano.l	ハヌノオ文字
+ja/script.Hans.l	簡体字
+ja/script.Hant.l	繁体字
+ja/script.Hebr.l	ヘブライ文字
+ja/script.Hira.l	ひらがな
+ja/script.Hluw.l	アナトリア象形文字
+ja/script.Hmng.l	パハウ・フモン文字
+ja/script.Hrkt.l	仮名
+ja/script.Hung.l	古代ハンガリー文字
+ja/script.Inds.l	インダス文字
+ja/script.Ital.l	古イタリア文字
+ja/script.Jamo.l	字母
+ja/script.Java.l	ジャワ文字
+ja/script.Jpan.l	日本語の文字
+ja/script.Jurc.l	女真文字
+ja/script.Kali.l	カヤー文字
+ja/script.Kana.l	カタカナ
+ja/script.Khar.l	カローシュティー文字
+ja/script.Khmr.l	クメール文字
+ja/script.Khoj.l	ホジャ文字
+ja/script.Knda.l	カンナダ文字
+ja/script.Kore.l	韓国語の文字
+ja/script.Kpel.l	クペレ文字
+ja/script.Kthi.l	カイティ文字
+ja/script.Lana.l	ラーンナー文字
+ja/script.Laoo.l	ラオ文字
+ja/script.Latf.l	ラテン文字(ドイツ文字)
+ja/script.Latg.l	ラテン文字 (ゲール文字)
+ja/script.Latn.l	ラテン文字
+ja/script.Lepc.l	レプチャ文字
+ja/script.Limb.l	リンブ文字
+ja/script.Lina.l	線文字A
+ja/script.Linb.l	線文字B
+ja/script.Lisu.l	フレイザー文字
+ja/script.Loma.l	ロマ文字
+ja/script.Lyci.l	リキア文字
+ja/script.Lydi.l	リディア文字
+ja/script.Mahj.l	マハージャニー文字
+ja/script.Mand.l	マンダ文字
+ja/script.Mani.l	マニ文字
+ja/script.Maya.l	マヤ象形文字
+ja/script.Mend.l	メンデ文字
+ja/script.Merc.l	メロエ文字草書体
+ja/script.Mero.l	メロエ文字
+ja/script.Mlym.l	マラヤーラム文字
+ja/script.Modi.l	モーディー文字
+ja/script.Mong.l	モンゴル文字
+ja/script.Moon.l	ムーン文字
+ja/script.Mroo.l	ムロ文字
+ja/script.Mtei.l	メイテイ文字
+ja/script.Mymr.l	ミャンマー文字
+ja/script.Narb.l	古代北アラビア文字
+ja/script.Nbat.l	ナバテア文字
+ja/script.Nkgb.l	ナシ族ゲバ文字
+ja/script.Nkoo.l	ンコ文字
+ja/script.Nshu.l	女書
+ja/script.Ogam.l	オガム文字
+ja/script.Olck.l	オルチキ文字
+ja/script.Orkh.l	オルホン文字
+ja/script.Orya.l	オディア文字
+ja/script.Osma.l	オスマニア文字
+ja/script.Palm.l	パルミラ文字
+ja/script.Pauc.l	パウ・チン・ハウ文字
+ja/script.Perm.l	古ぺルム文字
+ja/script.Phag.l	パスパ文字
+ja/script.Phli.l	碑文パフラヴィー文字
+ja/script.Phlp.l	詩編用パフラヴィー文字
+ja/script.Phlv.l	書物用パフラヴィー文字
+ja/script.Phnx.l	フェニキア文字
+ja/script.Plrd.l	ポラード音声記号
+ja/script.Prti.l	碑文パルティア文字
+ja/script.Rjng.l	ルジャン文字
+ja/script.Rohg.l	ロヒンギャ文字
+ja/script.Roro.l	ロンゴロンゴ文字
+ja/script.Runr.l	ルーン文字
+ja/script.Samr.l	サマリア文字
+ja/script.Sara.l	サラティ文字
+ja/script.Sarb.l	古代南アラビア文字
+ja/script.Saur.l	サウラーシュトラ文字
+ja/script.Sgnw.l	手話文字
+ja/script.Shaw.l	ショー文字
+ja/script.Shrd.l	シャーラダー文字
+ja/script.Sidd.l	梵字
+ja/script.Sind.l	クダワディ文字
+ja/script.Sinh.l	シンハラ文字
+ja/script.Sora.l	ソラング・ソンペング文字
+ja/script.Sund.l	スンダ文字
+ja/script.Sylo.l	シロティ・ナグリ文字
+ja/script.Syrc.l	シリア文字
+ja/script.Syre.l	シリア文字(エストランゲロ文字)
+ja/script.Syrj.l	シリア文字(西方シリア文字)
+ja/script.Syrn.l	シリア文字(東方シリア文字)
+ja/script.Tagb.l	タグバンワ文字
+ja/script.Takr.l	タークリー文字
+ja/script.Tale.l	タイ・レ文字
+ja/script.Talu.l	新タイ・ルー文字
+ja/script.Taml.l	タミル文字
+ja/script.Tang.l	西夏文字
+ja/script.Tavt.l	タイ・ヴェト文字
+ja/script.Telu.l	テルグ文字
+ja/script.Teng.l	テングワール文字
+ja/script.Tfng.l	ティフナグ文字
+ja/script.Tglg.l	タガログ文字
+ja/script.Thaa.l	ターナ文字
+ja/script.Thai.l	タイ文字
+ja/script.Tibt.l	チベット文字
+ja/script.Tirh.l	ティルフータ文字
+ja/script.Ugar.l	ウガリット文字
+ja/script.Vaii.l	ヴァイ文字
+ja/script.Visp.l	視話法
+ja/script.Wara.l	バラン・クシティ文字
+ja/script.Wole.l	ウォレアイ文字
+ja/script.Xpeo.l	古代ペルシア文字
+ja/script.Xsux.l	シュメール＝アッカド語楔形文字
+ja/script.Yiii.l	イ文字
+ja/script.Zinh.l	基底文字の種別を継承する結合文字
+ja/script.Zmth.l	数学記号
+ja/script.Zsye.l	絵文字
+ja/script.Zsym.l	記号文字
+ja/script.Zxxx.l	非表記
+ja/script.Zyyy.l	共通文字
+ja/script.Zzzz.l	不明な文字
+ko/calendar.buddhist.l	불교력
+ko/calendar.chinese.l	음력
+ko/calendar.coptic.l	콥트력
+ko/calendar.dangi.l	단기력
+ko/calendar.ethioaa.l	에티오피아 아메테 알렘력
+ko/calendar.ethiopic-amete-alem.l	에티오피아 아메테 알렘력
+ko/calendar.ethiopic.l	에티오피아력
+ko/calendar.gregory.l	양력
+ko/calendar.hebrew.l	히브리력
+ko/calendar.indian.l	인도력
+ko/calendar.islamic-civil.l	히즈라 상용력
+ko/calendar.islamic-umalqura.l	히즈라력(움 알 쿠라)
+ko/calendar.islamic.l	히즈라력
+ko/calendar.iso8601.l	ISO-8601 달력
+ko/calendar.japanese.l	일본력
+ko/calendar.persian.l	페르시안력
+ko/calendar.roc.l	대만력
+ko/currency.AED.l	아랍에미리트 디르함
+ko/currency.AFN.l	아프가니스탄 아프가니
+ko/currency.ALL.l	알바니아 레크
+ko/currency.AMD.l	아르메니아 드람
+ko/currency.ANG.l	네덜란드령 안틸레스 길더
+ko/currency.AOA.l	앙골라 콴자
+ko/currency.ARS.l	아르헨티나 페소
+ko/currency.AUD.l	호주 달러
+ko/currency.AWG.l	아루바 플로린
+ko/currency.AZN.l	아제르바이잔 마나트
+ko/currency.BAM.l	보스니아-헤르체고비나 태환 마르크
+ko/currency.BBD.l	바베이도스 달러
+ko/currency.BDT.l	방글라데시 타카
+ko/currency.BGN.l	불가리아 레프
+ko/currency.BHD.l	바레인 디나르
+ko/currency.BIF.l	부룬디 프랑
+ko/currency.BMD.l	버뮤다 달러
+ko/currency.BND.l	부루나이 달러
+ko/currency.BOB.l	볼리비아 볼리비아노
+ko/currency.BRL.l	브라질 레알
+ko/currency.BSD.l	바하마 달러
+ko/currency.BTN.l	부탄 눌투눔
+ko/currency.BWP.l	보츠와나 풀라
+ko/currency.BYN.l	벨라루스 루블
+ko/currency.BZD.l	벨리즈 달러
+ko/currency.CAD.l	캐나다 달러
+ko/currency.CDF.l	콩고 프랑
+ko/currency.CHF.l	스위스 프랑
+ko/currency.CLP.l	칠레 페소
+ko/currency.CNY.l	중국 위안화
+ko/currency.COP.l	콜롬비아 페소
+ko/currency.CRC.l	코스타리카 콜론
+ko/currency.CUC.l	쿠바 태환 페소
+ko/currency.CUP.l	쿠바 페소
+ko/currency.CVE.l	카보베르데 에스쿠도
+ko/currency.CZK.l	체코 코루나
+ko/currency.DJF.l	지부티 프랑
+ko/currency.DKK.l	덴마크 크로네
+ko/currency.DOP.l	도미니카 페소
+ko/currency.DZD.l	알제리 디나르
+ko/currency.EGP.l	이집트 파운드
+ko/currency.ERN.l	에리트레아 낙파
+ko/currency.ETB.l	에티오피아 비르
+ko/currency.EUR.l	유로
+ko/currency.FJD.l	피지 달러
+ko/currency.FKP.l	포클랜드제도 파운드
+ko/currency.GBP.l	영국 파운드
+ko/currency.GEL.l	조지아 라리
+ko/currency.GHS.l	가나 세디
+ko/currency.GIP.l	지브롤터 파운드
+ko/currency.GMD.l	감비아 달라시
+ko/currency.GNF.l	기니 프랑
+ko/currency.GTQ.l	과테말라 케트살
+ko/currency.GYD.l	가이아나 달러
+ko/currency.HKD.l	홍콩 달러
+ko/currency.HNL.l	온두라스 렘피라
+ko/currency.HRK.l	크로아티아 쿠나
+ko/currency.HTG.l	아이티 구르드
+ko/currency.HUF.l	헝가리 포린트
+ko/currency.IDR.l	인도네시아 루피아
+ko/currency.ILS.l	이스라엘 신권 세켈
+ko/currency.INR.l	인도 루피
+ko/currency.IQD.l	이라크 디나르
+ko/currency.IRR.l	이란 리얄
+ko/currency.ISK.l	아이슬란드 크로나
+ko/currency.JMD.l	자메이카 달러
+ko/currency.JOD.l	요르단 디나르
+ko/currency.JPY.l	일본 엔화
+ko/currency.KES.l	케냐 실링
+ko/currency.KGS.l	키르기스스탄 솜
+ko/currency.KHR.l	캄보디아 리엘
+ko/currency.KMF.l	코모르 프랑
+ko/currency.KPW.l	조선 민주주의 인민 공화국 원
+ko/currency.KRW.l	대한민국 원
+ko/currency.KWD.l	쿠웨이트 디나르
+ko/currency.KYD.l	케이맨 제도 달러
+ko/currency.KZT.l	카자흐스탄 텡게
+ko/currency.LAK.l	라오스 키프
+ko/currency.LBP.l	레바논 파운드
+ko/currency.LKR.l	스리랑카 루피
+ko/currency.LRD.l	라이베리아 달러
+ko/currency.LSL.l	레소토 로티
+ko/currency.LYD.l	리비아 디나르
+ko/currency.MAD.l	모로코 디르함
+ko/currency.MDL.l	몰도바 레이
+ko/currency.MGA.l	마다가스카르 아리아리
+ko/currency.MKD.l	마케도니아 디나르
+ko/currency.MMK.l	미얀마 키얏
+ko/currency.MNT.l	몽골 투그릭
+ko/currency.MOP.l	마카오 파타카
+ko/currency.MRU.l	모리타니 우기야
+ko/currency.MUR.l	모리셔스 루피
+ko/currency.MVR.l	몰디브 제도 루피아
+ko/currency.MWK.l	말라위 콰차
+ko/currency.MXN.l	멕시코 페소
+ko/currency.MYR.l	말레이시아 링깃
+ko/currency.MZN.l	모잠비크 메티칼
+ko/currency.NAD.l	나미비아 달러
+ko/currency.NGN.l	나이지리아 나이라
+ko/currency.NIO.l	니카라과 코르도바
+ko/currency.NOK.l	노르웨이 크로네
+ko/currency.NPR.l	네팔 루피
+ko/currency.NZD.l	뉴질랜드 달러
+ko/currency.OMR.l	오만 리알
+ko/currency.PAB.l	파나마 발보아
+ko/currency.PEN.l	페루 솔
+ko/currency.PGK.l	파푸아뉴기니 키나
+ko/currency.PHP.l	필리핀 페소
+ko/currency.PKR.l	파키스탄 루피
+ko/currency.PLN.l	폴란드 즈워티
+ko/currency.PYG.l	파라과이 과라니
+ko/currency.QAR.l	카타르 리얄
+ko/currency.RON.l	루마니아 레우
+ko/currency.RSD.l	세르비아 디나르
+ko/currency.RUB.l	러시아 루블
+ko/currency.RWF.l	르완다 프랑
+ko/currency.SAR.l	사우디아라비아 리얄
+ko/currency.SBD.l	솔로몬 제도 달러
+ko/currency.SCR.l	세이셸 루피
+ko/currency.SDG.l	수단 파운드
+ko/currency.SEK.l	스웨덴 크로나
+ko/currency.SGD.l	싱가포르 달러
+ko/currency.SHP.l	세인트헬레나 파운드
+ko/currency.SLE.l	시에라리온 리온
+ko/currency.SLL.l	시에라리온 리온(1964~2022)
+ko/currency.SOS.l	소말리아 실링
+ko/currency.SRD.l	수리남 달러
+ko/currency.SSP.l	남수단 파운드
+ko/currency.STN.l	상투메 프린시페 도브라
+ko/currency.SVC.l	엘살바도르 콜론
+ko/currency.SYP.l	시리아 파운드
+ko/currency.SZL.l	스와질란드 릴랑게니
+ko/currency.THB.l	태국 바트
+ko/currency.TJS.l	타지키스탄 소모니
+ko/currency.TMT.l	투르크메니스탄 마나트
+ko/currency.TND.l	튀니지 디나르
+ko/currency.TOP.l	통가 파앙가
+ko/currency.TRY.l	튀르키예 리라
+ko/currency.TTD.l	트리니다드 토바고 달러
+ko/currency.TWD.l	신 타이완 달러
+ko/currency.TZS.l	탄자니아 실링
+ko/currency.UAH.l	우크라이나 그리브나
+ko/currency.UGX.l	우간다 실링
+ko/currency.USD.l	미국 달러
+ko/currency.UYU.l	우루과이 페소
+ko/currency.UZS.l	우즈베키스탄 숨
+ko/currency.VES.l	베네수엘라 볼리바르
+ko/currency.VND.l	베트남 동
+ko/currency.VUV.l	바누아투 바투
+ko/currency.WST.l	서 사모아 탈라
+ko/currency.XAF.l	중앙아프리카 CFA 프랑
+ko/currency.XCD.l	동카리브 달러
+ko/currency.XCG.l	카리브 길더
+ko/currency.XDR.l	특별인출권
+ko/currency.XOF.l	서아프리카 CFA 프랑
+ko/currency.XPF.l	CFP 프랑
+ko/currency.YER.l	예멘 리알
+ko/currency.ZAR.l	남아프리카 랜드
+ko/currency.ZMW.l	잠비아 콰차
+ko/currency.ZWG.l	짐바브웨 골드
+ko/currency.ZWL.l	짐바브웨 달러 (2009)
+ko/dateTimeField.day.l	일
+ko/dateTimeField.dayPeriod.l	오전/오후
+ko/dateTimeField.era.l	연호
+ko/dateTimeField.hour.l	시
+ko/dateTimeField.minute.l	분
+ko/dateTimeField.month.l	월
+ko/dateTimeField.quarter.l	분기
+ko/dateTimeField.second.l	초
+ko/dateTimeField.timeZoneName.l	시간대
+ko/dateTimeField.weekOfYear.l	주
+ko/dateTimeField.weekday.l	요일
+ko/dateTimeField.year.l	년
+ko/dialect.ar-001	현대 표준 아랍어
+ko/dialect.de-756	고지 독일어(스위스)
+ko/dialect.de-CH	고지 독일어(스위스)
+ko/dialect.es-724	스페인어(유럽)
+ko/dialect.es-ES	스페인어(유럽)
+ko/dialect.fa-004	다리어
+ko/dialect.fa-AF	다리어
+ko/dialect.nl-056	플라망어
+ko/dialect.nl-BE	플라망어
+ko/dialect.pt-620	포르투갈어(유럽)
+ko/dialect.pt-PT	포르투갈어(유럽)
+ko/dialect.ro-498	몰도바어
+ko/dialect.ro-MD	몰도바어
+ko/dialect.sw-180	콩고 스와힐리어
+ko/dialect.sw-CD	콩고 스와힐리어
+ko/dialect.sw-ZR	콩고 스와힐리어
+ko/language.aa.l	아파르어
+ko/language.aar.l	아파르어
+ko/language.ab.l	압카즈어
+ko/language.abk.l	압카즈어
+ko/language.ace.l	아체어
+ko/language.ach.l	아콜리어
+ko/language.ada.l	아당메어
+ko/language.adp.l	종카어
+ko/language.ady.l	아디게어
+ko/language.ae.l	아베스타어
+ko/language.aeb.l	튀니지 아랍어
+ko/language.af.l	아프리칸스어
+ko/language.afh.l	아프리힐리어
+ko/language.afr.l	아프리칸스어
+ko/language.agq.l	아그햄어
+ko/language.ain.l	아이누어
+ko/language.ajt.l	튀니지 아랍어
+ko/language.aju.l	유대-아라비아어
+ko/language.ak.l	아칸어
+ko/language.aka.l	아칸어
+ko/language.akk.l	아카드어
+ko/language.alb.l	알바니아어
+ko/language.ale.l	알류트어
+ko/language.als.l	알바니아어
+ko/language.alt.l	남부 알타이어
+ko/language.am.l	암하라어
+ko/language.amh.l	암하라어
+ko/language.an.l	아라곤어
+ko/language.ang.l	고대 영어
+ko/language.ann.l	오볼로어
+ko/language.anp.l	앙가어
+ko/language.ar.l	아랍어
+ko/language.ara.l	아랍어
+ko/language.arb.l	아랍어
+ko/language.arc.l	아람어
+ko/language.arg.l	아라곤어
+ko/language.arm.l	아르메니아어
+ko/language.arn.l	마푸둥군어
+ko/language.arp.l	아라파호어
+ko/language.arq.l	알제리 아랍어
+ko/language.ars.l	아랍어(나즈디)
+ko/language.arw.l	아라와크어
+ko/language.ary.l	모로코 아랍어
+ko/language.arz.l	이집트 아랍어
+ko/language.as.l	아삼어
+ko/language.asa.l	아수어
+ko/language.asm.l	아삼어
+ko/language.ast.l	아스투리아어
+ko/language.atj.l	아티카메쿠어
+ko/language.av.l	아바릭어
+ko/language.ava.l	아바릭어
+ko/language.ave.l	아베스타어
+ko/language.awa.l	아와히어
+ko/language.ay.l	아이마라어
+ko/language.aym.l	아이마라어
+ko/language.ayr.l	아이마라어
+ko/language.az.l	아제르바이잔어
+ko/language.az.n	아제리어
+ko/language.az.s	아제리어
+ko/language.aze.l	아제르바이잔어
+ko/language.aze.n	아제리어
+ko/language.aze.s	아제리어
+ko/language.azj.l	아제르바이잔어
+ko/language.azj.n	아제리어
+ko/language.azj.s	아제리어
+ko/language.ba.l	바슈키르어
+ko/language.bak.l	바슈키르어
+ko/language.bal.l	발루치어
+ko/language.bam.l	밤바라어
+ko/language.ban.l	발리어
+ko/language.baq.l	바스크어
+ko/language.bas.l	바사어
+ko/language.bax.l	바문어
+ko/language.bbj.l	고말라어
+ko/language.bcc.l	발루치어
+ko/language.bcl.l	비콜어
+ko/language.be.l	벨라루스어
+ko/language.bej.l	베자어
+ko/language.bel.l	벨라루스어
+ko/language.bem.l	벰바어
+ko/language.ben.l	벵골어
+ko/language.bez.l	베나어
+ko/language.bfd.l	바푸트어
+ko/language.bg.l	불가리아어
+ko/language.bgc.l	하리안비어
+ko/language.bgn.l	서부 발로치어
+ko/language.bh.l	호즈푸리어
+ko/language.bho.l	호즈푸리어
+ko/language.bi.l	비슬라마어
+ko/language.bih.l	호즈푸리어
+ko/language.bik.l	비콜어
+ko/language.bin.l	비니어
+ko/language.bis.l	비슬라마어
+ko/language.bkm.l	콤어
+ko/language.bla.l	식시카어
+ko/language.blg.l	이반어
+ko/language.blo.l	아니이어
+ko/language.bm.l	밤바라어
+ko/language.bn.l	벵골어
+ko/language.bo.l	티베트어
+ko/language.bod.l	티베트어
+ko/language.bos.l	보스니아어
+ko/language.br.l	브르타뉴어
+ko/language.bra.l	브라지어
+ko/language.bre.l	브르타뉴어
+ko/language.brh.l	브라후이어
+ko/language.brx.l	보도어
+ko/language.bs.l	보스니아어
+ko/language.bss.l	아쿠즈어
+ko/language.bua.l	부리아타
+ko/language.bug.l	부기어
+ko/language.bul.l	불가리아어
+ko/language.bum.l	불루어
+ko/language.bur.l	버마어
+ko/language.bxk.l	루야어
+ko/language.bxr.l	부리아타
+ko/language.byn.l	브린어
+ko/language.byv.l	메둠바어
+ko/language.ca.l	카탈로니아어
+ko/language.cad.l	카도어
+ko/language.car.l	카리브어
+ko/language.cat.l	카탈로니아어
+ko/language.cay.l	카유가어
+ko/language.cch.l	앗삼어
+ko/language.ccp.l	차크마어
+ko/language.ce.l	체첸어
+ko/language.ceb.l	세부아노어
+ko/language.ces.l	체코어
+ko/language.cgg.l	치가어
+ko/language.ch.l	차모로어
+ko/language.cha.l	차모로어
+ko/language.chb.l	치브차어
+ko/language.che.l	체첸어
+ko/language.chg.l	차가타이어
+ko/language.chi.l	중국어
+ko/language.chk.l	추크어
+ko/language.chm.l	마리어
+ko/language.chn.l	치누크 자곤
+ko/language.cho.l	촉토어
+ko/language.chp.l	치페우얀
+ko/language.chr.l	체로키어
+ko/language.chu.l	교회 슬라브어
+ko/language.chv.l	추바시어
+ko/language.chy.l	샤이엔어
+ko/language.ckb.l	소라니 쿠르드어
+ko/language.clc.l	칠코틴어
+ko/language.cld.l	시리아어
+ko/language.cls.l	산스크리트어
+ko/language.cmn.l	중국어
+ko/language.cnr.l	세르비아어(몬테네그로)
+ko/language.co.l	코르시카어
+ko/language.cop.l	콥트어
+ko/language.cor.l	콘월어
+ko/language.cos.l	코르시카어
+ko/language.cr.l	크리어
+ko/language.cre.l	크리어
+ko/language.crg.l	미치프어
+ko/language.crh.l	크리민 터키어; 크리민 타타르어
+ko/language.crj.l	남동부 크리어
+ko/language.crk.l	평원 크리어
+ko/language.crl.l	북동부 크리어
+ko/language.crm.l	무스크리어
+ko/language.crr.l	캐롤라이나 알곤킨어
+ko/language.crs.l	세이셸 크리올 프랑스어
+ko/language.cs.l	체코어
+ko/language.csb.l	카슈비아어
+ko/language.csw.l	습지 크리어
+ko/language.cu.l	교회 슬라브어
+ko/language.cv.l	추바시어
+ko/language.cwd.l	크리어
+ko/language.cy.l	웨일스어
+ko/language.cym.l	웨일스어
+ko/language.cze.l	체코어
+ko/language.da.l	덴마크어
+ko/language.dak.l	다코타어
+ko/language.dan.l	덴마크어
+ko/language.dar.l	다르그와어
+ko/language.dav.l	타이타어
+ko/language.de.l	독일어
+ko/language.del.l	델라웨어어
+ko/language.den.l	슬라브어
+ko/language.deu.l	독일어
+ko/language.dgo.l	도그리어
+ko/language.dgr.l	도그리브어
+ko/language.dhd.l	마르와리어
+ko/language.dik.l	딩카어
+ko/language.din.l	딩카어
+ko/language.diq.l	자자어
+ko/language.div.l	디베히어
+ko/language.dje.l	자르마어
+ko/language.doi.l	도그리어
+ko/language.drh.l	몽골어
+ko/language.drw.l	페르시아어(아프가니스탄)
+ko/language.dsb.l	저지 소르비아어
+ko/language.dua.l	두알라어
+ko/language.dum.l	중세 네덜란드어
+ko/language.dut.l	네덜란드어
+ko/language.dv.l	디베히어
+ko/language.dyo.l	졸라 포니어
+ko/language.dyu.l	드율라어
+ko/language.dz.l	종카어
+ko/language.dzg.l	다장가어
+ko/language.dzo.l	종카어
+ko/language.ebu.l	엠부어
+ko/language.ee.l	에웨어
+ko/language.efi.l	이픽어
+ko/language.egy.l	고대 이집트어
+ko/language.eka.l	이카죽어
+ko/language.ekk.l	에스토니아어
+ko/language.el.l	그리스어
+ko/language.ell.l	그리스어
+ko/language.elx.l	엘람어
+ko/language.emk.l	만딩고어
+ko/language.en.l	영어
+ko/language.eng.l	영어
+ko/language.enm.l	중세 영어
+ko/language.eo.l	에스페란토어
+ko/language.epo.l	에스페란토어
+ko/language.es.l	스페인어
+ko/language.esk.l	이누피아크어
+ko/language.est.l	에스토니아어
+ko/language.et.l	에스토니아어
+ko/language.eu.l	바스크어
+ko/language.eus.l	바스크어
+ko/language.ewe.l	에웨어
+ko/language.ewo.l	이원도어
+ko/language.fa.l	페르시아어
+ko/language.fan.l	팡그어
+ko/language.fao.l	페로어
+ko/language.fas.l	페르시아어
+ko/language.fat.l	아칸어
+ko/language.ff.l	풀라어
+ko/language.fi.l	핀란드어
+ko/language.fij.l	피지어
+ko/language.fil.l	필리핀어
+ko/language.fin.l	핀란드어
+ko/language.fj.l	피지어
+ko/language.fo.l	페로어
+ko/language.fon.l	폰어
+ko/language.fr.l	프랑스어
+ko/language.fra.l	프랑스어
+ko/language.frc.l	케이준 프랑스어
+ko/language.fre.l	프랑스어
+ko/language.frm.l	중세 프랑스어
+ko/language.fro.l	고대 프랑스어
+ko/language.frr.l	북부 프리지아어
+ko/language.frs.l	동부 프리슬란드어
+ko/language.fry.l	서부 프리지아어
+ko/language.fuc.l	풀라어
+ko/language.ful.l	풀라어
+ko/language.fur.l	프리울리어
+ko/language.fy.l	서부 프리지아어
+ko/language.ga.l	아일랜드어
+ko/language.gaa.l	가어
+ko/language.gag.l	가가우스어
+ko/language.gan.l	간어
+ko/language.gay.l	가요어
+ko/language.gaz.l	오로모어
+ko/language.gba.l	그바야어
+ko/language.gbo.l	게르보어
+ko/language.gbz.l	조로아스터 다리어
+ko/language.gd.l	스코틀랜드 게일어
+ko/language.geo.l	조지아어
+ko/language.ger.l	독일어
+ko/language.gez.l	게이즈어
+ko/language.gil.l	키리바시어
+ko/language.gl.l	갈리시아어
+ko/language.gla.l	스코틀랜드 게일어
+ko/language.gle.l	아일랜드어
+ko/language.glg.l	갈리시아어
+ko/language.glk.l	길라키어
+ko/language.glv.l	맹크스어
+ko/language.gmh.l	중세 고지 독일어
+ko/language.gn.l	과라니어
+ko/language.gno.l	곤디어
+ko/language.goh.l	고대 고지 독일어
+ko/language.gom.l	코카니어
+ko/language.gon.l	곤디어
+ko/language.gor.l	고론탈로어
+ko/language.got.l	고트어
+ko/language.grb.l	게르보어
+ko/language.grc.l	고대 그리스어
+ko/language.gre.l	그리스어
+ko/language.grn.l	과라니어
+ko/language.gsw.l	독일어(스위스)
+ko/language.gu.l	구자라트어
+ko/language.gug.l	과라니어
+ko/language.guj.l	구자라트어
+ko/language.guz.l	구시어
+ko/language.gv.l	맹크스어
+ko/language.gwi.l	그위친어
+ko/language.gya.l	그바야어
+ko/language.ha.l	하우사어
+ko/language.hai.l	하이다어
+ko/language.hak.l	하카어
+ko/language.hat.l	아이티어
+ko/language.hau.l	하우사어
+ko/language.haw.l	하와이어
+ko/language.hax.l	남부 하이다어
+ko/language.hbs.l	세르비아어(로마자)
+ko/language.hdn.l	하이다어
+ko/language.he.l	히브리어
+ko/language.hea.l	히몸어
+ko/language.heb.l	히브리어
+ko/language.her.l	헤레로어
+ko/language.hi.l	힌디어
+ko/language.hif.l	피지 힌디어
+ko/language.hil.l	헤리가뇬어
+ko/language.hin.l	힌디어
+ko/language.hit.l	하타이트어
+ko/language.hmn.l	히몸어
+ko/language.hmo.l	히리 모투어
+ko/language.ho.l	히리 모투어
+ko/language.hr.l	크로아티아어
+ko/language.hrv.l	크로아티아어
+ko/language.hsb.l	고지 소르비아어
+ko/language.hsn.l	샹어
+ko/language.ht.l	아이티어
+ko/language.hu.l	헝가리어
+ko/language.hun.l	헝가리어
+ko/language.hup.l	후파어
+ko/language.hur.l	할코멜렘어
+ko/language.hy.l	아르메니아어
+ko/language.hye.l	아르메니아어
+ko/language.hz.l	헤레로어
+ko/language.ia.l	인터링구아
+ko/language.iba.l	이반어
+ko/language.ibb.l	이비비오어
+ko/language.ibo.l	이그보어
+ko/language.ice.l	아이슬란드어
+ko/language.id.l	인도네시아어
+ko/language.ido.l	이도어
+ko/language.ie.l	인테르링구에
+ko/language.ig.l	이그보어
+ko/language.ii.l	쓰촨 이어
+ko/language.iii.l	쓰촨 이어
+ko/language.ik.l	이누피아크어
+ko/language.ike.l	이눅티투트어
+ko/language.ikt.l	캐나다 서부 이누크티투트어
+ko/language.iku.l	이눅티투트어
+ko/language.ile.l	인테르링구에
+ko/language.ilo.l	이로코어
+ko/language.in.l	인도네시아어
+ko/language.ina.l	인터링구아
+ko/language.ind.l	인도네시아어
+ko/language.inh.l	인귀시어
+ko/language.io.l	이도어
+ko/language.ipk.l	이누피아크어
+ko/language.is.l	아이슬란드어
+ko/language.isl.l	아이슬란드어
+ko/language.it.l	이탈리아어
+ko/language.ita.l	이탈리아어
+ko/language.iu.l	이눅티투트어
+ko/language.iw.l	히브리어
+ko/language.ja.l	일본어
+ko/language.jav.l	자바어
+ko/language.jaw.l	자바어
+ko/language.jbo.l	로반어
+ko/language.jgo.l	응곰바어
+ko/language.ji.l	이디시어
+ko/language.jmc.l	마차메어
+ko/language.jpn.l	일본어
+ko/language.jpr.l	유대-페르시아어
+ko/language.jrb.l	유대-아라비아어
+ko/language.jv.l	자바어
+ko/language.jw.l	자바어
+ko/language.ka.l	조지아어
+ko/language.kaa.l	카라칼파크어
+ko/language.kab.l	커바일어
+ko/language.kac.l	카친어
+ko/language.kaj.l	까꼬토끄어
+ko/language.kal.l	그린란드어
+ko/language.kam.l	캄바어
+ko/language.kan.l	칸나다어
+ko/language.kas.l	카슈미르어
+ko/language.kat.l	조지아어
+ko/language.kau.l	칸누리어
+ko/language.kaw.l	카위어
+ko/language.kaz.l	카자흐어
+ko/language.kbd.l	카바르디어
+ko/language.kbl.l	카넴부어
+ko/language.kcg.l	티얍어
+ko/language.kde.l	마콘데어
+ko/language.kea.l	크리올어
+ko/language.kfo.l	코로어
+ko/language.kg.l	콩고어
+ko/language.kgp.l	카잉강어
+ko/language.kha.l	카시어
+ko/language.khk.l	몽골어
+ko/language.khm.l	크메르어
+ko/language.kho.l	호탄어
+ko/language.khq.l	코이라 친니어
+ko/language.khw.l	코와르어
+ko/language.ki.l	키쿠유어
+ko/language.kik.l	키쿠유어
+ko/language.kin.l	르완다어
+ko/language.kir.l	키르기스어
+ko/language.kj.l	쿠안야마어
+ko/language.kk.l	카자흐어
+ko/language.kkj.l	카코어
+ko/language.kl.l	그린란드어
+ko/language.kln.l	칼렌진어
+ko/language.km.l	크메르어
+ko/language.kmb.l	킴분두어
+ko/language.kmr.l	쿠르드어
+ko/language.kn.l	칸나다어
+ko/language.knc.l	칸누리어
+ko/language.kng.l	콩고어
+ko/language.ko.l	한국어
+ko/language.koi.l	코미페르먀크어
+ko/language.kok.l	코카니어
+ko/language.kom.l	코미어
+ko/language.kon.l	콩고어
+ko/language.kor.l	한국어
+ko/language.kos.l	코스라이엔어
+ko/language.kpe.l	크펠레어
+ko/language.kpv.l	코미어
+ko/language.kr.l	칸누리어
+ko/language.krc.l	카라챠이-발카르어
+ko/language.krl.l	카렐리야어
+ko/language.kru.l	쿠르크어
+ko/language.ks.l	카슈미르어
+ko/language.ksb.l	샴발라어
+ko/language.ksf.l	바피아어
+ko/language.ksh.l	콜로그니안어
+ko/language.ku.l	쿠르드어
+ko/language.kua.l	쿠안야마어
+ko/language.kum.l	쿠믹어
+ko/language.kur.l	쿠르드어
+ko/language.kut.l	쿠테네어
+ko/language.kv.l	코미어
+ko/language.kw.l	콘월어
+ko/language.kwk.l	곽왈라어
+ko/language.kxl.l	쿠르크어
+ko/language.kxv.l	쿠비어
+ko/language.ky.l	키르기스어
+ko/language.la.l	라틴어
+ko/language.lad.l	라디노어
+ko/language.lag.l	랑기어
+ko/language.lah.l	라한다어
+ko/language.lam.l	람바어
+ko/language.lao.l	라오어
+ko/language.lat.l	라틴어
+ko/language.lav.l	라트비아어
+ko/language.lb.l	룩셈부르크어
+ko/language.lez.l	레즈기안어
+ko/language.lfn.l	링구아 프랑카 노바
+ko/language.lg.l	간다어
+ko/language.li.l	림버거어
+ko/language.lij.l	리구리아어
+ko/language.lil.l	릴루엣어
+ko/language.lim.l	림버거어
+ko/language.lin.l	링갈라어
+ko/language.lit.l	리투아니아어
+ko/language.lkt.l	라코타어
+ko/language.lmo.l	롬바르드어
+ko/language.ln.l	링갈라어
+ko/language.lo.l	라오어
+ko/language.lol.l	몽고어
+ko/language.lou.l	루이지애나 크리올어
+ko/language.loz.l	로지어
+ko/language.lrc.l	북부 루리어
+ko/language.lsm.l	사미아어
+ko/language.lt.l	리투아니아어
+ko/language.ltz.l	룩셈부르크어
+ko/language.lu.l	루바-카탄가어
+ko/language.lua.l	루바-룰루아어
+ko/language.lub.l	루바-카탄가어
+ko/language.lug.l	간다어
+ko/language.lui.l	루이세노어
+ko/language.lun.l	룬다어
+ko/language.luo.l	루오어
+ko/language.lus.l	루샤이어
+ko/language.luy.l	루야어
+ko/language.lv.l	라트비아어
+ko/language.lvs.l	라트비아어
+ko/language.mac.l	마케도니아어
+ko/language.mad.l	마두라어
+ko/language.maf.l	마파어
+ko/language.mag.l	마가히어
+ko/language.mah.l	마셜어
+ko/language.mai.l	마이틸리어
+ko/language.mak.l	마카사어
+ko/language.mal.l	말라얄람어
+ko/language.man.l	만딩고어
+ko/language.mao.l	마오리어
+ko/language.mar.l	마라티어
+ko/language.mas.l	마사이어
+ko/language.may.l	말레이어
+ko/language.mde.l	마바어
+ko/language.mdf.l	모크샤어
+ko/language.mdr.l	만다르어
+ko/language.men.l	멘데어
+ko/language.mer.l	메루어
+ko/language.mfe.l	모리스얀어
+ko/language.mg.l	말라가시어
+ko/language.mga.l	중세 아일랜드어
+ko/language.mgh.l	마크후와-메토어
+ko/language.mgo.l	메타어
+ko/language.mh.l	마셜어
+ko/language.mhr.l	마리어
+ko/language.mi.l	마오리어
+ko/language.mic.l	미크맥어
+ko/language.min.l	미낭카바우어
+ko/language.mk.l	마케도니아어
+ko/language.mkd.l	마케도니아어
+ko/language.ml.l	말라얄람어
+ko/language.mlg.l	말라가시어
+ko/language.mlt.l	몰타어
+ko/language.mn.l	몽골어
+ko/language.mnc.l	만주어
+ko/language.mni.l	마니푸리어
+ko/language.mo.l	루마니아어
+ko/language.moe.l	이누아문
+ko/language.moh.l	모호크어
+ko/language.mol.l	루마니아어
+ko/language.mon.l	몽골어
+ko/language.mos.l	모시어
+ko/language.mr.l	마라티어
+ko/language.mri.l	마오리어
+ko/language.mrj.l	서부 마리어
+ko/language.ms.l	말레이어
+ko/language.msa.l	말레이어
+ko/language.mt.l	몰타어
+ko/language.mua.l	문당어
+ko/language.mul.l	다중 언어
+ko/language.mup.l	라자스탄어
+ko/language.mus.l	크리크어
+ko/language.mwl.l	미란데어
+ko/language.mwr.l	마르와리어
+ko/language.my.l	버마어
+ko/language.mya.l	버마어
+ko/language.mye.l	미예네어
+ko/language.myv.l	엘즈야어
+ko/language.mzn.l	마잔데라니어
+ko/language.na.l	나우루어
+ko/language.nan.l	민난어
+ko/language.nap.l	나폴리어
+ko/language.naq.l	나마어
+ko/language.nau.l	나우루어
+ko/language.nav.l	나바호어
+ko/language.nb.l	노르웨이어(보크말)
+ko/language.nbl.l	남부 은데벨레어
+ko/language.nd.l	북부 은데벨레어
+ko/language.nde.l	북부 은데벨레어
+ko/language.ndo.l	느동가어
+ko/language.nds.l	저지 독일어
+ko/language.ne.l	네팔어
+ko/language.nep.l	네팔어
+ko/language.new.l	네와르어
+ko/language.ng.l	느동가어
+ko/language.nia.l	니아스어
+ko/language.niu.l	니웨언어
+ko/language.nl.l	네덜란드어
+ko/language.nld.l	네덜란드어
+ko/language.nmg.l	크와시오어
+ko/language.nn.l	노르웨이어(니노르스크)
+ko/language.nnh.l	느기엠본어
+ko/language.nno.l	노르웨이어(니노르스크)
+ko/language.no.l	노르웨이어
+ko/language.nob.l	노르웨이어(보크말)
+ko/language.nog.l	노가이어
+ko/language.non.l	고대 노르웨이어
+ko/language.nor.l	노르웨이어
+ko/language.npi.l	네팔어
+ko/language.nqo.l	응코어
+ko/language.nr.l	남부 은데벨레어
+ko/language.nso.l	북부 소토어
+ko/language.nus.l	누에르어
+ko/language.nv.l	나바호어
+ko/language.nwc.l	고전 네와르어
+ko/language.ny.l	냔자어
+ko/language.nya.l	냔자어
+ko/language.nym.l	니암웨지어
+ko/language.nyn.l	니안콜어
+ko/language.nyo.l	뉴로어
+ko/language.nzi.l	느지마어
+ko/language.oc.l	오크어
+ko/language.oci.l	오크어
+ko/language.oj.l	오지브와어
+ko/language.ojb.l	북서부 오지브와어
+ko/language.ojc.l	중앙 오지브와어
+ko/language.ojg.l	오지브와어
+ko/language.oji.l	오지브와어
+ko/language.ojs.l	오지 크리어
+ko/language.ojw.l	서부 오지브와어
+ko/language.oka.l	오카나간어
+ko/language.om.l	오로모어
+ko/language.or.l	오리야어
+ko/language.ori.l	오리야어
+ko/language.orm.l	오로모어
+ko/language.ory.l	오리야어
+ko/language.os.l	오세트어
+ko/language.osa.l	오세이지어
+ko/language.oss.l	오세트어
+ko/language.ota.l	오스만 터키어
+ko/language.pa.l	펀자브어
+ko/language.pag.l	판가시난어
+ko/language.pal.l	팔레비어
+ko/language.pam.l	팜팡가어
+ko/language.pan.l	펀자브어
+ko/language.pap.l	파피아먼토어
+ko/language.pau.l	팔라우어
+ko/language.pbu.l	파슈토어
+ko/language.pcm.l	나이지리아 피진어
+ko/language.peo.l	고대 페르시아어
+ko/language.per.l	페르시아어
+ko/language.pes.l	페르시아어
+ko/language.phn.l	페니키아어
+ko/language.pi.l	팔리어
+ko/language.pis.l	피진어
+ko/language.pl.l	폴란드어
+ko/language.pli.l	팔리어
+ko/language.plt.l	말라가시어
+ko/language.pmk.l	캐롤라이나 알곤킨어
+ko/language.pnb.l	라한다어
+ko/language.pnt.l	폰틱어
+ko/language.pol.l	폴란드어
+ko/language.pon.l	폼페이어
+ko/language.por.l	포르투갈어
+ko/language.pqm.l	말리시트 파사마쿼디어
+ko/language.prg.l	프러시아어
+ko/language.pro.l	고대 프로방스어
+ko/language.prp.l	구자라트어
+ko/language.prs.l	페르시아어(아프가니스탄)
+ko/language.ps.l	파슈토어
+ko/language.pt.l	포르투갈어
+ko/language.pus.l	파슈토어
+ko/language.qu.l	케추아어
+ko/language.quc.l	키체어
+ko/language.que.l	케추아어
+ko/language.quz.l	케추아어
+ko/language.raj.l	라자스탄어
+ko/language.rap.l	라파뉴이
+ko/language.rar.l	라로통가어
+ko/language.rhg.l	로힝야어
+ko/language.rm.l	로만시어
+ko/language.rmy.l	집시어
+ko/language.rn.l	룬디어
+ko/language.ro.l	루마니아어
+ko/language.rof.l	롬보어
+ko/language.roh.l	로만시어
+ko/language.rom.l	집시어
+ko/language.ron.l	루마니아어
+ko/language.ru.l	러시아어
+ko/language.rue.l	루신어
+ko/language.rum.l	루마니아어
+ko/language.run.l	룬디어
+ko/language.rup.l	아로마니아어
+ko/language.rus.l	러시아어
+ko/language.rw.l	르완다어
+ko/language.rwk.l	르와어
+ko/language.sa.l	산스크리트어
+ko/language.sad.l	산다웨어
+ko/language.sag.l	산고어
+ko/language.sah.l	야쿠트어
+ko/language.sam.l	사마리아 아랍어
+ko/language.san.l	산스크리트어
+ko/language.saq.l	삼부루어
+ko/language.sas.l	사사크어
+ko/language.sat.l	산탈리어
+ko/language.sba.l	느감바이어
+ko/language.sbp.l	상구어
+ko/language.sc.l	사르디니아어
+ko/language.scc.l	세르비아어
+ko/language.scn.l	시칠리아어
+ko/language.sco.l	스코틀랜드어
+ko/language.scr.l	크로아티아어
+ko/language.sd.l	신디어
+ko/language.sdh.l	남부 쿠르드어
+ko/language.se.l	북부 사미어
+ko/language.see.l	세네카어
+ko/language.seh.l	세나어
+ko/language.sel.l	셀쿠프어
+ko/language.ses.l	코이야보로 세니어
+ko/language.sg.l	산고어
+ko/language.sga.l	고대 아일랜드어
+ko/language.sh.l	세르비아어(로마자)
+ko/language.shi.l	타셸히트어
+ko/language.shn.l	샨어
+ko/language.shu.l	차디언 아라비아어
+ko/language.si.l	싱할라어
+ko/language.sid.l	시다모어
+ko/language.sin.l	싱할라어
+ko/language.sk.l	슬로바키아어
+ko/language.sl.l	슬로베니아어
+ko/language.slh.l	남부 루슈트시드어
+ko/language.slk.l	슬로바키아어
+ko/language.slo.l	슬로바키아어
+ko/language.slv.l	슬로베니아어
+ko/language.sm.l	사모아어
+ko/language.sma.l	남부 사미어
+ko/language.smd.l	킴분두어
+ko/language.sme.l	북부 사미어
+ko/language.smj.l	룰레 사미어
+ko/language.smn.l	이나리 사미어
+ko/language.smo.l	사모아어
+ko/language.sms.l	스콜트 사미어
+ko/language.sn.l	쇼나어
+ko/language.sna.l	쇼나어
+ko/language.snb.l	이반어
+ko/language.snd.l	신디어
+ko/language.snk.l	소닌케어
+ko/language.so.l	소말리아어
+ko/language.sog.l	소그디엔어
+ko/language.som.l	소말리아어
+ko/language.sot.l	남부 소토어
+ko/language.spa.l	스페인어
+ko/language.spy.l	칼렌진어
+ko/language.sq.l	알바니아어
+ko/language.sqi.l	알바니아어
+ko/language.sr.l	세르비아어
+ko/language.src.l	사르디니아어
+ko/language.srd.l	사르디니아어
+ko/language.srn.l	스라난 통가어
+ko/language.srp.l	세르비아어
+ko/language.srr.l	세레르어
+ko/language.ss.l	시스와티어
+ko/language.ssw.l	시스와티어
+ko/language.ssy.l	사호어
+ko/language.st.l	남부 소토어
+ko/language.str.l	해안 살리시어
+ko/language.su.l	순다어
+ko/language.suk.l	수쿠마어
+ko/language.sun.l	순다어
+ko/language.sus.l	수수어
+ko/language.sux.l	수메르어
+ko/language.sv.l	스웨덴어
+ko/language.sw.l	스와힐리어
+ko/language.swa.l	스와힐리어
+ko/language.swb.l	코모로어
+ko/language.swc.l	스와힐리어(콩고-킨샤사)
+ko/language.swe.l	스웨덴어
+ko/language.swh.l	스와힐리어
+ko/language.syc.l	고전 시리아어
+ko/language.syr.l	시리아어
+ko/language.szl.l	실레시아어
+ko/language.ta.l	타밀어
+ko/language.tah.l	타히티어
+ko/language.tam.l	타밀어
+ko/language.tat.l	타타르어
+ko/language.tce.l	남부 투톤어
+ko/language.te.l	텔루구어
+ko/language.tel.l	텔루구어
+ko/language.tem.l	팀니어
+ko/language.teo.l	테조어
+ko/language.ter.l	테레노어
+ko/language.tet.l	테툼어
+ko/language.tg.l	타지크어
+ko/language.tgk.l	타지크어
+ko/language.tgl.l	필리핀어
+ko/language.tgx.l	타기시어
+ko/language.th.l	태국어
+ko/language.tha.l	태국어
+ko/language.tht.l	탈탄어
+ko/language.ti.l	티그리냐어
+ko/language.tib.l	티베트어
+ko/language.tig.l	티그레어
+ko/language.tir.l	티그리냐어
+ko/language.tiv.l	티브어
+ko/language.tk.l	투르크멘어
+ko/language.tkl.l	토켈라우제도어
+ko/language.tkr.l	차후르어
+ko/language.tl.l	필리핀어
+ko/language.tlh.l	클링온어
+ko/language.tli.l	틀링깃족어
+ko/language.tly.l	탈리쉬어
+ko/language.tmh.l	타마섹어
+ko/language.tn.l	츠와나어
+ko/language.tnf.l	페르시아어(아프가니스탄)
+ko/language.to.l	통가어
+ko/language.tog.l	니아사 통가어
+ko/language.tok.l	도기 보나
+ko/language.ton.l	통가어
+ko/language.tpi.l	토크 피신어
+ko/language.tr.l	튀르키예어
+ko/language.trv.l	타로코어
+ko/language.ts.l	총가어
+ko/language.tsi.l	트심시안어
+ko/language.tsn.l	츠와나어
+ko/language.tso.l	총가어
+ko/language.tt.l	타타르어
+ko/language.ttm.l	북부 투톤어
+ko/language.ttq.l	타마섹어
+ko/language.tuk.l	투르크멘어
+ko/language.tum.l	툼부카어
+ko/language.tur.l	튀르키예어
+ko/language.tvl.l	투발루어
+ko/language.tw.l	아칸어
+ko/language.twi.l	아칸어
+ko/language.twq.l	타사와크어
+ko/language.ty.l	타히티어
+ko/language.tyv.l	투비니안어
+ko/language.tzm.l	중앙 모로코 타마지트어
+ko/language.udm.l	우드말트어
+ko/language.ug.l	위구르어
+ko/language.uga.l	유가리틱어
+ko/language.uig.l	위구르어
+ko/language.uk.l	우크라이나어
+ko/language.ukr.l	우크라이나어
+ko/language.umb.l	움분두어
+ko/language.umu.l	델라웨어어
+ko/language.ur.l	우르두어
+ko/language.urd.l	우르두어
+ko/language.uz.l	우즈베크어
+ko/language.uzb.l	우즈베크어
+ko/language.uzn.l	우즈베크어
+ko/language.vai.l	바이어
+ko/language.ve.l	벤다어
+ko/language.vec.l	베네치아어
+ko/language.ven.l	벤다어
+ko/language.vi.l	베트남어
+ko/language.vie.l	베트남어
+ko/language.vmw.l	마쿠와어
+ko/language.vo.l	볼라퓌크어
+ko/language.vol.l	볼라퓌크어
+ko/language.vot.l	보틱어
+ko/language.vun.l	분조어
+ko/language.wa.l	왈론어
+ko/language.wae.l	월저어
+ko/language.wal.l	월라이타어
+ko/language.war.l	와라이어
+ko/language.was.l	와쇼어
+ko/language.wbp.l	왈피리어
+ko/language.wel.l	웨일스어
+ko/language.wln.l	왈론어
+ko/language.wo.l	월로프어
+ko/language.wol.l	월로프어
+ko/language.wuu.l	우어
+ko/language.xal.l	칼미크어
+ko/language.xh.l	코사어
+ko/language.xho.l	코사어
+ko/language.xnr.l	캉리어
+ko/language.xog.l	소가어
+ko/language.xpe.l	크펠레어
+ko/language.xsl.l	슬라브어
+ko/language.yao.l	야오족어
+ko/language.yap.l	얍페세어
+ko/language.yav.l	양본어
+ko/language.ybb.l	옘바어
+ko/language.ydd.l	이디시어
+ko/language.yi.l	이디시어
+ko/language.yid.l	이디시어
+ko/language.yo.l	요루바어
+ko/language.yor.l	요루바어
+ko/language.yrl.l	넨가투어
+ko/language.yue.l	광둥어
+ko/language.za.l	주앙어
+ko/language.zai.l	사포테크어
+ko/language.zap.l	사포테크어
+ko/language.zbl.l	블리스 심볼
+ko/language.zen.l	제나가어
+ko/language.zgh.l	표준 모로코 타마지트어
+ko/language.zh.l	중국어
+ko/language.zha.l	주앙어
+ko/language.zho.l	중국어
+ko/language.zsm.l	말레이어
+ko/language.zu.l	줄루어
+ko/language.zul.l	줄루어
+ko/language.zun.l	주니어
+ko/language.zxx.l	언어 관련 내용 없음
+ko/language.zyb.l	주앙어
+ko/language.zza.l	자자어
+ko/pattern.p	({0})
+ko/pattern.s	, 
+ko/region.001.l	세계
+ko/region.002.l	아프리카
+ko/region.003.l	북아메리카
+ko/region.005.l	남아메리카
+ko/region.009.l	오세아니아
+ko/region.011.l	서부 아프리카
+ko/region.013.l	중앙 아메리카
+ko/region.014.l	동부 아프리카
+ko/region.015.l	북부 아프리카
+ko/region.017.l	중부 아프리카
+ko/region.018.l	남부 아프리카
+ko/region.019.l	아메리카 대륙
+ko/region.021.l	북부 아메리카
+ko/region.029.l	카리브 제도
+ko/region.030.l	동아시아
+ko/region.034.l	남아시아
+ko/region.035.l	동남아시아
+ko/region.039.l	남유럽
+ko/region.053.l	오스트랄라시아
+ko/region.054.l	멜라네시아
+ko/region.057.l	미크로네시아 지역
+ko/region.061.l	폴리네시아
+ko/region.142.l	아시아
+ko/region.143.l	중앙 아시아
+ko/region.145.l	서아시아
+ko/region.150.l	유럽
+ko/region.151.l	동유럽
+ko/region.154.l	북유럽
+ko/region.155.l	서유럽
+ko/region.202.l	사하라 사막 이남 아프리카
+ko/region.419.l	라틴 아메리카
+ko/region.AC.l	어센션섬
+ko/region.AD.l	안도라
+ko/region.AE.l	아랍에미리트
+ko/region.AF.l	아프가니스탄
+ko/region.AG.l	앤티가 바부다
+ko/region.AI.l	앵귈라
+ko/region.AL.l	알바니아
+ko/region.AM.l	아르메니아
+ko/region.AN.l	퀴라소
+ko/region.AO.l	앙골라
+ko/region.AQ.l	남극 대륙
+ko/region.AR.l	아르헨티나
+ko/region.AS.l	아메리칸 사모아
+ko/region.AT.l	오스트리아
+ko/region.AU.l	오스트레일리아
+ko/region.AW.l	아루바
+ko/region.AX.l	올란드 제도
+ko/region.AZ.l	아제르바이잔
+ko/region.BA.l	보스니아 헤르체고비나
+ko/region.BB.l	바베이도스
+ko/region.BD.l	방글라데시
+ko/region.BE.l	벨기에
+ko/region.BF.l	부르키나파소
+ko/region.BG.l	불가리아
+ko/region.BH.l	바레인
+ko/region.BI.l	부룬디
+ko/region.BJ.l	베냉
+ko/region.BL.l	생바르텔레미
+ko/region.BM.l	버뮤다
+ko/region.BN.l	브루나이
+ko/region.BO.l	볼리비아
+ko/region.BQ.l	네덜란드령 카리브
+ko/region.BR.l	브라질
+ko/region.BS.l	바하마
+ko/region.BT.l	부탄
+ko/region.BU.l	미얀마
+ko/region.BV.l	부베섬
+ko/region.BW.l	보츠와나
+ko/region.BY.l	벨라루스
+ko/region.BZ.l	벨리즈
+ko/region.CA.l	캐나다
+ko/region.CC.l	코코스 제도
+ko/region.CD.l	콩고-킨샤사
+ko/region.CF.l	중앙 아프리카 공화국
+ko/region.CG.l	콩고-브라자빌
+ko/region.CH.l	스위스
+ko/region.CI.l	코트디부아르
+ko/region.CK.l	쿡 제도
+ko/region.CL.l	칠레
+ko/region.CM.l	카메룬
+ko/region.CN.l	중국
+ko/region.CO.l	콜롬비아
+ko/region.CP.l	클리퍼턴섬
+ko/region.CQ.l	사크
+ko/region.CR.l	코스타리카
+ko/region.CS.l	세르비아
+ko/region.CU.l	쿠바
+ko/region.CV.l	카보베르데
+ko/region.CW.l	퀴라소
+ko/region.CX.l	크리스마스섬
+ko/region.CY.l	키프로스
+ko/region.CZ.l	체코
+ko/region.DD.l	독일
+ko/region.DE.l	독일
+ko/region.DG.l	디에고 가르시아
+ko/region.DJ.l	지부티
+ko/region.DK.l	덴마크
+ko/region.DM.l	도미니카
+ko/region.DO.l	도미니카 공화국
+ko/region.DY.l	베냉
+ko/region.DZ.l	알제리
+ko/region.EA.l	세우타 및 멜리야
+ko/region.EC.l	에콰도르
+ko/region.EE.l	에스토니아
+ko/region.EG.l	이집트
+ko/region.EH.l	서사하라
+ko/region.ER.l	에리트리아
+ko/region.ES.l	스페인
+ko/region.ET.l	에티오피아
+ko/region.EU.l	유럽 연합
+ko/region.EZ.l	유로존
+ko/region.FI.l	핀란드
+ko/region.FJ.l	피지
+ko/region.FK.l	포클랜드 제도
+ko/region.FM.l	미크로네시아
+ko/region.FO.l	페로 제도
+ko/region.FR.l	프랑스
+ko/region.FX.l	프랑스
+ko/region.GA.l	가봉
+ko/region.GB.l	영국
+ko/region.GD.l	그레나다
+ko/region.GE.l	조지아
+ko/region.GF.l	프랑스령 기아나
+ko/region.GG.l	건지
+ko/region.GH.l	가나
+ko/region.GI.l	지브롤터
+ko/region.GL.l	그린란드
+ko/region.GM.l	감비아
+ko/region.GN.l	기니
+ko/region.GP.l	과들루프
+ko/region.GQ.l	적도 기니
+ko/region.GR.l	그리스
+ko/region.GS.l	사우스조지아 사우스샌드위치 제도
+ko/region.GT.l	과테말라
+ko/region.GU.l	괌
+ko/region.GW.l	기니비사우
+ko/region.GY.l	가이아나
+ko/region.HK.l	홍콩(중국 특별행정구)
+ko/region.HK.n	홍콩
+ko/region.HK.s	홍콩
+ko/region.HM.l	허드 맥도널드 제도
+ko/region.HN.l	온두라스
+ko/region.HR.l	크로아티아
+ko/region.HT.l	아이티
+ko/region.HU.l	헝가리
+ko/region.HV.l	부르키나파소
+ko/region.IC.l	카나리아 제도
+ko/region.ID.l	인도네시아
+ko/region.IE.l	아일랜드
+ko/region.IL.l	이스라엘
+ko/region.IM.l	맨섬
+ko/region.IN.l	인도
+ko/region.IO.l	영국령 인도양 지역
+ko/region.IQ.l	이라크
+ko/region.IR.l	이란
+ko/region.IS.l	아이슬란드
+ko/region.IT.l	이탈리아
+ko/region.JE.l	저지
+ko/region.JM.l	자메이카
+ko/region.JO.l	요르단
+ko/region.JP.l	일본
+ko/region.KE.l	케냐
+ko/region.KG.l	키르기스스탄
+ko/region.KH.l	캄보디아
+ko/region.KI.l	키리바시
+ko/region.KM.l	코모로
+ko/region.KN.l	세인트키츠 네비스
+ko/region.KP.l	북한
+ko/region.KR.l	대한민국
+ko/region.KR.n	한국
+ko/region.KR.s	한국
+ko/region.KW.l	쿠웨이트
+ko/region.KY.l	케이맨 제도
+ko/region.KZ.l	카자흐스탄
+ko/region.LA.l	라오스
+ko/region.LB.l	레바논
+ko/region.LC.l	세인트루시아
+ko/region.LI.l	리히텐슈타인
+ko/region.LK.l	스리랑카
+ko/region.LR.l	라이베리아
+ko/region.LS.l	레소토
+ko/region.LT.l	리투아니아
+ko/region.LU.l	룩셈부르크
+ko/region.LV.l	라트비아
+ko/region.LY.l	리비아
+ko/region.MA.l	모로코
+ko/region.MC.l	모나코
+ko/region.MD.l	몰도바
+ko/region.ME.l	몬테네그로
+ko/region.MF.l	생마르탱
+ko/region.MG.l	마다가스카르
+ko/region.MH.l	마셜 제도
+ko/region.MK.l	북마케도니아
+ko/region.ML.l	말리
+ko/region.MM.l	미얀마
+ko/region.MN.l	몽골
+ko/region.MO.l	마카오(중국 특별행정구)
+ko/region.MO.n	마카오
+ko/region.MO.s	마카오
+ko/region.MP.l	북마리아나제도
+ko/region.MQ.l	마르티니크
+ko/region.MR.l	모리타니
+ko/region.MS.l	몬트세라트
+ko/region.MT.l	몰타
+ko/region.MU.l	모리셔스
+ko/region.MV.l	몰디브
+ko/region.MW.l	말라위
+ko/region.MX.l	멕시코
+ko/region.MY.l	말레이시아
+ko/region.MZ.l	모잠비크
+ko/region.NA.l	나미비아
+ko/region.NC.l	뉴칼레도니아
+ko/region.NE.l	니제르
+ko/region.NF.l	노퍽섬
+ko/region.NG.l	나이지리아
+ko/region.NH.l	바누아투
+ko/region.NI.l	니카라과
+ko/region.NL.l	네덜란드
+ko/region.NO.l	노르웨이
+ko/region.NP.l	네팔
+ko/region.NR.l	나우루
+ko/region.NU.l	니우에
+ko/region.NZ.l	뉴질랜드
+ko/region.OM.l	오만
+ko/region.PA.l	파나마
+ko/region.PE.l	페루
+ko/region.PF.l	프랑스령 폴리네시아
+ko/region.PG.l	파푸아뉴기니
+ko/region.PH.l	필리핀
+ko/region.PK.l	파키스탄
+ko/region.PL.l	폴란드
+ko/region.PM.l	생피에르 미클롱
+ko/region.PN.l	핏케언 제도
+ko/region.PR.l	푸에르토리코
+ko/region.PS.l	팔레스타인 지구
+ko/region.PS.n	팔레스타인
+ko/region.PS.s	팔레스타인
+ko/region.PT.l	포르투갈
+ko/region.PW.l	팔라우
+ko/region.PY.l	파라과이
+ko/region.QA.l	카타르
+ko/region.QO.l	오세아니아 외곽
+ko/region.RE.l	레위니옹
+ko/region.RH.l	짐바브웨
+ko/region.RO.l	루마니아
+ko/region.RS.l	세르비아
+ko/region.RU.l	러시아
+ko/region.RW.l	르완다
+ko/region.SA.l	사우디아라비아
+ko/region.SB.l	솔로몬 제도
+ko/region.SC.l	세이셸
+ko/region.SD.l	수단
+ko/region.SE.l	스웨덴
+ko/region.SG.l	싱가포르
+ko/region.SH.l	세인트헬레나
+ko/region.SI.l	슬로베니아
+ko/region.SJ.l	스발바르제도-얀마웬섬
+ko/region.SK.l	슬로바키아
+ko/region.SL.l	시에라리온
+ko/region.SM.l	산마리노
+ko/region.SN.l	세네갈
+ko/region.SO.l	소말리아
+ko/region.SR.l	수리남
+ko/region.SS.l	남수단
+ko/region.ST.l	상투메 프린시페
+ko/region.SU.l	러시아
+ko/region.SV.l	엘살바도르
+ko/region.SX.l	신트마르턴
+ko/region.SY.l	시리아
+ko/region.SZ.l	에스와티니
+ko/region.TA.l	트리스탄다쿠나
+ko/region.TC.l	터크스 케이커스 제도
+ko/region.TD.l	차드
+ko/region.TF.l	프랑스령 남방 지역
+ko/region.TG.l	토고
+ko/region.TH.l	태국
+ko/region.TJ.l	타지키스탄
+ko/region.TK.l	토켈라우
+ko/region.TL.l	동티모르
+ko/region.TM.l	투르크메니스탄
+ko/region.TN.l	튀니지
+ko/region.TO.l	통가
+ko/region.TP.l	동티모르
+ko/region.TR.l	튀르키예
+ko/region.TT.l	트리니다드 토바고
+ko/region.TV.l	투발루
+ko/region.TW.l	대만
+ko/region.TZ.l	탄자니아
+ko/region.UA.l	우크라이나
+ko/region.UG.l	우간다
+ko/region.UK.l	영국
+ko/region.UM.l	미국령 해외 제도
+ko/region.UN.l	국제연합
+ko/region.UN.n	유엔
+ko/region.UN.s	유엔
+ko/region.US.l	미국
+ko/region.UY.l	우루과이
+ko/region.UZ.l	우즈베키스탄
+ko/region.VA.l	바티칸 시국
+ko/region.VC.l	세인트빈센트그레나딘
+ko/region.VD.l	베트남
+ko/region.VE.l	베네수엘라
+ko/region.VG.l	영국령 버진아일랜드
+ko/region.VI.l	미국령 버진아일랜드
+ko/region.VN.l	베트남
+ko/region.VU.l	바누아투
+ko/region.WF.l	왈리스-푸투나 제도
+ko/region.WS.l	사모아
+ko/region.XA.l	유사 억양
+ko/region.XB.l	유사 양방향
+ko/region.XK.l	코소보
+ko/region.YD.l	예멘
+ko/region.YE.l	예멘
+ko/region.YT.l	마요트
+ko/region.YU.l	세르비아
+ko/region.ZA.l	남아프리카
+ko/region.ZM.l	잠비아
+ko/region.ZR.l	콩고-킨샤사
+ko/region.ZW.l	짐바브웨
+ko/region.ZZ.l	알려지지 않은 지역
+ko/script.Adlm.l	아들람 문자
+ko/script.Afak.l	아파카 문자
+ko/script.Aghb.l	코카시안 알바니아 문자
+ko/script.Arab.l	아랍 문자
+ko/script.Aran.l	나스탈리크체
+ko/script.Armi.l	아랍제국 문자
+ko/script.Armn.l	아르메니아 문자
+ko/script.Avst.l	아베스타 문자
+ko/script.Bali.l	발리 문자
+ko/script.Bamu.l	바뭄 문자
+ko/script.Bass.l	바사바흐 문자
+ko/script.Batk.l	바타크 문자
+ko/script.Beng.l	벵골 문자
+ko/script.Blis.l	블리스기호 문자
+ko/script.Bopo.l	주음부호
+ko/script.Brah.l	브라미
+ko/script.Brai.l	브라유 점자
+ko/script.Bugi.l	부기 문자
+ko/script.Buhd.l	부히드 문자
+ko/script.Cakm.l	차크마 문자
+ko/script.Cans.l	통합 캐나다 원주민 음절문자
+ko/script.Cari.l	카리 문자
+ko/script.Cham.l	칸 고어
+ko/script.Cher.l	체로키 문자
+ko/script.Cirt.l	키르쓰
+ko/script.Copt.l	콥트 문자
+ko/script.Cprt.l	키프로스 문자
+ko/script.Cyrl.l	키릴 문자
+ko/script.Cyrs.l	고대교회슬라브어 키릴문자
+ko/script.Deva.l	데바나가리 문자
+ko/script.Dsrt.l	디저렛 문자
+ko/script.Dupl.l	듀플로이안 문자
+ko/script.Egyd.l	고대 이집트 민중문자
+ko/script.Egyh.l	고대 이집트 신관문자
+ko/script.Egyp.l	고대 이집트 신성문자
+ko/script.Elba.l	엘바산 문자
+ko/script.Ethi.l	에티오피아 문자
+ko/script.Geok.l	그루지야 쿠츠리 문자
+ko/script.Geor.l	조지아 문자
+ko/script.Glag.l	글라골 문자
+ko/script.Goth.l	고트 문자
+ko/script.Gran.l	그란타 문자
+ko/script.Grek.l	그리스 문자
+ko/script.Gujr.l	구자라트 문자
+ko/script.Guru.l	구르무키 문자
+ko/script.Hanb.l	주음 자모
+ko/script.Hang.l	한글
+ko/script.Hani.l	한자
+ko/script.Hano.l	하누누 문자
+ko/script.Hans.l	간체
+ko/script.Hant.l	번체
+ko/script.Hebr.l	히브리 문자
+ko/script.Hira.l	히라가나
+ko/script.Hluw.l	아나톨리아 상형문자
+ko/script.Hmng.l	파하우 몽 문자
+ko/script.Hrkt.l	가나
+ko/script.Hung.l	고대 헝가리 문자
+ko/script.Inds.l	인더스 문자
+ko/script.Ital.l	고대 이탈리아 문자
+ko/script.Jamo.l	자모
+ko/script.Java.l	자바 문자
+ko/script.Jpan.l	일본 문자
+ko/script.Jurc.l	줄첸 문자
+ko/script.Kali.l	카야 리 문자
+ko/script.Kana.l	가타카나
+ko/script.Khar.l	카로슈티 문자
+ko/script.Khmr.l	크메르 문자
+ko/script.Khoj.l	코즈키 문자
+ko/script.Knda.l	칸나다 문자
+ko/script.Kore.l	한국 문자
+ko/script.Kpel.l	크펠레 문자
+ko/script.Kthi.l	카이시 문자
+ko/script.Lana.l	란나 문자
+ko/script.Laoo.l	라오 문자
+ko/script.Latf.l	독일식 로마자
+ko/script.Latg.l	아일랜드식 로마자
+ko/script.Latn.l	로마자
+ko/script.Lepc.l	렙차 문자
+ko/script.Limb.l	림부 문자
+ko/script.Lina.l	선형 문자(A)
+ko/script.Linb.l	선형 문자(B)
+ko/script.Lisu.l	프레이저 문자
+ko/script.Loma.l	로마 문자
+ko/script.Lyci.l	리키아 문자
+ko/script.Lydi.l	리디아 문자
+ko/script.Mahj.l	마하자니 문자
+ko/script.Mand.l	만다이아 문자
+ko/script.Mani.l	마니교 문자
+ko/script.Maya.l	마야 상형 문자
+ko/script.Mend.l	멘데 문자
+ko/script.Merc.l	메로에 필기체
+ko/script.Mero.l	메로에 문자
+ko/script.Mlym.l	말라얄람 문자
+ko/script.Mong.l	몽골 문자
+ko/script.Moon.l	문 문자
+ko/script.Mroo.l	므로 문자
+ko/script.Mtei.l	메이테이 마옉 문자
+ko/script.Mymr.l	미얀마 문자
+ko/script.Narb.l	옛 북부 아라비아 문자
+ko/script.Nbat.l	나바테아 문자
+ko/script.Nkgb.l	나시 게바 문자
+ko/script.Nkoo.l	응코 문자
+ko/script.Nshu.l	누슈 문자
+ko/script.Ogam.l	오검 문자
+ko/script.Olck.l	올 치키 문자
+ko/script.Orkh.l	오르혼어
+ko/script.Orya.l	오리야 문자
+ko/script.Osma.l	오스마니아 문자
+ko/script.Palm.l	팔미라 문자
+ko/script.Perm.l	고대 페름 문자
+ko/script.Phag.l	파스파 문자
+ko/script.Phli.l	명문 팔라비 문자
+ko/script.Phlp.l	솔터 팔라비 문자
+ko/script.Phlv.l	북 팔라비 문자
+ko/script.Phnx.l	페니키아 문자
+ko/script.Plrd.l	폴라드 표음 문자
+ko/script.Prti.l	명문 파라티아 문자
+ko/script.Qaag.l	저지 문자
+ko/script.Rjng.l	레장 문자
+ko/script.Rohg.l	하니피 문자
+ko/script.Roro.l	롱고롱고
+ko/script.Runr.l	룬 문자
+ko/script.Samr.l	사마리아 문자
+ko/script.Sara.l	사라티
+ko/script.Sarb.l	옛 남부 아라비아 문자
+ko/script.Saur.l	사우라슈트라 문자
+ko/script.Sgnw.l	수화 문자
+ko/script.Shaw.l	샤비안 문자
+ko/script.Shrd.l	사라다 문자
+ko/script.Sidd.l	실담자
+ko/script.Sind.l	쿠다와디 문자
+ko/script.Sinh.l	신할라 문자
+ko/script.Sora.l	소라 솜펭 문자
+ko/script.Sund.l	순다 문자
+ko/script.Sylo.l	실헤티 나가리
+ko/script.Syrc.l	시리아 문자
+ko/script.Syre.l	에스트랑겔로식 시리아 문자
+ko/script.Syrj.l	서부 시리아 문자
+ko/script.Syrn.l	동부 시리아 문자
+ko/script.Tagb.l	타그반와 문자
+ko/script.Takr.l	타크리 문자
+ko/script.Tale.l	타이 레 문자
+ko/script.Talu.l	신 타이 루에
+ko/script.Taml.l	타밀 문자
+ko/script.Tang.l	탕구트 문자
+ko/script.Tavt.l	태국 베트남 문자
+ko/script.Telu.l	텔루구 문자
+ko/script.Teng.l	텡과르 문자
+ko/script.Tfng.l	티피나그 문자
+ko/script.Tglg.l	타갈로그 문자
+ko/script.Thaa.l	타나 문자
+ko/script.Thai.l	타이 문자
+ko/script.Tibt.l	티베트 문자
+ko/script.Tirh.l	티르후타 문자
+ko/script.Ugar.l	우가리트 문자
+ko/script.Vaii.l	바이 문자
+ko/script.Visp.l	시화법
+ko/script.Wara.l	바랑 크시티 문자
+ko/script.Wole.l	울레아이
+ko/script.Xpeo.l	고대 페르시아 문자
+ko/script.Xsux.l	수메르-아카드어 설형문자
+ko/script.Yiii.l	이 문자
+ko/script.Zinh.l	구전 문자
+ko/script.Zmth.l	수학 기호
+ko/script.Zsye.l	이모티콘
+ko/script.Zsym.l	기호
+ko/script.Zxxx.l	구전
+ko/script.Zyyy.l	일반 문자
+ko/script.Zzzz.l	알 수 없는 문자
+zh/calendar.buddhist.l	佛历
+zh/calendar.chinese.l	农历
+zh/calendar.coptic.l	科普特历
+zh/calendar.dangi.l	檀纪历
+zh/calendar.ethioaa.l	埃塞俄比亚阿米特阿莱姆日历
+zh/calendar.ethiopic-amete-alem.l	埃塞俄比亚阿米特阿莱姆日历
+zh/calendar.ethiopic.l	埃塞俄比亚历
+zh/calendar.gregory.l	公历
+zh/calendar.hebrew.l	希伯来历
+zh/calendar.indian.l	印度国定历
+zh/calendar.islamic-civil.l	表格式伊斯兰历（民用纪元）
+zh/calendar.islamic-tbla.l	表格式伊斯兰历（天文纪元）
+zh/calendar.islamic-umalqura.l	伊斯兰历（乌姆库拉）
+zh/calendar.islamic.l	伊斯兰历
+zh/calendar.iso8601.l	国际标准历法
+zh/calendar.japanese.l	和历
+zh/calendar.persian.l	波斯历
+zh/calendar.roc.l	民国纪年
+zh/currency.AED.l	阿联酋迪拉姆
+zh/currency.AFN.l	阿富汗尼
+zh/currency.ALL.l	阿尔巴尼亚列克
+zh/currency.AMD.l	亚美尼亚德拉姆
+zh/currency.ANG.l	荷属安的列斯盾
+zh/currency.AOA.l	安哥拉宽扎
+zh/currency.ARS.l	阿根廷比索
+zh/currency.AUD.l	澳大利亚元
+zh/currency.AWG.l	阿鲁巴弗罗林
+zh/currency.AZN.l	阿塞拜疆马纳特
+zh/currency.BAM.l	波斯尼亚-黑塞哥维那可兑换马克
+zh/currency.BBD.l	巴巴多斯元
+zh/currency.BDT.l	孟加拉塔卡
+zh/currency.BGN.l	保加利亚列弗
+zh/currency.BHD.l	巴林第纳尔
+zh/currency.BIF.l	布隆迪法郎
+zh/currency.BMD.l	百慕大元
+zh/currency.BND.l	文莱元
+zh/currency.BOB.l	玻利维亚诺
+zh/currency.BRL.l	巴西雷亚尔
+zh/currency.BSD.l	巴哈马元
+zh/currency.BTN.l	不丹努尔特鲁姆
+zh/currency.BWP.l	博茨瓦纳普拉
+zh/currency.BYN.l	白俄罗斯卢布
+zh/currency.BZD.l	伯利兹元
+zh/currency.CAD.l	加拿大元
+zh/currency.CDF.l	刚果法郎
+zh/currency.CHF.l	瑞士法郎
+zh/currency.CLP.l	智利比索
+zh/currency.CNY.l	人民币
+zh/currency.COP.l	哥伦比亚比索
+zh/currency.CRC.l	哥斯达黎加科朗
+zh/currency.CUC.l	古巴可兑换比索
+zh/currency.CUP.l	古巴比索
+zh/currency.CVE.l	佛得角埃斯库多
+zh/currency.CZK.l	捷克克朗
+zh/currency.DJF.l	吉布提法郎
+zh/currency.DKK.l	丹麦克朗
+zh/currency.DOP.l	多米尼加比索
+zh/currency.DZD.l	阿尔及利亚第纳尔
+zh/currency.EGP.l	埃及镑
+zh/currency.ERN.l	厄立特里亚纳克法
+zh/currency.ETB.l	埃塞俄比亚比尔
+zh/currency.EUR.l	欧元
+zh/currency.FJD.l	斐济元
+zh/currency.FKP.l	福克兰群岛镑
+zh/currency.GBP.l	英镑
+zh/currency.GEL.l	格鲁吉亚拉里
+zh/currency.GHS.l	加纳塞地
+zh/currency.GIP.l	直布罗陀镑
+zh/currency.GMD.l	冈比亚达拉西
+zh/currency.GNF.l	几内亚法郎
+zh/currency.GTQ.l	危地马拉格查尔
+zh/currency.GYD.l	圭亚那元
+zh/currency.HKD.l	港元
+zh/currency.HNL.l	洪都拉斯伦皮拉
+zh/currency.HRK.l	克罗地亚库纳
+zh/currency.HTG.l	海地古德
+zh/currency.HUF.l	匈牙利福林
+zh/currency.IDR.l	印度尼西亚卢比
+zh/currency.ILS.l	以色列新谢克尔
+zh/currency.INR.l	印度卢比
+zh/currency.IQD.l	伊拉克第纳尔
+zh/currency.IRR.l	伊朗里亚尔
+zh/currency.ISK.l	冰岛克朗
+zh/currency.JMD.l	牙买加元
+zh/currency.JOD.l	约旦第纳尔
+zh/currency.JPY.l	日元
+zh/currency.KES.l	肯尼亚先令
+zh/currency.KGS.l	吉尔吉斯斯坦索姆
+zh/currency.KHR.l	柬埔寨瑞尔
+zh/currency.KMF.l	科摩罗法郎
+zh/currency.KPW.l	朝鲜元
+zh/currency.KRW.l	韩元
+zh/currency.KWD.l	科威特第纳尔
+zh/currency.KYD.l	开曼元
+zh/currency.KZT.l	哈萨克斯坦坚戈
+zh/currency.LAK.l	老挝基普
+zh/currency.LBP.l	黎巴嫩镑
+zh/currency.LKR.l	斯里兰卡卢比
+zh/currency.LRD.l	利比里亚元
+zh/currency.LSL.l	莱索托洛蒂
+zh/currency.LYD.l	利比亚第纳尔
+zh/currency.MAD.l	摩洛哥迪拉姆
+zh/currency.MDL.l	摩尔多瓦列伊
+zh/currency.MGA.l	马达加斯加阿里亚里
+zh/currency.MKD.l	马其顿第纳尔
+zh/currency.MMK.l	缅甸元
+zh/currency.MNT.l	蒙古图格里克
+zh/currency.MOP.l	澳门币
+zh/currency.MRU.l	毛里塔尼亚乌吉亚
+zh/currency.MUR.l	毛里求斯卢比
+zh/currency.MVR.l	马尔代夫卢菲亚
+zh/currency.MWK.l	马拉维克瓦查
+zh/currency.MXN.l	墨西哥比索
+zh/currency.MYR.l	马来西亚林吉特
+zh/currency.MZN.l	莫桑比克美提卡
+zh/currency.NAD.l	纳米比亚元
+zh/currency.NGN.l	尼日利亚奈拉
+zh/currency.NIO.l	尼加拉瓜科多巴
+zh/currency.NOK.l	挪威克朗
+zh/currency.NPR.l	尼泊尔卢比
+zh/currency.NZD.l	新西兰元
+zh/currency.OMR.l	阿曼里亚尔
+zh/currency.PAB.l	巴拿马巴波亚
+zh/currency.PEN.l	秘鲁索尔
+zh/currency.PGK.l	巴布亚新几内亚基那
+zh/currency.PHP.l	菲律宾比索
+zh/currency.PKR.l	巴基斯坦卢比
+zh/currency.PLN.l	波兰兹罗提
+zh/currency.PYG.l	巴拉圭瓜拉尼
+zh/currency.QAR.l	卡塔尔里亚尔
+zh/currency.RON.l	罗马尼亚列伊
+zh/currency.RSD.l	塞尔维亚第纳尔
+zh/currency.RUB.l	俄罗斯卢布
+zh/currency.RWF.l	卢旺达法郎
+zh/currency.SAR.l	沙特里亚尔
+zh/currency.SBD.l	所罗门群岛元
+zh/currency.SCR.l	塞舌尔卢比
+zh/currency.SDG.l	苏丹镑
+zh/currency.SEK.l	瑞典克朗
+zh/currency.SGD.l	新加坡元
+zh/currency.SHP.l	圣赫勒拿群岛磅
+zh/currency.SLE.l	塞拉利昂新利昂
+zh/currency.SLL.l	塞拉利昂利昂
+zh/currency.SOS.l	索马里先令
+zh/currency.SRD.l	苏里南元
+zh/currency.SSP.l	南苏丹镑
+zh/currency.STN.l	圣多美和普林西比多布拉
+zh/currency.SVC.l	萨尔瓦多科朗
+zh/currency.SYP.l	叙利亚镑
+zh/currency.SZL.l	斯威士兰里兰吉尼
+zh/currency.THB.l	泰铢
+zh/currency.TJS.l	塔吉克斯坦索莫尼
+zh/currency.TMT.l	土库曼斯坦马纳特
+zh/currency.TND.l	突尼斯第纳尔
+zh/currency.TOP.l	汤加潘加
+zh/currency.TRY.l	土耳其里拉
+zh/currency.TTD.l	特立尼达和多巴哥元
+zh/currency.TWD.l	新台币
+zh/currency.TZS.l	坦桑尼亚先令
+zh/currency.UAH.l	乌克兰格里夫纳
+zh/currency.UGX.l	乌干达先令
+zh/currency.USD.l	美元
+zh/currency.UYU.l	乌拉圭比索
+zh/currency.UZS.l	乌兹别克斯坦苏姆
+zh/currency.VES.l	委内瑞拉玻利瓦尔
+zh/currency.VND.l	越南盾
+zh/currency.VUV.l	瓦努阿图瓦图
+zh/currency.WST.l	萨摩亚塔拉
+zh/currency.XAF.l	中非法郎
+zh/currency.XCD.l	东加勒比元
+zh/currency.XCG.l	加勒比盾
+zh/currency.XDR.l	特别提款权
+zh/currency.XOF.l	西非法郎
+zh/currency.XPF.l	太平洋法郎
+zh/currency.XSU.l	苏克雷
+zh/currency.YER.l	也门里亚尔
+zh/currency.ZAR.l	南非兰特
+zh/currency.ZMW.l	赞比亚克瓦查
+zh/currency.ZWG.l	津巴布韦金元
+zh/currency.ZWL.l	津巴布韦元 (2009)
+zh/dateTimeField.day.l	日
+zh/dateTimeField.dayPeriod.l	上午/下午
+zh/dateTimeField.era.l	纪元
+zh/dateTimeField.hour.l	小时
+zh/dateTimeField.minute.l	分钟
+zh/dateTimeField.minute.n	分
+zh/dateTimeField.minute.s	分
+zh/dateTimeField.month.l	月
+zh/dateTimeField.quarter.l	季度
+zh/dateTimeField.quarter.n	季
+zh/dateTimeField.quarter.s	季
+zh/dateTimeField.second.l	秒
+zh/dateTimeField.timeZoneName.l	时区
+zh/dateTimeField.weekOfYear.l	周
+zh/dateTimeField.weekday.l	星期
+zh/dateTimeField.year.l	年
+zh/dialect.ar-001	现代标准阿拉伯语
+zh/dialect.de-040	奥地利德语
+zh/dialect.de-756	瑞士高地德语
+zh/dialect.de-AT	奥地利德语
+zh/dialect.de-CH	瑞士高地德语
+zh/dialect.en-036	澳大利亚英语
+zh/dialect.en-124	加拿大英语
+zh/dialect.en-826	英国英语
+zh/dialect.en-840	美国英语
+zh/dialect.en-AU	澳大利亚英语
+zh/dialect.en-CA	加拿大英语
+zh/dialect.en-GB	英国英语
+zh/dialect.en-UK	英国英语
+zh/dialect.en-US	美国英语
+zh/dialect.es-419	拉丁美洲西班牙语
+zh/dialect.es-484	墨西哥西班牙语
+zh/dialect.es-724	欧洲西班牙语
+zh/dialect.es-ES	欧洲西班牙语
+zh/dialect.es-MX	墨西哥西班牙语
+zh/dialect.fa-004	达里语
+zh/dialect.fa-AF	达里语
+zh/dialect.fr-124	加拿大法语
+zh/dialect.fr-756	瑞士法语
+zh/dialect.fr-CA	加拿大法语
+zh/dialect.fr-CH	瑞士法语
+zh/dialect.nl-056	弗拉芒语
+zh/dialect.nl-BE	弗拉芒语
+zh/dialect.pt-076	巴西葡萄牙语
+zh/dialect.pt-620	欧洲葡萄牙语
+zh/dialect.pt-BR	巴西葡萄牙语
+zh/dialect.pt-PT	欧洲葡萄牙语
+zh/dialect.ro-498	摩尔多瓦语
+zh/dialect.ro-MD	摩尔多瓦语
+zh/dialect.sw-180	刚果斯瓦希里语
+zh/dialect.sw-CD	刚果斯瓦希里语
+zh/dialect.sw-ZR	刚果斯瓦希里语
+zh/dialect.zh-Hans	简体中文
+zh/dialect.zh-Hant	繁体中文
+zh/language.aa.l	阿法尔语
+zh/language.aar.l	阿法尔语
+zh/language.ab.l	阿布哈西亚语
+zh/language.abk.l	阿布哈西亚语
+zh/language.ace.l	亚齐语
+zh/language.ach.l	阿乔利语
+zh/language.ada.l	阿当梅语
+zh/language.adp.l	宗卡语
+zh/language.ady.l	阿迪格语
+zh/language.ae.l	阿维斯塔语
+zh/language.af.l	南非荷兰语
+zh/language.afh.l	阿弗里希利语
+zh/language.afr.l	南非荷兰语
+zh/language.agq.l	亚罕语
+zh/language.ain.l	阿伊努语
+zh/language.aju.l	犹太阿拉伯语
+zh/language.ak.l	阿肯语
+zh/language.aka.l	阿肯语
+zh/language.akk.l	阿卡德语
+zh/language.alb.l	阿尔巴尼亚语
+zh/language.ale.l	阿留申语
+zh/language.als.l	阿尔巴尼亚语
+zh/language.alt.l	南阿尔泰语
+zh/language.am.l	阿姆哈拉语
+zh/language.amh.l	阿姆哈拉语
+zh/language.an.l	阿拉贡语
+zh/language.ang.l	古英语
+zh/language.ann.l	奥博洛语
+zh/language.anp.l	昂加语
+zh/language.ar.l	阿拉伯语
+zh/language.ara.l	阿拉伯语
+zh/language.arb.l	阿拉伯语
+zh/language.arc.l	阿拉米语
+zh/language.arg.l	阿拉贡语
+zh/language.arm.l	亚美尼亚语
+zh/language.arn.l	马普切语
+zh/language.arp.l	阿拉帕霍语
+zh/language.ars.l	纳吉迪阿拉伯语
+zh/language.arw.l	阿拉瓦克语
+zh/language.as.l	阿萨姆语
+zh/language.asa.l	帕雷语
+zh/language.asm.l	阿萨姆语
+zh/language.ast.l	阿斯图里亚斯语
+zh/language.atj.l	阿提卡米克语
+zh/language.av.l	阿瓦尔语
+zh/language.ava.l	阿瓦尔语
+zh/language.ave.l	阿维斯塔语
+zh/language.awa.l	阿瓦德语
+zh/language.ay.l	艾马拉语
+zh/language.aym.l	艾马拉语
+zh/language.ayr.l	艾马拉语
+zh/language.az.l	阿塞拜疆语
+zh/language.az.n	阿塞语
+zh/language.az.s	阿塞语
+zh/language.aze.l	阿塞拜疆语
+zh/language.aze.n	阿塞语
+zh/language.aze.s	阿塞语
+zh/language.azj.l	阿塞拜疆语
+zh/language.azj.n	阿塞语
+zh/language.azj.s	阿塞语
+zh/language.ba.l	巴什基尔语
+zh/language.bak.l	巴什基尔语
+zh/language.bal.l	俾路支语
+zh/language.bam.l	班巴拉语
+zh/language.ban.l	巴厘语
+zh/language.baq.l	巴斯克语
+zh/language.bas.l	巴萨语
+zh/language.bax.l	巴姆穆语
+zh/language.bbj.l	戈马拉语
+zh/language.bcc.l	俾路支语
+zh/language.bcl.l	比科尔语
+zh/language.be.l	白俄罗斯语
+zh/language.bej.l	贝沙语
+zh/language.bel.l	白俄罗斯语
+zh/language.bem.l	本巴语
+zh/language.ben.l	孟加拉语
+zh/language.bez.l	贝纳语
+zh/language.bfd.l	巴非特语
+zh/language.bg.l	保加利亚语
+zh/language.bgc.l	哈里亚纳语
+zh/language.bgn.l	西俾路支语
+zh/language.bh.l	博杰普尔语
+zh/language.bho.l	博杰普尔语
+zh/language.bi.l	比斯拉马语
+zh/language.bih.l	博杰普尔语
+zh/language.bik.l	比科尔语
+zh/language.bin.l	比尼语
+zh/language.bis.l	比斯拉马语
+zh/language.bkm.l	科姆语
+zh/language.bla.l	西克西卡语
+zh/language.blg.l	伊班语
+zh/language.blo.l	阿尼语
+zh/language.bm.l	班巴拉语
+zh/language.bn.l	孟加拉语
+zh/language.bo.l	藏语
+zh/language.bod.l	藏语
+zh/language.bos.l	波斯尼亚语
+zh/language.br.l	布列塔尼语
+zh/language.bra.l	布拉杰语
+zh/language.bre.l	布列塔尼语
+zh/language.brx.l	博多语
+zh/language.bs.l	波斯尼亚语
+zh/language.bss.l	阿库色语
+zh/language.bua.l	布里亚特语
+zh/language.bug.l	布吉语
+zh/language.bul.l	保加利亚语
+zh/language.bum.l	布鲁语
+zh/language.bur.l	缅甸语
+zh/language.bxk.l	卢雅语
+zh/language.bxr.l	布里亚特语
+zh/language.byn.l	比林语
+zh/language.byv.l	梅敦巴语
+zh/language.ca.l	加泰罗尼亚语
+zh/language.cad.l	卡多语
+zh/language.car.l	加勒比语
+zh/language.cat.l	加泰罗尼亚语
+zh/language.cay.l	卡尤加语
+zh/language.cch.l	阿灿语
+zh/language.ccp.l	查克玛语
+zh/language.ce.l	车臣语
+zh/language.ceb.l	宿务语
+zh/language.ces.l	捷克语
+zh/language.cgg.l	奇加语
+zh/language.ch.l	查莫罗语
+zh/language.cha.l	查莫罗语
+zh/language.chb.l	奇布查语
+zh/language.che.l	车臣语
+zh/language.chg.l	察合台语
+zh/language.chi.l	中文
+zh/language.chk.l	楚克语
+zh/language.chm.l	马里语
+zh/language.chn.l	奇努克混合语
+zh/language.cho.l	乔克托语
+zh/language.chp.l	奇佩维安语
+zh/language.chr.l	切罗基语
+zh/language.chu.l	教会斯拉夫语
+zh/language.chv.l	楚瓦什语
+zh/language.chy.l	夏延语
+zh/language.ckb.l	中库尔德语
+zh/language.clc.l	奇尔科廷语
+zh/language.cld.l	叙利亚语
+zh/language.cls.l	梵语
+zh/language.cmn.l	中文
+zh/language.cnr.l	塞尔维亚语（黑山）
+zh/language.co.l	科西嘉语
+zh/language.cop.l	科普特语
+zh/language.cor.l	康沃尔语
+zh/language.cos.l	科西嘉语
+zh/language.cr.l	克里语
+zh/language.cre.l	克里语
+zh/language.crg.l	米其芙语
+zh/language.crh.l	克里米亚鞑靼语
+zh/language.crj.l	东南部克里语
+zh/language.crk.l	平原克里语
+zh/language.crl.l	东北部克里语
+zh/language.crm.l	穆斯克里语
+zh/language.crr.l	卡罗莱纳州阿尔冈昆语
+zh/language.crs.l	塞舌尔克里奥尔语
+zh/language.cs.l	捷克语
+zh/language.csb.l	卡舒比语
+zh/language.csw.l	沼泽克里语
+zh/language.cu.l	教会斯拉夫语
+zh/language.cv.l	楚瓦什语
+zh/language.cwd.l	克里语
+zh/language.cy.l	威尔士语
+zh/language.cym.l	威尔士语
+zh/language.cze.l	捷克语
+zh/language.da.l	丹麦语
+zh/language.dak.l	达科他语
+zh/language.dan.l	丹麦语
+zh/language.dar.l	达尔格瓦语
+zh/language.dav.l	台塔语
+zh/language.de.l	德语
+zh/language.del.l	特拉华语
+zh/language.den.l	史拉维语
+zh/language.deu.l	德语
+zh/language.dgo.l	多格拉语
+zh/language.dgr.l	多格里布语
+zh/language.dhd.l	马尔瓦里语
+zh/language.dik.l	丁卡语
+zh/language.din.l	丁卡语
+zh/language.diq.l	扎扎语
+zh/language.div.l	迪维希语
+zh/language.dje.l	哲尔马语
+zh/language.doi.l	多格拉语
+zh/language.drh.l	蒙古语
+zh/language.drw.l	波斯语（阿富汗）
+zh/language.dsb.l	下索布语
+zh/language.dua.l	杜阿拉语
+zh/language.dum.l	中古荷兰语
+zh/language.dut.l	荷兰语
+zh/language.dv.l	迪维希语
+zh/language.dyo.l	朱拉语
+zh/language.dyu.l	迪尤拉语
+zh/language.dz.l	宗卡语
+zh/language.dzg.l	达扎葛语
+zh/language.dzo.l	宗卡语
+zh/language.ebu.l	恩布语
+zh/language.ee.l	埃维语
+zh/language.efi.l	埃菲克语
+zh/language.egy.l	古埃及语
+zh/language.eka.l	艾卡朱克语
+zh/language.ekk.l	爱沙尼亚语
+zh/language.el.l	希腊语
+zh/language.ell.l	希腊语
+zh/language.elx.l	埃兰语
+zh/language.emk.l	曼丁哥语
+zh/language.en.l	英语
+zh/language.eng.l	英语
+zh/language.enm.l	中古英语
+zh/language.eo.l	世界语
+zh/language.epo.l	世界语
+zh/language.es.l	西班牙语
+zh/language.esk.l	伊努皮克语
+zh/language.est.l	爱沙尼亚语
+zh/language.et.l	爱沙尼亚语
+zh/language.eu.l	巴斯克语
+zh/language.eus.l	巴斯克语
+zh/language.ewe.l	埃维语
+zh/language.ewo.l	埃翁多语
+zh/language.fa.l	波斯语
+zh/language.fan.l	芳格语
+zh/language.fao.l	法罗语
+zh/language.fas.l	波斯语
+zh/language.fat.l	阿肯语
+zh/language.ff.l	富拉语
+zh/language.fi.l	芬兰语
+zh/language.fij.l	斐济语
+zh/language.fil.l	菲律宾语
+zh/language.fin.l	芬兰语
+zh/language.fj.l	斐济语
+zh/language.fo.l	法罗语
+zh/language.fon.l	丰语
+zh/language.fr.l	法语
+zh/language.fra.l	法语
+zh/language.frc.l	卡真法语
+zh/language.fre.l	法语
+zh/language.frm.l	中古法语
+zh/language.fro.l	古法语
+zh/language.frr.l	北弗里西亚语
+zh/language.frs.l	东弗里西亚语
+zh/language.fry.l	西弗里西亚语
+zh/language.fuc.l	富拉语
+zh/language.ful.l	富拉语
+zh/language.fur.l	弗留利语
+zh/language.fy.l	西弗里西亚语
+zh/language.ga.l	爱尔兰语
+zh/language.gaa.l	加族语
+zh/language.gag.l	加告兹语
+zh/language.gan.l	赣语
+zh/language.gay.l	迦约语
+zh/language.gaz.l	奥罗莫语
+zh/language.gba.l	格巴亚语
+zh/language.gbo.l	格列博语
+zh/language.gd.l	苏格兰盖尔语
+zh/language.geo.l	格鲁吉亚语
+zh/language.ger.l	德语
+zh/language.gez.l	吉兹语
+zh/language.gil.l	吉尔伯特语
+zh/language.gl.l	加利西亚语
+zh/language.gla.l	苏格兰盖尔语
+zh/language.gle.l	爱尔兰语
+zh/language.glg.l	加利西亚语
+zh/language.glv.l	马恩语
+zh/language.gmh.l	中古高地德语
+zh/language.gn.l	瓜拉尼语
+zh/language.gno.l	冈德语
+zh/language.goh.l	古高地德语
+zh/language.gom.l	孔卡尼语
+zh/language.gon.l	冈德语
+zh/language.gor.l	哥伦打洛语
+zh/language.got.l	哥特语
+zh/language.grb.l	格列博语
+zh/language.grc.l	古希腊语
+zh/language.gre.l	希腊语
+zh/language.grn.l	瓜拉尼语
+zh/language.gsw.l	瑞士德语
+zh/language.gu.l	古吉拉特语
+zh/language.gug.l	瓜拉尼语
+zh/language.guj.l	古吉拉特语
+zh/language.guz.l	古西语
+zh/language.gv.l	马恩语
+zh/language.gwi.l	哥威迅语
+zh/language.gya.l	格巴亚语
+zh/language.ha.l	豪萨语
+zh/language.hai.l	海达语
+zh/language.hak.l	客家语
+zh/language.hat.l	海地克里奥尔语
+zh/language.hau.l	豪萨语
+zh/language.haw.l	夏威夷语
+zh/language.hax.l	南海达语
+zh/language.hbs.l	塞尔维亚语（拉丁文）
+zh/language.hdn.l	海达语
+zh/language.he.l	希伯来语
+zh/language.hea.l	苗语
+zh/language.heb.l	希伯来语
+zh/language.her.l	赫雷罗语
+zh/language.hi.l	印地语
+zh/language.hil.l	希利盖农语
+zh/language.hin.l	印地语
+zh/language.hit.l	赫梯语
+zh/language.hmn.l	苗语
+zh/language.hmo.l	希里莫图语
+zh/language.ho.l	希里莫图语
+zh/language.hr.l	克罗地亚语
+zh/language.hrv.l	克罗地亚语
+zh/language.hsb.l	上索布语
+zh/language.hsn.l	湘语
+zh/language.ht.l	海地克里奥尔语
+zh/language.hu.l	匈牙利语
+zh/language.hun.l	匈牙利语
+zh/language.hup.l	胡帕语
+zh/language.hur.l	哈尔魁梅林语
+zh/language.hy.l	亚美尼亚语
+zh/language.hye.l	亚美尼亚语
+zh/language.hz.l	赫雷罗语
+zh/language.ia.l	国际语
+zh/language.iba.l	伊班语
+zh/language.ibb.l	伊比比奥语
+zh/language.ibo.l	伊博语
+zh/language.ice.l	冰岛语
+zh/language.id.l	印度尼西亚语
+zh/language.ido.l	伊多语
+zh/language.ie.l	国际文字（E）
+zh/language.ig.l	伊博语
+zh/language.ii.l	凉山彝语
+zh/language.iii.l	凉山彝语
+zh/language.ik.l	伊努皮克语
+zh/language.ike.l	因纽特语
+zh/language.ikt.l	西加拿大因纽特语
+zh/language.iku.l	因纽特语
+zh/language.ile.l	国际文字（E）
+zh/language.ilo.l	伊洛卡诺语
+zh/language.in.l	印度尼西亚语
+zh/language.ina.l	国际语
+zh/language.ind.l	印度尼西亚语
+zh/language.inh.l	印古什语
+zh/language.io.l	伊多语
+zh/language.ipk.l	伊努皮克语
+zh/language.is.l	冰岛语
+zh/language.isl.l	冰岛语
+zh/language.it.l	意大利语
+zh/language.ita.l	意大利语
+zh/language.iu.l	因纽特语
+zh/language.iw.l	希伯来语
+zh/language.ja.l	日语
+zh/language.jav.l	爪哇语
+zh/language.jaw.l	爪哇语
+zh/language.jbo.l	逻辑语
+zh/language.jgo.l	恩艮巴语
+zh/language.ji.l	意第绪语
+zh/language.jmc.l	马切姆语
+zh/language.jpn.l	日语
+zh/language.jpr.l	犹太波斯语
+zh/language.jrb.l	犹太阿拉伯语
+zh/language.jv.l	爪哇语
+zh/language.jw.l	爪哇语
+zh/language.ka.l	格鲁吉亚语
+zh/language.kaa.l	卡拉卡尔帕克语
+zh/language.kab.l	卡拜尔语
+zh/language.kac.l	克钦语
+zh/language.kaj.l	卡捷语
+zh/language.kal.l	格陵兰语
+zh/language.kam.l	卡姆巴语
+zh/language.kan.l	卡纳达语
+zh/language.kas.l	克什米尔语
+zh/language.kat.l	格鲁吉亚语
+zh/language.kau.l	卡努里语
+zh/language.kaw.l	卡威语
+zh/language.kaz.l	哈萨克语
+zh/language.kbd.l	卡巴尔德语
+zh/language.kbl.l	加涅姆布语
+zh/language.kcg.l	卡塔布语
+zh/language.kde.l	马孔德语
+zh/language.kea.l	卡布佛得鲁语
+zh/language.kfo.l	克罗语
+zh/language.kg.l	刚果语
+zh/language.kgp.l	坎刚语
+zh/language.kha.l	卡西语
+zh/language.khk.l	蒙古语
+zh/language.khm.l	高棉语
+zh/language.kho.l	和田语
+zh/language.khq.l	西桑海语
+zh/language.ki.l	吉库尤语
+zh/language.kik.l	吉库尤语
+zh/language.kin.l	卢旺达语
+zh/language.kir.l	吉尔吉斯语
+zh/language.kj.l	宽亚玛语
+zh/language.kk.l	哈萨克语
+zh/language.kkj.l	卡库语
+zh/language.kl.l	格陵兰语
+zh/language.kln.l	卡伦金语
+zh/language.km.l	高棉语
+zh/language.kmb.l	金邦杜语
+zh/language.kmr.l	库尔德语
+zh/language.kn.l	卡纳达语
+zh/language.knc.l	卡努里语
+zh/language.kng.l	刚果语
+zh/language.ko.l	韩语
+zh/language.koi.l	科米-彼尔米亚克语
+zh/language.kok.l	孔卡尼语
+zh/language.kom.l	科米语
+zh/language.kon.l	刚果语
+zh/language.kor.l	韩语
+zh/language.kos.l	科斯拉伊语
+zh/language.kpe.l	克佩列语
+zh/language.kpv.l	科米语
+zh/language.kr.l	卡努里语
+zh/language.krc.l	卡拉恰伊巴尔卡尔语
+zh/language.krl.l	卡累利阿语
+zh/language.kru.l	库鲁克语
+zh/language.ks.l	克什米尔语
+zh/language.ksb.l	香巴拉语
+zh/language.ksf.l	巴菲亚语
+zh/language.ksh.l	科隆语
+zh/language.ku.l	库尔德语
+zh/language.kua.l	宽亚玛语
+zh/language.kum.l	库梅克语
+zh/language.kur.l	库尔德语
+zh/language.kut.l	库特奈语
+zh/language.kv.l	科米语
+zh/language.kw.l	康沃尔语
+zh/language.kwk.l	夸夸瓦拉语
+zh/language.kxl.l	库鲁克语
+zh/language.kxv.l	库维语
+zh/language.ky.l	吉尔吉斯语
+zh/language.la.l	拉丁语
+zh/language.lad.l	拉迪诺语
+zh/language.lag.l	朗吉语
+zh/language.lah.l	西旁遮普语
+zh/language.lam.l	兰巴语
+zh/language.lao.l	老挝语
+zh/language.lat.l	拉丁语
+zh/language.lav.l	拉脱维亚语
+zh/language.lb.l	卢森堡语
+zh/language.lez.l	列兹金语
+zh/language.lg.l	卢干达语
+zh/language.li.l	林堡语
+zh/language.lij.l	利古里亚语
+zh/language.lil.l	利洛埃特语
+zh/language.lim.l	林堡语
+zh/language.lin.l	林加拉语
+zh/language.lit.l	立陶宛语
+zh/language.lkt.l	拉科塔语
+zh/language.lmo.l	伦巴第语
+zh/language.ln.l	林加拉语
+zh/language.lo.l	老挝语
+zh/language.lol.l	蒙戈语
+zh/language.lou.l	路易斯安那克里奥尔语
+zh/language.loz.l	洛齐语
+zh/language.lrc.l	北卢尔语
+zh/language.lsm.l	萨米亚语
+zh/language.lt.l	立陶宛语
+zh/language.ltz.l	卢森堡语
+zh/language.lu.l	鲁巴加丹加语
+zh/language.lua.l	卢巴-卢拉语
+zh/language.lub.l	鲁巴加丹加语
+zh/language.lug.l	卢干达语
+zh/language.lui.l	卢伊塞诺语
+zh/language.lun.l	隆达语
+zh/language.luo.l	卢奥语
+zh/language.lus.l	米佐语
+zh/language.luy.l	卢雅语
+zh/language.lv.l	拉脱维亚语
+zh/language.lvs.l	拉脱维亚语
+zh/language.mac.l	马其顿语
+zh/language.mad.l	马都拉语
+zh/language.maf.l	马法语
+zh/language.mag.l	摩揭陀语
+zh/language.mah.l	马绍尔语
+zh/language.mai.l	迈蒂利语
+zh/language.mak.l	望加锡语
+zh/language.mal.l	马拉雅拉姆语
+zh/language.man.l	曼丁哥语
+zh/language.mao.l	毛利语
+zh/language.mar.l	马拉地语
+zh/language.mas.l	马赛语
+zh/language.may.l	马来语
+zh/language.mde.l	马坝语
+zh/language.mdf.l	莫克沙语
+zh/language.mdr.l	曼达尔语
+zh/language.men.l	门德语
+zh/language.mer.l	梅鲁语
+zh/language.mfe.l	毛里求斯克里奥尔语
+zh/language.mg.l	马拉加斯语
+zh/language.mga.l	中古爱尔兰语
+zh/language.mgh.l	马库阿-梅托语
+zh/language.mgo.l	梅塔语
+zh/language.mh.l	马绍尔语
+zh/language.mhr.l	马里语
+zh/language.mi.l	毛利语
+zh/language.mic.l	密克马克语
+zh/language.min.l	米南佳保语
+zh/language.mk.l	马其顿语
+zh/language.mkd.l	马其顿语
+zh/language.ml.l	马拉雅拉姆语
+zh/language.mlg.l	马拉加斯语
+zh/language.mlt.l	马耳他语
+zh/language.mn.l	蒙古语
+zh/language.mnc.l	满语
+zh/language.mni.l	曼尼普尔语
+zh/language.mo.l	罗马尼亚语
+zh/language.moe.l	因努埃蒙语
+zh/language.moh.l	摩霍克语
+zh/language.mol.l	罗马尼亚语
+zh/language.mon.l	蒙古语
+zh/language.mos.l	莫西语
+zh/language.mr.l	马拉地语
+zh/language.mri.l	毛利语
+zh/language.ms.l	马来语
+zh/language.msa.l	马来语
+zh/language.mt.l	马耳他语
+zh/language.mua.l	蒙当语
+zh/language.mul.l	多语种
+zh/language.mup.l	拉贾斯坦语
+zh/language.mus.l	克里克语
+zh/language.mwl.l	米兰德斯语
+zh/language.mwr.l	马尔瓦里语
+zh/language.my.l	缅甸语
+zh/language.mya.l	缅甸语
+zh/language.mye.l	姆耶内语
+zh/language.myv.l	厄尔兹亚语
+zh/language.mzn.l	马赞德兰语
+zh/language.na.l	瑙鲁语
+zh/language.nan.l	闽南语
+zh/language.nap.l	那不勒斯语
+zh/language.naq.l	纳马语
+zh/language.nau.l	瑙鲁语
+zh/language.nav.l	纳瓦霍语
+zh/language.nb.l	书面挪威语
+zh/language.nbl.l	南恩德贝勒语
+zh/language.nd.l	北恩德贝勒语
+zh/language.nde.l	北恩德贝勒语
+zh/language.ndo.l	恩东加语
+zh/language.nds.l	低地德语
+zh/language.ne.l	尼泊尔语
+zh/language.nep.l	尼泊尔语
+zh/language.new.l	尼瓦尔语
+zh/language.ng.l	恩东加语
+zh/language.nia.l	尼亚斯语
+zh/language.niu.l	纽埃语
+zh/language.nl.l	荷兰语
+zh/language.nld.l	荷兰语
+zh/language.nmg.l	夸西奥语
+zh/language.nn.l	挪威尼诺斯克语
+zh/language.nnh.l	恩甘澎语
+zh/language.nno.l	挪威尼诺斯克语
+zh/language.no.l	挪威语
+zh/language.nob.l	书面挪威语
+zh/language.nog.l	诺盖语
+zh/language.non.l	古诺尔斯语
+zh/language.nor.l	挪威语
+zh/language.npi.l	尼泊尔语
+zh/language.nqo.l	西非书面文字
+zh/language.nr.l	南恩德贝勒语
+zh/language.nso.l	北索托语
+zh/language.nus.l	努埃尔语
+zh/language.nv.l	纳瓦霍语
+zh/language.nwc.l	古典尼瓦尔语
+zh/language.ny.l	齐切瓦语
+zh/language.nya.l	齐切瓦语
+zh/language.nym.l	尼扬韦齐语
+zh/language.nyn.l	尼昂科勒语
+zh/language.nyo.l	尼奥罗语
+zh/language.nzi.l	恩济马语
+zh/language.oc.l	奥克语
+zh/language.oci.l	奥克语
+zh/language.oj.l	奥吉布瓦语
+zh/language.ojb.l	西北部奥吉布瓦语
+zh/language.ojc.l	中奥吉布瓦语
+zh/language.ojg.l	奥吉布瓦语
+zh/language.oji.l	奥吉布瓦语
+zh/language.ojs.l	欧吉克里语
+zh/language.ojw.l	西奥吉布瓦语
+zh/language.oka.l	欧肯那根语
+zh/language.om.l	奥罗莫语
+zh/language.or.l	奥里亚语
+zh/language.ori.l	奥里亚语
+zh/language.orm.l	奥罗莫语
+zh/language.ory.l	奥里亚语
+zh/language.os.l	奥塞梯语
+zh/language.osa.l	欧塞奇语
+zh/language.oss.l	奥塞梯语
+zh/language.ota.l	奥斯曼土耳其语
+zh/language.pa.l	旁遮普语
+zh/language.pag.l	邦阿西南语
+zh/language.pal.l	巴拉维语
+zh/language.pam.l	邦板牙语
+zh/language.pan.l	旁遮普语
+zh/language.pap.l	帕皮阿门托语
+zh/language.pau.l	帕劳语
+zh/language.pbu.l	普什图语
+zh/language.pcm.l	尼日利亚皮钦语
+zh/language.peo.l	古波斯语
+zh/language.per.l	波斯语
+zh/language.pes.l	波斯语
+zh/language.phn.l	腓尼基语
+zh/language.pi.l	巴利语
+zh/language.pis.l	皮京语
+zh/language.pl.l	波兰语
+zh/language.pli.l	巴利语
+zh/language.plt.l	马拉加斯语
+zh/language.pmk.l	卡罗莱纳州阿尔冈昆语
+zh/language.pnb.l	西旁遮普语
+zh/language.pol.l	波兰语
+zh/language.pon.l	波纳佩语
+zh/language.por.l	葡萄牙语
+zh/language.pqm.l	马利塞-帕萨马科迪语
+zh/language.prg.l	普鲁士语
+zh/language.pro.l	古普罗文斯语
+zh/language.prp.l	古吉拉特语
+zh/language.prs.l	波斯语（阿富汗）
+zh/language.ps.l	普什图语
+zh/language.pt.l	葡萄牙语
+zh/language.pus.l	普什图语
+zh/language.qu.l	克丘亚语
+zh/language.quc.l	基切语
+zh/language.que.l	克丘亚语
+zh/language.quz.l	克丘亚语
+zh/language.raj.l	拉贾斯坦语
+zh/language.rap.l	拉帕努伊语
+zh/language.rar.l	拉罗汤加语
+zh/language.rhg.l	罗兴亚语
+zh/language.rif.l	里夫语
+zh/language.rm.l	罗曼什语
+zh/language.rmy.l	吉普赛语
+zh/language.rn.l	隆迪语
+zh/language.ro.l	罗马尼亚语
+zh/language.rof.l	兰博语
+zh/language.roh.l	罗曼什语
+zh/language.rom.l	吉普赛语
+zh/language.ron.l	罗马尼亚语
+zh/language.ru.l	俄语
+zh/language.rum.l	罗马尼亚语
+zh/language.run.l	隆迪语
+zh/language.rup.l	阿罗马尼亚语
+zh/language.rus.l	俄语
+zh/language.rw.l	卢旺达语
+zh/language.rwk.l	罗瓦语
+zh/language.sa.l	梵语
+zh/language.sad.l	桑达韦语
+zh/language.sag.l	桑戈语
+zh/language.sah.l	萨哈语
+zh/language.sam.l	萨马利亚阿拉姆语
+zh/language.san.l	梵语
+zh/language.saq.l	桑布鲁语
+zh/language.sas.l	萨萨克语
+zh/language.sat.l	桑塔利语
+zh/language.sba.l	甘拜语
+zh/language.sbp.l	桑古语
+zh/language.sc.l	萨丁语
+zh/language.scc.l	塞尔维亚语
+zh/language.scn.l	西西里语
+zh/language.sco.l	苏格兰语
+zh/language.scr.l	克罗地亚语
+zh/language.sd.l	信德语
+zh/language.sdh.l	南库尔德语
+zh/language.se.l	北方萨米语
+zh/language.see.l	塞内卡语
+zh/language.seh.l	塞纳语
+zh/language.sel.l	塞尔库普语
+zh/language.ses.l	东桑海语
+zh/language.sg.l	桑戈语
+zh/language.sga.l	古爱尔兰语
+zh/language.sh.l	塞尔维亚语（拉丁文）
+zh/language.shi.l	希尔哈语
+zh/language.shn.l	掸语
+zh/language.shu.l	乍得阿拉伯语
+zh/language.si.l	僧伽罗语
+zh/language.sid.l	悉达摩语
+zh/language.sin.l	僧伽罗语
+zh/language.sk.l	斯洛伐克语
+zh/language.skr.l	色莱基语
+zh/language.sl.l	斯洛文尼亚语
+zh/language.slh.l	南卢舒特种子语
+zh/language.slk.l	斯洛伐克语
+zh/language.slo.l	斯洛伐克语
+zh/language.slv.l	斯洛文尼亚语
+zh/language.sm.l	萨摩亚语
+zh/language.sma.l	南萨米语
+zh/language.smd.l	金邦杜语
+zh/language.sme.l	北方萨米语
+zh/language.smj.l	吕勒萨米语
+zh/language.smn.l	伊纳里萨米语
+zh/language.smo.l	萨摩亚语
+zh/language.sms.l	斯科特萨米语
+zh/language.sn.l	绍纳语
+zh/language.sna.l	绍纳语
+zh/language.snb.l	伊班语
+zh/language.snd.l	信德语
+zh/language.snk.l	索宁克语
+zh/language.so.l	索马里语
+zh/language.sog.l	粟特语
+zh/language.som.l	索马里语
+zh/language.sot.l	南索托语
+zh/language.spa.l	西班牙语
+zh/language.spy.l	卡伦金语
+zh/language.sq.l	阿尔巴尼亚语
+zh/language.sqi.l	阿尔巴尼亚语
+zh/language.sr.l	塞尔维亚语
+zh/language.src.l	萨丁语
+zh/language.srd.l	萨丁语
+zh/language.srn.l	苏里南汤加语
+zh/language.srp.l	塞尔维亚语
+zh/language.srr.l	塞雷尔语
+zh/language.ss.l	斯瓦蒂语
+zh/language.ssw.l	斯瓦蒂语
+zh/language.ssy.l	萨霍语
+zh/language.st.l	南索托语
+zh/language.str.l	海峡萨利希语
+zh/language.su.l	巽他语
+zh/language.suk.l	苏库马语
+zh/language.sun.l	巽他语
+zh/language.sus.l	苏苏语
+zh/language.sux.l	苏美尔语
+zh/language.sv.l	瑞典语
+zh/language.sw.l	斯瓦希里语
+zh/language.swa.l	斯瓦希里语
+zh/language.swb.l	科摩罗语
+zh/language.swc.l	斯瓦希里语（刚果［金］）
+zh/language.swe.l	瑞典语
+zh/language.swh.l	斯瓦希里语
+zh/language.syc.l	古典叙利亚语
+zh/language.syr.l	叙利亚语
+zh/language.szl.l	西里西亚语
+zh/language.ta.l	泰米尔语
+zh/language.tah.l	塔希提语
+zh/language.tam.l	泰米尔语
+zh/language.tat.l	鞑靼语
+zh/language.tce.l	南塔穹语
+zh/language.te.l	泰卢固语
+zh/language.tel.l	泰卢固语
+zh/language.tem.l	泰姆奈语
+zh/language.teo.l	特索语
+zh/language.ter.l	特伦诺语
+zh/language.tet.l	德顿语
+zh/language.tg.l	塔吉克语
+zh/language.tgk.l	塔吉克语
+zh/language.tgl.l	菲律宾语
+zh/language.tgx.l	塔吉什语
+zh/language.th.l	泰语
+zh/language.tha.l	泰语
+zh/language.tht.l	塔尔坦语
+zh/language.ti.l	提格利尼亚语
+zh/language.tib.l	藏语
+zh/language.tig.l	提格雷语
+zh/language.tir.l	提格利尼亚语
+zh/language.tiv.l	蒂夫语
+zh/language.tk.l	土库曼语
+zh/language.tkl.l	托克劳语
+zh/language.tl.l	菲律宾语
+zh/language.tlh.l	克林贡语
+zh/language.tli.l	特林吉特语
+zh/language.tmh.l	塔马奇克语
+zh/language.tn.l	茨瓦纳语
+zh/language.tnf.l	波斯语（阿富汗）
+zh/language.to.l	汤加语
+zh/language.tog.l	尼亚萨汤加语
+zh/language.tok.l	道本语
+zh/language.ton.l	汤加语
+zh/language.tpi.l	托克皮辛语
+zh/language.tr.l	土耳其语
+zh/language.trv.l	赛德克语
+zh/language.trw.l	托尔瓦利语
+zh/language.ts.l	聪加语
+zh/language.tsi.l	钦西安语
+zh/language.tsn.l	茨瓦纳语
+zh/language.tso.l	聪加语
+zh/language.tt.l	鞑靼语
+zh/language.ttm.l	北塔穹语
+zh/language.ttq.l	塔马奇克语
+zh/language.tuk.l	土库曼语
+zh/language.tum.l	通布卡语
+zh/language.tur.l	土耳其语
+zh/language.tvl.l	图瓦卢语
+zh/language.tw.l	阿肯语
+zh/language.twi.l	阿肯语
+zh/language.twq.l	北桑海语
+zh/language.ty.l	塔希提语
+zh/language.tyv.l	图瓦语
+zh/language.tzm.l	塔马齐格特语
+zh/language.udm.l	乌德穆尔特语
+zh/language.ug.l	维吾尔语
+zh/language.uga.l	乌加里特语
+zh/language.uig.l	维吾尔语
+zh/language.uk.l	乌克兰语
+zh/language.ukr.l	乌克兰语
+zh/language.umb.l	翁本杜语
+zh/language.umu.l	特拉华语
+zh/language.ur.l	乌尔都语
+zh/language.urd.l	乌尔都语
+zh/language.uz.l	乌兹别克语
+zh/language.uzb.l	乌兹别克语
+zh/language.uzn.l	乌兹别克语
+zh/language.vai.l	瓦伊语
+zh/language.ve.l	文达语
+zh/language.vec.l	威尼斯语
+zh/language.ven.l	文达语
+zh/language.vep.l	维普森语
+zh/language.vi.l	越南语
+zh/language.vie.l	越南语
+zh/language.vmw.l	马库阿语
+zh/language.vo.l	沃拉普克语
+zh/language.vol.l	沃拉普克语
+zh/language.vot.l	沃提克语
+zh/language.vun.l	温旧语
+zh/language.wa.l	瓦隆语
+zh/language.wae.l	瓦尔瑟语
+zh/language.wal.l	瓦拉莫语
+zh/language.war.l	瓦瑞语
+zh/language.was.l	瓦绍语
+zh/language.wbp.l	瓦尔皮瑞语
+zh/language.wel.l	威尔士语
+zh/language.wln.l	瓦隆语
+zh/language.wo.l	沃洛夫语
+zh/language.wol.l	沃洛夫语
+zh/language.wuu.l	吴语
+zh/language.xal.l	卡尔梅克语
+zh/language.xh.l	科萨语
+zh/language.xho.l	科萨语
+zh/language.xnr.l	康格里语
+zh/language.xog.l	索加语
+zh/language.xpe.l	克佩列语
+zh/language.xsl.l	史拉维语
+zh/language.yao.l	尧语
+zh/language.yap.l	雅浦语
+zh/language.yav.l	洋卞语
+zh/language.ybb.l	耶姆巴语
+zh/language.ydd.l	意第绪语
+zh/language.yi.l	意第绪语
+zh/language.yid.l	意第绪语
+zh/language.yo.l	约鲁巴语
+zh/language.yor.l	约鲁巴语
+zh/language.yrl.l	恩加图语
+zh/language.yue.l	粤语
+zh/language.za.l	壮语
+zh/language.zai.l	萨波蒂克语
+zh/language.zap.l	萨波蒂克语
+zh/language.zbl.l	布里斯符号
+zh/language.zen.l	泽纳加语
+zh/language.zgh.l	标准摩洛哥塔马塞特语
+zh/language.zh.l	中文
+zh/language.zha.l	壮语
+zh/language.zho.l	中文
+zh/language.zsm.l	马来语
+zh/language.zu.l	祖鲁语
+zh/language.zul.l	祖鲁语
+zh/language.zun.l	祖尼语
+zh/language.zxx.l	无语言内容
+zh/language.zyb.l	壮语
+zh/language.zza.l	扎扎语
+zh/pattern.p	（{0}）
+zh/pattern.s	，
+zh/region.001.l	世界
+zh/region.002.l	非洲
+zh/region.003.l	北美洲
+zh/region.005.l	南美洲
+zh/region.009.l	大洋洲
+zh/region.011.l	西非
+zh/region.013.l	中美洲
+zh/region.014.l	东非
+zh/region.015.l	北非
+zh/region.017.l	中非
+zh/region.018.l	南部非洲
+zh/region.019.l	美洲
+zh/region.021.l	美洲北部
+zh/region.029.l	加勒比地区
+zh/region.030.l	东亚
+zh/region.034.l	南亚
+zh/region.035.l	东南亚
+zh/region.039.l	南欧
+zh/region.053.l	澳大拉西亚
+zh/region.054.l	美拉尼西亚
+zh/region.057.l	密克罗尼西亚地区
+zh/region.061.l	玻利尼西亚
+zh/region.142.l	亚洲
+zh/region.143.l	中亚
+zh/region.145.l	西亚
+zh/region.150.l	欧洲
+zh/region.151.l	东欧
+zh/region.154.l	北欧
+zh/region.155.l	西欧
+zh/region.202.l	撒哈拉以南非洲
+zh/region.419.l	拉丁美洲
+zh/region.AC.l	阿森松岛
+zh/region.AD.l	安道尔
+zh/region.AE.l	阿拉伯联合酋长国
+zh/region.AF.l	阿富汗
+zh/region.AG.l	安提瓜和巴布达
+zh/region.AI.l	安圭拉
+zh/region.AL.l	阿尔巴尼亚
+zh/region.AM.l	亚美尼亚
+zh/region.AN.l	库拉索
+zh/region.AO.l	安哥拉
+zh/region.AQ.l	南极洲
+zh/region.AR.l	阿根廷
+zh/region.AS.l	美属萨摩亚
+zh/region.AT.l	奥地利
+zh/region.AU.l	澳大利亚
+zh/region.AW.l	阿鲁巴
+zh/region.AX.l	奥兰群岛
+zh/region.AZ.l	阿塞拜疆
+zh/region.BA.l	波斯尼亚和黑塞哥维那
+zh/region.BB.l	巴巴多斯
+zh/region.BD.l	孟加拉国
+zh/region.BE.l	比利时
+zh/region.BF.l	布基纳法索
+zh/region.BG.l	保加利亚
+zh/region.BH.l	巴林
+zh/region.BI.l	布隆迪
+zh/region.BJ.l	贝宁
+zh/region.BL.l	圣巴泰勒米
+zh/region.BM.l	百慕大
+zh/region.BN.l	文莱
+zh/region.BO.l	玻利维亚
+zh/region.BQ.l	荷属加勒比区
+zh/region.BR.l	巴西
+zh/region.BS.l	巴哈马
+zh/region.BT.l	不丹
+zh/region.BU.l	缅甸
+zh/region.BV.l	布韦岛
+zh/region.BW.l	博茨瓦纳
+zh/region.BY.l	白俄罗斯
+zh/region.BZ.l	伯利兹
+zh/region.CA.l	加拿大
+zh/region.CC.l	科科斯（基林）群岛
+zh/region.CD.l	刚果（金）
+zh/region.CF.l	中非共和国
+zh/region.CG.l	刚果（布）
+zh/region.CH.l	瑞士
+zh/region.CI.l	科特迪瓦
+zh/region.CK.l	库克群岛
+zh/region.CL.l	智利
+zh/region.CM.l	喀麦隆
+zh/region.CN.l	中国
+zh/region.CO.l	哥伦比亚
+zh/region.CP.l	克利珀顿岛
+zh/region.CQ.l	萨克岛
+zh/region.CR.l	哥斯达黎加
+zh/region.CS.l	塞尔维亚
+zh/region.CU.l	古巴
+zh/region.CV.l	佛得角
+zh/region.CW.l	库拉索
+zh/region.CX.l	圣诞岛
+zh/region.CY.l	塞浦路斯
+zh/region.CZ.l	捷克
+zh/region.DD.l	德国
+zh/region.DE.l	德国
+zh/region.DG.l	迪戈加西亚岛
+zh/region.DJ.l	吉布提
+zh/region.DK.l	丹麦
+zh/region.DM.l	多米尼克
+zh/region.DO.l	多米尼加共和国
+zh/region.DY.l	贝宁
+zh/region.DZ.l	阿尔及利亚
+zh/region.EA.l	休达及梅利利亚
+zh/region.EC.l	厄瓜多尔
+zh/region.EE.l	爱沙尼亚
+zh/region.EG.l	埃及
+zh/region.EH.l	西撒哈拉
+zh/region.ER.l	厄立特里亚
+zh/region.ES.l	西班牙
+zh/region.ET.l	埃塞俄比亚
+zh/region.EU.l	欧盟
+zh/region.EZ.l	欧元区
+zh/region.FI.l	芬兰
+zh/region.FJ.l	斐济
+zh/region.FK.l	福克兰群岛
+zh/region.FM.l	密克罗尼西亚
+zh/region.FO.l	法罗群岛
+zh/region.FR.l	法国
+zh/region.FX.l	法国
+zh/region.GA.l	加蓬
+zh/region.GB.l	英国
+zh/region.GD.l	格林纳达
+zh/region.GE.l	格鲁吉亚
+zh/region.GF.l	法属圭亚那
+zh/region.GG.l	根西岛
+zh/region.GH.l	加纳
+zh/region.GI.l	直布罗陀
+zh/region.GL.l	格陵兰
+zh/region.GM.l	冈比亚
+zh/region.GN.l	几内亚
+zh/region.GP.l	瓜德罗普
+zh/region.GQ.l	赤道几内亚
+zh/region.GR.l	希腊
+zh/region.GS.l	南乔治亚和南桑威奇群岛
+zh/region.GT.l	危地马拉
+zh/region.GU.l	关岛
+zh/region.GW.l	几内亚比绍
+zh/region.GY.l	圭亚那
+zh/region.HK.l	中国香港特别行政区
+zh/region.HK.n	香港
+zh/region.HK.s	香港
+zh/region.HM.l	赫德岛和麦克唐纳群岛
+zh/region.HN.l	洪都拉斯
+zh/region.HR.l	克罗地亚
+zh/region.HT.l	海地
+zh/region.HU.l	匈牙利
+zh/region.HV.l	布基纳法索
+zh/region.IC.l	加纳利群岛
+zh/region.ID.l	印度尼西亚
+zh/region.IE.l	爱尔兰
+zh/region.IL.l	以色列
+zh/region.IM.l	马恩岛
+zh/region.IN.l	印度
+zh/region.IO.l	英属印度洋领地
+zh/region.IQ.l	伊拉克
+zh/region.IR.l	伊朗
+zh/region.IS.l	冰岛
+zh/region.IT.l	意大利
+zh/region.JE.l	泽西岛
+zh/region.JM.l	牙买加
+zh/region.JO.l	约旦
+zh/region.JP.l	日本
+zh/region.KE.l	肯尼亚
+zh/region.KG.l	吉尔吉斯斯坦
+zh/region.KH.l	柬埔寨
+zh/region.KI.l	基里巴斯
+zh/region.KM.l	科摩罗
+zh/region.KN.l	圣基茨和尼维斯
+zh/region.KP.l	朝鲜
+zh/region.KR.l	韩国
+zh/region.KW.l	科威特
+zh/region.KY.l	开曼群岛
+zh/region.KZ.l	哈萨克斯坦
+zh/region.LA.l	老挝
+zh/region.LB.l	黎巴嫩
+zh/region.LC.l	圣卢西亚
+zh/region.LI.l	列支敦士登
+zh/region.LK.l	斯里兰卡
+zh/region.LR.l	利比里亚
+zh/region.LS.l	莱索托
+zh/region.LT.l	立陶宛
+zh/region.LU.l	卢森堡
+zh/region.LV.l	拉脱维亚
+zh/region.LY.l	利比亚
+zh/region.MA.l	摩洛哥
+zh/region.MC.l	摩纳哥
+zh/region.MD.l	摩尔多瓦
+zh/region.ME.l	黑山
+zh/region.MF.l	法属圣马丁
+zh/region.MG.l	马达加斯加
+zh/region.MH.l	马绍尔群岛
+zh/region.MK.l	北马其顿
+zh/region.ML.l	马里
+zh/region.MM.l	缅甸
+zh/region.MN.l	蒙古
+zh/region.MO.l	中国澳门特别行政区
+zh/region.MO.n	澳门
+zh/region.MO.s	澳门
+zh/region.MP.l	北马里亚纳群岛
+zh/region.MQ.l	马提尼克
+zh/region.MR.l	毛里塔尼亚
+zh/region.MS.l	蒙特塞拉特
+zh/region.MT.l	马耳他
+zh/region.MU.l	毛里求斯
+zh/region.MV.l	马尔代夫
+zh/region.MW.l	马拉维
+zh/region.MX.l	墨西哥
+zh/region.MY.l	马来西亚
+zh/region.MZ.l	莫桑比克
+zh/region.NA.l	纳米比亚
+zh/region.NC.l	新喀里多尼亚
+zh/region.NE.l	尼日尔
+zh/region.NF.l	诺福克岛
+zh/region.NG.l	尼日利亚
+zh/region.NH.l	瓦努阿图
+zh/region.NI.l	尼加拉瓜
+zh/region.NL.l	荷兰
+zh/region.NO.l	挪威
+zh/region.NP.l	尼泊尔
+zh/region.NR.l	瑙鲁
+zh/region.NU.l	纽埃
+zh/region.NZ.l	新西兰
+zh/region.OM.l	阿曼
+zh/region.PA.l	巴拿马
+zh/region.PE.l	秘鲁
+zh/region.PF.l	法属波利尼西亚
+zh/region.PG.l	巴布亚新几内亚
+zh/region.PH.l	菲律宾
+zh/region.PK.l	巴基斯坦
+zh/region.PL.l	波兰
+zh/region.PM.l	圣皮埃尔和密克隆群岛
+zh/region.PN.l	皮特凯恩群岛
+zh/region.PR.l	波多黎各
+zh/region.PS.l	巴勒斯坦领土
+zh/region.PS.n	巴勒斯坦
+zh/region.PS.s	巴勒斯坦
+zh/region.PT.l	葡萄牙
+zh/region.PW.l	帕劳
+zh/region.PY.l	巴拉圭
+zh/region.QA.l	卡塔尔
+zh/region.QO.l	大洋洲边远群岛
+zh/region.RE.l	留尼汪
+zh/region.RH.l	津巴布韦
+zh/region.RO.l	罗马尼亚
+zh/region.RS.l	塞尔维亚
+zh/region.RU.l	俄罗斯
+zh/region.RW.l	卢旺达
+zh/region.SA.l	沙特阿拉伯
+zh/region.SB.l	所罗门群岛
+zh/region.SC.l	塞舌尔
+zh/region.SD.l	苏丹
+zh/region.SE.l	瑞典
+zh/region.SG.l	新加坡
+zh/region.SH.l	圣赫勒拿
+zh/region.SI.l	斯洛文尼亚
+zh/region.SJ.l	斯瓦尔巴和扬马延
+zh/region.SK.l	斯洛伐克
+zh/region.SL.l	塞拉利昂
+zh/region.SM.l	圣马力诺
+zh/region.SN.l	塞内加尔
+zh/region.SO.l	索马里
+zh/region.SR.l	苏里南
+zh/region.SS.l	南苏丹
+zh/region.ST.l	圣多美和普林西比
+zh/region.SU.l	俄罗斯
+zh/region.SV.l	萨尔瓦多
+zh/region.SX.l	荷属圣马丁
+zh/region.SY.l	叙利亚
+zh/region.SZ.l	斯威士兰
+zh/region.TA.l	特里斯坦-达库尼亚群岛
+zh/region.TC.l	特克斯和凯科斯群岛
+zh/region.TD.l	乍得
+zh/region.TF.l	法属南部领地
+zh/region.TG.l	多哥
+zh/region.TH.l	泰国
+zh/region.TJ.l	塔吉克斯坦
+zh/region.TK.l	托克劳
+zh/region.TL.l	东帝汶
+zh/region.TM.l	土库曼斯坦
+zh/region.TN.l	突尼斯
+zh/region.TO.l	汤加
+zh/region.TP.l	东帝汶
+zh/region.TR.l	土耳其
+zh/region.TT.l	特立尼达和多巴哥
+zh/region.TV.l	图瓦卢
+zh/region.TW.l	台湾
+zh/region.TZ.l	坦桑尼亚
+zh/region.UA.l	乌克兰
+zh/region.UG.l	乌干达
+zh/region.UK.l	英国
+zh/region.UM.l	美国本土外小岛屿
+zh/region.UN.l	联合国
+zh/region.US.l	美国
+zh/region.UY.l	乌拉圭
+zh/region.UZ.l	乌兹别克斯坦
+zh/region.VA.l	梵蒂冈
+zh/region.VC.l	圣文森特和格林纳丁斯
+zh/region.VD.l	越南
+zh/region.VE.l	委内瑞拉
+zh/region.VG.l	英属维尔京群岛
+zh/region.VI.l	美属维尔京群岛
+zh/region.VN.l	越南
+zh/region.VU.l	瓦努阿图
+zh/region.WF.l	瓦利斯和富图纳
+zh/region.WS.l	萨摩亚
+zh/region.XA.l	伪地区
+zh/region.XB.l	伪双向语言地区
+zh/region.XK.l	科索沃
+zh/region.YD.l	也门
+zh/region.YE.l	也门
+zh/region.YT.l	马约特
+zh/region.YU.l	塞尔维亚
+zh/region.ZA.l	南非
+zh/region.ZM.l	赞比亚
+zh/region.ZR.l	刚果（金）
+zh/region.ZW.l	津巴布韦
+zh/region.ZZ.l	未知地区
+zh/script.Adlm.l	阿德拉姆文
+zh/script.Afak.l	阿法卡文
+zh/script.Aghb.l	高加索阿尔巴尼亚文
+zh/script.Ahom.l	阿豪姆文
+zh/script.Arab.l	阿拉伯文
+zh/script.Aran.l	波斯体
+zh/script.Armi.l	皇室亚拉姆文
+zh/script.Armn.l	亚美尼亚文
+zh/script.Avst.l	阿维斯陀文
+zh/script.Bali.l	巴厘文
+zh/script.Bamu.l	巴姆穆文
+zh/script.Bass.l	巴萨文
+zh/script.Batk.l	巴塔克文
+zh/script.Beng.l	孟加拉文
+zh/script.Bhks.l	拜克舒克文
+zh/script.Blis.l	布列斯符号
+zh/script.Bopo.l	注音符号
+zh/script.Brah.l	婆罗米文字
+zh/script.Brai.l	布莱叶盲文
+zh/script.Bugi.l	布吉文
+zh/script.Buhd.l	布希德文
+zh/script.Cakm.l	查克马文
+zh/script.Cans.l	加拿大土著统一音节
+zh/script.Cari.l	卡里亚文
+zh/script.Cham.l	占文
+zh/script.Cher.l	切罗基文
+zh/script.Chrs.l	花拉子模文
+zh/script.Cirt.l	色斯文
+zh/script.Copt.l	克普特文
+zh/script.Cpmn.l	塞浦路斯米诺斯文
+zh/script.Cprt.l	塞浦路斯文
+zh/script.Cyrl.l	西里尔文
+zh/script.Cyrs.l	西里尔文字（古教会斯拉夫文的变体）
+zh/script.Deva.l	天城文
+zh/script.Diak.l	迪维西阿库鲁文
+zh/script.Dogr.l	多格拉文
+zh/script.Dsrt.l	德塞莱特文
+zh/script.Dupl.l	杜普洛伊速记
+zh/script.Egyd.l	后期埃及文
+zh/script.Egyh.l	古埃及僧侣书写体
+zh/script.Egyp.l	古埃及象形文
+zh/script.Elba.l	爱尔巴桑文
+zh/script.Elym.l	埃利迈文
+zh/script.Ethi.l	埃塞俄比亚文
+zh/script.Geok.l	格鲁吉亚文（教堂体）
+zh/script.Geor.l	格鲁吉亚文
+zh/script.Glag.l	格拉哥里文
+zh/script.Gong.l	贡贾拉贡德文
+zh/script.Gonm.l	马萨拉姆冈德文
+zh/script.Goth.l	哥特文
+zh/script.Gran.l	格兰塔文
+zh/script.Grek.l	希腊文
+zh/script.Gujr.l	古吉拉特文
+zh/script.Guru.l	果鲁穆奇文
+zh/script.Hanb.l	注音汉字
+zh/script.Hang.l	谚文
+zh/script.Hani.l	汉字
+zh/script.Hano.l	汉奴罗文
+zh/script.Hans.l	简体
+zh/script.Hant.l	繁体
+zh/script.Hatr.l	哈特兰文
+zh/script.Hebr.l	希伯来文
+zh/script.Hira.l	平假名
+zh/script.Hluw.l	安那托利亚象形文字
+zh/script.Hmng.l	杨松录苗文
+zh/script.Hmnp.l	尼亚肯蒲丘苗文
+zh/script.Hrkt.l	假名
+zh/script.Hung.l	古匈牙利文
+zh/script.Inds.l	印度河文字
+zh/script.Ital.l	古意大利文
+zh/script.Jamo.l	韩文字母
+zh/script.Java.l	爪哇文
+zh/script.Jpan.l	日文
+zh/script.Jurc.l	女真文
+zh/script.Kali.l	克耶李文字
+zh/script.Kana.l	片假名
+zh/script.Kawi.l	卡维文
+zh/script.Khar.l	卡罗须提文
+zh/script.Khmr.l	高棉文
+zh/script.Khoj.l	克吉奇文字
+zh/script.Kits.l	契丹小字
+zh/script.Knda.l	卡纳达文
+zh/script.Kore.l	韩文
+zh/script.Kpel.l	克佩列文
+zh/script.Kthi.l	凯提文
+zh/script.Lana.l	兰拿文
+zh/script.Laoo.l	老挝文
+zh/script.Latf.l	拉丁文（哥特式字体变体）
+zh/script.Latg.l	拉丁文（盖尔文变体）
+zh/script.Latn.l	拉丁文
+zh/script.Lepc.l	雷布查文
+zh/script.Limb.l	林布文
+zh/script.Lina.l	线形文字（A）
+zh/script.Linb.l	线形文字（B）
+zh/script.Lisu.l	傈僳文
+zh/script.Loma.l	洛马文
+zh/script.Lyci.l	利西亚文
+zh/script.Lydi.l	吕底亚文
+zh/script.Mahj.l	默哈金文
+zh/script.Maka.l	望加锡文
+zh/script.Mand.l	阿拉米文
+zh/script.Mani.l	摩尼教文
+zh/script.Marc.l	大玛尔文
+zh/script.Maya.l	玛雅圣符文
+zh/script.Medf.l	梅德法伊德林文
+zh/script.Mend.l	门迪文
+zh/script.Merc.l	麦罗埃草书
+zh/script.Mero.l	麦若提克文
+zh/script.Mlym.l	马拉雅拉姆文
+zh/script.Modi.l	莫迪文
+zh/script.Mong.l	蒙古文
+zh/script.Moon.l	穆恩字母
+zh/script.Mroo.l	谬文
+zh/script.Mtei.l	曼尼普尔文
+zh/script.Mult.l	穆尔坦文
+zh/script.Mymr.l	缅甸文
+zh/script.Nand.l	楠迪梵文
+zh/script.Narb.l	古北方阿拉伯文
+zh/script.Nbat.l	纳巴泰文
+zh/script.Newa.l	尼瓦文
+zh/script.Nkgb.l	纳西格巴文
+zh/script.Nkoo.l	西非书面文字（N’Ko）
+zh/script.Nshu.l	女书
+zh/script.Ogam.l	欧甘文
+zh/script.Olck.l	桑塔利文
+zh/script.Orkh.l	鄂尔浑文
+zh/script.Orya.l	奥里亚文
+zh/script.Osge.l	欧塞奇文
+zh/script.Osma.l	奥斯曼亚文
+zh/script.Ougr.l	回鹘文
+zh/script.Palm.l	帕尔迈拉文
+zh/script.Pauc.l	包金豪文
+zh/script.Perm.l	古彼尔姆文
+zh/script.Phag.l	八思巴文
+zh/script.Phli.l	巴列维文碑铭体
+zh/script.Phlp.l	巴列维文（圣诗体）
+zh/script.Phlv.l	巴列维文（书体）
+zh/script.Phnx.l	腓尼基文
+zh/script.Plrd.l	波拉德音标文字
+zh/script.Prti.l	帕提亚文碑铭体
+zh/script.Qaag.l	照济文
+zh/script.Rjng.l	拉让文
+zh/script.Rohg.l	哈乃斐文
+zh/script.Roro.l	朗格朗格文
+zh/script.Runr.l	古代北欧文
+zh/script.Samr.l	撒马利亚文
+zh/script.Sara.l	沙拉堤文
+zh/script.Sarb.l	古南阿拉伯文
+zh/script.Saur.l	索拉什特拉文
+zh/script.Sgnw.l	书写符号
+zh/script.Shaw.l	萧伯纳式文
+zh/script.Shrd.l	夏拉达文
+zh/script.Sidd.l	悉昙文
+zh/script.Sind.l	信德文
+zh/script.Sinh.l	僧伽罗文
+zh/script.Sogd.l	粟特文
+zh/script.Sogo.l	古粟特文
+zh/script.Sora.l	索朗桑朋文
+zh/script.Soyo.l	索永布文
+zh/script.Sund.l	巽他文
+zh/script.Sylo.l	锡尔赫特文
+zh/script.Syrc.l	叙利亚文
+zh/script.Syre.l	福音体叙利亚文
+zh/script.Syrj.l	西叙利亚文
+zh/script.Syrn.l	东叙利亚文
+zh/script.Tagb.l	塔格班瓦文
+zh/script.Takr.l	泰克里文
+zh/script.Tale.l	泰乐文
+zh/script.Talu.l	新傣文
+zh/script.Taml.l	泰米尔文
+zh/script.Tang.l	唐古特文
+zh/script.Tavt.l	越南傣文
+zh/script.Telu.l	泰卢固文
+zh/script.Teng.l	腾格瓦文字
+zh/script.Tfng.l	提非纳文
+zh/script.Tglg.l	塔加路文
+zh/script.Thaa.l	塔安那文
+zh/script.Thai.l	泰文
+zh/script.Tibt.l	藏文
+zh/script.Tirh.l	迈蒂利文
+zh/script.Tnsa.l	坦萨文
+zh/script.Toto.l	投投文
+zh/script.Ugar.l	乌加里特文
+zh/script.Vaii.l	瓦依文
+zh/script.Visp.l	可见语言
+zh/script.Wara.l	瓦郎奇蒂文字
+zh/script.Wcho.l	万秋文
+zh/script.Wole.l	沃莱艾文
+zh/script.Xpeo.l	古波斯文
+zh/script.Xsux.l	苏美尔-阿卡德楔形文字
+zh/script.Yezi.l	雅兹迪文
+zh/script.Yiii.l	彝文
+zh/script.Zanb.l	札那巴札尔方块文字
+zh/script.Zinh.l	遗传学术语
+zh/script.Zmth.l	数学符号
+zh/script.Zsye.l	表情符号
+zh/script.Zsym.l	符号
+zh/script.Zxxx.l	非书面文字
+zh/script.Zyyy.l	通用
+zh/script.Zzzz.l	未知文字

@@ -2,6 +2,8 @@
 use crate::runtime::{Heap, JsStr, Value};
 
 mod data;
+mod casing;
+mod collate;
 mod datefmt;
 mod decimal;
 mod duration;
@@ -9,7 +11,9 @@ mod likely;
 mod list;
 mod numfmt;
 mod locale;
+mod names;
 mod plural;
+mod segment;
 mod tag;
 
 fn strings(args: &[Value]) -> Vec<Option<String>> {
@@ -196,4 +200,38 @@ pub fn date_data(args: &[Value], _heap: &mut Heap) -> Value {
     let a = strings(args);
     let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
     text(datefmt::get(get(0), get(1), get(2)).map(str::to_string))
+}
+
+pub fn collate(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    Value::Int(collate::compare(get(0), get(1), get(2)))
+}
+
+pub fn segment(args: &[Value], _heap: &mut Heap) -> Value {
+    let args = if let [Value::Object(_), rest @ ..] = args { rest } else { args };
+    let (Some(Value::String(granularity)), Some(Value::String(input))) = (args.first(), args.get(1)) else { return Value::Undefined };
+    let units: Vec<u16> = (0..input.units()).filter_map(|i| input.unit_at(i)).collect();
+    let marks = segment::boundaries(&granularity.to_string(), &units);
+    let mut out = String::new();
+    for (i, (start, word)) in marks.iter().enumerate() {
+        let end = marks.get(i + 1).map_or(units.len(), |m| m.0);
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!("{start}:{end}:{}", u8::from(*word)));
+    }
+    text(Some(out))
+}
+
+pub fn display_name(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    text(names::display(get(0), get(1), get(2), get(3), get(4) != "standard"))
+}
+
+pub fn locale_case(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    text(casing::convert(get(0), get(1), get(2) == "upper"))
 }

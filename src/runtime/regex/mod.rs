@@ -5,7 +5,7 @@
 //! stack. Positions are UTF-16 indices. Without `u` and `v` the machine reads a unit at a time,
 //! with them a code point at a time; a text of ASCII is run as its bytes, never widened.
 mod compile;
-mod data;
+pub mod data;
 mod exec;
 mod parse;
 pub mod set;
