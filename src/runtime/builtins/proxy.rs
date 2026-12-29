@@ -503,6 +503,17 @@ pub fn own_keys_trapped(args: &[Value], ctx: &mut BuiltinContext, operation: &dy
 
 /// `Object.getOwnPropertyDescriptor` and the `Reflect` one.
 pub fn own_descriptor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if let [target, key] = args
+        && native_call::is_object(key)
+        && let Some(itself) = super::resolve("Object", "getOwnPropertyDescriptor")
+    {
+        let step = native_call::to_primitive_with(key.clone(), native_call::Hint::String, ctx.heap, vec![target.clone(), Value::Builtin(itself)], |state, primitive, heap| {
+            let [target, callee] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("two values are held"));
+            let key = if matches!(primitive, Value::Symbol(_)) { primitive } else { Value::String(JsStr::from(super::to_prop_key_with_heap(&primitive, heap))) };
+            native_call::NativeStep::Call { callee, this_arg: Value::Undefined, args: vec![target, key], then: Box::new(|descriptor, _| native_call::NativeStep::Done(descriptor)) }
+        });
+        return native_call::run(step, ctx.heap);
+    }
     trapped_call(args, ctx, "getOwnPropertyDescriptor", &|a, c| Ok(super::object::get_own_property_descriptor(a, c.heap)))
 }
 
