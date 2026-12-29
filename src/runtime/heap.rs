@@ -220,6 +220,7 @@ pub struct Heap {
     script_texts: Vec<std::rc::Rc<str>>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
     pub(crate) direct_eval: bool,
+    pub(crate) private_names: u64,
     /// The code that called that `eval` is strict, so the code it runs is checked as strict.
     pub(crate) eval_strict: bool,
     /// The code that called that `eval` is the top level of a script.
@@ -354,6 +355,7 @@ impl Default for Heap {
             script_names_by_text: HashMap::default(),
             script_texts: Vec::new(),
             direct_eval: false,
+            private_names: 0,
             eval_strict: false,
             eval_flags: 0,
             eval_in_global: false,

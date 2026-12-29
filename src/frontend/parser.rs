@@ -2024,16 +2024,23 @@ impl Parser {
                 } else {
                     self.settle_body(body, None, &params, (paren.start, LaterKind::ClassMethod, first_id), (method_is_generator, method_is_async, false))
                 };
+                let own_name = match &key {
+                    _ if is_constructor => None,
+                    ClassMemberKey::Ident(name) => Some(name.clone()),
+                    ClassMemberKey::PrivateIdent(name) => Some(crate::frontend::ast::private_source_name(name).to_string()),
+                    ClassMemberKey::Computed(_) => None,
+                };
+                let own_name = own_name.map(|name| if is_get { format!("get {name}") } else if is_set { format!("set {name}") } else { name });
                 let fe = FunctionExprData {
                     class_ctor: is_constructor,
                     id: fe_id,
                     span: fe_span,
-                    name: None,
+                    inferred_name: own_name.is_some(),
+                    name: own_name,
                     params,
                     body,
                     is_generator: method_is_generator,
                     is_async: method_is_async,
-                    inferred_name: false,
                     is_arrow: false,
                     is_method: !is_constructor,
                     contains_arrow,
@@ -2058,8 +2065,13 @@ impl Parser {
                 Some(TokenType::Assign)
             ) {
                 self.advance();
-                let init = self.parse_expression()?;
+                let mut init = self.parse_expression()?;
                 self.end_statement()?;
+                match &key {
+                    ClassMemberKey::Ident(name) => name_anonymous_function(&mut init, name),
+                    ClassMemberKey::PrivateIdent(name) => name_anonymous_function(&mut init, crate::frontend::ast::private_source_name(name)),
+                    ClassMemberKey::Computed(_) => {}
+                }
                 let member_span = member_span_start.merge(init.span());
                 members.push(ClassMember {
                     span: member_span,

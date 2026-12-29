@@ -577,6 +577,14 @@ pub struct ArrowFunctionExpr {
     pub source: Option<std::rc::Rc<str>>,
 }
 
+/// The `#name` a private name key stands for.
+pub fn private_source_name(key: &str) -> &str {
+    match key.strip_prefix("__liora_").filter(|own| own.starts_with('#')) {
+        Some(own) => own.split('@').next().unwrap_or(own),
+        None => key,
+    }
+}
+
 /// Gives an anonymous function, arrow or class expression the name it is
 /// bound to (NamedEvaluation). Named expressions and other expressions are
 /// left alone.

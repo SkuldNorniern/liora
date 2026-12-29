@@ -20,6 +20,9 @@ pub(crate) mod error;
 mod eval;
 mod for_in;
 mod function_ctor;
+mod class_members;
+mod function_name;
+pub mod private_names;
 pub(crate) mod function_proto;
 pub(crate) mod generic;
 pub(crate) mod generator;
@@ -816,7 +819,13 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "__lookupSetter__",
         entry: BuiltinEntry::Throwing(accessor_legacy::lookup_setter),
     },
-    BuiltinDef { category: "Object", name: "privateCheck", entry: BuiltinEntry::Throwing(object::private_check) },
+    BuiltinDef { category: "Object", name: "setFunctionName", entry: BuiltinEntry::Throwing(function_name::set_function_name) },
+    BuiltinDef { category: "Class", name: "method", entry: BuiltinEntry::Throwing(class_members::method) },
+    BuiltinDef { category: "Class", name: "accessor", entry: BuiltinEntry::Throwing(class_members::accessor) },
+    BuiltinDef { category: "Private", name: "newName", entry: BuiltinEntry::Throwing(private_names::new_name) },
+    BuiltinDef { category: "Private", name: "check", entry: BuiltinEntry::Throwing(private_names::check) },
+    BuiltinDef { category: "Private", name: "addField", entry: BuiltinEntry::Throwing(private_names::add_field) },
+    BuiltinDef { category: "Private", name: "addMethod", entry: BuiltinEntry::Throwing(private_names::add_method) },
     BuiltinDef { category: "Object", name: "classHeritage", entry: BuiltinEntry::Throwing(object::class_heritage) },
     BuiltinDef { category: "Object", name: "staticMemberKey", entry: BuiltinEntry::Throwing(object::static_member_key) },
     BuiltinDef {

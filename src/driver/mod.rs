@@ -803,7 +803,8 @@ get data,get n,get data,has n,has nope,set added,set more,delete n,delete more"
   class P extends Host { base = 1; }
   class Q extends P { #own = 2; own() { return this.#own; } constructor(...a) { super(...a); } }
   class T extends Q { a = 3; constructor(x) { super(x), this.seen = this.a; } }
-  class U extends Q { a = 4; constructor(x) { if (x) { let r = super(1); this.same = r === this; } else super(); } }
+  class P2 extends Host {}
+  class U extends P2 { a = 4; constructor(x) { if (x) { let r = super(1); this.same = r === this; } else super(); } }
   var t = new T(5);
   var first = (t === made) + made.base * 10 + t.own() * 100 + made.seen * 1000;
   var u = new U(1);

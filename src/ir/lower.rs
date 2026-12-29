@@ -2012,6 +2012,11 @@ fn store_value_to_target(
             // SetProp takes [value, obj] with the object on top and leaves the
             // value behind; the store is a statement here, so drop it.
             match &m.property {
+                MemberProperty::Identifier(key) if class::is_private(key) => {
+                    op(ctx, HirOp::LoadLocal { id: effective_slot, span });
+                    class::write_value(key, span, ctx)?;
+                    op(ctx, HirOp::Pop { span });
+                }
                 MemberProperty::Identifier(key) => {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                         id: effective_slot,
@@ -5006,8 +5011,30 @@ fn bind_super_result(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerErro
     Ok(())
 }
 
+/// Adds the private static methods and accessors of the class to its constructor.
+fn install_static_private_methods(body: &ClassBody, ctor_slot: u32, span: Span, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+    for (key, parts) in class::method_names(body, true) {
+        op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
+        class::push_key(&key, span, ctx)?;
+        for part in &parts {
+            if part.is_empty() {
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+            } else {
+                class::push_key(part, span, ctx)?;
+            }
+        }
+        op(ctx, HirOp::CallBuiltin { builtin: b("Private", "addMethod"), argc: 5, span });
+        op(ctx, HirOp::Pop { span });
+    }
+    Ok(())
+}
+
 fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = ce.span;
+    let private_kinds = class::private_kinds(&ce.body);
+    if !private_kinds.is_empty() {
+        class::declare_names(&private_kinds, span, ctx);
+    }
 
     // A class with a name binds it inside its own body, over any outer binding.
     let self_slot = ce.name.as_ref().map(|name| {
@@ -5052,6 +5079,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     }
     let keyed = evaluate_computed_keys(ce, ctx)?;
     let ce = &keyed;
+    class::compile_private_methods(&ce.body, span, ctx)?;
 
     // Find the constructor method if present.
     let constructor_member = ce.body.members.iter().find(|m| {
@@ -5207,326 +5235,98 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     // field's value runs.
     let is_field = |member: &&ClassMember| matches!(member.kind, ClassMemberKind::Field(_));
     let methods = ce.body.members.iter().filter(|member| !is_field(member));
+    let mut fields_started = false;
     for member in methods.chain(ce.body.members.iter().filter(is_field)) {
-        // Skip constructor – already compiled above.
+        if !fields_started && is_field(&member) {
+            fields_started = true;
+            install_static_private_methods(&ce.body, ctor_slot, span, ctx)?;
+        }
         if !member.is_static
             && let ClassMemberKey::Ident(name) = &member.key
             && name == "constructor"
         {
             continue;
         }
-
+        let target = if member.is_static { ctor_slot } else { proto_slot };
         match &member.kind {
-            ClassMemberKind::Method(fe) => {
+            ClassMemberKind::Method(_) | ClassMemberKind::Get(_) | ClassMemberKind::Set(_) if matches!(member.key, ClassMemberKey::PrivateIdent(_)) => {}
+            ClassMemberKind::Method(fe) | ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
                 ctx.next_static_home = member.is_static;
                 compile_function_expr(fe, ctx)?;
-                let method_slot = alloc_slot(ctx);
-                op(
-                    ctx,
-                    HirOp::StoreLocal {
-                        id: method_slot,
-                        span,
-                    },
-                );
-
+                let (prefix, is_getter) = match member.kind {
+                    ClassMemberKind::Get(_) => ("get ", true),
+                    ClassMemberKind::Set(_) => ("set ", false),
+                    _ => ("", false),
+                };
+                if let ClassMemberKey::Computed(key) = &member.key {
+                    names::name_by_key(key, prefix, span, ctx)?;
+                }
+                let function = alloc_slot(ctx);
+                op(ctx, HirOp::StoreLocal { id: function, span });
+                op(ctx, HirOp::LoadLocal { id: target, span });
                 match &member.key {
-                    ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => {
-                        // SetProp needs [value, obj] with obj on top.
-                        op(
-                            ctx,
-                            HirOp::LoadLocal {
-                                id: method_slot,
-                                span,
-                            },
-                        ); // value
-                        if member.is_static {
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: ctor_slot,
-                                    span,
-                                },
-                            ); // obj on top
-                        } else {
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: proto_slot,
-                                    span,
-                                },
-                            ); // obj on top
-                        }
-                        op(ctx, HirOp::DefineNext { span });
-                        op(
-                            ctx,
-                            HirOp::SetProp {
-                                key: name.clone(),
-                                span,
-                            },
-                        );
+                    ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => op(ctx, HirOp::LoadConst { value: HirConst::String(name.clone()), span }),
+                    ClassMemberKey::Computed(key) => compile_expression(key, ctx)?,
+                }
+                op(ctx, HirOp::LoadLocal { id: function, span });
+                if matches!(member.kind, ClassMemberKind::Method(_)) {
+                    op(ctx, HirOp::CallBuiltin { builtin: b("Class", "method"), argc: 3, span });
+                } else {
+                    op(ctx, HirOp::LoadConst { value: HirConst::Bool(is_getter), span });
+                    op(ctx, HirOp::CallBuiltin { builtin: b("Class", "accessor"), argc: 4, span });
+                }
+                op(ctx, HirOp::Pop { span });
+            }
+            ClassMemberKind::Field(_) if !member.is_static => {}
+            ClassMemberKind::Field(init) => {
+                let private = matches!(member.key, ClassMemberKey::PrivateIdent(_));
+                if private {
+                    op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
+                    if let ClassMemberKey::PrivateIdent(name) = &member.key {
+                        class::push_key(name, span, ctx)?;
                     }
-                    ClassMemberKey::Computed(key_expr) => {
-                        // SetPropDyn needs [obj, key, value] with value on top.
-                        let obj_slot = alloc_slot(ctx);
-                        if member.is_static {
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: ctor_slot,
-                                    span,
-                                },
-                            );
-                        } else {
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: proto_slot,
-                                    span,
-                                },
-                            );
+                } else if matches!(member.key, ClassMemberKey::Computed(_)) {
+                    op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
+                    if let ClassMemberKey::Computed(key) = &member.key {
+                        compile_expression(key, ctx)?;
+                    }
+                }
+                match init {
+                    Some(init) => {
+                        compile_static_initializer(init, ctor_slot, ctx)?;
+                        if let (ClassMemberKey::Computed(key), true) = (&member.key, names::is_anonymous_function(init)) {
+                            names::name_by_key(key, "", span, ctx)?;
                         }
-                        op(ctx, HirOp::StoreLocal { id: obj_slot, span });
-                        let key_slot = alloc_slot(ctx);
-                        compile_expression(key_expr, ctx)?;
-                        op(ctx, HirOp::StoreLocal { id: key_slot, span });
-                        op(ctx, HirOp::LoadLocal { id: obj_slot, span });
-                        op(ctx, HirOp::LoadLocal { id: key_slot, span });
-                        op(
-                            ctx,
-                            HirOp::LoadLocal {
-                                id: method_slot,
-                                span,
-                            },
-                        );
+                    }
+                    None => op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span }),
+                }
+                match &member.key {
+                    ClassMemberKey::PrivateIdent(_) => op(ctx, HirOp::CallBuiltin { builtin: b("Private", "addField"), argc: 3, span }),
+                    ClassMemberKey::Computed(_) => {
+                        op(ctx, HirOp::DefineNext { span });
                         op(ctx, HirOp::SetPropDyn { span });
                     }
-                }
-                op(ctx, HirOp::Pop { span });
-            }
-            ClassMemberKind::Get(fe) | ClassMemberKind::Set(fe) => {
-                let is_getter = matches!(&member.kind, ClassMemberKind::Get(_));
-                ctx.next_static_home = member.is_static;
-                compile_function_expr(fe, ctx)?;
-                let accessor_slot = alloc_slot(ctx);
-                op(
-                    ctx,
-                    HirOp::StoreLocal {
-                        id: accessor_slot,
-                        span,
-                    },
-                );
-
-                // Build descriptor object: { get/set: fn, configurable: true }
-                op(ctx, HirOp::NewObject { span });
-                let desc_slot = alloc_slot(ctx);
-                op(
-                    ctx,
-                    HirOp::StoreLocal {
-                        id: desc_slot,
-                        span,
-                    },
-                );
-
-                // desc.get/set = accessor: SetProp needs [value, obj] with obj on top.
-                let accessor_prop = if is_getter { "get" } else { "set" };
-                op(
-                    ctx,
-                    HirOp::LoadLocal {
-                        id: accessor_slot,
-                        span,
-                    },
-                ); // value
-                op(
-                    ctx,
-                    HirOp::LoadLocal {
-                        id: desc_slot,
-                        span,
-                    },
-                ); // obj on top
-                op(
-                    ctx,
-                    HirOp::SetProp {
-                        key: accessor_prop.to_string(),
-                        span,
-                    },
-                );
-                op(ctx, HirOp::Pop { span });
-
-                // desc.configurable = true: SetProp needs [value, obj] with obj on top.
-                op(
-                    ctx,
-                    HirOp::LoadConst {
-                        value: HirConst::Bool(true),
-                        span,
-                    },
-                ); // value
-                op(
-                    ctx,
-                    HirOp::LoadLocal {
-                        id: desc_slot,
-                        span,
-                    },
-                ); // obj on top
-                op(
-                    ctx,
-                    HirOp::SetProp {
-                        key: "configurable".to_string(),
-                        span,
-                    },
-                );
-                op(ctx, HirOp::Pop { span });
-
-                // Object.defineProperty(target, key, desc)
-                // CallBuiltin(defineProperty, 3): args[0]=target, args[1]=key, args[2]=desc
-                if member.is_static {
-                    op(
-                        ctx,
-                        HirOp::LoadLocal {
-                            id: ctor_slot,
-                            span,
-                        },
-                    ); // arg0: target
-                } else {
-                    op(
-                        ctx,
-                        HirOp::LoadLocal {
-                            id: proto_slot,
-                            span,
-                        },
-                    ); // arg0: target
-                }
-                match &member.key {
-                    ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => {
-                        op(
-                            ctx,
-                            HirOp::LoadConst {
-                                value: HirConst::String(name.clone()),
-                                span,
-                            },
-                        );
-                    }
-                    ClassMemberKey::Computed(key_expr) => {
-                        compile_expression(key_expr, ctx)?;
+                    ClassMemberKey::Ident(name) => {
+                        op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
+                        op(ctx, HirOp::DefineNext { span });
+                        op(ctx, HirOp::SetProp { key: name.clone(), span });
                     }
                 }
-                op(
-                    ctx,
-                    HirOp::LoadLocal {
-                        id: desc_slot,
-                        span,
-                    },
-                ); // arg2: desc
-                op(
-                    ctx,
-                    HirOp::CallBuiltin {
-                        builtin: b("Object", "defineProperty"),
-                        argc: 3,
-                        span,
-                    },
-                );
                 op(ctx, HirOp::Pop { span });
-            }
-            ClassMemberKind::Field(init_expr) => {
-                if member.is_static {
-                    // SetProp needs [value, obj] with obj on top.
-                    match &member.key {
-                        ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => {
-                            if let Some(init) = init_expr {
-                                compile_static_initializer(init, ctor_slot, ctx)?;
-                            } else {
-                                op(
-                                    ctx,
-                                    HirOp::LoadConst {
-                                        value: HirConst::Undefined,
-                                        span,
-                                    },
-                                );
-                            }
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: ctor_slot,
-                                    span,
-                                },
-                            ); // obj on top
-                            op(ctx, HirOp::DefineNext { span });
-                            op(
-                                ctx,
-                                HirOp::SetProp {
-                                    key: name.clone(),
-                                    span,
-                                },
-                            );
-                        }
-                        ClassMemberKey::Computed(key_expr) => {
-                            // SetPropDyn needs [obj, key, value] with value on top.
-                            let value_slot = alloc_slot(ctx);
-                            if let Some(init) = init_expr {
-                                compile_static_initializer(init, ctor_slot, ctx)?;
-                            } else {
-                                op(
-                                    ctx,
-                                    HirOp::LoadConst {
-                                        value: HirConst::Undefined,
-                                        span,
-                                    },
-                                );
-                            }
-                            op(
-                                ctx,
-                                HirOp::StoreLocal {
-                                    id: value_slot,
-                                    span,
-                                },
-                            );
-                            let key_slot = alloc_slot(ctx);
-                            compile_expression(key_expr, ctx)?;
-                            op(ctx, HirOp::StoreLocal { id: key_slot, span });
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: ctor_slot,
-                                    span,
-                                },
-                            );
-                            op(ctx, HirOp::LoadLocal { id: key_slot, span });
-                            op(
-                                ctx,
-                                HirOp::LoadLocal {
-                                    id: value_slot,
-                                    span,
-                                },
-                            );
-                            op(ctx, HirOp::SetPropDyn { span });
-                        }
-                    }
-                    op(ctx, HirOp::Pop { span });
-                }
-                // Instance fields are handled in the constructor body.
             }
         }
     }
+    if !fields_started {
+        install_static_private_methods(&ce.body, ctor_slot, span, ctx)?;
+    }
 
-    // Class methods (static ones too) and `constructor` are not enumerable.
-    // A class's static fields stay enumerable, so only its static methods are named.
+    // Class methods are not enumerable, and neither is `constructor`.
     op(ctx, HirOp::LoadLocal { id: proto_slot, span });
     op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1, span });
     op(ctx, HirOp::Pop { span });
-    let mut static_methods: Vec<String> = vec!["prototype".to_string()];
-    static_methods.extend(ce
-        .body
-        .members
-        .iter()
-        .filter_map(|m| match (&m.key, &m.kind) {
-            (ClassMemberKey::Ident(name), ClassMemberKind::Method(_)) if m.is_static => Some(name.clone()),
-            _ => None,
-        })
-        .collect::<Vec<String>>());
     op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
-    for name in &static_methods {
-        op(ctx, HirOp::LoadConst { value: HirConst::String(name.clone()), span });
-    }
-    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 1 + static_methods.len() as u32, span });
+    op(ctx, HirOp::LoadConst { value: HirConst::String("prototype".to_string()), span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "hideMethods"), argc: 2, span });
     op(ctx, HirOp::Pop { span });
 
     if has_keys {
@@ -5539,21 +5339,13 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     if self_slot.is_some() {
         ctx.locals.pop_scope();
     }
+    if !private_kinds.is_empty() {
+        ctx.locals.pop_scope();
+    }
     // The original ctor_fn is still on the stack as the class expression result.
     Ok(())
 }
 
-
-/// A private name is read or written only on an object that has it: the object is on the stack.
-fn emit_private_check(key: &str, span: Span, ctx: &mut LowerCtx<'_>) {
-    if !key.starts_with("__liora_#") {
-        return;
-    }
-    op(ctx, HirOp::Dup { span });
-    op(ctx, HirOp::LoadConst { value: HirConst::String(key.to_string()), span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "privateCheck"), argc: 2, span });
-    op(ctx, HirOp::Pop { span });
-}
 
 /// Evaluates each computed member key once, in order, and returns the class with those keys
 /// replaced by reads of the results, which the constructor captures for its fields.
@@ -5607,50 +5399,36 @@ const FIELD_INITS: NodeId = NodeId(u32::MAX - 1);
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
     // The constructor's source text is the whole class.
     ctor.span = span;
-    if !ce.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_))) {
+    let has_methods = !class::method_names(&ce.body, false).is_empty();
+    if !has_methods && !ce.body.members.iter().any(|m| !m.is_static && matches!(m.kind, ClassMemberKind::Field(_))) {
         return ctor;
     }
     // Instance field initializers may hold arrows, which need this constructor's `this`.
     ctor.contains_arrow = true;
     let synthetic = NodeId(u32::MAX);
-    let assignments: Vec<Statement> = ce
-        .body
-        .members
-        .iter()
-        .filter(|m| !m.is_static)
-        .filter_map(|m| {
-            let ClassMemberKind::Field(init) = &m.kind else { return None };
-            let property = match &m.key {
-                ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) => MemberProperty::Identifier(name.clone()),
-                ClassMemberKey::Computed(key) => MemberProperty::Expression(key.clone()),
-            };
-            let mut value = init.clone().unwrap_or_else(|| {
-                Box::new(Expression::Identifier(IdentifierExpr { id: synthetic, span, name: "undefined".to_string() }))
-            });
-            if let ClassMemberKey::Ident(name) | ClassMemberKey::PrivateIdent(name) = &m.key {
-                crate::frontend::ast::name_anonymous_function(&mut value, name.strip_prefix("__liora_").filter(|own| own.starts_with('#')).map_or(name.as_str(), |own| own.split('@').next().unwrap_or(own)));
-            }
-            Some(Statement::Expression(ExpressionStmt {
-                id: synthetic,
-                span,
-                expression: Box::new(Expression::Assign(AssignExpr {
-                    id: synthetic,
-                    span,
-                    left: Box::new(Expression::Member(MemberExpr {
-                        id: synthetic,
-                        span,
-                        object: Box::new(Expression::This(ThisExpr { id: synthetic, span })),
-                        property,
-                        optional: false,
-                    })),
-                    right: value,
-                })),
-            }))
+    let mut assignments: Vec<Statement> = class::method_names(&ce.body, false)
+        .into_iter()
+        .map(|(key, parts)| {
+            let [method, getter, setter] = parts;
+            class::marker("methods", vec![class::var(&key, span), class::var(&method, span), class::var(&getter, span), class::var(&setter, span)], span)
         })
         .collect();
-    if assignments.is_empty() {
-        return ctor;
-    }
+    assignments.extend(ce.body.members.iter().filter(|m| !m.is_static).filter_map(|m| {
+        let ClassMemberKind::Field(init) = &m.kind else { return None };
+        let mut value = init.clone().unwrap_or_else(|| {
+            Box::new(Expression::Identifier(IdentifierExpr { id: synthetic, span, name: "undefined".to_string() }))
+        });
+        Some(match &m.key {
+            ClassMemberKey::Ident(name) => class::marker("field", vec![class::text(name, span), *value], span),
+            ClassMemberKey::PrivateIdent(name) => class::marker("private", vec![class::var(name, span), *value], span),
+            ClassMemberKey::Computed(key) => {
+                if names::is_anonymous_function(&value) {
+                    value = names::named_by_key(value, key, span);
+                }
+                class::marker("computed", vec![key.as_ref().clone(), *value], span)
+            }
+        })
+    }));
     if let Statement::Block(block) = std::rc::Rc::make_mut(&mut ctor.body) {
         let own_statement = if ce.superclass.is_some() {
             block
@@ -5749,14 +5527,24 @@ fn make_default_ctor(ce: &ClassExprData, span: Span) -> FunctionExprData {
 fn compile_literal_accessor(property: &ObjectProperty, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
     let half = if property.kind == ObjectPropertyKind::Get { "get" } else { "set" };
     op(ctx, HirOp::Dup { span });
+    let computed = matches!(property.key, ObjectPropertyKey::Computed(_));
     match &property.key {
         ObjectPropertyKey::Static(key) => op(ctx, HirOp::LoadConst { value: HirConst::String(key.clone()), span }),
-        ObjectPropertyKey::Computed(key) => compile_expression(key, ctx)?,
+        ObjectPropertyKey::Computed(key) => {
+            compile_expression(key, ctx)?;
+            op(ctx, HirOp::ToPropertyKey { span });
+        }
     }
+    compile_expression(&property.value, ctx)?;
+    if computed {
+        names::name_function(&format!("{half} "), span, ctx);
+    }
+    let function = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: function, span });
     op(ctx, HirOp::NewObject { span });
     // SetProp takes [value, object] with the object on top and leaves the value.
     op(ctx, HirOp::Dup { span });
-    compile_expression(&property.value, ctx)?;
+    op(ctx, HirOp::LoadLocal { id: function, span });
     op(ctx, HirOp::Swap { span });
     op(ctx, HirOp::SetProp { key: half.to_string(), span });
     op(ctx, HirOp::Pop { span });
@@ -6303,6 +6091,8 @@ fn compile_call_with_spread(
 enum AssignTarget {
     /// A property of the object on top of the stack, which stays there.
     Named(String),
+    /// A private name of the object on top of the stack, which stays there.
+    Private(String),
     /// The local slots of the object and the key.
     At { object: u32, key: u32 },
     /// The local slot standing for a property of a replaced object.
@@ -6314,6 +6104,11 @@ fn load_target(target: &AssignTarget, span: Span, ctx: &mut LowerCtx<'_>) {
         AssignTarget::Named(key) => {
             op(ctx, HirOp::Dup { span });
             op(ctx, HirOp::GetProp { key: key.clone(), span });
+        }
+        AssignTarget::Private(key) => {
+            op(ctx, HirOp::Dup { span });
+            let _ = class::read_key(key, span, ctx);
+            op(ctx, HirOp::GetPropDyn { span });
         }
         AssignTarget::At { object, key } => {
             op(ctx, HirOp::LoadLocal { id: *object, span });
@@ -6344,6 +6139,10 @@ fn compile_optional_call(e: &CallExpr, chain_end: Option<HirBlockId>, ctx: &mut 
                 op(ctx, HirOp::LoadLocal { id: this_slot, span });
             }
             match &m.property {
+                MemberProperty::Identifier(name) if class::is_private(name) => {
+                    class::read_key(name, span, ctx)?;
+                    op(ctx, HirOp::GetPropDyn { span });
+                }
                 MemberProperty::Identifier(name) => op(ctx, HirOp::GetProp { key: name.clone(), span }),
                 MemberProperty::Expression(key) => {
                     compile_expression(key, ctx)?;
@@ -6386,9 +6185,13 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
             compile_expression(&m.object, ctx)?;
             op(ctx, HirOp::StoreLocal { id: object, span: e.span });
             match &m.property {
+                MemberProperty::Identifier(name) if class::is_private(name) => {
+                    op(ctx, HirOp::LoadLocal { id: object, span: e.span });
+                    class::read_key(name, e.span, ctx)?;
+                    op(ctx, HirOp::GetPropDyn { span: e.span });
+                }
                 MemberProperty::Identifier(name) => {
                     op(ctx, HirOp::LoadLocal { id: object, span: e.span });
-                    emit_private_check(name, e.span, ctx);
                     op(ctx, HirOp::GetProp { key: name.clone(), span: e.span });
                 }
                 MemberProperty::Expression(name) => {
@@ -6459,6 +6262,12 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
         span: e.span,
     });
     match (&target, e.left.as_ref()) {
+        (Some((object, _, MemberProperty::Identifier(name))), _) if class::is_private(name) => {
+            op(ctx, HirOp::LoadLocal { id: *object, span: e.span });
+            op(ctx, HirOp::LoadLocal { id: result_slot, span: e.span });
+            class::write_value(name, e.span, ctx)?;
+            op(ctx, HirOp::Pop { span: e.span });
+        }
         (Some((object, _, MemberProperty::Identifier(name))), _) => {
             op(ctx, HirOp::LoadLocal { id: result_slot, span: e.span });
             op(ctx, HirOp::LoadLocal { id: *object, span: e.span });
@@ -7871,6 +7680,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
         }
         Expression::Binary(e) => match e.op {
+            BinaryOp::In if matches!(e.left.as_ref(), Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. }) if class::is_private(name)) => {
+                let Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. }) = e.left.as_ref() else { unreachable!() };
+                class::compile_in(name, &e.right, e.span, ctx)?;
+            }
             BinaryOp::LogicalAnd => {
                 let result_slot = ctx.next_slot;
                 ctx.next_slot += 1;
@@ -8358,11 +8171,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 compile_expression(&m.object, ctx)?;
                 let compound = reads_target(&e.right);
                 match &m.property {
-                    MemberProperty::Identifier(key) => {
-                        // A field is defined by the assignment that the class makes for it.
-                        if e.id != NodeId(u32::MAX) {
-                            emit_private_check(key, e.span, ctx);
+                    MemberProperty::Identifier(key) if class::is_private(key) => {
+                        if compound {
+                            ctx.target = Some(AssignTarget::Private(key.clone()));
                         }
+                        compile_expression(&e.right, ctx)?;
+                        class::write_value(key, e.span, ctx)?;
+                    }
+                    MemberProperty::Identifier(key) => {
                         if compound {
                             ctx.target = Some(AssignTarget::Named(key.clone()));
                         }
@@ -8494,6 +8310,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             Some(target) => load_target(&target, e.span, ctx),
             None => return Err(LowerError::Unsupported("a target outside its assignment".to_string(), Some(e.span))),
         },
+        Expression::Call(e) if names::names_by_key(e) => names::compile_named_by_key(e, ctx)?,
+        Expression::Call(e) if class::is_marker(e) => class::compile_marker(e, ctx)?,
         Expression::Call(e) if e.optional => compile_optional_call(e, chain_end, ctx)?,
         Expression::Call(e) => match e.callee.as_ref() {
             Expression::Member(m) if matches!(m.object.as_ref(), Expression::Super(_)) => {
@@ -8554,14 +8372,18 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                         compile_member_call_with_spread(m, &e.args, chain_end, ctx, e.span)?;
                     } else {
                         compile_chain_object(&m.object, m.optional, chain_end, ctx)?;
-                        emit_private_check(prop, e.span, ctx);
                         ctx.blocks[ctx.current_block]
                             .ops
                             .push(HirOp::Dup { span: e.span });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                            key: prop.to_string(),
-                            span: e.span,
-                        });
+                        if class::is_private(prop) {
+                            class::read_key(prop, e.span, ctx)?;
+                            op(ctx, HirOp::GetPropDyn { span: e.span });
+                        } else {
+                            ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
+                                key: prop.to_string(),
+                                span: e.span,
+                            });
+                        }
                         for arg in &e.args {
                             compile_call_arg(arg, ctx, e.span)?;
                         }
@@ -8805,7 +8627,11 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                                 .ops
                                 .push(HirOp::Dup { span: e.span });
                             compile_expression(key_expr, ctx)?;
+                            op(ctx, HirOp::ToPropertyKey { span: e.span });
                             compile_expression(&property.value, ctx)?;
+                            if names::is_anonymous_function(&property.value) {
+                                names::name_function("", e.span, ctx);
+                            }
                             ctx.blocks[ctx.current_block]
                                 .ops
                                 .push(HirOp::SetPropDyn { span: e.span });
@@ -8897,8 +8723,11 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::Member(e) => {
             compile_chain_object(&e.object, e.optional, chain_end, ctx)?;
             match &e.property {
+                MemberProperty::Identifier(key) if class::is_private(key) => {
+                    class::read_key(key, e.span, ctx)?;
+                    op(ctx, HirOp::GetPropDyn { span: e.span });
+                }
                 MemberProperty::Identifier(key) => {
-                    emit_private_check(key, e.span, ctx);
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
                         key: key.clone(),
                         span: e.span,
@@ -8970,6 +8799,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
 #[path = "delegate.rs"]
 mod delegate;
 use delegate::compile_yield_delegate;
+#[path = "names.rs"]
+mod names;
+#[path = "class.rs"]
+mod class;
 
 #[cfg(test)]
 mod tests {

@@ -63,7 +63,7 @@ pub(super) fn visible_object_property_names(heap: &Heap, object_id: usize) -> Ve
         .filter(|key| !internal::is_internal_property_name(key) && !internal::is_symbol_property_key(key))
         .collect()
 }
-fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -> bool {
+pub(super) fn has_own_property_for_target(target: Option<&Value>, key: &str, heap: &Heap) -> bool {
     match target {
         Some(Value::Object(id)) => heap.object_has_own_property(*id, key),
         Some(Value::Array(id)) => heap.array_has_own_property(*id, key),
@@ -680,20 +680,6 @@ pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 /// `object.#name` on an object that does not have the private name is a TypeError.
-pub fn private_check(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
-    let object = args.first().cloned().unwrap_or(Value::Undefined);
-    let key = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if crate::vm::ops::in_check(&key, &object, ctx.heap) == Ok(true) {
-        return Ok(Value::Undefined);
-    }
-    let name = match &key {
-        Value::String(text) => text.trim_start_matches("__liora_").split('@').next().unwrap_or_default().to_string(),
-        _ => String::new(),
-    };
-    let message = Value::String(JsStr::from(format!("Cannot access private member {name} on an object whose class did not declare it")));
-    Err(builtins::BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)))
-}
-
 /// The value of `extends`: null, or a constructor.
 pub fn class_heritage(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
     let parent = args.first().cloned().unwrap_or(Value::Undefined);
