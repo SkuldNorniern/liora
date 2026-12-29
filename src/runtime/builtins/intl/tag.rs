@@ -211,7 +211,7 @@ impl Tag {
             if let Some(v) = ukeys.get(&format!("{key}-{value}")) {
                 *value = v.to_string();
             }
-            if key == "sd" {
+            if key == "sd" || key == "rg" {
                 if let Some(v) = sd.get(value) {
                     *value = v.to_string();
                 }

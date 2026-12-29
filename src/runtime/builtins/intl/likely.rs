@@ -33,8 +33,7 @@ pub fn maximize_id(id: &LangId) -> LangId {
             }
             (Some(script), None) => {
                 let exact = LOCALE.section("likelyls").get(&format!("{}-{script}", id.language));
-                let via_script = likely.get(&format!("-{script}")).map(|v| split(v).1.to_string());
-                out.region = exact.map(String::from).or_else(|| if s == script { some(r) } else { via_script.and_then(|v| some(&v)) }).or_else(|| some(r));
+                out.region = exact.map(String::from).or_else(|| some(r));
             }
             (None, Some(region)) => {
                 out.script = LOCALE.section("likelylr").get(&format!("{}-{region}", id.language)).map(String::from).or_else(|| some(s));
@@ -60,7 +59,8 @@ pub fn maximize_id(id: &LangId) -> LangId {
         }
         (Some(script), Some(_)) => {
             let region_hit = by_region.map(|v| v.split_once('-').unwrap_or((v, ""))).filter(|(_, s)| s == script);
-            let language = region_hit.map(|(l, _)| l).or_else(|| by_script.map(|v| v.split_once('-').unwrap_or((v, "")).0)).unwrap_or("en");
+            let exact = id.region.as_ref().and_then(|r| LOCALE.section("likelysr").get(&format!("{script}-{r}")));
+            let language = exact.or_else(|| region_hit.map(|(l, _)| l)).or_else(|| by_script.map(|v| v.split_once('-').unwrap_or((v, "")).0)).unwrap_or("en");
             (language.to_string(), id.script.clone(), id.region.clone())
         }
     };
