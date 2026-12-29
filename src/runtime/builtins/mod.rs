@@ -2309,6 +2309,9 @@ const BUILTINS: &[BuiltinDef] = &[
         entry: BuiltinEntry::Throwing(promise::promise_then),
     },
     // For `realm/generic.js`: `then` and the promise check without the protocol around them.
+    // For `realm/array_spec.js`: the native sort and join, which it runs on arrays of its own.
+    BuiltinDef { category: "ArrayNative", name: "sort", entry: BuiltinEntry::Throwing(array_callbacks::sort) },
+    BuiltinDef { category: "ArrayNative", name: "join", entry: BuiltinEntry::Normal(array::join) },
     BuiltinDef { category: "Promise", name: "performThen", entry: BuiltinEntry::Throwing(promise::promise_then) },
     BuiltinDef { category: "Promise", name: "isPromise", entry: BuiltinEntry::Normal(promise::is_promise) },
     BuiltinDef {

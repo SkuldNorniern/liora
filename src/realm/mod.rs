@@ -73,7 +73,7 @@ fn runs_again(source: &str) -> bool {
 const INTL: &str = include_str!("intl.js");
 /// Runs the self-hosted builtins in the heap of a program that has no realm.
 pub(crate) fn install_self_hosted(heap: &mut Heap) {
-    for source in [GENERIC, TYPED_ARRAY, INTL, ARRAY_ASYNC] {
+    for source in [GENERIC, ARRAY_SPEC, TYPED_ARRAY, INTL, ARRAY_ASYNC] {
         let mut ctx = crate::runtime::builtins::BuiltinContext { heap, program: None };
         let Ok(run) = crate::runtime::builtins::function_from_text(source, &mut ctx) else { continue };
         let global = ctx.heap.global_object();
@@ -85,6 +85,8 @@ pub(crate) fn install_self_hosted(heap: &mut Heap) {
 
 /// Spec-exact versions of builtins for unusual receivers.
 const GENERIC: &str = include_str!("generic.js");
+/// The `Array` methods as the specification has them, self-hosted.
+const ARRAY_SPEC: &str = include_str!("array_spec.js");
 /// `Array.fromAsync`, self-hosted.
 const ARRAY_ASYNC: &str = include_str!("array_async.js");
 /// The typed array, buffer and `DataView` API.
@@ -347,6 +349,7 @@ impl Realm {
         let native = std::mem::replace(&mut self.native, true);
         let result = self
             .run_script_spliced(host, GENERIC, |_| Ok(()))
+            .and_then(|()| self.run_script_spliced(host, ARRAY_SPEC, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, TYPED_ARRAY, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, INTL, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, ARRAY_ASYNC, |_| Ok(())))

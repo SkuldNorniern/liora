@@ -68,6 +68,15 @@ fn reads_array_arguments(index: usize) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether argument `at` of builtin `index` is the one it reads as a list: not the `this` of `apply`.
+fn list_position(index: usize, at: usize) -> bool {
+    match (BUILTINS[index].category, BUILTINS[index].name) {
+        ("Function", "apply") | ("Reflect", "apply") => at == 2,
+        ("Reflect", "construct") => at == 1,
+        _ => true,
+    }
+}
+
 fn lazy_method(index: usize) -> Option<super::array_lazy::Method> {
     static METHODS: OnceLock<Vec<Option<super::array_lazy::Method>>> = OnceLock::new();
     METHODS
@@ -210,7 +219,7 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
     }
     if !ctx.heap.array_attrs_is_empty()
         && reads_array_arguments(index)
-        && let Some(position) = args.iter().position(|arg| matches!(arg, Value::Array(array) if ctx.heap.array_has_accessors(*array)))
+        && let Some(position) = args.iter().enumerate().position(|(at, arg)| list_position(index, at) && matches!(arg, Value::Array(array) if ctx.heap.array_has_accessors(*array)))
         && let Value::Array(array) = args[position]
     {
         let (method, mut call_args, receiver) = (index as u16, args.to_vec(), ctx.heap.builtin_takes_receiver(index as u16));

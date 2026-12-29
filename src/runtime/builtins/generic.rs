@@ -3,7 +3,7 @@
 //! that changes one of those runs the spec-exact version of `realm/generic.js` instead.
 use std::sync::OnceLock;
 
-use super::{BUILTINS, BuiltinContext, BuiltinError};
+use super::{BUILTINS, BuiltinContext, BuiltinError, native_call};
 use crate::runtime::{Heap, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -174,9 +174,61 @@ pub(super) fn is_plain_regexp(id: usize, species: bool, heap: &Heap) -> bool {
         && regexp_prototype_untouched(heap)
 }
 
-fn is_plain_array(id: usize, index: usize, heap: &Heap) -> bool {
-    (heap.is_list(id) || heap.get_array_prop(id, "constructor") == heap.intrinsic("Array"))
-        && (BUILTINS[index].name != "concat" || heap.get_array_prop(id, "Symbol.isConcatSpreadable") == Value::Undefined)
+/// Whether `Array.prototype` and `Object.prototype` are as the engine made them as far as the
+/// native `Array` methods look: no index keys, the default `constructor`, `Symbol.species` and no
+/// `Symbol.isConcatSpreadable`.
+fn array_world_pristine(heap: &Heap) -> bool {
+    static HASHES: OnceLock<[u64; 3]> = OnceLock::new();
+    let hashes = HASHES.get_or_init(|| ["constructor", "Symbol.species", "Symbol.isConcatSpreadable"].map(crate::runtime::heap::prop_key_hash));
+    let all = heap.prop_epochs_for_hash(0).1;
+    let epochs = [heap.prop_epochs_for_hash(hashes[0]).0, heap.prop_epochs_for_hash(hashes[1]).0, heap.prop_epochs_for_hash(hashes[2]).0, all, heap.index_key_epoch];
+    if heap.array_baseline.get() == Some(epochs) {
+        return true;
+    }
+    let array = heap.intrinsic("Array");
+    let (Some(prototype), Some(object_prototype), Value::Object(constructor)) = (heap.array_prototype_id(), heap.object_prototype_id(), &array) else { return false };
+    let intact = heap.get_prop(prototype, "constructor") == array
+        && heap.js_accessor(prototype, "constructor").is_none()
+        && matches!(heap.own_js_accessor(*constructor, "Symbol.species"), Some((Value::Builtin(_), _)))
+        && matches!(heap.get_prop(prototype, "Symbol.isConcatSpreadable"), Value::Undefined)
+        && heap.js_accessor(prototype, "Symbol.isConcatSpreadable").is_none()
+        && !heap.object_has_index_key(prototype)
+        && !heap.object_has_index_key(object_prototype);
+    if intact {
+        heap.array_baseline.set(Some(epochs));
+    }
+    intact
+}
+
+/// The positions of the arguments of an `Array` method that are indices or counts.
+fn index_positions(name: &str) -> &'static [usize] {
+    match name {
+        "at" | "with" | "flat" => &[1],
+        "fill" | "indexOf" | "lastIndexOf" | "includes" => &[2],
+        "slice" | "splice" | "toSpliced" => &[1, 2],
+        "copyWithin" => &[1, 2, 3],
+        _ => &[],
+    }
+}
+
+/// The native methods that read or write the holes of an array wrongly.
+fn mishandles_holes(name: &str) -> bool {
+    matches!(name, "splice" | "copyWithin" | "slice" | "concat" | "flat" | "flatMap" | "toSpliced" | "find" | "findIndex" | "findLast" | "findLastIndex" | "sort" | "toSorted")
+}
+
+/// Whether the arguments the native method counts with are small whole numbers.
+fn counts_simply(name: &str, args: &[Value], length: usize) -> bool {
+    index_positions(name).iter().all(|&position| match args.get(position) {
+        None | Some(Value::Undefined) => true,
+        Some(Value::Int(number)) => name != "with" || (-(length as i64)..length as i64).contains(&i64::from(*number)),
+        Some(_) => false,
+    })
+}
+
+/// An array the native methods may take: nothing of its own beyond elements and named data
+/// properties, the default `constructor`, and a world with nothing on the prototypes.
+fn is_plain_array(id: usize, heap: &Heap) -> bool {
+    !heap.array_restricted(id) && array_world_pristine(heap) && (heap.is_list(id) || heap.get_array_prop(id, "constructor") == heap.intrinsic("Array"))
 }
 
 fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
@@ -215,16 +267,28 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
     let Some(this) = args.first() else { return Route::Native(args) };
     let receiver = this.clone();
     let native = match (kind, this) {
-        (Kind::Array, Value::Array(id)) => {
-            is_plain_array(*id, index, heap) && !(BUILTINS[index].name == "concat" && args.iter().any(|value| is_proxy(value, heap)))
+        (Kind::Array, Value::Array(id)) if BUILTINS[index].name == "concat" => {
+            is_plain_array(*id, heap)
+                && !heap.array_has_holes(*id)
+                && heap.get_array_prop(*id, "Symbol.isConcatSpreadable") == Value::Undefined
+                && args[1..].iter().all(|value| match value {
+                    Value::Array(other) => is_plain_array(*other, heap) && !heap.array_has_holes(*other) && heap.get_array_prop(*other, "Symbol.isConcatSpreadable") == Value::Undefined,
+                    other => !native_call::is_object(other),
+                })
+        }
+        (Kind::Array | Kind::ArrayRead, Value::Array(id)) if !matches!(BUILTINS[index].name, "join" | "toString") => {
+            let name = BUILTINS[index].name;
+            is_plain_array(*id, heap) && counts_simply(name, args, heap.array_len(*id)) && !(mishandles_holes(name) && heap.array_has_holes(*id))
         }
         (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
             !heap.is_proxy_object(*id)
-                && (super::internal::is_arguments_object(heap, *id)
+                && ((super::internal::is_arguments_object(heap, *id) && matches!(BUILTINS[index].name, "slice" | "indexOf" | "lastIndexOf" | "includes" | "join" | "forEach" | "map" | "filter" | "some" | "every" | "reduce" | "reduceRight" | "find" | "findIndex" | "at"))
                     || (heap.typed_view(*id).is_some() && BUILTINS[index].name != "toString")
                     || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
-        (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => super::array::joins_natively(heap, *id),
+        (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => {
+            !heap.array_restricted(*id) && (!heap.array_has_holes(*id) || array_world_pristine(heap)) && super::array::joins_natively(heap, *id)
+        }
         (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null | Value::String(_)) => true,
         // Functions and numbers have properties like any object.
         (Kind::Array | Kind::ArrayRead, _) => false,
@@ -244,7 +308,16 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         }
         (Kind::Promise, _) => false,
         (Kind::ArrayStatic, value) => {
-            (*value == Value::Undefined || *value == heap.intrinsic("Array")) && !args.get(1).is_some_and(|items| is_proxy(items, heap))
+            let own = *value == Value::Undefined || *value == heap.intrinsic("Array");
+            own && (BUILTINS[index].name == "of" || {
+                let values = i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX));
+                let items = match args.get(1) {
+                    Some(Value::Array(array)) => is_plain_array(*array, heap) && heap.array_iterates_with_builtin(*array, values),
+                    Some(Value::String(_) | Value::Set(_) | Value::Map(_)) => true,
+                    _ => false,
+                };
+                items && matches!(args.get(2), None | Some(Value::Undefined | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundFunction(_)))
+            })
         }
         (Kind::PromiseStatic, value) => {
             *value == heap.intrinsic("Promise") && (!matches!(BUILTINS[index].name, "all" | "allSettled" | "race" | "any") || resolves_natively(value, heap))
@@ -270,7 +343,8 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::ArrayRead, "toString") => "Array.toString",
         (_, name) => name,
     };
-    if !native && let Some(callee) = heap.generic_builtin(name) {
+    let spec = matches!(kind, Kind::Array | Kind::ArrayRead | Kind::ArrayStatic).then(|| heap.generic_builtin(&format!("Array.{name}"))).flatten();
+    if !native && let Some(callee) = spec.or_else(|| heap.generic_builtin(name)) {
         return Route::Generic(BuiltinError::Invoke { callee, this_arg: receiver, args: args[1..].to_vec(), new_object: None });
     }
     Route::Native(if is_static { &args[1..] } else { args })

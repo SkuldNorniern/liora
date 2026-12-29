@@ -850,6 +850,8 @@ impl Heap {
         self.set_prop(generic_id, "isProxy", Value::Builtin(b("Proxy", "isProxy")));
         self.set_prop(generic_id, "wrapperKind", Value::Builtin(b("Json", "wrapperKind")));
         self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
+        self.set_prop(generic_id, "nativeSort", Value::Builtin(b("ArrayNative", "sort")));
+        self.set_prop(generic_id, "nativeJoin", Value::Builtin(b("ArrayNative", "join")));
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);
         let typed_id = self.alloc_object();
@@ -1410,6 +1412,9 @@ impl Heap {
         }
         for name in ["performThen", "isPromise"] {
             self.static_builtins[usize::from(b("Promise", name))] = true;
+        }
+        for name in ["sort", "join"] {
+            self.static_builtins[usize::from(b("ArrayNative", name))] = false;
         }
         let global = self.global_object_id;
         let mut method_builtins = HashSet::default();
