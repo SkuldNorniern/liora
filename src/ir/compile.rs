@@ -351,8 +351,8 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 }
                 HirOp::LoadCallee { .. } => code.push(Opcode::LoadCallee as u8),
                 HirOp::DefineNext { .. } => code.push(Opcode::DefineNext as u8),
-                HirOp::EvalScope { aliases, lexical, flags, .. } => {
-                    eval_scopes.push((code.len() as u32, *flags, aliases.clone(), lexical.clone()));
+                HirOp::EvalScope { aliases, lexical, foreign, flags, .. } => {
+                    eval_scopes.push((code.len() as u32, *flags, aliases.clone(), lexical.clone(), foreign.clone()));
                 }
                 HirOp::CalleeName { text, .. } => {
                     callee_names.push((code.len() as u32, name(text)));

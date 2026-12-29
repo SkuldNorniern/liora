@@ -240,6 +240,7 @@ pub struct Heap {
     /// What the code around a direct `eval` allows (`EVAL_*` in `ir::bytecode`).
     pub(crate) eval_flags: u8,
     pub(crate) eval_lexical: Vec<String>,
+    pub(crate) eval_foreign: Vec<String>,
     /// The next program entry is an indirect eval: its `this` is the global object.
     pub(crate) indirect_eval_this: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
@@ -377,6 +378,7 @@ impl Default for Heap {
             eval_strict: false,
             eval_flags: 0,
             eval_lexical: Vec::new(),
+            eval_foreign: Vec::new(),
             eval_in_global: false,
             indirect_eval_this: false,
             method_builtins: crate::fast_hash::HashSet::default(),

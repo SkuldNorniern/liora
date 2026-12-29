@@ -1702,7 +1702,10 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     lexical.extend(ctx.all_params.iter().cloned());
     lexical.sort();
     lexical.dedup();
-    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, flags, span });
+    let mut foreign: Vec<String> = ctx.captured_names.iter().map(|name| name.split('@').next().unwrap_or(name).to_string()).collect();
+    foreign.sort();
+    foreign.dedup();
+    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, foreign, flags, span });
 }
 
 /// A fresh binding for each slot: closures made so far keep the old one.
@@ -7106,7 +7109,7 @@ fn emit_with_has_property_check(
 
 fn compile_identifier_with(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     if ctx.with_object_slots.len() == ctx.inherited_with_slot_count
-        && ctx.locals.contains_key(&e.name)
+        && owns_binding(&e.name, ctx)
     {
         return compile_identifier_without_capture_alloc(e, ctx);
     }
@@ -7578,7 +7581,12 @@ fn with_applies(name: &str, ctx: &LowerCtx<'_>) -> bool {
         return false;
     }
     let only_env = (0..ctx.with_object_slots.len()).all(|index| is_env_binding(ctx, index));
-    !(only_env && (ctx.locals.contains_key(name) || captures_outer(name, ctx)))
+    !(only_env && owns_binding(name, ctx))
+}
+
+/// Whether the function has a binding of this name of its own, which eval code cannot declare again.
+fn owns_binding(name: &str, ctx: &LowerCtx<'_>) -> bool {
+    ctx.locals.contains_key(name) && !ctx.captured_names.iter().any(|captured| captured == ctx.locals.resolve(name))
 }
 
 /// Whether the `with` object at this place is a function's eval variable object.

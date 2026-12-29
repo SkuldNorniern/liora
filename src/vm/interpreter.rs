@@ -2723,6 +2723,7 @@ fn run_frames(
                     let site = chunk.eval_scopes.iter().find(|site| site.0 as usize == call_pc);
                     heap.eval_flags = site.map_or(0, |site| site.1);
                     heap.eval_lexical = site.map(|site| site.3.clone()).unwrap_or_default();
+                    heap.eval_foreign = site.map(|site| site.4.clone()).unwrap_or_default();
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
                     heap.eval_strict = chunk.is_strict;

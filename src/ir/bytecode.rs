@@ -58,7 +58,7 @@ pub struct BytecodeChunk {
 }
 
 /// A direct `eval` call: its pc, what the code around lets it use, its names, and the lexical ones.
-pub type EvalSite = (u32, u8, Vec<(String, String)>, Vec<String>);
+pub type EvalSite = (u32, u8, Vec<(String, String)>, Vec<String>, Vec<String>);
 
 /// What the code around a direct `eval` lets its code use.
 pub const EVAL_SUPER_PROPERTY: u8 = 1;

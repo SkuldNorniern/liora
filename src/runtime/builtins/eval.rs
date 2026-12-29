@@ -15,13 +15,14 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     let in_global = std::mem::take(&mut ctx.heap.eval_in_global);
     let flags = if direct { std::mem::take(&mut ctx.heap.eval_flags) } else { 0 };
     let lexical = if direct { std::mem::take(&mut ctx.heap.eval_lexical) } else { Vec::new() };
-    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags, &lexical)
+    let foreign = if direct { std::mem::take(&mut ctx.heap.eval_foreign) } else { Vec::new() };
+    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags, &lexical, &foreign)
 }
 
 /// `$262.evalScript`: the text runs as a script of the realm.
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let source = if args.len() >= 2 { &args[1..] } else { args };
-    run(source, ctx, Kind::Script, false, false, 0, &[])
+    run(source, ctx, Kind::Script, false, false, 0, &[], &[])
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -103,12 +104,12 @@ fn eval_env_of(ctx: &BuiltinContext, kind: Kind, strict: bool, global: bool, scr
     })
 }
 
-fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String]) -> Result<Value, super::BuiltinError> {
+fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String]) -> Result<Value, super::BuiltinError> {
     let carrier = matches!(args.first(), Some(Value::String(s)) if s.has_lone());
-    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags, lexical))
+    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags, lexical, foreign))
 }
 
-fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String]) -> Result<Value, super::BuiltinError> {
+fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String]) -> Result<Value, super::BuiltinError> {
     use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
     let global = !direct || in_global;
@@ -177,7 +178,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         if let Some(name) = declared.vars.iter().chain(&declared.functions).find(|name| lexical.contains(name)) {
             return Err(throw_error(ctx, "SyntaxError", format!("Identifier '{name}' has already been declared")));
         }
-        let locals: crate::fast_hash::HashSet<String> = ctx.heap.eval_scope_bindings().into_iter().map(|(name, _)| name).collect();
+        let locals: crate::fast_hash::HashSet<String> = ctx.heap.eval_scope_bindings().into_iter().map(|(name, _)| name).filter(|name| !foreign.contains(name)).collect();
         for name in declared.vars.iter().chain(&declared.functions).chain(&declared.annex_b) {
             if !locals.contains(name) && !ctx.heap.object_has_own_property(env, name) {
                 use crate::runtime::heap::property_map::attr;
