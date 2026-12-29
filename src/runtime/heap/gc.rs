@@ -441,7 +441,7 @@ impl Heap {
                 RejectionEvent::Handled { promise } => marks.push(promise),
             }
         }
-        for target in [&self.pending_construct_target, &self.collection_target].into_iter().flatten() {
+        for target in [&self.pending_construct_target, &self.collection_target, &self.prefetched_prototype].into_iter().flatten() {
             marks.push(target);
         }
     }

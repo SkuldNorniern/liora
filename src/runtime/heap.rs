@@ -212,6 +212,8 @@ pub struct Heap {
     pub(crate) pending_error_frames: Option<Vec<String>>,
     /// The `newTarget` a `Reflect.construct` call hands to the invocation it returns.
     pub(crate) pending_construct_target: Option<Value>,
+    /// What a proxy `newTarget`'s `get` trap answered for `prototype`, read before the target constructs.
+    pub(crate) prefetched_prototype: Option<Value>,
     /// Set while a builtin runs from a `new` expression (read by `RegExp`).
     pub(crate) constructing_builtin: bool,
     pub(crate) legacy_regexp: crate::runtime::builtins::LegacyRegExp,
@@ -358,6 +360,7 @@ impl Default for Heap {
             last_throw_stack: None,
             pending_error_frames: None,
             pending_construct_target: None,
+            prefetched_prototype: None,
             constructing_builtin: false,
             legacy_regexp: Default::default(),
             constructing_receiver: None,

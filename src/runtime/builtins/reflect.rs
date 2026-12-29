@@ -271,9 +271,28 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         }
         _ => {}
     }
-    let new_target_proto = match crate::vm::props::resolve_get_prop(&super::proxy::behind_plain_proxies(&new_target, ctx.heap), "prototype", None, ctx.heap) {
-        Value::Object(id) => Some(id),
-        _ => None,
+    let trapped = super::proxy::behind_plain_proxies(&new_target, ctx.heap);
+    if ctx.heap.prefetched_prototype.is_none()
+        && super::proxy::is_proxy_object(&trapped, ctx.heap)
+        && let (Some(get), Some(construct)) = (super::resolve("Reflect", "get"), super::resolve("Reflect", "construct"))
+    {
+        let key = ctx.heap.property_key_value("prototype");
+        let state = vec![Value::Builtin(construct), first.clone(), a.get(1).cloned().unwrap_or(Value::Undefined), new_target.clone()];
+        let step = NativeStep::call_with(Value::Builtin(get), Value::Undefined, vec![trapped, key], state, |state, prototype, heap| {
+            heap.prefetched_prototype = Some(prototype);
+            let mut state = state.into_iter();
+            let callee = state.next().unwrap_or(Value::Undefined);
+            NativeStep::Call { callee, this_arg: Value::Undefined, args: state.collect(), then: Box::new(|made, _| NativeStep::Done(made)) }
+        });
+        return native_call::run(step, ctx.heap);
+    }
+    let new_target_proto = match ctx.heap.prefetched_prototype.take() {
+        Some(Value::Object(id)) => Some(id),
+        Some(_) => None,
+        None => match crate::vm::props::resolve_get_prop(&trapped, "prototype", None, ctx.heap) {
+            Value::Object(id) => Some(id),
+            _ => None,
+        },
     };
     let new_object = ctx.heap.alloc_object();
     if let Some(proto) = new_target_proto {
