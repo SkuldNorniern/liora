@@ -609,6 +609,7 @@ fn parse_legacy(s: &str) -> Option<f64> {
     let mut time: Option<(i64, i64, i64)> = None;
     let mut has_zone = false;
     let mut zone_minutes: i64 = 0;
+    let mut numeric: Option<(i64, i64, i64)> = None;
 
     for tok in s
         .split(|c: char| c == ',' || c.is_whitespace())
@@ -621,11 +622,23 @@ fn parse_legacy(s: &str) -> Option<f64> {
             }
         } else if tok == "Z" {
             has_zone = true;
+        } else if tok.contains(['-', '/']) && !tok.starts_with(['+', '-']) {
+            numeric = Some(numeric_date(tok)?);
         } else if tok.starts_with('+') || tok.starts_with('-') {
+            if numeric.is_some() {
+                return None;
+            }
             has_zone = true;
             zone_minutes = parse_offset(tok)?;
         } else if tok.contains(':') {
-            let parts: Vec<&str> = tok.split(':').collect();
+            let clock = match tok.strip_suffix('Z') {
+                Some(clock) => {
+                    has_zone = true;
+                    clock
+                }
+                None => tok,
+            };
+            let parts: Vec<&str> = clock.split(':').collect();
             if parts.len() < 2 || parts.len() > 3 {
                 return None;
             }
@@ -646,9 +659,13 @@ fn parse_legacy(s: &str) -> Option<f64> {
         }
     }
 
-    let month = month?;
-    let (day, year) = match numbers.as_slice() {
-        [d, y] => (*d, *y),
+    let (month, day, year) = match (numeric, month) {
+        (Some(_), Some(_)) => return None,
+        (Some((year, month, day)), None) if numbers.is_empty() => (month, day, year),
+        (None, Some(month)) => match numbers.as_slice() {
+            [d, y] => (month, *d, *y),
+            _ => return None,
+        },
         _ => return None,
     };
     let (h, mi, sec) = time.unwrap_or((0, 0, 0));
@@ -661,6 +678,22 @@ fn parse_legacy(s: &str) -> Option<f64> {
     } else {
         utc_from_local(date)
     })
+}
+
+/// `2020-1-1`, `2020/1/1`, `2020-1` and `1-1-2020`: year, month and day.
+fn numeric_date(token: &str) -> Option<(i64, i64, i64)> {
+    let parts: Vec<&str> = token.split(['-', '/']).collect();
+    if parts.iter().any(|part| part.is_empty() || part.len() > 4 || !part.bytes().all(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    let numbers: Vec<i64> = parts.iter().map(|part| part.parse().ok()).collect::<Option<_>>()?;
+    let (year, month, day) = match (parts.as_slice(), numbers.as_slice()) {
+        ([first, ..], [y, m]) if first.len() == 4 => (*y, *m, 1),
+        ([first, ..], [y, m, d]) if first.len() == 4 => (*y, *m, *d),
+        (_, [m, d, y]) => (*y, *m, *d),
+        _ => return None,
+    };
+    ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((year, month, day))
 }
 
 fn time_clip(time: f64) -> f64 {
@@ -963,4 +996,18 @@ pub fn set_year(args: &[Value], heap: &mut Heap) -> Value {
     let clipped = time_clip(new_time);
     heap.set_date_timestamp(id, clipped);
     Value::Number(clipped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_legacy;
+
+    #[test]
+    fn numeric_dates_without_zero_padding_parse() {
+        assert_eq!(parse_legacy("2020-1-1 10:00:00Z"), Some(1577872800000.0));
+        assert_eq!(parse_legacy("2020/1/1 10:00Z"), Some(1577872800000.0));
+        assert_eq!(parse_legacy("1-1-2020 10:00Z"), Some(1577872800000.0));
+        assert_eq!(parse_legacy("2020-13-1"), None);
+        assert_eq!(parse_legacy("2020-1-32"), None);
+    }
 }
