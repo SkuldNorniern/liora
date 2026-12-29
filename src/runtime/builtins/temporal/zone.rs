@@ -108,6 +108,13 @@ fn read_index(dir: &Path) -> Option<HashMap<String, (String, Option<String>)>> {
             _ => {}
         }
     }
+    // A zone that stands for a country of its own is primary, whatever it shares its rules with.
+    let countries = read_limited(&dir.join("zone.tab"), MAX_INDEX).unwrap_or_default();
+    for line in String::from_utf8_lossy(&countries).lines().filter(|line| !line.starts_with('#')) {
+        if let Some((_, target)) = line.split('\t').nth(2).and_then(|name| names.get_mut(&name.to_ascii_lowercase())) {
+            *target = None;
+        }
+    }
     (!names.is_empty()).then_some(names)
 }
 

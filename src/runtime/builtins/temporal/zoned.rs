@@ -375,4 +375,10 @@ mod tests {
         assert_eq!(link.id(), "Asia/Calcutta");
         assert!(link == primary);
     }
+
+    #[test]
+    fn zones_of_two_countries_differ() {
+        let (Ok(one), Ok(other)) = (parse_identifier("America/Curacao"), parse_identifier("America/Kralendijk")) else { return };
+        assert!(one != other);
+    }
 }
