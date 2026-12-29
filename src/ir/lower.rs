@@ -8317,6 +8317,8 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 {
                     let negated = if s.starts_with('-') {
                         s[1..].to_string()
+                    } else if s.bytes().all(|b| b == b'0') {
+                        s.clone()
                     } else {
                         format!("-{}", s)
                     };
