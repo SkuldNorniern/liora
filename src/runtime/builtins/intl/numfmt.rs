@@ -36,6 +36,8 @@ pub enum Rounding {
 
 #[derive(Clone, Debug)]
 pub struct Config {
+    templates: std::cell::RefCell<std::collections::HashMap<(&'static str, &'static str), &'static str>>,
+    sym: std::cell::OnceCell<std::rc::Rc<Symbols>>,
     pub locale: String,
     pub nu: String,
     pub style: Style,
@@ -62,6 +64,8 @@ pub struct Config {
 impl Config {
     pub fn parse(text: &str) -> Config {
         let mut c = Config {
+            templates: Default::default(),
+            sym: std::cell::OnceCell::new(),
             locale: "en".into(),
             nu: "latn".into(),
             style: Style::Decimal,
@@ -174,6 +178,7 @@ pub fn get(kind: &str, locale: &str, key: &str) -> Option<&'static str> {
     None
 }
 
+#[derive(Debug)]
 struct Symbols {
     decimal: String,
     group: String,
@@ -187,7 +192,11 @@ struct Symbols {
     digits: Vec<char>,
 }
 
-fn symbols(cfg: &Config) -> Symbols {
+fn symbols(cfg: &Config) -> std::rc::Rc<Symbols> {
+    cfg.sym.get_or_init(|| std::rc::Rc::new(build_symbols(cfg))).clone()
+}
+
+fn build_symbols(cfg: &Config) -> Symbols {
     let own = |k: &str, d: &str| get("nsym", &cfg.locale, k).unwrap_or(d).to_string();
     let default_nu = get("nsym", &cfg.locale, "nu").unwrap_or("latn");
     let mut s = Symbols {
@@ -446,6 +455,19 @@ fn radix36(mut n: usize) -> String {
     out.iter().rev().collect()
 }
 
+fn cached_template(cfg: &Config, family: &'static str, mode: &'static str) -> &'static str {
+    if let Some(found) = cfg.templates.borrow().get(&(family, mode)) {
+        return found;
+    }
+    let found = numbering_pattern(cfg, &format!("{family}.{mode}")).unwrap_or(match mode {
+        "neg" => "\u{4}\u{1}",
+        "plus" => "\u{5}\u{1}",
+        _ => "\u{1}",
+    });
+    cfg.templates.borrow_mut().insert((family, mode), found);
+    found
+}
+
 fn numbering_pattern(cfg: &Config, key: &str) -> Option<&'static str> {
     if (cfg.nu == "arab" || cfg.nu == "arabext") && get("nsym", &cfg.locale, "nu") != Some(cfg.nu.as_str()) {
         let own = NUMBERS.section("nunpat");
@@ -632,7 +654,7 @@ fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Ve
     match cfg.style {
         Style::Unit => {
             let template = unit_template(cfg, b.category).unwrap_or_else(|| format!("{N} {}", cfg.unit));
-            let outer = numbering_pattern(cfg, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let outer = cached_template(cfg, "decimal", mode);
             let mut signed = Vec::new();
             expand(outer, &b.number, &sym, &[], &mut signed);
             for (i, seg) in template.split(N).enumerate() {
@@ -647,11 +669,11 @@ fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Ve
             let name = currency_text(cfg, b.category);
             let mut inner = Vec::new();
             expand(pattern, &b.number, &sym, &[part("currency", name)], &mut inner);
-            let outer = numbering_pattern(cfg, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let outer = cached_template(cfg, "decimal", mode);
             expand(outer, &inner, &sym, &[], &mut out);
         }
         _ => {
-            let template = numbering_pattern(cfg, &format!("{style_key}.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let template = cached_template(cfg, style_key, mode);
             let currency = if cfg.style == Style::Currency { vec![part("currency", currency_text(cfg, b.category))] } else { Vec::new() };
             let mut template = template.to_string();
             if cfg.style == Style::Currency && cfg.currency_display != "name" {
@@ -693,6 +715,10 @@ fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {
 
 pub fn select(cfg: &Config, value: &Value, ordinal: bool) -> &'static str {
     let Value::Finite(d) = value else { return "other" };
+    if cfg.notation == Notation::Standard {
+        let digits = round_digits(cfg, d, false);
+        return plural::select(&cfg.locale, ordinal, &operands(&digits.int, &digits.frac, 0));
+    }
     let b = body(cfg, &symbols(cfg), d);
     plural::select(&cfg.locale, ordinal, &b.ops)
 }
