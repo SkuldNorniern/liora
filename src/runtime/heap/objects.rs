@@ -145,11 +145,11 @@ impl Heap {
         if self.js_accessors.is_empty() {
             return None;
         }
-        if !self.typed_views.is_empty() && self.typed_views.contains_key(&object_id) && super::buffers::numeric_key(key).is_some() {
-            return None;
-        }
         let mut current = Some(object_id);
         while let Some(id) = current {
+            if !self.typed_views.is_empty() && self.typed_views.contains_key(&id) && super::buffers::numeric_key(key).is_some() {
+                return None;
+            }
             if let Some(found) = self.js_accessors.get(&id).and_then(|keys| keys.get(key)) {
                 return (!self.has_own_before(&self.host_accessors, object_id, id, |keys| keys.contains_key(key))).then(|| found.clone());
             }
@@ -178,6 +178,9 @@ impl Heap {
         let mut current = Some(object_id);
         let mut steps = 0usize;
         while let Some(id) = current {
+            if !self.typed_views.is_empty() && self.typed_views.contains_key(&id) && super::buffers::numeric_key(key).is_some() {
+                return None;
+            }
             if let Some((getter, _)) = self.own_js_accessor(id, key) {
                 crate::vm::profile::bump(crate::vm::profile::Counter::Accessor);
                 return Some(getter);
@@ -648,6 +651,12 @@ impl Heap {
         }
         let mut current_object_id = Some(object_id);
         while let Some(id) = current_object_id {
+            if id != object_id
+                && let Some(view) = self.typed_views.get(&id)
+                && let Some(numeric) = super::buffers::numeric_key(key)
+            {
+                return self.typed_element_index(*view, numeric).is_some();
+            }
             if let Some(object) = self.objects.get(id) {
                 if object.props.contains_key(key)
                     || self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key))

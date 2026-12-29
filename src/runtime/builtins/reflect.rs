@@ -422,6 +422,24 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         key,
         ctx.heap,
         Box::new(move |key, heap| {
+            if let Value::Object(id) = &target
+                && let Some(view) = heap.typed_view(*id)
+                && let Some(numeric) = crate::runtime::heap::buffers::numeric_key(&key)
+            {
+                if receiver == target {
+                    let stored = super::typed_array::element_store(*id, &key, &value, heap);
+                    return match stored {
+                        Some(step) => step.with_result(Value::Bool(true)),
+                        None => {
+                            heap.set_prop(*id, &key, value);
+                            NativeStep::Done(Value::Bool(true))
+                        }
+                    };
+                }
+                if heap.typed_element_index(view, numeric).is_none() {
+                    return NativeStep::Done(Value::Bool(true));
+                }
+            }
             if let Value::Object(id) = &target {
                 if let Some(setter) = heap.host_setter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(_, setter)| setter)) {
                     if matches!(setter, Value::Undefined) {
