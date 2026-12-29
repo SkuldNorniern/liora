@@ -169,7 +169,13 @@ fn sentence_breaks(chars: &[char]) -> Vec<usize> {
             }
             let numeric = dot && i > 0 && has(&t.number, chars[i - 1]) && chars.get(i + 1).is_some_and(|n| has(&t.number, *n));
             let glued = dot && k == j && k < chars.len() && (has(&t.letter, chars[k]) || has(&t.number, chars[k]));
-            let lower = dot && k > j && chars.get(k).is_some_and(|n| n.is_lowercase());
+            let lower = dot && k > j && {
+                let mut m = k;
+                while m < chars.len() && !chars[m].is_alphabetic() && !matches!(chars[m], '\n' | '\r' | '\u{2029}' | '\u{85}' | '.' | '?' | '!' | '。' | '！' | '？') {
+                    m += 1;
+                }
+                chars.get(m).is_some_and(|n| n.is_lowercase())
+            };
             if numeric || glued || lower {
                 i = j.max(i + 1);
                 continue;
@@ -180,10 +186,8 @@ fn sentence_breaks(chars: &[char]) -> Vec<usize> {
                     k += 1;
                 }
             }
-            if k > j || !dot || !c.is_ascii() || j >= chars.len() || true {
-                if k < chars.len() {
-                    out.push(k);
-                }
+            if k < chars.len() {
+                out.push(k);
             }
             i = k.max(i + 1);
             continue;
