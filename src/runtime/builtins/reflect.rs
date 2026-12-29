@@ -459,6 +459,19 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     return NativeStep::Done(Value::Bool(true));
                 }
             }
+            if let Value::Object(id) = &target
+                && let Some((typed, _)) = super::typed_array::inherited_element(*id, &key, heap)
+                && receiver == Value::Object(typed)
+                && let Some(step) = super::typed_array::element_store(typed, &key, &value, heap)
+            {
+                return step.with_result(Value::Bool(true));
+            }
+            if let Value::Object(id) = &target
+                && heap.typed_view(*id).is_none()
+                && let Some(step) = super::typed_array::element_store(*id, &key, &value, heap)
+            {
+                return step.with_result(Value::Bool(true));
+            }
             if let Value::Object(id) = &target {
                 if let Some(setter) = heap.host_setter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(_, setter)| setter)) {
                     if matches!(setter, Value::Undefined) {

@@ -142,11 +142,38 @@ fn finish_store(state: Vec<Value>, primitive: Value, heap: &mut Heap) -> NativeS
     }
 }
 
+/// The typed array an ordinary object inherits `key` from, when `key` is a canonical numeric string
+/// that nothing on the way owns.
+pub(crate) fn inherited_element(id: usize, key: &str, heap: &Heap) -> Option<(usize, crate::runtime::heap::buffers::NumericKey)> {
+    let numeric = crate::runtime::heap::buffers::numeric_key(key)?;
+    if heap.is_proxy_object(id) {
+        return None;
+    }
+    let mut current = id;
+    while let Some(proto) = heap.get_proto(current) {
+        if heap.is_proxy_object(proto) {
+            return None;
+        }
+        if heap.typed_view(proto).is_some() {
+            return Some((proto, numeric));
+        }
+        if heap.own_property_attrs(proto, key).is_some() {
+            return None;
+        }
+        current = proto;
+    }
+    None
+}
+
 /// An assignment to a typed array's element that must convert `value` first, which may run script.
 /// `None` when a plain store does it.
 #[inline(never)]
 pub(crate) fn element_store(id: usize, key: &str, value: &Value, heap: &mut Heap) -> Option<NativeStep> {
-    let view = heap.typed_view(id)?;
+    let Some(view) = heap.typed_view(id) else {
+        let (typed, numeric) = inherited_element(id, key, heap)?;
+        let view = heap.typed_view(typed)?;
+        return heap.typed_element_index(view, numeric).is_none().then(|| NativeStep::Done(value.clone()));
+    };
     crate::runtime::heap::buffers::numeric_key(key)?;
     if native_call::is_object(value) {
         let state = vec![Value::Object(id), Value::String(JsStr::from(key.to_string())), value.clone()];
@@ -874,5 +901,18 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 1);
+    }
+}
+
+#[cfg(test)]
+mod inherited_tests {
+    use crate::realm::Realm;
+
+    #[test]
+    fn out_of_range_store_on_inheriting_object_creates_nothing() {
+        let mut realm = Realm::new();
+        let host = crate::host::CliHost;
+        let source = "function main() { var t = new Int32Array([0]); var r = Object.create(t); r[1] = 5; r[-1] = 5; r[0] = 7; if (r.hasOwnProperty(1) || r.hasOwnProperty(-1) || !r.hasOwnProperty(0) || t[0] !== 0) throw new Error('wrong'); } main();";
+        assert!(realm.run_script(&host, source).is_ok());
     }
 }
