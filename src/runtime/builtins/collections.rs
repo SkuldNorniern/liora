@@ -61,12 +61,18 @@ fn settle_subclass(made: &Value, heap: &mut Heap) {
     }
 }
 
+/// Whether `key` of the collection is an accessor, which a plain read would not run.
+fn heap_accessor(made: &Value, key: &str, heap: &Heap) -> bool {
+    heap.property_holder(made).is_some_and(|holder| heap.js_accessor(holder, key).is_some())
+}
+
 /// The call that fills `made` one item at a time, for a page's own `set` or `add` and for
 /// entries that script makes. `None` when the native walk does the same.
 fn fill_with_script(made: &Value, source: &Value, heap: &mut Heap) -> Option<BuiltinError> {
     let (key, fill) = if matches!(made, Value::Map(_)) { ("set", "fillMap") } else { ("add", "fillSet") };
     let adder = crate::vm::props::resolve_get_prop(made, key, None, heap);
-    let native = matches!(adder, Value::Builtin(id) if [super::resolve("Map", key), super::resolve("Set", key), super::resolve("WeakMap", key), super::resolve("WeakSet", key)].contains(&Some(id)));
+    let accessor = heap_accessor(made, key, heap);
+    let native = !accessor && matches!(adder, Value::Builtin(id) if [super::resolve("Map", key), super::resolve("Set", key), super::resolve("WeakMap", key), super::resolve("WeakSet", key)].contains(&Some(id)));
     let by_script = match source {
         Value::Object(id) => heap.get_proto(*id).is_none_or(|proto| Some(proto) != heap.iterator_prototype(super::iterator::IteratorKind::Map)),
         source => matches!(source, Value::Generator(_)),
@@ -90,7 +96,15 @@ fn entry_parts(entry: &Value, heap: &Heap) -> Option<(Value, Value)> {
     }
 }
 
+fn called_with_new(ctx: &mut BuiltinContext, name: &str) -> Result<(), BuiltinError> {
+    if ctx.heap.constructing_builtin {
+        return Ok(());
+    }
+    Err(type_error(ctx.heap, &format!("Constructor {name} requires 'new'")))
+}
+
 fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result<Value, BuiltinError> {
+    called_with_new(ctx, if weak { "WeakMap" } else { "Map" })?;
     let id = ctx.heap.alloc_map();
     if let Some(table) = ctx.heap.map_table_mut(id) {
         table.weak = weak;
@@ -123,6 +137,7 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
 }
 
 fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result<Value, BuiltinError> {
+    called_with_new(ctx, if weak { "WeakSet" } else { "Set" })?;
     let id = ctx.heap.alloc_set();
     if let Some(table) = ctx.heap.set_table_mut(id) {
         table.weak = weak;
