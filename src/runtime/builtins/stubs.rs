@@ -123,24 +123,6 @@ pub fn unsupported_shared_array_buffer(
     ))))
 }
 
-pub fn unsupported_disposable_stack(
-    _args: &[Value],
-    _ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
-    Err(BuiltinError::Throw(Value::String(
-        JsStr::from("TypeError: DisposableStack is not supported".to_string(),
-    ))))
-}
-
-pub fn unsupported_suppressed_error(
-    _args: &[Value],
-    _ctx: &mut BuiltinContext,
-) -> Result<Value, BuiltinError> {
-    Err(BuiltinError::Throw(Value::String(
-        JsStr::from("TypeError: SuppressedError is not supported".to_string(),
-    ))))
-}
-
 pub fn unsupported_atomics(
     _args: &[Value],
     _ctx: &mut BuiltinContext,

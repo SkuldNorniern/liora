@@ -7541,8 +7541,10 @@ fn compile_identifier_assignment_with(
 
 /// Whether a name is looked up on the objects of `with` statements and eval variable objects first.
 /// Where only variable objects of evals are in the way, a binding of the code around shadows them.
+const USING_HELPER: &str = "__liora_using_";
+
 fn with_applies(name: &str, ctx: &LowerCtx<'_>) -> bool {
-    if ctx.with_object_slots.is_empty() {
+    if ctx.with_object_slots.is_empty() || name.starts_with(USING_HELPER) {
         return false;
     }
     let only_env = (0..ctx.with_object_slots.len()).all(|index| is_env_binding(ctx, index));
@@ -8804,6 +8806,16 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 emit_eval_scope(ctx, e.span);
                 ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
                     builtin: b("Global", "eval"),
+                    argc: e.args.len() as u32,
+                    span: e.span,
+                });
+            }
+            Expression::Identifier(id) if id.name.starts_with(USING_HELPER) => {
+                for arg in &e.args {
+                    compile_call_arg(arg, ctx, e.span)?;
+                }
+                ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
+                    builtin: b("Using", &id.name[USING_HELPER.len()..]),
                     argc: e.args.len() as u32,
                     span: e.span,
                 });

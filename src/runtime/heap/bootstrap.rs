@@ -1203,16 +1203,6 @@ impl Heap {
             self.set_prop(atomics_id, method_name, Value::Builtin(b("Atomics", "op")));
         }
         self.set_prop(global_id, "Atomics", Value::Object(atomics_id));
-        self.set_prop(
-            global_id,
-            "DisposableStack",
-            Value::Builtin(b("Global", "DisposableStack")),
-        );
-        self.set_prop(
-            global_id,
-            "SuppressedError",
-            Value::Builtin(b("Global", "SuppressedError")),
-        );
 
         for constructor_name in [
             "Object",
@@ -1683,6 +1673,10 @@ impl Heap {
 
     /// The built-in global `name` as bootstrap made it, whatever a script has since done
     /// to the global binding. `undefined` for a name that is not a built-in object.
+    pub(crate) fn set_intrinsic(&mut self, name: &str, id: usize) {
+        self.intrinsics.insert(name.to_string(), id);
+    }
+
     pub fn intrinsic(&self, name: &str) -> Value {
         self.intrinsics.get(name).map(|&id| Value::Object(id)).unwrap_or(Value::Undefined)
     }

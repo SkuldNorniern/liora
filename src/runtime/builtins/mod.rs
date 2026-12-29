@@ -62,6 +62,7 @@ mod string_args;
 mod string_regexp;
 mod stubs;
 mod symbol;
+mod using;
 pub(crate) mod temporal;
 mod timeout;
 pub(crate) mod typed_array;
@@ -141,7 +142,7 @@ pub fn is_constructor(value: &Value, program: Option<&crate::vm::Program>, heap:
         Value::Function(index) => program.and_then(|p| p.chunks.get(*index)).is_none_or(constructs),
         Value::DynamicFunction(index) => heap.dynamic_chunks.get(*index).is_none_or(|chunk| constructs(chunk)),
         // The built-in constructors are objects, apart from these.
-        Value::Builtin(id) => matches!(name(*id), "SharedArrayBuffer" | "DisposableStack" | "AsyncDisposableStack" | "SuppressedError" | "Proxy"),
+        Value::Builtin(id) => matches!(name(*id), "SharedArrayBuffer" | "Proxy"),
         Value::BoundBuiltin(..) => false,
         Value::BoundFunction(bound) => is_constructor(&bound.target, program, heap),
         Value::Object(id) if heap.is_proxy_object(*id) => proxy::is_constructor_proxy(*id, heap),
@@ -2051,16 +2052,12 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "SharedArrayBuffer",
         entry: BuiltinEntry::Throwing(stubs::unsupported_shared_array_buffer),
     },
-    BuiltinDef {
-        category: "Global",
-        name: "DisposableStack",
-        entry: BuiltinEntry::Throwing(stubs::unsupported_disposable_stack),
-    },
-    BuiltinDef {
-        category: "Global",
-        name: "SuppressedError",
-        entry: BuiltinEntry::Throwing(stubs::unsupported_suppressed_error),
-    },
+    BuiltinDef { category: "Using", name: "open", entry: BuiltinEntry::Throwing(using::open) },
+    BuiltinDef { category: "Using", name: "add", entry: BuiltinEntry::Throwing(using::add) },
+    BuiltinDef { category: "Using", name: "fail", entry: BuiltinEntry::Throwing(using::fail) },
+    BuiltinDef { category: "Using", name: "close", entry: BuiltinEntry::Throwing(using::close) },
+    BuiltinDef { category: "Using", name: "close_async", entry: BuiltinEntry::Throwing(using::close_async) },
+    BuiltinDef { category: "Using", name: "install", entry: BuiltinEntry::Throwing(using::install) },
     BuiltinDef {
         category: "Iterator",
         name: "from",
@@ -3081,8 +3078,8 @@ pub fn length(id: u16) -> i32 {
         ("$262", "evalScript" | "detachArrayBuffer") => 1,
         ("$262", _) => 0,
         ("Global", "parseInt") => 2,
-        ("Global", "SuppressedError") => 3,
-        ("Global", "DisposableStack") => 0,
+        ("Using", "add") => 3,
+        ("Using", _) => 1,
         ("Global", _) => 1,
         ("BigInt", "asIntN" | "asUintN") => 2,
         ("BigInt", _) => 0,
