@@ -144,7 +144,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let directive = crate::frontend::ast::Expression::Literal(crate::frontend::ast::LiteralExpr { id, span, value: crate::frontend::ast::LiteralValue::String("use strict".to_string()), legacy_octal: false });
         block.body.insert(0, Statement::Expression(crate::frontend::ast::ExpressionStmt { id, span, expression: Box::new(directive) }));
     }
-    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0 };
+    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0, in_field_value: direct && flags & crate::ir::bytecode::EVAL_FIELD_VALUE != 0 };
     if check_with(&script, options).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
     }

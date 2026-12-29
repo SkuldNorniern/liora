@@ -68,6 +68,8 @@ pub const EVAL_IN_PARAMS: u8 = 4;
 pub const EVAL_HOME_OBJECT: u8 = 16;
 pub const EVAL_STATIC_HOME: u8 = 32;
 pub const EVAL_NO_PARENT: u8 = 64;
+/// The code around is a field initializer, where `arguments` is a syntax error.
+pub const EVAL_FIELD_VALUE: u8 = 128;
 /// The function has an `arguments` binding of its own: its object, or a parameter of that name.
 pub const EVAL_ARGUMENTS_BINDING: u8 = 8;
 

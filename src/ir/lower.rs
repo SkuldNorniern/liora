@@ -1665,6 +1665,9 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     if !ctx.pending_params.is_empty() {
         flags |= EVAL_IN_PARAMS;
     }
+    if ctx.in_field_value || (ctx.is_arrow && (ctx.locals.contains_key(FIELD_VALUE_NAME) || ctx.outer_binding_names.contains(FIELD_VALUE_NAME))) {
+        flags |= super::bytecode::EVAL_FIELD_VALUE;
+    }
     if (!ctx.is_arrow && !ctx.global_code) || ctx.arguments_parameter {
         flags |= EVAL_ARGUMENTS_BINDING;
     }
@@ -5897,7 +5900,7 @@ fn compile_function_expr_to_hir(
     bind_this_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
     bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
     if fe.is_arrow && fe.has_eval {
-        for name in [ARROW_THIS_NAME, NEW_TARGET_NAME] {
+        for name in [ARROW_THIS_NAME, NEW_TARGET_NAME, FIELD_VALUE_NAME] {
             if ctx.outer_binding_names.contains(name) {
                 get_or_alloc_capture_slot(&mut ctx, name);
             }
@@ -6026,7 +6029,9 @@ fn compile_static_initializer(init: &Expression, ctor_slot: u32, ctx: &mut Lower
     let was_static = std::mem::replace(&mut ctx.static_home, true);
     ctx.locals.push_scope();
     ctx.locals.bind_scoped(ARROW_THIS_NAME, ctor_slot);
+    let was_field = std::mem::replace(&mut ctx.in_field_value, true);
     let result = compile_expression(init, ctx);
+    ctx.in_field_value = was_field;
     ctx.locals.pop_scope();
     ctx.is_arrow = was_arrow;
     ctx.strict = was_strict;
@@ -6065,6 +6070,9 @@ fn bind_new_target_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow
 }
 
 const NEW_TARGET_NAME: &str = "%newtarget";
+
+/// Held as `true` while a field initializer is compiled, for the arrows made in it to see.
+const FIELD_VALUE_NAME: &str = "%fieldvalue";
 
 thread_local! {
     static EVAL_HOME: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };

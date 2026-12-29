@@ -64,6 +64,8 @@ pub struct CheckOptions {
     pub allow_super: bool,
     /// Eval code outside any function: `new.target` is a syntax error in it.
     pub no_new_target: bool,
+    /// Eval code in a field initializer: `arguments` is a syntax error in it.
+    pub in_field_value: bool,
 }
 
 pub fn check(script: &Script) -> Result<(), Vec<EarlyError>> {
@@ -558,7 +560,7 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         break_labels: Vec::new(),
         private_names: ctx.private_names.clone(),
         allow_unknown_private_names: ctx.allow_unknown_private_names,
-        in_field_init: info.is_arrow && ctx.in_field_init,
+        in_field_init: (info.is_arrow || !ctx.in_function) && ctx.in_field_init,
         in_params: true,
         generator: if info.is_arrow { ctx.generator } else { info.is_generator },
         is_async: info.is_async || (info.is_arrow && ctx.is_async),
@@ -903,6 +905,7 @@ fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyEr
     let mut ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
     ctx.allow_super = options.allow_super;
     ctx.no_new_target = options.no_new_target;
+    ctx.in_field_init = options.in_field_value;
     for stmt in &script.body {
         check_statement(stmt, &mut scope, &ctx, errors);
     }
