@@ -23,7 +23,7 @@ fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: &str) -> BuiltinEr
 
 /// StringToBigInt: optional whitespace, then decimal with a sign, or an unsigned
 /// 0x / 0o / 0b literal. Empty text is 0.
-fn parse_bigint_text(text: &str) -> Option<BigInt> {
+pub(crate) fn parse_bigint_text(text: &str) -> Option<BigInt> {
     let t = text.trim_matches(crate::runtime::regex::is_space);
     if t.is_empty() {
         return Some(BigInt::zero());

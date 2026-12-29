@@ -61,7 +61,7 @@ mod regexp_ops;
 mod string;
 mod string_args;
 mod string_regexp;
-mod stubs;
+pub(crate) mod stubs;
 mod symbol;
 mod using;
 pub(crate) mod intl;

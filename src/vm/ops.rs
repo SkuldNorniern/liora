@@ -335,9 +335,7 @@ fn compare_bigint_with(digits: &str, other: &Value) -> Option<Ordering> {
         Value::Int(n) => f64::from(*n),
         Value::Number(n) => *n,
         Value::String(text) => {
-            let text = text.to_string();
-            let trimmed = text.trim();
-            let parsed = if trimmed.is_empty() { Some(BigInt::zero()) } else { BigInt::parse_radix(trimmed, 10) };
+            let parsed = builtins::stubs::parse_bigint_text(&text.to_string());
             return Some(big.cmp_value(&parsed?));
         }
         other => builtins::to_number(other),
