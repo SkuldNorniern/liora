@@ -355,12 +355,13 @@ fn number_parts(cfg: &Config, sym: &Symbols, digits: &Digits) -> Vec<Part> {
 }
 
 fn text_parts(text: &str, kind: &'static str) -> Vec<Part> {
-    let core = text.trim();
+    let edge = |c: char| c.is_whitespace() || is_mark(c);
+    let core = text.trim_matches(edge);
     if core.is_empty() {
         return literal_parts(text);
     }
-    let start = text.len() - text.trim_start().len();
-    let end = text.trim_end().len();
+    let start = text.len() - text.trim_start_matches(edge).len();
+    let end = text.trim_end_matches(edge).len();
     let mut out = literal_parts(&text[..start]);
     out.push(part(kind, core));
     out.extend(literal_parts(&text[end..]));
@@ -443,6 +444,22 @@ fn radix36(mut n: usize) -> String {
         n /= 36;
     }
     out.iter().rev().collect()
+}
+
+fn numbering_pattern(cfg: &Config, key: &str) -> Option<&'static str> {
+    if (cfg.nu == "arab" || cfg.nu == "arabext") && get("nsym", &cfg.locale, "nu") != Some(cfg.nu.as_str()) {
+        let own = NUMBERS.section("nunpat");
+        let language = cfg.language();
+        if let Some(found) = own.get(&format!("{language}/{}/{key}", cfg.nu)) {
+            return Some(found);
+        }
+        if own.get(&format!("{language}/{}", cfg.nu)).is_none() {
+            if let Some(found) = own.get(&format!("{}/{key}", cfg.nu)) {
+                return Some(found);
+            }
+        }
+    }
+    get("npat", &cfg.locale, key)
 }
 
 fn compact_any(cfg: &Config, k: i64) -> Option<&'static str> {
@@ -615,7 +632,7 @@ fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Ve
     match cfg.style {
         Style::Unit => {
             let template = unit_template(cfg, b.category).unwrap_or_else(|| format!("{N} {}", cfg.unit));
-            let outer = get("npat", &cfg.locale, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let outer = numbering_pattern(cfg, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
             let mut signed = Vec::new();
             expand(outer, &b.number, &sym, &[], &mut signed);
             for (i, seg) in template.split(N).enumerate() {
@@ -630,11 +647,11 @@ fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Ve
             let name = currency_text(cfg, b.category);
             let mut inner = Vec::new();
             expand(pattern, &b.number, &sym, &[part("currency", name)], &mut inner);
-            let outer = get("npat", &cfg.locale, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let outer = numbering_pattern(cfg, &format!("decimal.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
             expand(outer, &inner, &sym, &[], &mut out);
         }
         _ => {
-            let template = get("npat", &cfg.locale, &format!("{style_key}.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
+            let template = numbering_pattern(cfg, &format!("{style_key}.{mode}")).unwrap_or(match mode { "neg" => "\u{4}\u{1}", "plus" => "\u{5}\u{1}", _ => "\u{1}" });
             let currency = if cfg.style == Style::Currency { vec![part("currency", currency_text(cfg, b.category))] } else { Vec::new() };
             let mut template = template.to_string();
             if cfg.style == Style::Currency && cfg.currency_display != "name" {
@@ -643,7 +660,14 @@ fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Ve
             expand(&template, &b.number, &sym, &currency, &mut out);
         }
     }
-    (out, category)
+    let mut merged: Vec<Part> = Vec::with_capacity(out.len());
+    for p in out {
+        match merged.last_mut() {
+            Some(last) if last.kind == "literal" && p.kind == "literal" => last.value.push_str(&p.value),
+            _ => merged.push(p),
+        }
+    }
+    (merged, category)
 }
 
 fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {

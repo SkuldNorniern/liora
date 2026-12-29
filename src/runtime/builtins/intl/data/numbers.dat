@@ -242,6 +242,7 @@ fr-TN	fr
 fr-VU	fr
 fr-WF	fr
 fr-YT	fr
+gv-IM	gv
 he-IL	he
 hi-IN	hi
 hi-Latn	hi
@@ -256,6 +257,10 @@ ja-JP	ja
 ko-CN	ko
 ko-KP	ko
 ko-KR	ko
+ln-AO	ln
+ln-CD	ln
+ln-CF	ln
+ln-CG	ln
 nl-AW	nl
 nl-BE	nl
 nl-BQ	nl
@@ -286,6 +291,8 @@ ru-KZ	ru
 ru-MD	ru
 ru-RU	ru
 ru-UA	ru
+si-LK	si
+sl-SI	sl
 sv-AX	sv
 sv-FI	sv
 sv-SE	sv
@@ -660,6 +667,18 @@ fr/i	∞
 fr/mg	1
 fr/n	NaN
 fr/nu	latn
+gv/%	%
+gv/+	+
+gv/-	-
+gv/d	.
+gv/e	E
+gv/e-	-
+gv/g	,
+gv/gs	3;3
+gv/i	∞
+gv/mg	1
+gv/n	NaN
+gv/nu	latn
 he/%	%
 he/+	+
 he/-	-
@@ -746,6 +765,18 @@ ko/i	∞
 ko/mg	1
 ko/n	NaN
 ko/nu	latn
+ln/%	%
+ln/+	+
+ln/-	-
+ln/d	,
+ln/e	E
+ln/e-	-
+ln/g	.
+ln/gs	3;3
+ln/i	∞
+ln/mg	1
+ln/n	NaN
+ln/nu	latn
 nb/%	%
 nb/+	+
 nb/-	−
@@ -836,6 +867,30 @@ ru/i	∞
 ru/mg	1
 ru/n	не число
 ru/nu	latn
+si/%	%
+si/+	+
+si/-	-
+si/d	.
+si/e	E
+si/e-	-
+si/g	,
+si/gs	3;3
+si/i	∞
+si/mg	1
+si/n	NaN
+si/nu	latn
+sl/%	%
+sl/+	+
+sl/-	−
+sl/d	,
+sl/e	e
+sl/e-	−
+sl/g	.
+sl/gs	3;3
+sl/i	∞
+sl/mg	2
+sl/n	NaN
+sl/nu	latn
 sv/%	%
 sv/+	+
 sv/-	−
@@ -1494,6 +1549,24 @@ fr/percent.neg	 
 fr/percent.plus	 
 fr/percent.pos	 
 fr/range	–
+gv/accounting.gs	3;3
+gv/accounting.neg	
+gv/accounting.plus	
+gv/accounting.pos	
+gv/currency.gs	3;3
+gv/currency.neg	
+gv/currency.plus	
+gv/currency.pos	
+gv/decimal.gs	3;3
+gv/decimal.neg	
+gv/decimal.plus	
+gv/decimal.pos	
+gv/name	 
+gv/percent.gs	3;3
+gv/percent.neg	
+gv/percent.plus	
+gv/percent.pos	
+gv/range	–
 he/accounting.gs	3;3
 he/accounting.neg	‏‎ ‏
 he/accounting.plus	‏‎ ‏
@@ -1626,6 +1699,24 @@ ko/percent.neg	
 ko/percent.plus	
 ko/percent.pos	
 ko/range	~
+ln/accounting.gs	3;3
+ln/accounting.neg	 
+ln/accounting.plus	 
+ln/accounting.pos	 
+ln/currency.gs	3;3
+ln/currency.neg	 
+ln/currency.plus	 
+ln/currency.pos	 
+ln/decimal.gs	3;3
+ln/decimal.neg	
+ln/decimal.plus	
+ln/decimal.pos	
+ln/name	 
+ln/percent.gs	3;3
+ln/percent.neg	
+ln/percent.plus	
+ln/percent.pos	
+ln/range	–
 nb/accounting.gs	3;3
 nb/accounting.neg	( )
 nb/accounting.plus	 
@@ -1798,6 +1889,42 @@ ru/percent.neg	 
 ru/percent.plus	 
 ru/percent.pos	 
 ru/range	–
+si/accounting.gs	3;3
+si/accounting.neg	()
+si/accounting.plus	
+si/accounting.pos	
+si/currency.gs	3;3
+si/currency.neg	
+si/currency.plus	
+si/currency.pos	
+si/decimal.gs	3;3
+si/decimal.neg	
+si/decimal.plus	
+si/decimal.pos	
+si/name	
+si/percent.gs	3;3
+si/percent.neg	
+si/percent.plus	
+si/percent.pos	
+si/range	–
+sl/accounting.gs	3;3
+sl/accounting.neg	( )
+sl/accounting.plus	 
+sl/accounting.pos	 
+sl/currency.gs	3;3
+sl/currency.neg	 
+sl/currency.plus	 
+sl/currency.pos	 
+sl/decimal.gs	3;3
+sl/decimal.neg	
+sl/decimal.plus	
+sl/decimal.pos	
+sl/name	 
+sl/percent.gs	3;3
+sl/percent.neg	 
+sl/percent.plus	 
+sl/percent.pos	 
+sl/range	–
 sv/accounting.gs	3;3
 sv/accounting.neg	 
 sv/accounting.plus	 
@@ -2319,6 +2446,34 @@ fr/s.8.many	000 M
 fr/s.9.many	0 Md
 fr/s.9.one	0 Md
 fr/s.max	15
+gv/l.10.other	00G
+gv/l.11.other	000G
+gv/l.12.other	0T
+gv/l.13.other	00T
+gv/l.14.other	000T
+gv/l.15.other	0000T
+gv/l.3.other	0K
+gv/l.4.other	00K
+gv/l.5.other	000K
+gv/l.6.other	0M
+gv/l.7.other	00M
+gv/l.8.other	000M
+gv/l.9.other	0G
+gv/l.max	15
+gv/s.10.other	00G
+gv/s.11.other	000G
+gv/s.12.other	0T
+gv/s.13.other	00T
+gv/s.14.other	000T
+gv/s.15.other	0000T
+gv/s.3.other	0K
+gv/s.4.other	00K
+gv/s.5.other	000K
+gv/s.6.other	0M
+gv/s.7.other	00M
+gv/s.8.other	000M
+gv/s.9.other	0G
+gv/s.max	15
 he/l.10.other	‏00 מיליארד
 he/l.11.other	‏000 מיליארד
 he/l.12.other	‏0 טריליון
@@ -2556,6 +2711,34 @@ ko/s.7.other	0000만
 ko/s.8.other	0억
 ko/s.9.other	00억
 ko/s.max	15
+ln/l.10.other	00G
+ln/l.11.other	000G
+ln/l.12.other	0T
+ln/l.13.other	00T
+ln/l.14.other	000T
+ln/l.15.other	0000T
+ln/l.3.other	0K
+ln/l.4.other	00K
+ln/l.5.other	000K
+ln/l.6.other	0M
+ln/l.7.other	00M
+ln/l.8.other	000M
+ln/l.9.other	0G
+ln/l.max	15
+ln/s.10.other	00G
+ln/s.11.other	000G
+ln/s.12.other	0T
+ln/s.13.other	00T
+ln/s.14.other	000T
+ln/s.15.other	0000T
+ln/s.3.other	0K
+ln/s.4.other	00K
+ln/s.5.other	000K
+ln/s.6.other	0M
+ln/s.7.other	00M
+ln/s.8.other	000M
+ln/s.9.other	0G
+ln/s.max	15
 nb/l.10.other	00 milliarder
 nb/l.11.other	000 milliarder
 nb/l.12.one	0 billion
@@ -3016,6 +3199,77 @@ ru/s.8.many	000 млн
 ru/s.8.one	000 млн
 ru/s.9.other	0 млрд
 ru/s.max	15
+si/l.10.other	බිලියන 00
+si/l.11.other	බිලියන 000
+si/l.12.other	ට්‍රිලියන 0
+si/l.13.other	ට්‍රිලියන 00
+si/l.14.other	ට්‍රිලියන 000
+si/l.15.other	ට්‍රිලියන 0000
+si/l.3.other	දහස 0
+si/l.4.other	දහස 00
+si/l.5.other	දහස 000
+si/l.6.other	මිලියන 0
+si/l.7.other	මිලියන 00
+si/l.8.other	මිලියන 000
+si/l.9.other	බිලියන 0
+si/l.max	15
+si/s.10.other	බි00
+si/s.11.other	බි000
+si/s.12.other	ට්‍රි0
+si/s.13.other	ට්‍රි00
+si/s.14.other	ට්‍රි000
+si/s.15.other	ට්‍රි0000
+si/s.3.other	ද0
+si/s.4.other	ද00
+si/s.5.other	ද000
+si/s.6.other	මි0
+si/s.7.other	මි00
+si/s.8.other	මි000
+si/s.9.other	බි0
+si/s.max	15
+sl/l.10.other	00 milijard
+sl/l.11.one	000 milijarda
+sl/l.11.other	000 milijard
+sl/l.11.two	000 milijardi
+sl/l.12.few	0 bilijoni
+sl/l.12.one	0 bilijon
+sl/l.12.other	0 bilijonov
+sl/l.12.two	0 bilijona
+sl/l.13.other	00 bilijonov
+sl/l.14.one	000 bilijon
+sl/l.14.other	000 bilijonov
+sl/l.14.two	000 bilijona
+sl/l.15.other	0000 bilijonov
+sl/l.3.other	0 tisoč
+sl/l.4.other	00 tisoč
+sl/l.5.other	000 tisoč
+sl/l.6.few	0 milijoni
+sl/l.6.one	0 milijon
+sl/l.6.other	0 milijonov
+sl/l.6.two	0 milijona
+sl/l.7.other	00 milijonov
+sl/l.8.one	000 milijon
+sl/l.8.other	000 milijonov
+sl/l.8.two	000 milijona
+sl/l.9.few	0 milijarde
+sl/l.9.one	0 milijarda
+sl/l.9.other	0 milijard
+sl/l.9.two	0 milijardi
+sl/l.max	15
+sl/s.10.other	00 mrd.
+sl/s.11.other	000 mrd.
+sl/s.12.other	0 bil.
+sl/s.13.other	00 bil.
+sl/s.14.other	000 bil.
+sl/s.15.other	0000 bil.
+sl/s.3.other	0 tis.
+sl/s.4.other	00 tis.
+sl/s.5.other	000 tis.
+sl/s.6.other	0 mio.
+sl/s.7.other	00 mio.
+sl/s.8.other	000 mio.
+sl/s.9.other	0 mrd.
+sl/s.max	15
 sv/l.10.other	00 miljarder
 sv/l.11.other	000 miljarder
 sv/l.12.one	0 biljon
@@ -9857,6 +10111,325 @@ fr/s17x	 yd
 fr/s18o	 an
 fr/s18p	/an
 fr/s18x	 ans
+gv/l00p	/ac
+gv/l00x	 ac
+gv/l01p	/bit
+gv/l01x	 bit
+gv/l02p	/byte
+gv/l02x	 byte
+gv/l03p	/°C
+gv/l03x	°C
+gv/l04p	/cm
+gv/l04x	 cm
+gv/l05p	/d
+gv/l05x	 d
+gv/l06p	/°
+gv/l06x	°
+gv/l07p	/°F
+gv/l07x	°F
+gv/l08p	/fl oz US
+gv/l08x	 fl oz US
+gv/l09p	/ft
+gv/l09x	 ft
+gv/l0ap	/gal US
+gv/l0ax	 gal US
+gv/l0bp	/Gb
+gv/l0bx	 Gb
+gv/l0cp	/GB
+gv/l0cx	 GB
+gv/l0dp	/g
+gv/l0dx	 g
+gv/l0ep	/ha
+gv/l0ex	 ha
+gv/l0fp	/h
+gv/l0fx	 h
+gv/l0gp	/in
+gv/l0gx	 in
+gv/l0hp	/kb
+gv/l0hx	 kb
+gv/l0ip	/kB
+gv/l0ix	 kB
+gv/l0jp	/kg
+gv/l0jx	 kg
+gv/l0kp	/km
+gv/l0kx	 km
+gv/l0l0kx	 L/km
+gv/l0lp	/l
+gv/l0lx	 l
+gv/l0mp	/Mb
+gv/l0mx	 Mb
+gv/l0np	/MB
+gv/l0nx	 MB
+gv/l0op	/m
+gv/l0ox	 m
+gv/l0pp	/μs
+gv/l0px	 μs
+gv/l0q0ax	 mpg US
+gv/l0qp	/mi
+gv/l0qx	 mi
+gv/l0rp	/smi
+gv/l0rx	 smi
+gv/l0sp	/mL
+gv/l0sx	 mL
+gv/l0tp	/mm
+gv/l0tx	 mm
+gv/l0up	/ms
+gv/l0ux	 ms
+gv/l0vp	/min
+gv/l0vx	 min
+gv/l0wp	/m
+gv/l0wx	 m
+gv/l0xp	/ns
+gv/l0xx	 ns
+gv/l0yp	/oz
+gv/l0yx	 oz
+gv/l0zp	/%
+gv/l0zx	%
+gv/l10p	/PB
+gv/l10x	 PB
+gv/l11p	/lb
+gv/l11x	 lb
+gv/l12p	/s
+gv/l12x	 s
+gv/l13p	/st
+gv/l13x	 st
+gv/l14p	/Tb
+gv/l14x	 Tb
+gv/l15p	/TB
+gv/l15x	 TB
+gv/l16p	/w
+gv/l16x	 w
+gv/l17p	/yd
+gv/l17x	 yd
+gv/l18p	/y
+gv/l18x	 y
+gv/n00m	 ac
+gv/n01m	 bit
+gv/n02m	 byte
+gv/n03m	°C
+gv/n04m	 cm
+gv/n05m	 d
+gv/n06m	°
+gv/n07m	°F
+gv/n08m	 fl oz US
+gv/n09m	 ft
+gv/n0am	 gal US
+gv/n0bm	 Gb
+gv/n0cm	 GB
+gv/n0dm	 g
+gv/n0em	 ha
+gv/n0fm	 h
+gv/n0gm	 in
+gv/n0hm	 kb
+gv/n0im	 kB
+gv/n0jm	 kg
+gv/n0km	 km
+gv/n0l0km	 L/km
+gv/n0lm	 l
+gv/n0mm	 Mb
+gv/n0nm	 MB
+gv/n0om	 m
+gv/n0pm	 μs
+gv/n0q0am	 mpg US
+gv/n0qm	 mi
+gv/n0rm	 smi
+gv/n0sm	 mL
+gv/n0tm	 mm
+gv/n0um	 ms
+gv/n0vm	 min
+gv/n0wm	 m
+gv/n0xm	 ns
+gv/n0ym	 oz
+gv/n0z00m	%
+gv/n0z01m	%
+gv/n0z02m	%
+gv/n0z03m	%
+gv/n0z04m	%
+gv/n0z05m	%
+gv/n0z06m	%
+gv/n0z07m	%
+gv/n0z08m	%
+gv/n0z09m	%
+gv/n0z0am	%
+gv/n0z0bm	%
+gv/n0z0cm	%
+gv/n0z0dm	%
+gv/n0z0em	%
+gv/n0z0fm	%
+gv/n0z0gm	%
+gv/n0z0hm	%
+gv/n0z0im	%
+gv/n0z0jm	%
+gv/n0z0km	%
+gv/n0z0lm	%
+gv/n0z0mm	%
+gv/n0z0nm	%
+gv/n0z0om	%
+gv/n0z0pm	%
+gv/n0z0qm	%
+gv/n0z0rm	%
+gv/n0z0sm	%
+gv/n0z0tm	%
+gv/n0z0um	%
+gv/n0z0vm	%
+gv/n0z0wm	%
+gv/n0z0xm	%
+gv/n0z0ym	%
+gv/n0z10m	%
+gv/n0z11m	%
+gv/n0z12m	%
+gv/n0z13m	%
+gv/n0z14m	%
+gv/n0z15m	%
+gv/n0z16m	%
+gv/n0z17m	%
+gv/n0z18m	%
+gv/n0zm	%
+gv/n10m	 PB
+gv/n11m	 lb
+gv/n12m	 s
+gv/n13m	 st
+gv/n14m	 Tb
+gv/n15m	 TB
+gv/n16m	 w
+gv/n17m	 yd
+gv/n18m	 y
+gv/s00p	/ac
+gv/s00x	 ac
+gv/s01p	/bit
+gv/s01x	 bit
+gv/s02p	/byte
+gv/s02x	 byte
+gv/s03p	/°C
+gv/s03x	°C
+gv/s04p	/cm
+gv/s04x	 cm
+gv/s05p	/d
+gv/s05x	 d
+gv/s06p	/°
+gv/s06x	°
+gv/s07p	/°F
+gv/s07x	°F
+gv/s08p	/fl oz US
+gv/s08x	 fl oz US
+gv/s09p	/ft
+gv/s09x	 ft
+gv/s0ap	/gal US
+gv/s0ax	 gal US
+gv/s0bp	/Gb
+gv/s0bx	 Gb
+gv/s0cp	/GB
+gv/s0cx	 GB
+gv/s0dp	/g
+gv/s0dx	 g
+gv/s0ep	/ha
+gv/s0ex	 ha
+gv/s0fp	/h
+gv/s0fx	 h
+gv/s0gp	/in
+gv/s0gx	 in
+gv/s0hp	/kb
+gv/s0hx	 kb
+gv/s0ip	/kB
+gv/s0ix	 kB
+gv/s0jp	/kg
+gv/s0jx	 kg
+gv/s0kp	/km
+gv/s0kx	 km
+gv/s0l0kx	 L/km
+gv/s0lp	/l
+gv/s0lx	 l
+gv/s0mp	/Mb
+gv/s0mx	 Mb
+gv/s0np	/MB
+gv/s0nx	 MB
+gv/s0op	/m
+gv/s0ox	 m
+gv/s0pp	/μs
+gv/s0px	 μs
+gv/s0q0ax	 mpg US
+gv/s0qp	/mi
+gv/s0qx	 mi
+gv/s0rp	/smi
+gv/s0rx	 smi
+gv/s0sp	/mL
+gv/s0sx	 mL
+gv/s0tp	/mm
+gv/s0tx	 mm
+gv/s0up	/ms
+gv/s0ux	 ms
+gv/s0vp	/min
+gv/s0vx	 min
+gv/s0wp	/m
+gv/s0wx	 m
+gv/s0xp	/ns
+gv/s0xx	 ns
+gv/s0yp	/oz
+gv/s0yx	 oz
+gv/s0z00x	%
+gv/s0z01x	%
+gv/s0z02x	%
+gv/s0z03x	%
+gv/s0z04x	%
+gv/s0z05x	%
+gv/s0z06x	%
+gv/s0z07x	%
+gv/s0z08x	%
+gv/s0z09x	%
+gv/s0z0ax	%
+gv/s0z0bx	%
+gv/s0z0cx	%
+gv/s0z0dx	%
+gv/s0z0ex	%
+gv/s0z0fx	%
+gv/s0z0gx	%
+gv/s0z0hx	%
+gv/s0z0ix	%
+gv/s0z0jx	%
+gv/s0z0kx	%
+gv/s0z0lx	%
+gv/s0z0mx	%
+gv/s0z0nx	%
+gv/s0z0ox	%
+gv/s0z0px	%
+gv/s0z0qx	%
+gv/s0z0rx	%
+gv/s0z0sx	%
+gv/s0z0tx	%
+gv/s0z0ux	%
+gv/s0z0vx	%
+gv/s0z0wx	%
+gv/s0z0xx	%
+gv/s0z0yx	%
+gv/s0z10x	%
+gv/s0z11x	%
+gv/s0z12x	%
+gv/s0z13x	%
+gv/s0z14x	%
+gv/s0z15x	%
+gv/s0z16x	%
+gv/s0z17x	%
+gv/s0z18x	%
+gv/s0zp	/%
+gv/s0zx	%
+gv/s10p	/PB
+gv/s10x	 PB
+gv/s11p	/lb
+gv/s11x	 lb
+gv/s12p	/s
+gv/s12x	 s
+gv/s13p	/st
+gv/s13x	 st
+gv/s14p	/Tb
+gv/s14x	 Tb
+gv/s15p	/TB
+gv/s15x	 TB
+gv/s16p	/w
+gv/s16x	 w
+gv/s17p	/yd
+gv/s17x	 yd
+gv/s18p	/y
+gv/s18x	 y
 he/l00p	 לאקר
 he/l00x	 אקר
 he/l01p	 לביט
@@ -12343,6 +12916,234 @@ ko/s17p	/yd
 ko/s17x	yd
 ko/s18p	/년
 ko/s18x	년
+ln/l00p	/ac
+ln/l00x	 ac
+ln/l01p	/bit
+ln/l01x	 bit
+ln/l02p	/byte
+ln/l02x	 byte
+ln/l03p	/°C
+ln/l03x	°C
+ln/l04p	/cm
+ln/l04x	 cm
+ln/l05p	/d
+ln/l05x	 d
+ln/l06p	/°
+ln/l06x	°
+ln/l07p	/°F
+ln/l07x	°F
+ln/l08p	/fl oz US
+ln/l08x	 fl oz US
+ln/l09p	/ft
+ln/l09x	 ft
+ln/l0ap	/gal US
+ln/l0ax	 gal US
+ln/l0bp	/Gb
+ln/l0bx	 Gb
+ln/l0cp	/GB
+ln/l0cx	 GB
+ln/l0dp	/g
+ln/l0dx	 g
+ln/l0ep	/ha
+ln/l0ex	 ha
+ln/l0fp	/h
+ln/l0fx	 h
+ln/l0gp	/in
+ln/l0gx	 in
+ln/l0hp	/kb
+ln/l0hx	 kb
+ln/l0ip	/kB
+ln/l0ix	 kB
+ln/l0jp	/kg
+ln/l0jx	 kg
+ln/l0kp	/km
+ln/l0kx	 km
+ln/l0l0kx	 L/km
+ln/l0lp	/l
+ln/l0lx	 l
+ln/l0mp	/Mb
+ln/l0mx	 Mb
+ln/l0np	/MB
+ln/l0nx	 MB
+ln/l0op	/m
+ln/l0ox	 m
+ln/l0pp	/μs
+ln/l0px	 μs
+ln/l0q0ax	 mpg US
+ln/l0qp	/mi
+ln/l0qx	 mi
+ln/l0rp	/smi
+ln/l0rx	 smi
+ln/l0sp	/mL
+ln/l0sx	 mL
+ln/l0tp	/mm
+ln/l0tx	 mm
+ln/l0up	/ms
+ln/l0ux	 ms
+ln/l0vp	/min
+ln/l0vx	 min
+ln/l0wp	/m
+ln/l0wx	 m
+ln/l0xp	/ns
+ln/l0xx	 ns
+ln/l0yp	/oz
+ln/l0yx	 oz
+ln/l0zp	/%
+ln/l0zx	%
+ln/l10p	/PB
+ln/l10x	 PB
+ln/l11p	/lb
+ln/l11x	 lb
+ln/l12p	/s
+ln/l12x	 s
+ln/l13p	/st
+ln/l13x	 st
+ln/l14p	/Tb
+ln/l14x	 Tb
+ln/l15p	/TB
+ln/l15x	 TB
+ln/l16p	/w
+ln/l16x	 w
+ln/l17p	/yd
+ln/l17x	 yd
+ln/l18p	/y
+ln/l18x	 y
+ln/s00p	/ac
+ln/s00x	 ac
+ln/s01p	/bit
+ln/s01x	 bit
+ln/s02p	/byte
+ln/s02x	 byte
+ln/s03p	/°C
+ln/s03x	°C
+ln/s04p	/cm
+ln/s04x	 cm
+ln/s05p	/d
+ln/s05x	 d
+ln/s06p	/°
+ln/s06x	°
+ln/s07p	/°F
+ln/s07x	°F
+ln/s08p	/fl oz US
+ln/s08x	 fl oz US
+ln/s09p	/ft
+ln/s09x	 ft
+ln/s0ap	/gal US
+ln/s0ax	 gal US
+ln/s0bp	/Gb
+ln/s0bx	 Gb
+ln/s0cp	/GB
+ln/s0cx	 GB
+ln/s0dp	/g
+ln/s0dx	 g
+ln/s0ep	/ha
+ln/s0ex	 ha
+ln/s0fp	/h
+ln/s0fx	 h
+ln/s0gp	/in
+ln/s0gx	 in
+ln/s0hp	/kb
+ln/s0hx	 kb
+ln/s0ip	/kB
+ln/s0ix	 kB
+ln/s0jp	/kg
+ln/s0jx	 kg
+ln/s0kp	/km
+ln/s0kx	 km
+ln/s0l0kx	 L/km
+ln/s0lp	/l
+ln/s0lx	 l
+ln/s0mp	/Mb
+ln/s0mx	 Mb
+ln/s0np	/MB
+ln/s0nx	 MB
+ln/s0op	/m
+ln/s0ox	 m
+ln/s0pp	/μs
+ln/s0px	 μs
+ln/s0q0ax	 mpg US
+ln/s0qp	/mi
+ln/s0qx	 mi
+ln/s0rp	/smi
+ln/s0rx	 smi
+ln/s0sp	/mL
+ln/s0sx	 mL
+ln/s0tp	/mm
+ln/s0tx	 mm
+ln/s0up	/ms
+ln/s0ux	 ms
+ln/s0vp	/min
+ln/s0vx	 min
+ln/s0wp	/m
+ln/s0wx	 m
+ln/s0xp	/ns
+ln/s0xx	 ns
+ln/s0yp	/oz
+ln/s0yx	 oz
+ln/s0z00x	%
+ln/s0z01x	%
+ln/s0z02x	%
+ln/s0z03x	%
+ln/s0z04x	%
+ln/s0z05x	%
+ln/s0z06x	%
+ln/s0z07x	%
+ln/s0z08x	%
+ln/s0z09x	%
+ln/s0z0ax	%
+ln/s0z0bx	%
+ln/s0z0cx	%
+ln/s0z0dx	%
+ln/s0z0ex	%
+ln/s0z0fx	%
+ln/s0z0gx	%
+ln/s0z0hx	%
+ln/s0z0ix	%
+ln/s0z0jx	%
+ln/s0z0kx	%
+ln/s0z0lx	%
+ln/s0z0mx	%
+ln/s0z0nx	%
+ln/s0z0ox	%
+ln/s0z0px	%
+ln/s0z0qx	%
+ln/s0z0rx	%
+ln/s0z0sx	%
+ln/s0z0tx	%
+ln/s0z0ux	%
+ln/s0z0vx	%
+ln/s0z0wx	%
+ln/s0z0xx	%
+ln/s0z0yx	%
+ln/s0z10x	%
+ln/s0z11x	%
+ln/s0z12x	%
+ln/s0z13x	%
+ln/s0z14x	%
+ln/s0z15x	%
+ln/s0z16x	%
+ln/s0z17x	%
+ln/s0z18x	%
+ln/s0zp	/%
+ln/s0zx	%
+ln/s10p	/PB
+ln/s10x	 PB
+ln/s11p	/lb
+ln/s11x	 lb
+ln/s12p	/s
+ln/s12x	 s
+ln/s13p	/st
+ln/s13x	 st
+ln/s14p	/Tb
+ln/s14x	 Tb
+ln/s15p	/TB
+ln/s15x	 TB
+ln/s16p	/w
+ln/s16x	 w
+ln/s17p	/yd
+ln/s17x	 yd
+ln/s18p	/y
+ln/s18x	 y
 nb/l00p	 per acre
 nb/l00x	 acre
 nb/l01p	 per bit
@@ -15111,6 +15912,885 @@ ru/s17x	 ярд.
 ru/s18m	 л.
 ru/s18p	/г
 ru/s18x	 г.
+si/l00p	අක්කර ට  බැගින්
+si/l00x	අක්කර 
+si/l01p	බීට් ට  බැගින්
+si/l01x	බීට් 
+si/l02p	බයිට් ට  බැගින්
+si/l02x	බයිට් 
+si/l03p	සෙල්සියස් අංශක ට  බැගින්
+si/l03x	සෙල්සියස් අංශක 
+si/l04p	සෙන්ටිමීටරයට 
+si/l04x	සෙන්ටිමීටර් 
+si/l05p	දිනයට 
+si/l05x	දින 
+si/l06p	අංශක ට  බැගින්
+si/l06x	අංශක 
+si/l07p	ෆැරන්හයිට් අංශක ට  බැගින්
+si/l07x	ෆැරන්හයිට් අංශක 
+si/l08p	ද්‍රව අවුන්ස ට  බැගින්
+si/l08x	ද්‍රව අවුන්ස 
+si/l09p	අඩියට 
+si/l09x	අඩි 
+si/l0ap	ගැලුමට 
+si/l0ax	ගැලුම් 
+si/l0bp	ගිගාබීට් ට  බැගින්
+si/l0bx	ගිගාබීට් 
+si/l0cp	ගිගාබයිට්‌ ට  බැගින්
+si/l0cx	ගිගාබයිට්‌ 
+si/l0dp	ග්‍රෑමයට 
+si/l0dx	ග්‍රෑම් 
+si/l0ep	හෙක්ටයාර් ට  බැගින්
+si/l0ex	හෙක්ටයාර් 
+si/l0fp	පැයට 
+si/l0fx	පැය 
+si/l0gp	අඟලයට 
+si/l0gx	අඟල් 
+si/l0hp	කිලෝබිට් ට  බැගින්
+si/l0hx	කිලෝබිට් 
+si/l0ip	කිලෝබයිට් ට  බැගින්
+si/l0ix	කිලෝබයිට් 
+si/l0jp	කිලෝග්‍රෑමයට 
+si/l0jx	කිලෝග්‍රෑම් 
+si/l0kp	කිලෝමීටරයට 
+si/l0kx	කිලෝමීටර් 
+si/l0l0kx	කිලෝ මීටරයට ලීටරය 
+si/l0lp	ලීටරයට 
+si/l0lx	ලීටර් 
+si/l0mp	මෙගාබීට් ට  බැගින්
+si/l0mx	මෙගාබීට් 
+si/l0np	මෙගාබයිට් ට  බැගින්
+si/l0nx	මෙගාබයිට් 
+si/l0op	මීටරයට 
+si/l0ox	මීටර් 
+si/l0pp	මයික්‍රොතත්පර ට  බැගින්
+si/l0px	මයික්‍රොතත්පර 
+si/l0q0ax	ගැලුමට හැතැප්ම 
+si/l0qp	සැතපුම් ට  බැගින්
+si/l0qx	සැතපුම් 
+si/l0rp	ස්කැන්ඩිනේවියානු සැතපුම් ට  බැගින්
+si/l0rx	ස්කැන්ඩිනේවියානු සැතපුම් 
+si/l0sp	මිලිලීටර් ට  බැගින්
+si/l0sx	මිලිලීටර් 
+si/l0tp	මිලිමීටර් ට  බැගින්
+si/l0tx	මිලිමීටර් 
+si/l0up	මිලිතත්පර ට  බැගින්
+si/l0ux	මිලිතත්පර 
+si/l0vp	මිනිත්තුවට 
+si/l0vx	මිනිත්තු 
+si/l0wp	මාසයට 
+si/l0wx	මාස 
+si/l0xp	නැනෝතත්පර ට  බැගින්
+si/l0xx	නැනෝතත්පර 
+si/l0yp	අවුන්සයට 
+si/l0yx	අවුන්ස 
+si/l0zp	ප්‍රතිශතය ට  බැගින්
+si/l0zx	ප්‍රතිශතය 
+si/l10p	පෙටාබයිට් ට  බැගින්
+si/l10x	පෙටාබයිට් 
+si/l11p	රාත්තලට 
+si/l11x	රාත්තල් 
+si/l12p	තත්පරයට 
+si/l12x	තත්පර 
+si/l13o	 ගල
+si/l13p	ගල ට  බැගින්
+si/l13x	ගල් 
+si/l14p	ටෙරාබිට් ට  බැගින්
+si/l14x	ටෙරාබිට් 
+si/l15p	ටෙරාබයිට් ට  බැගින්
+si/l15x	ටෙරාබයිට් 
+si/l16p	සතියට 
+si/l16x	සති 
+si/l17p	යාර ට  බැගින්
+si/l17x	යාර 
+si/l18p	වසරට 
+si/l18x	වසර 
+si/n03p	/°
+si/n03x	°
+si/n05x	දි 
+si/n06p	/°
+si/n06x	°
+si/n09x	'
+si/n0dp	/ග්‍රෑ
+si/n0eo	හෙක් 
+si/n0ex	 ha
+si/n0gx	″
+si/n0jp	/කිග්‍රෑ
+si/n0jx	කිග්‍රෑ
+si/n0q0fx	පැසැ 
+si/n0vx	මි 
+si/n0wx	මා 
+si/n0yx	අවුස
+si/n11x	රා
+si/n12x	ත 
+si/n16x	ස 
+si/n18x	ව 
+si/s00p	/අක්කර
+si/s00x	අක්කර 
+si/s01p	/බීට්
+si/s01x	බීට් 
+si/s02p	/බයිට්
+si/s02x	බයිට් 
+si/s03p	/සෙල්. °
+si/s03x	සෙල්. °
+si/s04p	/සෙ.මී
+si/s04x	සෙ.මී 
+si/s05p	/දි
+si/s05x	දින 
+si/s06p	/අංශක
+si/s06x	අංශක 
+si/s07p	/ෆැර. °
+si/s07x	ෆැර. °
+si/s08p	/ද්‍රව අවු
+si/s08x	ද්‍රව අවු 
+si/s09p	/අඩි
+si/s09x	අඩි 
+si/s0ap	/ගැලු
+si/s0ax	ගැලු 
+si/s0bp	/ගිබී
+si/s0bx	ගිබී 
+si/s0cp	/ගිබ
+si/s0cx	ගිබ 
+si/s0dp	/ග්‍රෑ.
+si/s0dx	ග්‍රෑ. 
+si/s0ep	/හෙක්
+si/s0ex	හෙක් 
+si/s0fp	පැයට 
+si/s0fx	පැය 
+si/s0gp	/අඟල්
+si/s0gx	අඟල් 
+si/s0hp	/කිබී
+si/s0hx	කිබී 
+si/s0ip	/කිබ
+si/s0ix	කිබ 
+si/s0jp	/කි.ග්‍රෑ.
+si/s0jx	කි.ග්‍රෑ. 
+si/s0k0fx	කිමී/පැ 
+si/s0kp	/කි.මී
+si/s0kx	කි.මී 
+si/s0l0kx	ලී/කිමී 
+si/s0lp	/ලී
+si/s0lx	ලී 
+si/s0mp	/මෙබි
+si/s0mx	මෙබි 
+si/s0np	/මෙබ
+si/s0nx	මෙබ 
+si/s0o12x	මී/තත් 
+si/s0op	/මී
+si/s0ox	මී 
+si/s0pp	/මයික්‍රොතත්
+si/s0px	මයික්‍රොතත් 
+si/s0q0ax	හැගැ 
+si/s0q0fx	පැ/සැ 
+si/s0qp	/සැත
+si/s0qx	සැත 
+si/s0rp	/ස්කැසැත
+si/s0rx	ස්කැසැත 
+si/s0sp	/මිලී
+si/s0sx	මිලී 
+si/s0tp	/මිමී
+si/s0tx	මිමී 
+si/s0up	/මිලිතත්
+si/s0ux	මිලිතත් 
+si/s0vp	/මිනි
+si/s0vx	මිනි 
+si/s0wp	/මා
+si/s0wx	මාස 
+si/s0xp	/නැත
+si/s0xx	නැත 
+si/s0yp	/අවුස
+si/s0yx	අවුස 
+si/s0z00x	%
+si/s0z01x	%
+si/s0z02x	%
+si/s0z03x	%
+si/s0z04x	%
+si/s0z05x	%
+si/s0z06x	%
+si/s0z07x	%
+si/s0z08x	%
+si/s0z09x	%
+si/s0z0ax	%
+si/s0z0bx	%
+si/s0z0cx	%
+si/s0z0dx	%
+si/s0z0ex	%
+si/s0z0fx	%
+si/s0z0gx	%
+si/s0z0hx	%
+si/s0z0ix	%
+si/s0z0jx	%
+si/s0z0kx	%
+si/s0z0lx	%
+si/s0z0mx	%
+si/s0z0nx	%
+si/s0z0ox	%
+si/s0z0px	%
+si/s0z0qx	%
+si/s0z0rx	%
+si/s0z0sx	%
+si/s0z0tx	%
+si/s0z0ux	%
+si/s0z0vx	%
+si/s0z0wx	%
+si/s0z0xx	%
+si/s0z0yx	%
+si/s0z10x	%
+si/s0z11x	%
+si/s0z12x	%
+si/s0z13x	%
+si/s0z14x	%
+si/s0z15x	%
+si/s0z16x	%
+si/s0z17x	%
+si/s0z18x	%
+si/s0zp	/%
+si/s0zx	%
+si/s10p	/පෙබ
+si/s10x	පෙබ 
+si/s11p	/රා
+si/s11x	රා 
+si/s12p	තත්පරයට 
+si/s12x	තත් 
+si/s13p	/ගල්
+si/s13x	ගල් 
+si/s14p	/ටේබි
+si/s14x	ටේබි 
+si/s15p	/ටෙබ
+si/s15x	ටෙබ 
+si/s16p	/ස
+si/s16x	සති 
+si/s17p	/යාර
+si/s17x	යාර 
+si/s18p	/ව
+si/s18x	වසර 
+sl/l00f	 akri
+sl/l00o	 aker
+sl/l00p	/aker
+sl/l00t	 akra
+sl/l00x	 akrov
+sl/l01f	 biti
+sl/l01o	 bit
+sl/l01p	/bit
+sl/l01t	 bita
+sl/l01x	 bitov
+sl/l02f	 bajti
+sl/l02o	 bajt
+sl/l02p	/bajt
+sl/l02t	 bajta
+sl/l02x	 bajtov
+sl/l03f	 stopinje Celzija
+sl/l03o	 stopinja Celzija
+sl/l03p	/stopinja Celzija
+sl/l03t	 stopinji Celzija
+sl/l03x	 stopinj Celzija
+sl/l04f	 centimetri
+sl/l04o	 centimeter
+sl/l04p	 na centimeter
+sl/l04t	 centimetra
+sl/l04x	 centimetrov
+sl/l05o	 dan
+sl/l05p	 na dan
+sl/l05t	 dneva
+sl/l05x	 dni
+sl/l06f	 stopinje
+sl/l06o	 stopinja
+sl/l06p	/stopinja
+sl/l06t	 stopinji
+sl/l06x	 stopinj
+sl/l07f	 stopinje Farenheita
+sl/l07o	 stopinja Farenheita
+sl/l07p	/stopinja Farenheita
+sl/l07t	 stopinji Farenheita
+sl/l07x	 stopinj Farenheita
+sl/l08f	 tekoče unče
+sl/l08o	 tekoča unča
+sl/l08p	/tekoča unča
+sl/l08t	 tekoči unči
+sl/l08x	 tekočih unč
+sl/l09f	 čevlji
+sl/l09o	 čevelj
+sl/l09p	 na čevelj
+sl/l09t	 čevlja
+sl/l09x	 čevljev
+sl/l0af	 galone
+sl/l0ao	 galona
+sl/l0ap	 na galono
+sl/l0at	 galoni
+sl/l0ax	 galon
+sl/l0bf	 gigabiti
+sl/l0bo	 gigabit
+sl/l0bp	/gigabit
+sl/l0bt	 gigabita
+sl/l0bx	 gigabitov
+sl/l0cf	 gigabajti
+sl/l0co	 gigabajt
+sl/l0cp	/gigabajt
+sl/l0ct	 gigabajta
+sl/l0cx	 gigabajtov
+sl/l0df	 grami
+sl/l0do	 gram
+sl/l0dp	 na gram
+sl/l0dt	 grama
+sl/l0dx	 gramov
+sl/l0ef	 hektari
+sl/l0eo	 hektar
+sl/l0ep	/hektar
+sl/l0et	 hektara
+sl/l0ex	 hektarov
+sl/l0ff	 ure
+sl/l0fo	 ura
+sl/l0fp	 na uro
+sl/l0ft	 uri
+sl/l0fx	 ur
+sl/l0gf	 palci
+sl/l0go	 palec
+sl/l0gp	 na palec
+sl/l0gt	 palca
+sl/l0gx	 palcev
+sl/l0hf	 kilobiti
+sl/l0ho	 kilobit
+sl/l0hp	/kilobit
+sl/l0ht	 kilobita
+sl/l0hx	 kilobitov
+sl/l0if	 kilobajti
+sl/l0io	 kilobajt
+sl/l0ip	/kilobajt
+sl/l0it	 kilobajta
+sl/l0ix	 kilobajtov
+sl/l0jf	 kilogrami
+sl/l0jo	 kilogram
+sl/l0jp	 na kilogram
+sl/l0jt	 kilograma
+sl/l0jx	 kilogramov
+sl/l0kf	 kilometri
+sl/l0ko	 kilometer
+sl/l0kp	 na kilometer
+sl/l0kt	 kilometra
+sl/l0kx	 kilometrov
+sl/l0lf	 litri
+sl/l0lo	 liter
+sl/l0lp	 na liter
+sl/l0lt	 litra
+sl/l0lx	 litrov
+sl/l0mf	 megabiti
+sl/l0mo	 megabit
+sl/l0mp	/megabit
+sl/l0mt	 megabita
+sl/l0mx	 megabitov
+sl/l0nf	 megabajti
+sl/l0no	 megabajt
+sl/l0np	/megabajt
+sl/l0nt	 megabajta
+sl/l0nx	 megabajtov
+sl/l0of	 metri
+sl/l0oo	 meter
+sl/l0op	 na meter
+sl/l0ot	 metra
+sl/l0ox	 metrov
+sl/l0pf	 mikrosekunde
+sl/l0po	 mikrosekunda
+sl/l0pp	/mikrosekunda
+sl/l0pt	 mikrosekundi
+sl/l0px	 mikrosekund
+sl/l0qf	 milje
+sl/l0qo	 milja
+sl/l0qp	/milja
+sl/l0qt	 milji
+sl/l0qx	 milj
+sl/l0rf	 skandinavske milje
+sl/l0ro	 skandinavska milja
+sl/l0rp	/skandinavska milja
+sl/l0rt	 skandinavski milji
+sl/l0rx	 skandinavskih milj
+sl/l0sf	 mililitri
+sl/l0so	 mililiter
+sl/l0sp	/mililiter
+sl/l0st	 mililitra
+sl/l0sx	 militrov
+sl/l0tf	 milimetri
+sl/l0to	 milimeter
+sl/l0tp	/milimeter
+sl/l0tt	 milimetra
+sl/l0tx	 milimetrov
+sl/l0uf	 milisekunde
+sl/l0uo	 milisekunda
+sl/l0up	/milisekunda
+sl/l0ut	 millisekundi
+sl/l0ux	 milisekund
+sl/l0vf	 minute
+sl/l0vo	 minuta
+sl/l0vp	 na minuto
+sl/l0vt	 minuti
+sl/l0vx	 minut
+sl/l0wf	 meseci
+sl/l0wo	 mesec
+sl/l0wp	 na mesec
+sl/l0wt	 meseca
+sl/l0wx	 mesecev
+sl/l0xf	 nanosekunde
+sl/l0xo	 nanosekunda
+sl/l0xp	/nanosekunda
+sl/l0xt	 nanosekundi
+sl/l0xx	 nanosekund
+sl/l0yf	 unče
+sl/l0yo	 unča
+sl/l0yp	 na unčo
+sl/l0yt	 unči
+sl/l0yx	 unč
+sl/l0zf	 odstotki
+sl/l0zo	 odstotek
+sl/l0zp	/odstotek
+sl/l0zt	 odstotka
+sl/l0zx	 odstotkov
+sl/l10f	 petabajti
+sl/l10o	 petabajt
+sl/l10p	/petabajt
+sl/l10t	 petabajta
+sl/l10x	 petabajtov
+sl/l11f	 funti
+sl/l11o	 funt
+sl/l11p	 na funt
+sl/l11t	 funta
+sl/l11x	 funtov
+sl/l12f	 sekunde
+sl/l12o	 sekunda
+sl/l12p	 na sekundo
+sl/l12t	 sekundi
+sl/l12x	 sekund
+sl/l13f	 stoni
+sl/l13o	 stone
+sl/l13p	/stone
+sl/l13t	 stona
+sl/l13x	 stonov
+sl/l14f	 terabiti
+sl/l14o	 terabit
+sl/l14p	/terabit
+sl/l14t	 terabita
+sl/l14x	 terabitov
+sl/l15f	 terabajti
+sl/l15o	 terabajt
+sl/l15p	/terabajt
+sl/l15t	 terabajta
+sl/l15x	 terabajtov
+sl/l16f	 tedni
+sl/l16o	 teden
+sl/l16p	 na teden
+sl/l16t	 tedna
+sl/l16x	 tednov
+sl/l17f	 jardi
+sl/l17o	 jard
+sl/l17p	/jard
+sl/l17t	 jarda
+sl/l17x	 jardov
+sl/l18o	 leto
+sl/l18p	 na leto
+sl/l18t	 leti
+sl/l18x	 let
+sl/n00f	 ac
+sl/n00o	 ac
+sl/n00t	 ac
+sl/n02x	 B
+sl/n03p	/°
+sl/n03x	 °
+sl/n04f	 cm
+sl/n04o	 cm
+sl/n04t	 cm
+sl/n05f	 d
+sl/n05o	 d
+sl/n05p	/dan.
+sl/n05t	 d
+sl/n06f	 °
+sl/n06o	 °
+sl/n06t	 °
+sl/n07f	 °F
+sl/n07o	 °F
+sl/n07t	 °F
+sl/n08f	 fl oz
+sl/n08o	 fl oz
+sl/n08t	 fl oz
+sl/n09f	 ft
+sl/n09o	 ft
+sl/n09t	 ft
+sl/n0af	 gal
+sl/n0ao	 gal
+sl/n0at	 gal
+sl/n0bf	 Gb
+sl/n0bo	 Gb
+sl/n0bt	 Gb
+sl/n0cf	 GB
+sl/n0co	 GB
+sl/n0ct	 GB
+sl/n0df	 g
+sl/n0do	 g
+sl/n0dt	 g
+sl/n0ef	 ha
+sl/n0eo	 ha
+sl/n0et	 ha
+sl/n0ff	 h
+sl/n0fo	 h
+sl/n0ft	 h
+sl/n0gf	 in
+sl/n0go	 in
+sl/n0gt	 in
+sl/n0hf	 kb
+sl/n0ho	 kb
+sl/n0ht	 kb
+sl/n0if	 kB
+sl/n0io	 kB
+sl/n0it	 kB
+sl/n0jf	 kg
+sl/n0jo	 kg
+sl/n0jt	 kg
+sl/n0kf	 km
+sl/n0ko	 km
+sl/n0kt	 km
+sl/n0lf	 l
+sl/n0lo	 l
+sl/n0lt	 l
+sl/n0mf	 Mb
+sl/n0mo	 Mb
+sl/n0mt	 Mb
+sl/n0nf	 MB
+sl/n0no	 MB
+sl/n0nt	 MB
+sl/n0of	 m
+sl/n0oo	 m
+sl/n0ot	 m
+sl/n0pf	 μs
+sl/n0po	 μs
+sl/n0pt	 μs
+sl/n0q0af	 mpg
+sl/n0q0ao	 mpg
+sl/n0q0at	 mpg
+sl/n0qf	 mi
+sl/n0qo	 mi
+sl/n0qt	 mi
+sl/n0rf	 smi
+sl/n0ro	 smi
+sl/n0rt	 smi
+sl/n0sf	 ml
+sl/n0so	 ml
+sl/n0st	 ml
+sl/n0tf	 mm
+sl/n0to	 mm
+sl/n0tt	 mm
+sl/n0uf	 ms
+sl/n0uo	 ms
+sl/n0ut	 ms
+sl/n0vf	 min
+sl/n0vo	 min
+sl/n0vt	 min
+sl/n0wf	 m
+sl/n0wo	 m
+sl/n0wt	 m
+sl/n0xf	 ns
+sl/n0xo	 ns
+sl/n0xt	 ns
+sl/n0yf	 oz
+sl/n0yo	 oz
+sl/n0yt	 oz
+sl/n0z00f	 %
+sl/n0z00o	 %
+sl/n0z00t	 %
+sl/n0z01f	 %
+sl/n0z01o	 %
+sl/n0z01t	 %
+sl/n0z02f	 %
+sl/n0z02o	 %
+sl/n0z02t	 %
+sl/n0z03f	 %
+sl/n0z03o	 %
+sl/n0z03t	 %
+sl/n0z04f	 %
+sl/n0z04o	 %
+sl/n0z04t	 %
+sl/n0z05f	 %
+sl/n0z05o	 %
+sl/n0z05t	 %
+sl/n0z06f	 %
+sl/n0z06o	 %
+sl/n0z06t	 %
+sl/n0z07f	 %
+sl/n0z07o	 %
+sl/n0z07t	 %
+sl/n0z08f	 %
+sl/n0z08o	 %
+sl/n0z08t	 %
+sl/n0z09f	 %
+sl/n0z09o	 %
+sl/n0z09t	 %
+sl/n0z0af	 %
+sl/n0z0ao	 %
+sl/n0z0at	 %
+sl/n0z0bf	 %
+sl/n0z0bo	 %
+sl/n0z0bt	 %
+sl/n0z0cf	 %
+sl/n0z0co	 %
+sl/n0z0ct	 %
+sl/n0z0df	 %
+sl/n0z0do	 %
+sl/n0z0dt	 %
+sl/n0z0ef	 %
+sl/n0z0eo	 %
+sl/n0z0et	 %
+sl/n0z0ff	 %
+sl/n0z0fo	 %
+sl/n0z0ft	 %
+sl/n0z0gf	 %
+sl/n0z0go	 %
+sl/n0z0gt	 %
+sl/n0z0hf	 %
+sl/n0z0ho	 %
+sl/n0z0ht	 %
+sl/n0z0if	 %
+sl/n0z0io	 %
+sl/n0z0it	 %
+sl/n0z0jf	 %
+sl/n0z0jo	 %
+sl/n0z0jt	 %
+sl/n0z0kf	 %
+sl/n0z0ko	 %
+sl/n0z0kt	 %
+sl/n0z0lf	 %
+sl/n0z0lo	 %
+sl/n0z0lt	 %
+sl/n0z0mf	 %
+sl/n0z0mo	 %
+sl/n0z0mt	 %
+sl/n0z0nf	 %
+sl/n0z0no	 %
+sl/n0z0nt	 %
+sl/n0z0of	 %
+sl/n0z0oo	 %
+sl/n0z0ot	 %
+sl/n0z0pf	 %
+sl/n0z0po	 %
+sl/n0z0pt	 %
+sl/n0z0qf	 %
+sl/n0z0qo	 %
+sl/n0z0qt	 %
+sl/n0z0rf	 %
+sl/n0z0ro	 %
+sl/n0z0rt	 %
+sl/n0z0sf	 %
+sl/n0z0so	 %
+sl/n0z0st	 %
+sl/n0z0tf	 %
+sl/n0z0to	 %
+sl/n0z0tt	 %
+sl/n0z0uf	 %
+sl/n0z0uo	 %
+sl/n0z0ut	 %
+sl/n0z0vf	 %
+sl/n0z0vo	 %
+sl/n0z0vt	 %
+sl/n0z0wf	 %
+sl/n0z0wo	 %
+sl/n0z0wt	 %
+sl/n0z0xf	 %
+sl/n0z0xo	 %
+sl/n0z0xt	 %
+sl/n0z0yf	 %
+sl/n0z0yo	 %
+sl/n0z0yt	 %
+sl/n0z10f	 %
+sl/n0z10o	 %
+sl/n0z10t	 %
+sl/n0z11f	 %
+sl/n0z11o	 %
+sl/n0z11t	 %
+sl/n0z12f	 %
+sl/n0z12o	 %
+sl/n0z12t	 %
+sl/n0z13f	 %
+sl/n0z13o	 %
+sl/n0z13t	 %
+sl/n0z14f	 %
+sl/n0z14o	 %
+sl/n0z14t	 %
+sl/n0z15f	 %
+sl/n0z15o	 %
+sl/n0z15t	 %
+sl/n0z16f	 %
+sl/n0z16o	 %
+sl/n0z16t	 %
+sl/n0z17f	 %
+sl/n0z17o	 %
+sl/n0z17t	 %
+sl/n0z18f	 %
+sl/n0z18o	 %
+sl/n0z18t	 %
+sl/n0zf	 %
+sl/n0zo	 %
+sl/n0zt	 %
+sl/n10f	 PB
+sl/n10o	 PB
+sl/n10t	 PB
+sl/n11f	 lb
+sl/n11o	 lb
+sl/n11t	 lb
+sl/n12x	 s
+sl/n13f	 st
+sl/n13o	 st
+sl/n13t	 st
+sl/n14f	 Tb
+sl/n14o	 Tb
+sl/n14t	 Tb
+sl/n15f	 TB
+sl/n15o	 TB
+sl/n15t	 TB
+sl/n16f	 t
+sl/n16o	 t
+sl/n16t	 t
+sl/n17f	 yd
+sl/n17o	 yd
+sl/n17t	 yd
+sl/n18f	 l
+sl/n18o	 l
+sl/n18t	 l
+sl/s00p	/ac
+sl/s00x	 ac
+sl/s01f	 biti
+sl/s01o	 bit
+sl/s01p	/bit
+sl/s01t	 bita
+sl/s01x	 bitov
+sl/s02f	 bajti
+sl/s02o	 bajt
+sl/s02p	/bajt
+sl/s02t	 bajta
+sl/s02x	 bajtov
+sl/s03p	/°C
+sl/s03x	 °C
+sl/s04p	/cm
+sl/s04x	 cm
+sl/s05p	 na dan
+sl/s05x	 d
+sl/s06p	/°
+sl/s06x	 °
+sl/s07p	/°F
+sl/s07x	 °F
+sl/s08p	/fl oz
+sl/s08x	 fl oz
+sl/s09p	/ft
+sl/s09x	 ft
+sl/s0ap	/gal
+sl/s0ax	 gal
+sl/s0bp	/Gb
+sl/s0bx	 Gb
+sl/s0cp	/GB
+sl/s0cx	 GB
+sl/s0dp	/g
+sl/s0dx	 g
+sl/s0ep	/ha
+sl/s0ex	 ha
+sl/s0fp	/h
+sl/s0fx	 h
+sl/s0gp	/in
+sl/s0gx	 in
+sl/s0hp	/kb
+sl/s0hx	 kb
+sl/s0ip	/kB
+sl/s0ix	 kB
+sl/s0jp	/kg
+sl/s0jx	 kg
+sl/s0kp	/km
+sl/s0kx	 km
+sl/s0lp	/l
+sl/s0lx	 l
+sl/s0mp	/Mb
+sl/s0mx	 Mb
+sl/s0np	/MB
+sl/s0nx	 MB
+sl/s0op	/m
+sl/s0ox	 m
+sl/s0pp	/μs
+sl/s0px	 μs
+sl/s0q0ax	 mpg
+sl/s0qp	/mi
+sl/s0qx	 mi
+sl/s0rp	/smi
+sl/s0rx	 smi
+sl/s0sp	/ml
+sl/s0sx	 ml
+sl/s0tp	/mm
+sl/s0tx	 mm
+sl/s0up	/ms
+sl/s0ux	 ms
+sl/s0vp	/min
+sl/s0vx	 min
+sl/s0wp	/m
+sl/s0wx	 m
+sl/s0xp	/ns
+sl/s0xx	 ns
+sl/s0yp	/oz
+sl/s0yx	 oz
+sl/s0z00x	 %
+sl/s0z01x	 %
+sl/s0z02x	 %
+sl/s0z03x	 %
+sl/s0z04x	 %
+sl/s0z05x	 %
+sl/s0z06x	 %
+sl/s0z07x	 %
+sl/s0z08x	 %
+sl/s0z09x	 %
+sl/s0z0ax	 %
+sl/s0z0bx	 %
+sl/s0z0cx	 %
+sl/s0z0dx	 %
+sl/s0z0ex	 %
+sl/s0z0fx	 %
+sl/s0z0gx	 %
+sl/s0z0hx	 %
+sl/s0z0ix	 %
+sl/s0z0jx	 %
+sl/s0z0kx	 %
+sl/s0z0lx	 %
+sl/s0z0mx	 %
+sl/s0z0nx	 %
+sl/s0z0ox	 %
+sl/s0z0px	 %
+sl/s0z0qx	 %
+sl/s0z0rx	 %
+sl/s0z0sx	 %
+sl/s0z0tx	 %
+sl/s0z0ux	 %
+sl/s0z0vx	 %
+sl/s0z0wx	 %
+sl/s0z0xx	 %
+sl/s0z0yx	 %
+sl/s0z10x	 %
+sl/s0z11x	 %
+sl/s0z12x	 %
+sl/s0z13x	 %
+sl/s0z14x	 %
+sl/s0z15x	 %
+sl/s0z16x	 %
+sl/s0z17x	 %
+sl/s0z18x	 %
+sl/s0zp	/%
+sl/s0zx	 %
+sl/s10p	/PB
+sl/s10x	 PB
+sl/s11p	/lb
+sl/s11x	 lb
+sl/s12p	/s
+sl/s12x	 sek.
+sl/s13p	/st
+sl/s13x	 st
+sl/s14p	/Tb
+sl/s14x	 Tb
+sl/s15p	/TB
+sl/s15x	 TB
+sl/s16p	/t
+sl/s16x	 t
+sl/s17p	/yd
+sl/s17x	 yd
+sl/s18p	/l
+sl/s18x	 l
 sv-FI/n0k0fo	 km/h
 sv-FI/n0k0fx	 
 sv/l00o	 engelskt tunnland
@@ -19353,6 +21033,117 @@ fr/s.XAF	FCFA
 fr/s.XCG	Cg.
 fr/s.XOF	F CFA
 fr/s.XPF	FCFP
+gv/n.AFN	؋
+gv/n.AMD	֏
+gv/n.AOA	Kz
+gv/n.ARS	$
+gv/n.AUD	$
+gv/n.AZN	₼
+gv/n.BAM	KM
+gv/n.BBD	$
+gv/n.BDT	৳
+gv/n.BMD	$
+gv/n.BND	$
+gv/n.BOB	Bs
+gv/n.BSD	$
+gv/n.BWP	P
+gv/n.BZD	$
+gv/n.CAD	$
+gv/n.CLP	$
+gv/n.CNY	¥
+gv/n.COP	$
+gv/n.CRC	₡
+gv/n.CUC	$
+gv/n.CUP	$
+gv/n.CZK	Kč
+gv/n.DKK	kr
+gv/n.DOP	$
+gv/n.EGP	E£
+gv/n.FJD	$
+gv/n.FKP	£
+gv/n.GEL	₾
+gv/n.GHS	GH₵
+gv/n.GIP	£
+gv/n.GNF	FG
+gv/n.GTQ	Q
+gv/n.GYD	$
+gv/n.HKD	$
+gv/n.HNL	L
+gv/n.HRK	kn
+gv/n.HUF	Ft
+gv/n.IDR	Rp
+gv/n.ISK	kr
+gv/n.JMD	$
+gv/n.JPY	¥
+gv/n.KGS	⃀
+gv/n.KHR	៛
+gv/n.KMF	CF
+gv/n.KPW	₩
+gv/n.KYD	$
+gv/n.KZT	₸
+gv/n.LAK	₭
+gv/n.LBP	L£
+gv/n.LKR	Rs
+gv/n.LRD	$
+gv/n.MGA	Ar
+gv/n.MMK	K
+gv/n.MNT	₮
+gv/n.MUR	Rs
+gv/n.MXN	$
+gv/n.MYR	RM
+gv/n.NAD	$
+gv/n.NGN	₦
+gv/n.NIO	C$
+gv/n.NOK	kr
+gv/n.NPR	Rs
+gv/n.NZD	$
+gv/n.PKR	Rs
+gv/n.PLN	zł
+gv/n.PYG	₲
+gv/n.RON	lei
+gv/n.RUB	₽
+gv/n.RWF	RF
+gv/n.SBD	$
+gv/n.SEK	kr
+gv/n.SGD	$
+gv/n.SHP	£
+gv/n.SRD	$
+gv/n.SSP	£
+gv/n.STN	Db
+gv/n.SYP	£
+gv/n.THB	฿
+gv/n.TOP	T$
+gv/n.TRY	₺
+gv/n.TTD	$
+gv/n.TWD	$
+gv/n.UAH	₴
+gv/n.USD	$
+gv/n.UYU	$
+gv/n.XCD	$
+gv/n.ZAR	R
+gv/n.ZMW	ZK
+gv/s.AUD	A$
+gv/s.BRL	R$
+gv/s.CAD	CA$
+gv/s.CNY	CN¥
+gv/s.EUR	€
+gv/s.GBP	£
+gv/s.HKD	HK$
+gv/s.ILS	₪
+gv/s.INR	₹
+gv/s.JPY	JP¥
+gv/s.KRW	₩
+gv/s.MXN	MX$
+gv/s.NZD	NZ$
+gv/s.PHP	₱
+gv/s.TWD	NT$
+gv/s.USD	US$
+gv/s.VND	₫
+gv/s.XAF	FCFA
+gv/s.XCD	EC$
+gv/s.XCG	Cg.
+gv/s.XOF	F CFA
+gv/s.XPF	CFPF
 he/n.AFN	؋
 he/n.AMD	֏
 he/n.AOA	Kz
@@ -20121,6 +21912,120 @@ ko/s.XCD	EC$
 ko/s.XCG	Cg.
 ko/s.XOF	F CFA
 ko/s.XPF	CFPF
+ln-AO/n.AOA	 
+ln-AO/s.AOA	Kz
+ln/n.AFN	؋
+ln/n.AMD	֏
+ln/n.AOA	Kz
+ln/n.ARS	$
+ln/n.AUD	$
+ln/n.AZN	₼
+ln/n.BAM	KM
+ln/n.BBD	$
+ln/n.BDT	৳
+ln/n.BMD	$
+ln/n.BND	$
+ln/n.BOB	Bs
+ln/n.BSD	$
+ln/n.BWP	P
+ln/n.BZD	$
+ln/n.CAD	$
+ln/n.CLP	$
+ln/n.CNY	¥
+ln/n.COP	$
+ln/n.CRC	₡
+ln/n.CUC	$
+ln/n.CUP	$
+ln/n.CZK	Kč
+ln/n.DKK	kr
+ln/n.DOP	$
+ln/n.EGP	E£
+ln/n.FJD	$
+ln/n.FKP	£
+ln/n.GEL	₾
+ln/n.GHS	GH₵
+ln/n.GIP	£
+ln/n.GNF	FG
+ln/n.GTQ	Q
+ln/n.GYD	$
+ln/n.HKD	$
+ln/n.HNL	L
+ln/n.HRK	kn
+ln/n.HUF	Ft
+ln/n.IDR	Rp
+ln/n.ISK	kr
+ln/n.JMD	$
+ln/n.JPY	¥
+ln/n.KGS	⃀
+ln/n.KHR	៛
+ln/n.KMF	CF
+ln/n.KPW	₩
+ln/n.KYD	$
+ln/n.KZT	₸
+ln/n.LAK	₭
+ln/n.LBP	L£
+ln/n.LKR	Rs
+ln/n.LRD	$
+ln/n.MGA	Ar
+ln/n.MMK	K
+ln/n.MNT	₮
+ln/n.MUR	Rs
+ln/n.MXN	$
+ln/n.MYR	RM
+ln/n.NAD	$
+ln/n.NGN	₦
+ln/n.NIO	C$
+ln/n.NOK	kr
+ln/n.NPR	Rs
+ln/n.NZD	$
+ln/n.PKR	Rs
+ln/n.PLN	zł
+ln/n.PYG	₲
+ln/n.RON	lei
+ln/n.RUB	₽
+ln/n.RWF	RF
+ln/n.SBD	$
+ln/n.SEK	kr
+ln/n.SGD	$
+ln/n.SHP	£
+ln/n.SRD	$
+ln/n.SSP	£
+ln/n.STN	Db
+ln/n.SYP	£
+ln/n.THB	฿
+ln/n.TOP	T$
+ln/n.TRY	₺
+ln/n.TTD	$
+ln/n.TWD	$
+ln/n.UAH	₴
+ln/n.USD	$
+ln/n.UYU	$
+ln/n.XCD	$
+ln/n.ZAR	R
+ln/n.ZMW	ZK
+ln/s.AUD	A$
+ln/s.BRL	R$
+ln/s.CAD	CA$
+ln/s.CDF	FC
+ln/s.CNY	CN¥
+ln/s.EUR	€
+ln/s.GBP	£
+ln/s.HKD	HK$
+ln/s.ILS	₪
+ln/s.INR	₹
+ln/s.JPY	JP¥
+ln/s.KRW	₩
+ln/s.MXN	MX$
+ln/s.NZD	NZ$
+ln/s.PHP	₱
+ln/s.TWD	NT$
+ln/s.USD	US$
+ln/s.VND	₫
+ln/s.XAF	FCFA
+ln/s.XCD	EC$
+ln/s.XCG	Cg.
+ln/s.XOF	F CFA
+ln/s.XPF	CFPF
 nb/n.AFN	؋
 nb/n.AMD	֏
 nb/n.AOA	Kz
@@ -20789,6 +22694,221 @@ ru/s.XCD	EC$
 ru/s.XCG	Cg
 ru/s.XOF	F CFA
 ru/s.XPF	CFPF
+si/n.AFN	؋
+si/n.AMD	֏
+si/n.AOA	Kz
+si/n.ARS	$
+si/n.AUD	$
+si/n.AZN	₼
+si/n.BAM	KM
+si/n.BBD	$
+si/n.BDT	৳
+si/n.BMD	$
+si/n.BND	$
+si/n.BOB	Bs
+si/n.BSD	$
+si/n.BWP	P
+si/n.BYN	р.
+si/n.BZD	$
+si/n.CAD	$
+si/n.CLP	$
+si/n.CNY	¥
+si/n.COP	$
+si/n.CRC	₡
+si/n.CUC	$
+si/n.CUP	$
+si/n.CZK	Kč
+si/n.DKK	kr
+si/n.DOP	$
+si/n.EGP	E£
+si/n.FJD	$
+si/n.FKP	£
+si/n.GEL	₾
+si/n.GHS	GH₵
+si/n.GIP	£
+si/n.GNF	FG
+si/n.GTQ	Q
+si/n.GYD	$
+si/n.HKD	$
+si/n.HNL	L
+si/n.HRK	kn
+si/n.HUF	Ft
+si/n.IDR	Rp
+si/n.ISK	kr
+si/n.JMD	$
+si/n.JPY	¥
+si/n.KGS	⃀
+si/n.KHR	៛
+si/n.KMF	CF
+si/n.KPW	₩
+si/n.KYD	$
+si/n.KZT	₸
+si/n.LAK	₭
+si/n.LBP	L£
+si/n.LRD	$
+si/n.MGA	Ar
+si/n.MMK	K
+si/n.MNT	₮
+si/n.MUR	Rs
+si/n.MXN	$
+si/n.MYR	RM
+si/n.NAD	$
+si/n.NGN	₦
+si/n.NIO	C$
+si/n.NOK	kr
+si/n.NPR	Rs
+si/n.NZD	$
+si/n.PHP	₱
+si/n.PKR	Rs
+si/n.PLN	zł
+si/n.PYG	₲
+si/n.RON	lei
+si/n.RUB	₽
+si/n.RWF	RF
+si/n.SBD	$
+si/n.SEK	kr
+si/n.SGD	$
+si/n.SHP	£
+si/n.SRD	$
+si/n.SSP	£
+si/n.STN	Db
+si/n.SYP	£
+si/n.TOP	T$
+si/n.TRY	₺
+si/n.TTD	$
+si/n.UAH	₴
+si/n.USD	$
+si/n.UYU	$
+si/n.XCD	$
+si/n.ZAR	R
+si/n.ZMW	ZK
+si/s.AUD	A$
+si/s.BRL	R$
+si/s.CAD	CA$
+si/s.CNY	CN¥
+si/s.EUR	€
+si/s.GBP	£
+si/s.HKD	HK$
+si/s.ILS	₪
+si/s.INR	₹
+si/s.JPY	JP¥
+si/s.KRW	₩
+si/s.LKR	රු.
+si/s.MXN	MX$
+si/s.NZD	NZ$
+si/s.THB	฿
+si/s.TWD	NT$
+si/s.USD	US$
+si/s.VND	₫
+si/s.XAF	FCFA
+si/s.XCD	EC$
+si/s.XCG	Cg.
+si/s.XOF	සිෆ්එ
+si/s.XPF	CFPF
+sl/n.AFN	؋
+sl/n.AMD	֏
+sl/n.AOA	Kz
+sl/n.ARS	$
+sl/n.AUD	$
+sl/n.AZN	₼
+sl/n.BAM	KM
+sl/n.BBD	$
+sl/n.BDT	৳
+sl/n.BMD	$
+sl/n.BND	$
+sl/n.BOB	Bs
+sl/n.BRL	R$
+sl/n.BSD	$
+sl/n.BWP	P
+sl/n.BYN	р.
+sl/n.BZD	$
+sl/n.CAD	$
+sl/n.CLP	$
+sl/n.CNY	¥
+sl/n.COP	$
+sl/n.CRC	₡
+sl/n.CUC	$
+sl/n.CUP	$
+sl/n.CZK	Kč
+sl/n.DKK	kr
+sl/n.DOP	$
+sl/n.EGP	E£
+sl/n.FJD	$
+sl/n.FKP	£
+sl/n.GBP	£
+sl/n.GEL	₾
+sl/n.GHS	GH₵
+sl/n.GIP	£
+sl/n.GNF	FG
+sl/n.GTQ	Q
+sl/n.GYD	$
+sl/n.HKD	$
+sl/n.HNL	L
+sl/n.HRK	kn
+sl/n.HUF	Ft
+sl/n.IDR	Rp
+sl/n.ISK	kr
+sl/n.JMD	$
+sl/n.KGS	⃀
+sl/n.KHR	៛
+sl/n.KMF	CF
+sl/n.KPW	₩
+sl/n.KYD	$
+sl/n.KZT	₸
+sl/n.LAK	₭
+sl/n.LBP	L£
+sl/n.LKR	Rs
+sl/n.LRD	$
+sl/n.MGA	Ar
+sl/n.MMK	K
+sl/n.MNT	₮
+sl/n.MUR	Rs
+sl/n.MXN	$
+sl/n.MYR	RM
+sl/n.NAD	$
+sl/n.NGN	₦
+sl/n.NIO	C$
+sl/n.NOK	kr
+sl/n.NPR	Rs
+sl/n.NZD	$
+sl/n.PHP	₱
+sl/n.PKR	Rs
+sl/n.PLN	zł
+sl/n.PYG	₲
+sl/n.RON	lei
+sl/n.RUB	₽
+sl/n.RWF	RF
+sl/n.SBD	$
+sl/n.SEK	kr
+sl/n.SGD	$
+sl/n.SHP	£
+sl/n.SRD	$
+sl/n.SSP	£
+sl/n.STN	Db
+sl/n.SYP	£
+sl/n.THB	฿
+sl/n.TOP	T$
+sl/n.TRY	₺
+sl/n.TTD	$
+sl/n.TWD	NT$
+sl/n.UAH	₴
+sl/n.UYU	$
+sl/n.XCD	$
+sl/n.ZAR	R
+sl/n.ZMW	ZK
+sl/s.CNY	CN¥
+sl/s.EUR	€
+sl/s.HKD	HK$
+sl/s.ILS	₪
+sl/s.INR	₹
+sl/s.JPY	¥
+sl/s.KRW	₩
+sl/s.USD	$
+sl/s.VND	₫
+sl/s.XAF	FCFA
+sl/s.XCG	Cg.
+sl/s.XOF	F CFA
+sl/s.XPF	CFPF
 sv/n.AFN	؋
 sv/n.AMD	֏
 sv/n.AOA	Kz
@@ -27939,6 +30059,57 @@ ko/ZARx	남아프리카 랜드
 ko/ZMWx	잠비아 콰차
 ko/ZWGx	짐바브웨 골드
 ko/ZWLx	짐바브웨 달러 (2009)
+ln/AEDx	Dirihamɛ ya Lémila alabo
+ln/AOAx	Kwanza ya Angóla
+ln/AUDx	Dolarɛ ya Ositali
+ln/BHDx	Dinarɛ ya Bahrɛnɛ
+ln/BIFx	Falánga ya Burundi
+ln/BWPx	Pula ya Botswana
+ln/CADx	Dolarɛ ya Kanadá
+ln/CDFx	Falánga ya Kongó
+ln/CHFx	Falánga ya Swisɛ
+ln/CNYx	Yuanɛ Renminbi ya Sinɛ
+ln/CVEx	Esikudo ya Kapevɛrɛ
+ln/DJFx	Falánga ya Dzibuti
+ln/DZDx	Dinarɛ ya Alizeri
+ln/EGPx	Paunɛ ya Ezípitɛ
+ln/ERNx	Nakfa ya Elitlɛ
+ln/ETBx	Birɛ ya Etsiópi
+ln/EURx	Ɛlɔ́
+ln/GBPx	Paunɛ ya Angɛlɛtɛ́lɛ
+ln/GMDx	Dalasi ya Gambi
+ln/INRx	Rupi ya Índɛ
+ln/JPYx	Yeni ya Zapɔ
+ln/KESx	Shilingɛ ya Kenya
+ln/KMFx	Falánga ya Komoro
+ln/LRDx	Dolarɛ ya Liberya
+ln/LSLx	Loti ya Lesóto
+ln/LYDx	Dinarɛ ya Libí
+ln/MADx	Dirihame ya Marokɛ
+ln/MGAx	Falánga ya Madagasikarɛ
+ln/MRUx	Ugwiya ya Moritani
+ln/MURx	Rupi ya Morisi
+ln/MWKx	Kwasha ya Malawi
+ln/NADx	Dolarɛ ya Namibi
+ln/NGNx	Naira ya Nizerya
+ln/RWFx	Falánga ya Rwanda
+ln/SARx	Riyalɛ ya Alabi Sawuditɛ
+ln/SCRx	Rupi ya Sɛshɛlɛ
+ln/SDGx	Dinarɛ ya Sudá
+ln/SHPx	Paunɛ ya Sántu elena
+ln/SLEx	Leonɛ
+ln/SLLx	Leonɛ (1964—2022)
+ln/SOSx	Shilingɛ ya Somali
+ln/STNx	Dobra ya Sao Tomé mpé Presipe
+ln/SZLx	Lilangeni
+ln/TNDx	Dinarɛ ya Tinizi
+ln/TZSx	Shilingɛ ya Tanzani
+ln/UGXx	Shilingɛ ya Uganda
+ln/USDx	Dolarɛ ya Ameriki
+ln/XAFx	Falánga CFA BEAC
+ln/XOFx	Falánga CFA BCEAO
+ln/ZARx	Randɛ ya Afríka Súdi
+ln/ZMWx	Kwasha ya Zambi
 nb/AEDo	emiratarabisk dirham
 nb/AEDx	emiratarabiske dirham
 nb/AFNo	afghansk afghani
@@ -32516,6 +34687,426 @@ ru/ZARx	южноафриканского рэнда
 ru/ZMWx	замбийской квачи
 ru/ZWGx	зимбабвийского золотого
 ru/ZWLx	Доллар Зимбабве (2009)
+si/AEDx	එක්සත් අරාබි එමිරේට්ස් ඩිරාම්
+si/AFNx	ඇෆ්ගනිථාන ඇෆ්ගනි
+si/ALLx	ඇල්බේනියානු ලෙක්
+si/AMDx	ආර්මේනියානු ඩ්‍රෑම්
+si/ANGx	නෙදර්ලන්ත ඇන්ටිලියන් ගිල්ඩර්
+si/AOAx	ඇන්ගෝලානු ක්වන්සා
+si/ARSx	ආර්ජන්ටිනා පෙසෝ
+si/AUDx	ඔස්ට්‍රේලියානු ඩොලර්
+si/AWGx	අරූබානු ෆ්ලෝරින්
+si/AZNx	අසර්බයිජානු මනාට්
+si/BAMx	බොස්නියා හර්සගොවීනා පරිවර්ත්‍ය මාර්ක්
+si/BBDx	බාබේඩියානු ඩොලර්
+si/BDTx	බංග්ලාදේශ් ටකා
+si/BGNx	බල්ගේරියානු ලිව්
+si/BHDx	බහරේන් ඩිනාර්
+si/BIFx	බුරුන්දි ෆ්‍රෑන්ක්
+si/BMDx	බර්මියුඩානු ඩොලර්
+si/BNDx	බෘනායි ඩොලර්
+si/BOBx	බොලිවියානු බොලිවියානෝ
+si/BRLx	බ්‍රසීල රියල්
+si/BSDx	බහමානු ඩොලර්
+si/BTNx	භූතාන නගුල්ට්‍රම්
+si/BWPx	බොට්ස්වානා පුලා
+si/BYNx	බෙලරූස් රූබල්
+si/BZDx	බෙලිස් ඩොලර්
+si/CADx	කැනේඩියානු ඩොලර්
+si/CDFx	කොංගෝ ෆ්‍රෑන්ක්
+si/CHFx	ස්විස් ෆ්‍රෑන්ක්
+si/CLPx	චිලි පැසෝ
+si/CNYx	චීන යුආන්
+si/COPx	කොලොම්බියානු පෙසෝ
+si/CRCx	කොස්ට රිකා කොලෝන්
+si/CUCx	මාරුකළ හැකි කියුබානු පැසෝ
+si/CUPx	කියුබානු පැසෝ
+si/CVEx	කේප් වර්ඩ් එස්කියුඩෝ
+si/CZKx	චෙක් රිපබ්ලික් කොරූනා
+si/DJFx	ජිබූති ෆ්‍රෑන්ක්
+si/DKKx	ඩැනිෂ් ක්‍රෝන්
+si/DOPx	ඩොමිනිකානු පෙසෝ
+si/DZDx	ඇල්ගේරියානු ඩිනාර්
+si/EGPx	ඊජිප්තු පවුම්
+si/ERNx	එරිත්‍රියානු නැක්ෆා
+si/ETBx	ඉතියෝපියානු බීර්
+si/EURx	යුරෝ
+si/FJDx	ෆිජියන් ඩොලර්
+si/FKPx	ෆෝක්ලන්ඩ් දූපත් පවුම්
+si/GBPx	බ්‍රිතාන්‍ය ස්ටර්ලින් පවුම්
+si/GELx	ජෝජියානු ලැරී
+si/GHSx	ඝානා සෙඩි
+si/GIPx	ජිබ්‍රෝල්ටා පවුම්
+si/GMDx	ගැම්බියානු දලාසි
+si/GNFx	ගිනියානු ෆ්‍රෑන්ක්
+si/GTQx	ගෝතමාලානු ක්වෙට්සල්
+si/GYDx	ගයනා ඩොලර්
+si/HKDx	හොංකොං ඩොලර්
+si/HNLx	හොන්ඩුරානු ලෙම්පිරා
+si/HRKx	ක්‍රොඒෂියානු කූනා
+si/HTGx	හයිටි ගෝර්ඩ්
+si/HUFx	හංගේරියානු ෆරින්ට්
+si/IDRx	ඉන්දුනීසියානු රුපියා
+si/ILSx	ඊශ්‍රායල නව ශෙකල්
+si/INRx	ඉන්දියානු රුපියල්
+si/IQDx	ඉරාක ඩිනාර්
+si/IRRx	ඉරාන රියාල්
+si/ISKx	අයිස්ලන්තික ක්‍රෝනා
+si/JMDx	ජැමෙයිකානු ඩොලර්
+si/JODx	ජෝර්දාන් ඩිනාර්
+si/JPYx	ජපන් යෙන්
+si/KESx	කෙන්යානු ශිලිං
+si/KGSx	කිරිගිස්ථාන සම්
+si/KHRx	කාම්බෝජ රියේල්
+si/KMFx	කොමොරියානු ෆ්‍රෑන්ක්
+si/KPWx	උතුරු කොරියානු වොන්
+si/KRWx	දකුණු කොරියානු වොන්
+si/KWDx	කුවේට් ඩිනාර්
+si/KYDx	කේමන් දූපත් ඩොලර්
+si/KZTx	කසකස්ථාන ටෙන්ග
+si/LAKx	ලාඕස් කිප්
+si/LBPx	ලෙබනන පවුම්
+si/LKRx	ශ්‍රී ලංකා රුපියල
+si/LRDx	ලයිබේරියානු ඩොලර්
+si/LSLo	ලෙසෝතෝ ලොටි
+si/LSLx	ලෙසෝතෝ ලොටිස්
+si/LYDx	ලිබියානු ඩිනාර්
+si/MADx	මොරොක්කෝ ඩිර්හැම්
+si/MDLx	මෝල්ඩෝවානු ලෙව්
+si/MGAx	මලගාසි අරියාරි
+si/MKDx	මැසඩෝනියානු ඩිනාර්
+si/MMKx	බුරුම ක්යාට්
+si/MNTx	මොන්ගෝලියානු ටග්‍රික්
+si/MOPx	මැකනීස් පටකා
+si/MRUx	මුරුසි ඔයිගුයියා
+si/MURx	මුරිසියානු රුපියල්
+si/MVRx	මාලදිවයින් රුෆියා
+si/MWKx	මලාවි ක්වාචා
+si/MXNx	මෙක්සිකානු ඩොලර්
+si/MYRx	මැලේසියානු රින්ගිට්
+si/MZNx	මොසැම්බිකන් මෙටිකල්
+si/NADx	නැමීබියානු ඩොලර්
+si/NGNx	නයිජීරියානු නයිරා
+si/NIOx	නිකරගුවානු කොඩෝබා
+si/NOKx	නොර්වීජියන් ක්‍රෝන්
+si/NPRx	නේපාල රුපියල්
+si/NZDx	නවසීලන්ත ඩොලර්
+si/OMRx	ඕමාන් රියාල්
+si/PABx	පැනමා බැල්බෝ
+si/PENx	පේරු සොල්
+si/PGKx	පැපුවා නිව් ගිනියානු කිනා
+si/PHPx	පිලිපීන පෙසෝ
+si/PKRx	පාකිස්ථාන රුපියල්
+si/PLNx	පොලිෂ් ස්ලොටි
+si/PYGx	පැරගුවේ ගුවරානි
+si/QARx	කටාර් රියාල්
+si/RONx	රොමේනියානු ලෙව්
+si/RSDx	සර්බියානු ඩිනාර්
+si/RUBx	රුසියන් රූබල්
+si/RWFx	රුවන්ඩා ෆ්‍රෑන්ක්
+si/SARx	සවුදි රියාල්
+si/SBDx	සොලමන් දූපත් ඩොලර්
+si/SCRx	සීෂෙලියානු රුපියල
+si/SDGx	සුඩාන පවුම්
+si/SEKx	ස්වෙඩිෂ් ක්‍රෝනා
+si/SGDx	සිංගප්පූරු ඩොලර්
+si/SHPx	ශාන්ත හෙලේනා පවුම්
+si/SLEx	සියරා ලියොන් ලියොන්
+si/SLLx	සියරා ලියොන් ලියොන් (1964—2022)
+si/SOSx	සෝමාලියානු ශිලිං
+si/SRDx	සුරිනාම් ඩොලර්
+si/SSPx	දකුණු සුඩාන පවුම්
+si/STNx	සාඕ තෝම් සහ ප්‍රින්සිප් දොබ්‍රා
+si/SYPx	සිරියානු පවුම්
+si/SZLx	ස්වාසි ලිලන්ජනි
+si/THBx	තායි බාත්
+si/TJSx	තජිකිස්ථාන සමොනි
+si/TMTx	තක්මෙනිස්ථාන මනාට්
+si/TNDx	ටියුනීසියානු ඩිනාර්
+si/TOPx	ටොංගානු පාන්ගා
+si/TRYx	තුර්කි ලිරා
+si/TTDx	ට්‍රිනිඩෑඩ් සහ ටොබෑගෝ ඩොලර්
+si/TWDx	නව තායිවාන ඩොලර්
+si/TZSx	ටැන්සානියානු ශිලිං
+si/UAHx	යුක්රේන හ්‍රිව්නියා
+si/UGXx	උගන්ඩා ශිලිං
+si/USDx	ඇමරිකානු ඩොලර්
+si/UYUx	උරුගුවේ පෙසෝ
+si/UZSx	උස්බෙකිස්ථාන සම්
+si/VESx	වෙනිසියුලානු බොලිවර්
+si/VNDx	වියට්නාම ඩොන්
+si/VUVx	වනුවාටු වාටු
+si/WSTx	සැමෝවා ටාලා
+si/XAFx	සිෆ්එ ෆ්රෑන්ක් බිඊඑසි
+si/XCDx	නැගෙනහිර කැරිබියානු ඩොලර්
+si/XCGo	කැරිබියානු ගිල්ඩර්
+si/XCGx	කැරිබියානු ගිල්ඩර්ස්
+si/XOFx	සිෆ්එ ෆ්රෑන්ක් බිසීඊඑඔ
+si/XPFx	ප්‍රංශ පොලිනීසියානු ෆ්‍රෑන්ක්
+si/YERx	යේමන රියාල්
+si/ZARx	දකුණු අප්‍රිකානු රැන්ඩ්
+si/ZMWx	සැම්බියානු ක්වාචා
+si/ZWGx	සිම්බාබ්වේ රත්තරන්
+sl/AEDx	dirhami Združenih arabskih emiratov
+sl/AFNf	afganiji
+sl/AFNo	afgani
+sl/AFNt	afganija
+sl/AFNx	afganijev
+sl/ALLf	albanski leki
+sl/ALLo	albanski lek
+sl/ALLt	albanska leka
+sl/ALLx	albanskih lekov
+sl/AMDx	armenski drami
+sl/ANGx	nizozemsko-antilski guldni
+sl/AOAx	angolske kvanze
+sl/ARSx	argentinski pesi
+sl/AUDx	avstralski dolarji
+sl/AWGx	arubski florini
+sl/AZNx	azerbajdžanski manati
+sl/BAMx	bosansko-hercegovske konvertibilne marke
+sl/BBDx	barbadoški dolarji
+sl/BDTx	bangladeške take
+sl/BGNx	bolgarski levi
+sl/BHDx	bahrajnski dinarji
+sl/BIFf	burundski franki
+sl/BIFo	burundski frank
+sl/BIFt	burundska franka
+sl/BIFx	burundskih frankov
+sl/BMDx	bermudski dolarji
+sl/BNDx	brunejski dolarji
+sl/BOBx	bolivijski boliviani
+sl/BRLx	brazilski reali
+sl/BSDx	bahamski dolarji
+sl/BTNx	butanski ngultrumi
+sl/BWPx	bocvanske pule
+sl/BYNx	beloruski rublji
+sl/BZDx	belizejski dolarji
+sl/CADx	kanadski dolarji
+sl/CDFx	kongovski franki
+sl/CHFx	švicarski franki
+sl/CLPf	čilski pesi
+sl/CLPo	čilski peso
+sl/CLPt	čilska pesa
+sl/CLPx	čilskih pesov
+sl/CNYx	kitajski juani renminbi
+sl/COPf	kolumbijski pesi
+sl/COPo	kolumbijski peso
+sl/COPt	kolumbijska pesa
+sl/COPx	kolumbijskih pesov
+sl/CRCx	kostariški koloni
+sl/CUCx	kubanski konvertibilni pesi
+sl/CUPx	kubanski pesi
+sl/CVEx	zelenortski eskudi
+sl/CZKx	češke krone
+sl/DJFf	džibutski franki
+sl/DJFo	džibutski frank
+sl/DJFt	džibutska franka
+sl/DJFx	džibutskih frankov
+sl/DKKx	danske krone
+sl/DOPx	dominikanski pesi
+sl/DZDx	alžirski dinarji
+sl/EGPx	egiptovski funti
+sl/ERNx	eritrejske nakfe
+sl/ETBx	etiopski biri
+sl/EURx	evri
+sl/FJDx	fidžijski dolarji
+sl/FKPx	falklandski funti
+sl/GBPx	britanski funti
+sl/GELx	gruzijski lariji
+sl/GHSx	ganski cedi
+sl/GIPx	gibraltarski funti
+sl/GMDx	gambijski dalasi
+sl/GNFf	gvinejski franki
+sl/GNFo	gvinejski frank
+sl/GNFt	gvinejska franka
+sl/GNFx	gvinejskih frankov
+sl/GTQx	gvatemalski kecali
+sl/GYDx	gvajanski dolarji
+sl/HKDx	hongkonški dolarji
+sl/HNLx	honduraške lempire
+sl/HRKx	hrvaške kune
+sl/HTGx	haitijski gurdi
+sl/HUFf	madžarski forinti
+sl/HUFo	madžarski forint
+sl/HUFt	madžarska forinta
+sl/HUFx	madžarskih forintov
+sl/IDRf	indonezijske rupije
+sl/IDRo	indonezijska rupija
+sl/IDRt	indonezijski rupiji
+sl/IDRx	indonezijskih rupij
+sl/ILSx	izraelski šekli
+sl/INRx	indijske rupije
+sl/IQDf	iraški dinarji
+sl/IQDo	iraški dinar
+sl/IQDt	iraška dinarja
+sl/IQDx	iraških dinarjev
+sl/IRRf	iranski riali
+sl/IRRo	iranski rial
+sl/IRRt	iranska riala
+sl/IRRx	iranskih rialov
+sl/ISKf	islandske krone
+sl/ISKo	islandska krona
+sl/ISKt	islandski kroni
+sl/ISKx	islandskih kron
+sl/JMDx	jamajški dolarji
+sl/JODx	jordanski dinarji
+sl/JPYf	japonski jeni
+sl/JPYo	japonski jen
+sl/JPYt	japonska jena
+sl/JPYx	japonskih jenov
+sl/KESx	kenijski šilingi
+sl/KGSx	kirgiški somi
+sl/KHRx	kamboški rieli
+sl/KMFf	komorski franki
+sl/KMFo	komorski frank
+sl/KMFt	komorska franka
+sl/KMFx	komorskih frankov
+sl/KPWf	severnokorejski voni
+sl/KPWo	severnokorejski von
+sl/KPWt	severnokorejska vona
+sl/KPWx	severnokorejskih vonov
+sl/KRWf	južnokorejski voni
+sl/KRWo	južnokorejski von
+sl/KRWt	južnokorejska vona
+sl/KRWx	južnokorejskih vonov
+sl/KWDx	kuvajtski dinarji
+sl/KYDx	kajmanski dolarji
+sl/KZTx	kazahstanski tenge
+sl/LAKf	laoški kipi
+sl/LAKo	laoški kip
+sl/LAKt	laoška kipa
+sl/LAKx	laoških kipov
+sl/LBPf	libanonski funti
+sl/LBPo	libanonski funt
+sl/LBPt	libanonska funta
+sl/LBPx	libanonskih funtov
+sl/LKRx	šrilanške rupije
+sl/LRDx	liberijski dolarji
+sl/LSLx	lesotski loti
+sl/LYDx	libijski dinarji
+sl/MADx	maroški dirhami
+sl/MDLx	moldavski levi
+sl/MGAf	madagaskarski ariariji
+sl/MGAo	madagaskarski ariari
+sl/MGAt	madagaskarska ariarija
+sl/MGAx	madagaskarskih ariarijev
+sl/MKDx	makedonski denarji
+sl/MMKf	mjanmarski kjati
+sl/MMKo	mjanmarski kjat
+sl/MMKt	mjanmarska kjata
+sl/MMKx	mjanmarskih kjatov
+sl/MNTx	mongolski tugriki
+sl/MOPx	macajske patake
+sl/MRUx	mavretanske uguije
+sl/MURx	mavricijske rupije
+sl/MVRx	maldivske rufije
+sl/MWKx	malavijske kvače
+sl/MXNx	mehiški pesi
+sl/MYRx	malezijski ringiti
+sl/MZNx	mozambiški metikali
+sl/NADx	namibijski dolarji
+sl/NGNx	nigerijske naire
+sl/NIOx	nikaragovske kordove
+sl/NOKx	norveške krone
+sl/NPRx	nepalske rupije
+sl/NZDx	novozelandski dolarji
+sl/OMRx	omanski riali
+sl/PABx	panamske balboe
+sl/PENx	perujski soli
+sl/PGKx	kine Papue Nove Gvineje
+sl/PHPx	filipinski pesi
+sl/PKRf	pakistanske rupije
+sl/PKRo	pakistanska rupija
+sl/PKRt	pakistanski rupiji
+sl/PKRx	pakistanskih rupij
+sl/PLNx	poljski zloti
+sl/PYGf	paragvajski gvarani
+sl/PYGo	paragvajski gvarani
+sl/PYGt	paragvajska gvaranija
+sl/PYGx	paragvajskih gvaranijev
+sl/QARx	katarski riali
+sl/RONx	romunski levi
+sl/RSDx	srbski dinarji
+sl/RUBx	ruski rublji
+sl/RWFf	ruandski franki
+sl/RWFo	ruandski frank
+sl/RWFt	ruandska franka
+sl/RWFx	ruandskih frankov
+sl/SARx	saudski riali
+sl/SBDx	solomonski dolarji
+sl/SCRx	sejšelske rupije
+sl/SDGx	sudanski funti
+sl/SEKx	švedske krone
+sl/SGDx	singapurski dolarji
+sl/SHPx	funti Sv. Helene
+sl/SLEx	sierraleonski leoni
+sl/SLLf	sierraleonski leoni (1964—2022)
+sl/SLLo	sierraleonski leone (1964—2022)
+sl/SLLt	sierraleonska leona (1964—2022)
+sl/SLLx	sierraleonskih leonov (1964—2022)
+sl/SOSf	somalski šilingi
+sl/SOSo	somalski šiling
+sl/SOSt	somalska šilinga
+sl/SOSx	somalskih šilingov
+sl/SRDx	surinamski dolarji
+sl/SSPx	južnosudanski funti
+sl/STNx	dobre Svetega Tomaža in Princa
+sl/SVCx	salvadorski kolon
+sl/SYPf	sirijski funti
+sl/SYPo	sirijski funt
+sl/SYPt	sirijska funta
+sl/SYPx	sirijskih funtov
+sl/SZLx	esvatinski lilangeni
+sl/THBx	tajski bahti
+sl/TJSx	tadžikistanski somoni
+sl/TMTx	turkmenistanski manati
+sl/TNDx	tunizijski dinarji
+sl/TOPx	tongovske paange
+sl/TRYx	turške lire
+sl/TTDx	dolarji Trinidada in Tobaga
+sl/TWDx	novi tajvanski dolarji
+sl/TZSx	tanzanijski šilingi
+sl/UAHx	ukrajinske grivne
+sl/UGXf	ugandski šilingi
+sl/UGXo	ugandski šiling
+sl/UGXt	ugandska šilinga
+sl/UGXx	ugandskih šilingov
+sl/USDx	ameriški dolarji
+sl/UYUx	urugvajski pesi
+sl/UZSx	uzbeški sumi
+sl/VESx	venezuelski bolivarji
+sl/VNDf	vietnamski dongi
+sl/VNDo	vietnamski dong
+sl/VNDt	vietnamska donga
+sl/VNDx	vietnamskih dongov
+sl/VUVf	vanuatujski vati
+sl/VUVo	vanuatujski vatu
+sl/VUVt	vanuatujska vatuja
+sl/VUVx	vanuatujskih vatujev
+sl/WSTx	samoanske tale
+sl/XAFf	srednjeafriški franki CFA
+sl/XAFo	srednjeafriški frank CFA
+sl/XAFt	srednjeafriška franka CFA
+sl/XAFx	srednjeafriških frankov CFA
+sl/XCDx	vzhodnokaribski dolarji
+sl/XCGx	karibski guldni
+sl/XDRx	posebne pravice črpanja
+sl/XOFf	zahodnoafriški franki CFA
+sl/XOFo	zahodnoafriški frank CFA
+sl/XOFt	zahodnoafriška franka CFA
+sl/XOFx	zahodnoafriških frankov CFA
+sl/XPFf	franki CFP
+sl/XPFo	frank CFP
+sl/XPFt	franka CFP
+sl/XPFx	frankov CFP
+sl/YERf	jemenski riali
+sl/YERo	jemenski rial
+sl/YERt	jemenska riala
+sl/YERx	jemenskih rialov
+sl/ZARx	južnoafriški randi
+sl/ZMWx	zambijske kvače
+sl/ZWGx	zimbabvejska zlata
+sl/ZWLx	zimbabvejski dolar (2009)
 sv/AEDx	emiratisk dirham
 sv/AFNo	afghansk afghani
 sv/AFNx	afghanska afghani
@@ -34423,6 +37014,13 @@ XPF	0
 YER	0
 @ncsc
 list	؋֏$₼৳¥₡£€₾₵₪₹⃀៛₩₸₭₮₦₱₲₽฿₺₴₫￥￦
+@napprox
+de	≈
+fr	≃
+ja	約
+nb	ca.
+no	ca.
+ru	≈
 @nunits
 list	acre,bit,byte,celsius,centimeter,day,degree,fahrenheit,fluid-ounce,foot,gallon,gigabit,gigabyte,gram,hectare,hour,inch,kilobit,kilobyte,kilogram,kilometer,liter,megabit,megabyte,meter,microsecond,mile,mile-scandinavian,milliliter,millimeter,millisecond,minute,month,nanosecond,ounce,percent,petabyte,pound,second,stone,terabit,terabyte,week,yard,year
 @nplural
@@ -34437,6 +37035,7 @@ es	one:n = 1;many:e = 0 and i != 0 and i % 1000000 = 0 and v = 0 or e != 0..5|
 fa	one:i = 0 or n = 1|
 fi	one:i = 1 and v = 0|
 fr	one:i = 0,1;many:e = 0 and i != 0 and i % 1000000 = 0 and v = 0 or e != 0..5|one:n = 1
+gv	one:v = 0 and i % 10 = 1;two:v = 0 and i % 10 = 2;few:v = 0 and i % 100 = 0,20,40,60,80;many:v != 0|
 he	one:i = 1 and v = 0 or i = 0 and v != 0;two:i = 2 and v = 0|
 hi	one:i = 0 or n = 1|one:n = 1;two:n = 2,3;few:n = 4;many:n = 6
 hu	one:n = 1|one:n = 1,5
@@ -34444,6 +37043,7 @@ id	|
 it	one:i = 1 and v = 0;many:e = 0 and i != 0 and i % 1000000 = 0 and v = 0 or e != 0..5|many:n = 11,8,80,800
 ja	|
 ko	|
+ln	one:n = 0..1|
 nb	one:n = 1|
 nl	one:i = 1 and v = 0|
 no	one:n = 1|
@@ -34452,16 +37052,159 @@ pt	one:i = 0..1;many:e = 0 and i != 0 and i % 1000000 = 0 and v = 0 or e != 0..5
 pt-PT	one:i = 1 and v = 0;many:e = 0 and i != 0 and i % 1000000 = 0 and v = 0 or e != 0..5|
 ro	one:i = 1 and v = 0;few:v != 0 or n = 0 or n != 1 and n % 100 = 1..19|one:n = 1
 ru	one:v = 0 and i % 10 = 1 and i % 100 != 11;few:v = 0 and i % 10 = 2..4 and i % 100 != 12..14;many:v = 0 and i % 10 = 0 or v = 0 and i % 10 = 5..9 or v = 0 and i % 100 = 11..14|
+si	one:n = 0,1 or i = 0 and f = 1|
+sl	one:v = 0 and i % 100 = 1;two:v = 0 and i % 100 = 2;few:v = 0 and i % 100 = 3..4 or v != 0|
 sv	one:i = 1 and v = 0|one:n % 10 = 1,2 and n % 100 != 11,12
 th	|
 tr	one:n = 1|
 uk	one:v = 0 and i % 10 = 1 and i % 100 != 11;few:v = 0 and i % 10 = 2..4 and i % 100 != 12..14;many:v = 0 and i % 10 = 0 or v = 0 and i % 10 = 5..9 or v = 0 and i % 100 = 11..14|few:n % 10 = 3 and n % 100 != 13
 vi	|one:n = 1
 zh	|
-@napprox
-de	≈
-fr	≃
-ja	約
-nb	ca.
-no	ca.
-ru	≈
+@nunpat
+ar/arab/accounting.neg	 
+ar/arab/accounting.plus	 
+ar/arab/accounting.pos	‏ 
+ar/arab/currency.neg	 
+ar/arab/currency.plus	 
+ar/arab/currency.pos	‏ 
+ar/arab/decimal.neg	
+ar/arab/decimal.plus	
+ar/arab/decimal.pos	
+ar/arab/percent.neg	
+ar/arab/percent.plus	
+ar/arab/percent.pos	
+ar/arabext	=
+arab/accounting.neg	 
+arab/accounting.plus	 
+arab/accounting.pos	 
+arab/currency.neg	 
+arab/currency.plus	 
+arab/currency.pos	 
+arab/decimal.neg	
+arab/decimal.plus	
+arab/decimal.pos	
+arab/percent.neg	
+arab/percent.plus	
+arab/percent.pos	
+arabext/accounting.neg	()
+arabext/accounting.plus	
+arabext/accounting.pos	
+arabext/currency.neg	
+arabext/currency.plus	
+arabext/currency.pos	
+arabext/decimal.neg	
+arabext/decimal.plus	
+arabext/decimal.pos	
+arabext/percent.neg	
+arabext/percent.plus	
+arabext/percent.pos	
+bn/arabext	=
+cs/arabext	=
+da/arabext	=
+de/arabext	=
+el/arabext	=
+es/arabext	=
+fa/arab/accounting.neg	
+fa/arab/accounting.plus	
+fa/arab/accounting.pos	‎
+fa/arab/currency.neg	
+fa/arab/currency.plus	
+fa/arab/currency.pos	‎
+fa/arab/decimal.neg	
+fa/arab/decimal.plus	
+fa/arab/decimal.pos	
+fa/arab/percent.neg	
+fa/arab/percent.plus	
+fa/arab/percent.pos	
+fa/arabext	=
+fi/arabext	=
+fr/arabext	=
+gv/arabext	=
+he/arabext	=
+hi/arabext	=
+hu/arabext	=
+id/arabext	=
+it/arabext	=
+ln/arabext	=
+nb/arab/accounting.neg	 
+nb/arab/accounting.plus	 
+nb/arab/accounting.pos	 
+nb/arab/currency.neg	 
+nb/arab/currency.plus	 
+nb/arab/currency.pos	 
+nb/arab/decimal.neg	
+nb/arab/decimal.plus	
+nb/arab/decimal.pos	
+nb/arab/percent.neg	 
+nb/arab/percent.plus	 
+nb/arab/percent.pos	 
+nb/arabext/accounting.neg	 
+nb/arabext/accounting.plus	 
+nb/arabext/accounting.pos	 
+nb/arabext/currency.neg	 
+nb/arabext/currency.plus	 
+nb/arabext/currency.pos	 
+nb/arabext/decimal.neg	
+nb/arabext/decimal.plus	
+nb/arabext/decimal.pos	
+nb/arabext/percent.neg	 
+nb/arabext/percent.plus	 
+nb/arabext/percent.pos	 
+nl/arab/accounting.neg	 
+nl/arab/accounting.plus	 
+nl/arab/accounting.pos	 
+nl/arab/currency.neg	 
+nl/arab/currency.plus	 
+nl/arab/currency.pos	 
+nl/arab/decimal.neg	
+nl/arab/decimal.plus	
+nl/arab/decimal.pos	
+nl/arab/percent.neg	 
+nl/arab/percent.plus	 
+nl/arab/percent.pos	 
+nl/arabext	=
+no/arab/accounting.neg	 
+no/arab/accounting.plus	 
+no/arab/accounting.pos	 
+no/arab/currency.neg	 
+no/arab/currency.plus	 
+no/arab/currency.pos	 
+no/arab/decimal.neg	
+no/arab/decimal.plus	
+no/arab/decimal.pos	
+no/arab/percent.neg	 
+no/arab/percent.plus	 
+no/arab/percent.pos	 
+no/arabext/accounting.neg	 
+no/arabext/accounting.plus	 
+no/arabext/accounting.pos	 
+no/arabext/currency.neg	 
+no/arabext/currency.plus	 
+no/arabext/currency.pos	 
+no/arabext/decimal.neg	
+no/arabext/decimal.plus	
+no/arabext/decimal.pos	
+no/arabext/percent.neg	 
+no/arabext/percent.plus	 
+no/arabext/percent.pos	 
+pl/arabext	=
+pt/arabext	=
+ro/arabext	=
+ru/arabext	=
+sl/arabext	=
+sv/arabext	=
+tr/arabext	=
+uk/arabext	=
+vi/arabext	=
+zh/arab/accounting.neg	
+zh/arab/accounting.plus	
+zh/arab/accounting.pos	
+zh/arab/currency.neg	
+zh/arab/currency.plus	
+zh/arab/currency.pos	
+zh/arab/decimal.neg	
+zh/arab/decimal.plus	
+zh/arab/decimal.pos	
+zh/arab/percent.neg	
+zh/arab/percent.plus	
+zh/arab/percent.pos	
