@@ -8456,7 +8456,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             let inc = matches!(expr, Expression::PrefixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx)) else {
+                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx) && !with_applies(&id.name, ctx)) else {
                         return compile_update_as_assignment(p, inc, true, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -8481,7 +8481,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             let inc = matches!(expr, Expression::PostfixIncrement(_));
             match p.argument.as_ref() {
                 Expression::Identifier(id) => {
-                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx)) else {
+                    let Some(&slot) = ctx.locals.get(&id.name).filter(|_| !is_guarded(&id.name, ctx) && !with_applies(&id.name, ctx)) else {
                         return compile_update_as_assignment(p, inc, false, ctx);
                     };
                     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
@@ -10733,6 +10733,33 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 3);
+    }
+
+    #[test]
+    fn update_of_name_in_with_object_writes_to_that_object() {
+        let result = crate::driver::Driver::run(
+            "function main() { var x = 0; var scope = { x: 5 }; with (scope) { x++; ++x; } return scope.x * 10 + x; }",
+        )
+        .expect("run");
+        assert_eq!(result, 70);
+    }
+
+    #[test]
+    fn eval_var_of_name_from_outer_function_makes_own_binding() {
+        let result = crate::driver::Driver::run(
+            "function main() { var x = 3; var inner = (function () { x += (eval('var x = 2;'), 1); return x; })(); return inner * 10 + x; }",
+        )
+        .expect("run");
+        assert_eq!(result, 24);
+    }
+
+    #[test]
+    fn assignment_keeps_reference_found_before_eval_declares_var() {
+        let result = crate::driver::Driver::run(
+            "function main() { var x = 0; var inner = (function () { x = (eval('var x;'), 1); return x === undefined ? 1 : 0; })(); return inner * 10 + x; }",
+        )
+        .expect("run");
+        assert_eq!(result, 11);
     }
 
     #[test]
