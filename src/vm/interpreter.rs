@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::calls::{execute_builtin, pop_args, read_i16, read_u8, read_u16, read_u32, setup_callee_locals};
-use super::ops::{operand_error, primitive_binary, update_value, uint32_value, int_rem, 
+use super::ops::{bitwise_not, operand_error, primitive_binary, update_value, uint32_value, int_rem, 
     add_values, div_values, gt_values, gte_values, in_check, instanceof_check, is_nullish,
     is_truthy, loose_eq, lt_values, lte_values, mod_values, mul_values, pow_values, strict_eq,
     sub_values, value_to_prop_key_with_heap, int_add, int_mul, int_sub,
@@ -2017,7 +2017,7 @@ fn run_frames(
             }
             0x27 if state.stack.last().is_some_and(|value| needs_to_primitive(value, heap)) => {
                 let value = state.stack.pop().ok_or_else(underflow)?;
-                let step = to_primitive_with(value, Hint::Number, heap, Vec::new(), |_, primitive, _| NativeStep::Done(Value::Int(!primitive.to_i32())));
+                let step = to_primitive_with(value, Hint::Number, heap, Vec::new(), |_, primitive, _| NativeStep::Done(bitwise_not(&primitive)));
                 if let Some(completion) = drive_native(program, heap, &mut state, chunk, trace_pc, step)? {
                     return Ok(completion);
                 }
@@ -2194,6 +2194,11 @@ fn run_frames(
             }
 
             // ---- Bitwise ----
+            0x1e | 0x1f if matches!((state.stack.last(), state.stack.len().checked_sub(2).and_then(|at| state.stack.get(at))), (Some(Value::BigInt(_)), Some(Value::BigInt(_)))) => {
+                let rhs = state.stack.pop().ok_or_else(underflow)?;
+                let lhs = state.stack.pop().ok_or_else(underflow)?;
+                state.stack.push(primitive_binary(op, &lhs, &rhs));
+            }
             0x1e => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
@@ -2221,21 +2226,21 @@ fn run_frames(
             0x24 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(Value::Int(lhs.to_i32() & rhs.to_i32()));
+                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() & rhs.to_i32()) });
             }
             0x25 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(Value::Int(lhs.to_i32() | rhs.to_i32()));
+                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() | rhs.to_i32()) });
             }
             0x26 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(Value::Int(lhs.to_i32() ^ rhs.to_i32()));
+                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() ^ rhs.to_i32()) });
             }
             0x27 => {
                 let val = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(Value::Int(!val.to_i32()));
+                state.stack.push(bitwise_not(&val));
             }
             0x28 => {
                 let constructor = state.stack.pop().ok_or_else(underflow)?;

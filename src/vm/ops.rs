@@ -798,6 +798,14 @@ pub(crate) fn update_value(op: u8, value: &Value) -> Value {
     })
 }
 
+/// `~` of a primitive.
+pub(crate) fn bitwise_not(value: &Value) -> Value {
+    match value {
+        Value::BigInt(text) => crate::runtime::bigint::BigInt::parse_radix(text, 10).map_or(Value::Int(!value.to_i32()), |big| Value::BigInt(big.not().to_decimal().into())),
+        _ => Value::Int(!value.to_i32()),
+    }
+}
+
 pub(crate) fn primitive_binary(op: u8, a: &Value, b: &Value) -> Value {
     let bigint_op = match op {
         0x24 => Some("&"),
