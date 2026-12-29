@@ -70,7 +70,7 @@ fn runs_again(source: &str) -> bool {
 }
 
 /// ECMA-402 `Intl`, self-hosted.
-const INTL: &str = include_str!("intl.js");
+pub(crate) const INTL: &str = include_str!("intl.js");
 /// Runs the self-hosted builtins in the heap of a program that has no realm.
 pub(crate) fn install_self_hosted(heap: &mut Heap) {
     for source in [GENERIC, ARRAY_SPEC, TYPED_ARRAY, INTL, ARRAY_ASYNC, DISPOSABLE] {
@@ -84,16 +84,16 @@ pub(crate) fn install_self_hosted(heap: &mut Heap) {
 }
 
 /// Spec-exact versions of builtins for unusual receivers.
-const GENERIC: &str = include_str!("generic.js");
+pub(crate) const GENERIC: &str = include_str!("generic.js");
 /// The `Array` methods as the specification has them, self-hosted.
-const ARRAY_SPEC: &str = include_str!("array_spec.js");
+pub(crate) const ARRAY_SPEC: &str = include_str!("array_spec.js");
 /// `Array.fromAsync`, self-hosted.
-const ARRAY_ASYNC: &str = include_str!("array_async.js");
+pub(crate) const ARRAY_ASYNC: &str = include_str!("array_async.js");
 /// `SuppressedError`, the disposable stacks and what `using` runs, self-hosted.
-const DISPOSABLE: &str = include_str!("disposable.js");
+pub(crate) const DISPOSABLE: &str = include_str!("disposable.js");
 /// The typed array, buffer and `DataView` API.
-const TYPED_ARRAY: &str = include_str!("typed_array.js");
-const WASM_API: &str = include_str!("../wasm/api.js");
+pub(crate) const TYPED_ARRAY: &str = include_str!("typed_array.js");
+pub(crate) const WASM_API: &str = include_str!("../wasm/api.js");
 
 impl Default for Realm {
     fn default() -> Self {

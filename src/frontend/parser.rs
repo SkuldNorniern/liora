@@ -385,6 +385,12 @@ pub const SELF_HOSTED_MARK: &str = "// liora:self-hosted\n";
 pub struct Parser {
     source: std::rc::Rc<str>,
     self_hosted: bool,
+    /// What is known of the functions of a script of the engine without reading them.
+    outline: Option<super::outline::Outline>,
+    /// Where the text being read ends.
+    end: u32,
+    /// The node ids the last function body took, and whether it has arrow functions.
+    body_cost: (u32, bool),
     tokens: super::token_list::TokenList,
     pos: usize,
     next_id: u32,
@@ -447,26 +453,35 @@ fn later_min() -> u32 {
 
 impl Parser {
     pub fn new(source: &str) -> Self {
-        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, false)
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, false, false)
     }
 
     /// A parser for module code, which has no HTML-like comments.
     pub fn new_module(source: &str) -> Self {
-        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, true)
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, true, false)
     }
 
-    /// Has the bodies of functions inside more than `depth` others read again when they are called.
-    pub fn later_from(mut self, depth: u32) -> Self {
+    /// A parser that has the bodies of functions inside more than `depth` others read again when
+    /// they are called.
+    pub fn new_later(source: &str, depth: u32) -> Self {
+        Self::over(std::rc::Rc::from(source), crate::diagnostics::Position::start(), u32::MAX, false, true).later_from(depth)
+    }
+
+    fn later_from(mut self, depth: u32) -> Self {
         self.later_from = depth;
         self
     }
 
     /// Reads the text between two places of `source`.
-    fn over(source: std::rc::Rc<str>, start: crate::diagnostics::Position, end: u32, module: bool) -> Self {
+    fn over(source: std::rc::Rc<str>, start: crate::diagnostics::Position, end: u32, module: bool, later: bool) -> Self {
         let mut lexer = Lexer::from_shared(std::rc::Rc::clone(&source)).starting_at(start);
         if module {
             lexer = lexer.in_module();
         }
+        let head = &source.as_bytes()[..source.len().min(128)];
+        let mark = head.windows(SELF_HOSTED_MARK.len()).position(|window| window == SELF_HOSTED_MARK.as_bytes());
+        let self_hosted = mark.is_some();
+        let outline = mark.filter(|_| later && later_min() == LATER_MIN).and_then(|at| super::outline::Outline::of(&source, at));
         let mut tokens = super::token_list::TokenList::default();
         while let Some(mut token) = lexer.next_in_stream() {
             if token.span.start.byte_offset >= end {
@@ -474,13 +489,19 @@ impl Parser {
             }
             // `of` is an identifier except at the separator in a for-of head.
             if token.token_type == TokenType::Of { token.token_type = TokenType::Identifier; }
+            let place = token.span.start;
+            let opens = token.token_type == TokenType::LeftBrace;
             tokens.push(token);
+            if opens && let Some(body) = outline.as_ref().and_then(|outline| outline.body(place, end)) {
+                lexer = lexer.starting_at(body.closing(place));
+            }
         }
-        let head = &source.as_bytes()[..source.len().min(128)];
-        let self_hosted = head.windows(SELF_HOSTED_MARK.len()).any(|window| window == SELF_HOSTED_MARK.as_bytes());
         Self {
             source,
             self_hosted,
+            outline,
+            end,
+            body_cost: (0, false),
             tokens,
             pos: 0,
             next_id: 0,
@@ -510,7 +531,7 @@ impl Parser {
 
     /// Reads a function whose body was dropped; those inside it lose theirs again.
     pub(crate) fn again(source: std::rc::Rc<str>, text: &super::later::LaterText) -> Result<FunctionExprData, ParseError> {
-        let mut parser = Self::over(source, text.at, text.end, false).later_from(1);
+        let mut parser = Self::over(source, text.at, text.end, false, true).later_from(1);
         parser.next_id = text.id;
         parser.generator_depth = u32::from(text.in_generator);
         parser.async_depth = u32::from(text.in_async);
@@ -563,9 +584,20 @@ impl Parser {
     }
 
     fn function_body(&mut self) -> Result<Statement, ParseError> {
+        if let Some(place) = self.current().filter(|token| token.token_type == TokenType::LeftBrace).map(|token| token.span.start)
+            && let Some(body) = self.outline.as_ref().and_then(|outline| outline.body(place, self.end))
+        {
+            self.expect(TokenType::LeftBrace)?;
+            self.expect(TokenType::RightBrace)?;
+            self.next_id += body.ids;
+            self.arrow_count += u32::from(body.has_arrow);
+            return Ok(Statement::Later(Box::new(body.later(place))));
+        }
+        let (ids, arrows) = (self.next_id, self.arrow_count);
         self.function_depth += 1;
         let body = self.parse_block();
         self.function_depth -= 1;
+        self.body_cost = (self.next_id - ids, self.arrow_count != arrows);
         body
     }
 
@@ -590,7 +622,8 @@ impl Parser {
         (is_generator, is_async, is_arrow): (bool, bool, bool),
     ) -> std::rc::Rc<Statement> {
         let span = body.span();
-        if self.function_depth < self.later_from || span.end.byte_offset - span.start.byte_offset < later_min() {
+        let read = !matches!(body, Statement::Later(_));
+        if read && (self.function_depth < self.later_from || span.end.byte_offset - span.start.byte_offset < later_min()) {
             return std::rc::Rc::new(body);
         }
         let text = super::later::LaterText {
@@ -604,7 +637,15 @@ impl Parser {
             in_module: self.module_floor > 0,
             id: id.0,
         };
-        std::rc::Rc::new(super::later::drop_body(name, params, body, is_arrow, text))
+        let body = match body {
+            Statement::Later(body) => Statement::Later(Box::new(super::later::LaterBody { text, ..*body })),
+            body => super::later::drop_body(name, params, body, is_arrow, text),
+        };
+        #[cfg(test)]
+        if read && let Statement::Later(body) = &body {
+            super::outline::tests::note(body, self.body_cost);
+        }
+        std::rc::Rc::new(body)
     }
 
     /// Whether the `(` at token `open` closes with a `)` followed by `=>`:

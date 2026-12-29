@@ -24,7 +24,7 @@ impl Driver {
 
     /// The tree of a script whose functions inside `depth` others are read when they are called.
     pub fn ast_later(source: &str, depth: u32) -> Result<crate::frontend::Script, DriverError> {
-        Self::checked(source, Parser::new(source).later_from(depth))
+        Self::checked(source, Parser::new_later(source, depth))
     }
 
     fn checked(source: &str, mut parser: Parser) -> Result<crate::frontend::Script, DriverError> {
