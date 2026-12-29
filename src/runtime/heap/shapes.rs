@@ -166,6 +166,7 @@ impl Heap {
             Value::DynamicFunction(index) => {
                 self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
+            Value::Map(_) | Value::Set(_) if &**name == "size" => return self.collection_size(value),
             Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) => {
                 self.plain_home(value).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
@@ -173,6 +174,22 @@ impl Heap {
         };
         crate::vm::profile::bump(if found.is_some() { crate::vm::profile::Counter::CacheHit } else { crate::vm::profile::Counter::CacheMiss });
         found
+    }
+
+    /// `size` of a Map or Set whose prototype still has the built-in getter.
+    fn collection_size(&self, value: &Value) -> Option<Value> {
+        static GETTERS: std::sync::OnceLock<[Option<u16>; 2]> = std::sync::OnceLock::new();
+        let getters = GETTERS.get_or_init(|| [crate::runtime::builtins::resolve("Map", "get_size"), crate::runtime::builtins::resolve("Set", "get_size")]);
+        let home = self.plain_home(value)?;
+        let (expected, size) = match value {
+            Value::Map(id) => (getters[0], self.map_size(*id)),
+            Value::Set(id) => (getters[1], self.set_size(*id)),
+            _ => return None,
+        };
+        match self.own_js_accessor(home, "size") {
+            Some((Value::Builtin(found), _)) if Some(found) == expected => Some(Value::Int(size as i32)),
+            _ => None,
+        }
     }
 
     /// The built-in prototype of a collection, date, promise or number that has nothing of its own.

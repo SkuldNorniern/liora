@@ -431,3 +431,14 @@ pub fn set_get_size(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
     let id = set_id(args, ctx.heap, "size")?;
     Ok(Value::Int(ctx.heap.set_size(id) as i32))
 }
+
+#[cfg(test)]
+mod size_tests {
+    use crate::realm::probe::run;
+
+    #[test]
+    fn size_reads_builtin_getter_or_script_patch() {
+        let (printed, _) = run("const m = new Map([[1, 1]]); const s = new Set([1, 2]); const out = [m.size, s.size]; Object.defineProperty(Map.prototype, 'size', { get() { return 'patched'; }, configurable: true }); out.push(m.size, s.size); class M extends Map { get size() { return 'sub'; } } out.push(new M().size); return out.join();");
+        assert_eq!(printed, "1,2,patched,2,sub");
+    }
+}
