@@ -114,15 +114,6 @@ pub fn bigint_value_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     Ok(Value::BigInt(x.to_decimal().into()))
 }
 
-pub fn iterator_from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let value = args
-        .get(1)
-        .cloned()
-        .or_else(|| args.first().cloned())
-        .unwrap_or(Value::Undefined);
-    super::iterator::wrap_for_from(value, ctx)
-}
-
 pub fn unsupported_shared_array_buffer(
     _args: &[Value],
     _ctx: &mut BuiltinContext,

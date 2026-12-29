@@ -37,6 +37,7 @@ mod html_comments;
 pub mod internal;
 mod instanceof;
 pub(crate) mod iterator;
+mod iterator_from;
 mod iterator_helpers;
 mod json;
 mod math;
@@ -2051,7 +2052,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Iterator",
         name: "from",
-        entry: BuiltinEntry::Throwing(stubs::iterator_from),
+        entry: BuiltinEntry::Throwing(iterator_from::from),
     },
     BuiltinDef {
         category: "Global",
@@ -2066,12 +2067,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Iterator",
         name: "wrapNext",
-        entry: BuiltinEntry::Throwing(iterator::wrap_next),
+        entry: BuiltinEntry::Throwing(iterator_from::wrap_next),
     },
     BuiltinDef {
         category: "Iterator",
         name: "wrapReturn",
-        entry: BuiltinEntry::Throwing(iterator::wrap_return),
+        entry: BuiltinEntry::Throwing(iterator_from::wrap_return),
     },
     BuiltinDef {
         category: "Iterator",
