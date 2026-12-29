@@ -399,7 +399,7 @@ impl Heap {
             let keys: Vec<String> = object
                 .props
                 .iter()
-                .filter(|(key, value)| matches!(value, Value::Builtin(_)) || *key == "constructor")
+                .filter(|(key, value)| (matches!(value, Value::Builtin(_)) || *key == "constructor") && object.props.attrs(key) == Some(attr::DEFAULT))
                 .map(|(key, _)| key.to_string())
                 .collect();
             for key in keys {
