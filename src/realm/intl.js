@@ -74,9 +74,11 @@
   var apply = Reflect.apply, wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
   var nfSlots = new WeakMap(), prSlots = new WeakMap();
   var legacySymbol = Symbol('IntlLegacyConstructedSymbol');
+  var hasInstance = Function.prototype[Symbol.hasInstance];
+  function isNumberFormat(o) { return apply(hasInstance, NumberFormat, [o]); }
   function slotOf(map, o, what) {
     var r = (typeof o === 'object' || typeof o === 'function') && o !== null ? apply(wmGet, map, [o]) : undefined;
-    if (r === undefined && map === nfSlots && typeof o === 'object' && o !== null && o instanceof NumberFormat) {
+    if (r === undefined && map === nfSlots && typeof o === 'object' && o !== null && isNumberFormat(o)) {
       var inner = o[legacySymbol];
       if (typeof inner === 'object' && inner !== null) r = apply(wmGet, map, [inner]);
     }
@@ -132,7 +134,8 @@
     var i = tag.search(/-[0-9a-z](-|$)/);
     return i < 0 ? { base: tag, ext: '' } : { base: tag.slice(0, i), ext: tag.slice(i) };
   }
-  var fallbackLocale = bestAvailable(defaultLocale) || 'en-US';
+  var fallbackKept;
+  function fallbackLocale() { return fallbackKept || (fallbackKept = bestAvailable(defaultLocale) || 'en-US'); }
   function resolveLocale(locales) {
     var list = localeList(locales);
     return list.length ? list[0] : defaultLocale;
@@ -162,7 +165,7 @@
       var best = bestAvailable(parts.base);
       if (best !== undefined) return best + parts.ext;
     }
-    return fallbackLocale;
+    return fallbackLocale();
   }
   function matcherOption(o) { return getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit'); }
   function numberingExtension(ext) {
@@ -176,7 +179,7 @@
       parts = splitExtension(list[i]);
       found = bestAvailable(parts.base);
     }
-    if (found === undefined) { found = fallbackLocale; parts = { ext: '' }; }
+    if (found === undefined) { found = fallbackLocale(); parts = { ext: '' }; }
     var value = N.nuDefault(found), addition = '';
     var requested = numberingExtension(parts.ext);
     if (requested !== undefined && requested !== '' && N.nuKnown(requested) !== undefined) { value = requested; addition = '-u-nu-' + requested; }
@@ -265,8 +268,8 @@
   }
   function NumberFormat() {
     var locales = arguments[0], opts = arguments[1];
-    var legacy = new.target === undefined && this instanceof NumberFormat ? this : undefined;
-    var self = new.target === undefined || !(this instanceof NumberFormat) ? Object.create(NumberFormat.prototype) : this;
+    var legacy = new.target === undefined && isNumberFormat(this) ? this : undefined;
+    var self = new.target === undefined || !isNumberFormat(this) ? Object.create(NumberFormat.prototype) : this;
     var requested = localeList(locales);
     var o = options(opts);
     matcherOption(o);
