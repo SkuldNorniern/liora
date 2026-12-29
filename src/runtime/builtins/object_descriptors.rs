@@ -698,7 +698,19 @@ impl DefineAll {
 pub(crate) fn define_properties_step(target: Value, props: Value, heap: &mut Heap) -> NativeStep {
     let keys = match &props {
         Value::Undefined | Value::Null => return throw_message(heap, "Property descriptors must be an object".into()),
-        Value::Object(id) => crate::runtime::builtins::object::visible_object_keys(heap, *id),
+        Value::Object(id) => {
+            let mut keys = crate::runtime::builtins::object::visible_object_keys(heap, *id);
+            if let Value::Array(symbols) = get_own_property_symbols(&[props.clone()], heap) {
+                let symbols: Vec<Value> = heap.array_elements(symbols).unwrap_or(&[]).to_vec();
+                for symbol in &symbols {
+                    let key = to_prop_key_with_heap(symbol, heap);
+                    if heap.own_property_attrs(*id, &key).is_some_and(|attrs| attrs & crate::runtime::heap::property_map::attr::ENUMERABLE != 0) {
+                        keys.push(key);
+                    }
+                }
+            }
+            keys
+        }
         // Other primitives have no own enumerable properties.
         other if !native_call::is_object(other) => return NativeStep::Done(target),
         other => crate::runtime::builtins::object::own_enumerable_entries(heap, other).into_iter().map(|(key, _)| key).collect(),
