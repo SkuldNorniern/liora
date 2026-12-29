@@ -394,6 +394,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
                 let items = match args.get(1) {
                     Some(Value::Array(array)) => is_plain_array(*array, heap) && heap.array_iterates_with_builtin(*array, values),
                     Some(Value::String(_) | Value::Set(_) | Value::Map(_)) => true,
+                    Some(Value::Object(id)) => !heap.is_proxy_object(*id) && heap.typed_view(*id).is_none() && matches!(crate::vm::props::resolve_get_prop(&args[1], "Symbol.iterator", None, heap), Value::Function(_) | Value::DynamicFunction(_)),
                     _ => false,
                 };
                 items && matches!(args.get(2), None | Some(Value::Undefined | Value::Function(_) | Value::DynamicFunction(_) | Value::Builtin(_) | Value::BoundFunction(_)))
