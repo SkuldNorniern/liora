@@ -628,6 +628,49 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn direct_eval_declares_in_its_function_and_sees_its_this() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var o = { m() { eval('var made = 5; function inner() { return 6; }'); return made + inner() + (eval('this') === this ? 100 : 0); } };
+  return o.m() + (typeof made === 'undefined' ? 1000 : 0);
+}"
+            )
+            .ok(),
+            Some(1111)
+        );
+    }
+
+    #[test]
+    fn direct_eval_var_may_not_cover_a_let_of_its_function() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function f() { let x; try { eval('var x'); } catch (e) { return e instanceof SyntaxError ? 1 : 0; } return 2; }
+  return f();
+}"
+            )
+            .ok(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn a_parameter_follows_defineproperty_on_the_arguments_object() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  function f(a) { Object.defineProperty(arguments, '0', { value: 7 }); return a; }
+  function g(a) { delete arguments[0]; arguments[0] = 'x'; a = 3; return arguments[0] === 'x' ? a : 0; }
+  return f(1) * 10 + g(1);
+}"
+            )
+            .ok(),
+            Some(73)
+        );
+    }
+
+    #[test]
     fn for_in_continue_from_a_finally_advances_the_loop() {
         assert_eq!(
             Driver::run(
@@ -1689,9 +1732,9 @@ function main() {
     }
 
     #[test]
-    fn run_instanceof_non_callable_object_is_false() {
-        let r = Driver::run("function main() { var C = {}; return ({}) instanceof C ? 1 : 0; }");
-        assert_eq!(r.unwrap(), 0);
+    fn run_instanceof_non_callable_object_throws() {
+        let r = Driver::run("function main() { var C = {}; try { ({}) instanceof C; } catch (e) { return e instanceof TypeError ? 1 : 0; } return 2; }");
+        assert_eq!(r.unwrap(), 1);
     }
 
     #[test]
