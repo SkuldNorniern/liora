@@ -2178,6 +2178,12 @@ fn store_value_to_target(
     Ok(())
 }
 
+/// A key an object pattern took before its rest element.
+enum Excluded {
+    Name(String),
+    Slot(u32),
+}
+
 fn compile_binding_from_slot(
     binding: &Binding,
     source_slot: u32,
@@ -2212,45 +2218,29 @@ fn compile_binding_from_slot(
         }
         Binding::ObjectPattern(props) => {
             use crate::frontend::ast::ObjectPatternTarget;
-            if props.is_empty() {
+            if props.first().is_none_or(|prop| prop.rest) {
                 op(ctx, HirOp::LoadLocal { id: source_slot, span });
                 op(ctx, HirOp::CallBuiltin { builtin: b("Object", "requireObjectCoercible"), argc: 1, span });
                 op(ctx, HirOp::Pop { span });
             }
-            for (index, prop) in props.iter().enumerate() {
+            let has_rest = props.iter().any(|prop| prop.rest);
+            let mut excluded: Vec<Excluded> = Vec::new();
+            for prop in props {
                 if prop.rest {
-                    // The source's own properties except the keys listed before:
-                    // Object.assign into a new object, then delete those keys.
-                    let excluded: Vec<String> = props[..index]
-                        .iter()
-                        .filter(|p| !p.rest && p.computed.is_none())
-                        .map(|p| p.key.clone())
-                        .collect();
                     let rest_slot = ctx.next_slot;
                     ctx.next_slot += 1;
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::NewObject { span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: rest_slot, span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: rest_slot, span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: source_slot, span });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                        builtin: b("Object", "assign"),
-                        argc: 2,
-                        span,
-                    });
-                    ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
-                    for key in excluded {
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal { id: rest_slot, span });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
-                            value: HirConst::String(key),
-                            span,
-                        });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Reflect", "deleteProperty"),
-                            argc: 2,
-                            span,
-                        });
-                        ctx.blocks[ctx.current_block].ops.push(HirOp::Pop { span });
+                    op(ctx, HirOp::NewObject { span });
+                    op(ctx, HirOp::StoreLocal { id: rest_slot, span });
+                    op(ctx, HirOp::LoadLocal { id: rest_slot, span });
+                    op(ctx, HirOp::LoadLocal { id: source_slot, span });
+                    for key in &excluded {
+                        match key {
+                            Excluded::Name(name) => op(ctx, HirOp::LoadConst { value: HirConst::String(name.clone()), span }),
+                            Excluded::Slot(slot) => op(ctx, HirOp::LoadLocal { id: *slot, span }),
+                        }
                     }
+                    op(ctx, HirOp::CallBuiltin { builtin: b("Object", "copyData"), argc: 2 + excluded.len() as u32, span });
+                    op(ctx, HirOp::Pop { span });
                     match &prop.target {
                         ObjectPatternTarget::Ident(name) => {
                             store_name_from_slot(name, mode, missing_message, rest_slot, None, span, ctx)?;
@@ -2281,8 +2271,16 @@ fn compile_binding_from_slot(
                 });
                 if let Some(computed) = &prop.computed {
                     compile_expression(computed, ctx)?;
+                    if has_rest {
+                        op(ctx, HirOp::ToPropertyKey { span });
+                        op(ctx, HirOp::Dup { span });
+                        let key_slot = alloc_slot(ctx);
+                        op(ctx, HirOp::StoreLocal { id: key_slot, span });
+                        excluded.push(Excluded::Slot(key_slot));
+                    }
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetPropDyn { span });
                 } else {
+                    excluded.push(Excluded::Name(prop.key.clone()));
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
                         key: prop.key.clone(),
                         span,
@@ -8983,7 +8981,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             .push(HirOp::Dup { span: e.span });
                         compile_expression(expr, ctx)?;
                         ctx.blocks[ctx.current_block].ops.push(HirOp::CallBuiltin {
-                            builtin: b("Object", "assign"),
+                            builtin: b("Object", "copyData"),
                             argc: 2,
                             span: e.span,
                         });

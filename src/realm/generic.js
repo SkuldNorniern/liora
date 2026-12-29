@@ -357,6 +357,18 @@
     }
     return target;
   };
+  generic['Object.copyData'] = function (source, ...excluded) {
+    var target = this;
+    if (source === undefined || source === null) return target;
+    source = Object(source);
+    var keys = ownKeys(source);
+    next: for (var k = 0; k < keys.length; k++) {
+      for (var i = 0; i < excluded.length; i++) if (excluded[i] === keys[k]) continue next;
+      var found = descriptorOf(source, keys[k]);
+      if (found !== undefined && found.enumerable) put(target, keys[k], source[keys[k]]);
+    }
+    return target;
+  };
   var NativeMap = Map, addToGroup = generic.addToGroup;
   function propertyKey(value) {
     return ownKeys({ [value]: 0 })[0];

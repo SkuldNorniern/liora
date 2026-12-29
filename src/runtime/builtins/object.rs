@@ -324,21 +324,42 @@ pub fn assign(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, 
     }
     let mut pairs: Vec<(Value, String, Option<Value>)> = Vec::new();
     for source in args.iter().skip(1) {
-        match source {
-            Value::Object(src_id) => {
-                for key in ctx.heap.object_keys(*src_id) {
+        collect_pairs(source, &[], ctx.heap, &mut pairs);
+    }
+    let step = assign_step(Box::new(Assign { target, pairs: std::rc::Rc::new(pairs), index: 0, key: String::new(), reading: true, define: false }), ctx.heap);
+    super::native_call::run(step, ctx.heap)
+}
+
+fn collect_pairs(source: &Value, excluded: &[String], heap: &mut Heap, pairs: &mut Vec<(Value, String, Option<Value>)>) {
+    match source {
+        Value::Object(src_id) => {
+            for key in heap.object_keys(*src_id) {
+                if !excluded.contains(&key) {
                     pairs.push((source.clone(), key, None));
                 }
             }
-            Value::Undefined | Value::Null => {}
-            other => {
-                for (key, value) in own_enumerable_entries(ctx.heap, other) {
+        }
+        Value::Undefined | Value::Null => {}
+        other => {
+            for (key, value) in own_enumerable_entries(heap, other) {
+                if !excluded.contains(&key) {
                     pairs.push((other.clone(), key, Some(value)));
                 }
             }
         }
     }
-    let step = assign_step(Box::new(Assign { target, pairs: std::rc::Rc::new(pairs), index: 0, key: String::new(), reading: true }), ctx.heap);
+}
+
+/// `CopyDataProperties(target, source, excluded)` for the object spread and the rest of an object
+/// pattern: `(target, source, ...excluded)`. The properties become data properties of `target`.
+pub fn copy_data(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let target = args.first().cloned().unwrap_or(Value::Undefined);
+    let excluded: Vec<String> = args.iter().skip(2).map(|key| to_prop_key_with_heap(key, ctx.heap)).collect();
+    let mut pairs = Vec::new();
+    if let Some(source) = args.get(1) {
+        collect_pairs(source, &excluded, ctx.heap, &mut pairs);
+    }
+    let step = assign_step(Box::new(Assign { target, pairs: std::rc::Rc::new(pairs), index: 0, key: String::new(), reading: true, define: true }), ctx.heap);
     super::native_call::run(step, ctx.heap)
 }
 
@@ -351,6 +372,8 @@ struct Assign {
     key: String,
     /// Whether the call waited for is a getter (else a setter).
     reading: bool,
+    /// Creates data properties on the target instead of setting them.
+    define: bool,
 }
 
 impl super::native_call::Turns for Assign {
@@ -376,7 +399,7 @@ impl Assign {
     /// Writes `value` to the target, or asks for the call of the setter that does.
     fn stored(mut self: Box<Self>, key: &str, value: Value, heap: &mut Heap) -> super::native_call::NativeStep {
         use super::native_call::NativeStep;
-        match strict_store(&self.target, key, value, heap) {
+        match store(&self, key, value, heap) {
             Stored::Done => assign_step(self, heap),
             Stored::Refused(message) => NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
             Stored::Setter(setter, value) => {
@@ -385,6 +408,16 @@ impl Assign {
                 NativeStep::Repeat { callee: setter, this_arg: receiver, args: vec![value], then: self }
             }
         }
+    }
+}
+
+fn store(walk: &Assign, key: &str, value: Value, heap: &mut Heap) -> Stored {
+    match (&walk.target, walk.define) {
+        (Value::Object(id), true) => {
+            heap.define_own_data(*id, key, value, crate::runtime::heap::property_map::attr::DEFAULT);
+            Stored::Done
+        }
+        _ => strict_store(&walk.target, key, value, heap),
     }
 }
 
@@ -407,7 +440,7 @@ fn assign_step(mut walk: Box<Assign>, heap: &mut Heap) -> super::native_call::Na
                 heap.get_prop(src_id, key)
             }
         };
-        match strict_store(&walk.target, key, value, heap) {
+        match store(&walk, key, value, heap) {
             Stored::Done => {}
             Stored::Refused(message) => return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], heap)),
             Stored::Setter(setter, value) => {

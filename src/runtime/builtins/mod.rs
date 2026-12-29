@@ -762,6 +762,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Object",
+        name: "copyData",
+        entry: BuiltinEntry::Throwing(object::copy_data),
+    },
+    BuiltinDef {
+        category: "Object",
         name: "hasOwnProperty",
         entry: BuiltinEntry::Keys(object::has_own_property, &[1]),
     },
