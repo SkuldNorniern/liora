@@ -305,20 +305,30 @@ fn optional_number_arg(args: &[Value], index: usize) -> Option<f64> {
     }
 }
 
+use crate::runtime::value::exact_fraction_digits;
+
 /// Exact decimal digits of a finite non-negative value, with the count of integer digits.
 /// 1100 fraction digits is enough for every binary64 value (the smallest subnormal has 1074).
-fn exact_fixed_digits(abs: f64) -> (Vec<u8>, usize) {
-    let text = format!("{abs:.1100}");
+fn exact_fixed_digits(abs: f64, wanted: usize) -> (Vec<u8>, usize) {
+    let text = format!("{abs:.precision$}", precision = exact_fraction_digits(abs));
     let int_len = text.find('.').unwrap_or(text.len());
-    (text.bytes().filter(u8::is_ascii_digit).collect(), int_len)
+    let mut digits: Vec<u8> = text.bytes().filter(u8::is_ascii_digit).collect();
+    if digits.len() < int_len + wanted {
+        digits.resize(int_len + wanted, b'0');
+    }
+    (digits, int_len)
 }
 
 /// Exact significant digits of a finite non-negative value and its decimal exponent,
 /// so that the value is `d[0].d[1..] * 10^exponent`.
-fn exact_exponent_digits(abs: f64) -> (Vec<u8>, i32) {
-    let text = format!("{abs:.1100e}");
+fn exact_exponent_digits(abs: f64, wanted: usize) -> (Vec<u8>, i32) {
+    let precision = exact_fraction_digits(abs) + if abs >= 1.0 { abs.log10() as usize + 1 } else { 0 };
+    let text = format!("{abs:.precision$e}");
     let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let mut digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    if digits.len() < wanted {
+        digits.resize(wanted, b'0');
+    }
     (digits, exponent.parse().unwrap_or(0))
 }
 
@@ -361,7 +371,7 @@ pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResul
         return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     }
     let fraction_digits = fraction_digits as usize;
-    let (digits, int_len) = exact_fixed_digits(x.abs());
+    let (digits, int_len) = exact_fixed_digits(x.abs(), fraction_digits);
     let (digits, carry) = round_digits(digits, int_len + fraction_digits);
     let text = ascii(&digits);
     let (int_part, frac_part) = text.split_at(int_len + usize::from(carry));
@@ -401,7 +411,7 @@ pub fn to_exponential(args: &[Value], ctx: &mut super::BuiltinContext) -> Builti
         return Err(throw_error("toExponential() argument must be between 0 and 100", ctx, false));
     }
     let fraction_digits = fraction_digits as usize;
-    let (digits, mut exponent) = exact_exponent_digits(abs);
+    let (digits, mut exponent) = exact_exponent_digits(abs, fraction_digits + 1);
     let keep = fraction_digits + 1;
     let (digits, carry) = round_digits(digits, keep);
     let mut digits = digits;
@@ -438,7 +448,7 @@ pub fn to_precision(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinR
     let (digits, mut exponent) = if abs == 0.0 {
         (vec![b'0'; precision], 0)
     } else {
-        let (digits, exponent) = exact_exponent_digits(abs);
+        let (digits, exponent) = exact_exponent_digits(abs, precision);
         let (digits, carry) = round_digits(digits, precision);
         let mut digits = digits;
         let mut exponent = exponent;
@@ -725,4 +735,27 @@ converting_digits! {
     to_fixed_converting => to_fixed;
     to_exponential_converting => to_exponential;
     to_precision_converting => to_precision;
+}
+
+#[cfg(test)]
+mod exact_digit_tests {
+    use crate::realm::probe::run;
+
+    #[test]
+    fn to_fixed_rounds_exact_ties_up() {
+        let (printed, _) = run("return [0.5.toFixed(0), 2.5.toFixed(0), 1.45.toFixed(1), 8.345.toFixed(2), (1e21).toFixed(2), (-1.5).toFixed(0), 5e-324.toFixed(3), 0.000001.toFixed(7), (123.456).toFixed(10), 1.005.toFixed(2), 10.235.toFixed(2)].join();");
+        assert_eq!(printed, "1,3,1.4,8.35,1e+21,-2,0.000,0.0000010,123.4560000000,1.00,10.23");
+    }
+
+    #[test]
+    fn digits_beyond_exact_expansion_are_zeros() {
+        let (printed, _) = run("return [0.5.toFixed(3), 3273019789845226.5.toFixed(14), 1.5.toExponential(5), 0.25.toPrecision(6), (2 ** 60).toPrecision(30)].join();");
+        assert_eq!(printed, "0.500,3273019789845226.50000000000000,1.50000e+0,0.250000,1152921504606846976.00000000000");
+    }
+
+    #[test]
+    fn to_exponential_and_precision_keep_exact_digits() {
+        let (printed, _) = run("return [(1.45).toExponential(1), (123456).toExponential(2), (0.00015).toPrecision(2), (1.25).toPrecision(2), (5e-324).toExponential(2), (255).toPrecision(2), 1e21.toPrecision(3)].join();");
+        assert_eq!(printed, "1.4e+0,1.23e+5,0.00015,1.3,4.94e-324,2.6e+2,1.00e+21");
+    }
 }
