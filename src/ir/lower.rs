@@ -3443,6 +3443,7 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
         return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
     }
     if ctx.completion.is_some()
+        && !matches!(stmt, Statement::Try(TryStmt { catch_param: Some(param), .. }) if param == "%caught")
         && matches!(stmt, Statement::If(_) | Statement::While(_) | Statement::DoWhile(_) | Statement::For(_) | Statement::ForIn(_) | Statement::ForOf(_) | Statement::Switch(_) | Statement::Try(_) | Statement::With(_))
     {
         reset_completion(stmt.span(), ctx);
