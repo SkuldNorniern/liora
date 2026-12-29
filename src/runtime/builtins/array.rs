@@ -742,9 +742,20 @@ pub fn flat(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Array(id)) => *id,
         _ => return Value::Undefined,
     };
-    let depth = args.get(1).map(super::to_number).unwrap_or(1.0) as i32;
+    let depth = match args.get(1) {
+        None | Some(Value::Undefined) => 1.0,
+        Some(depth) => super::to_number(depth),
+    } as i32;
     let bounded = depth <= DEEPEST as i32;
-    let depth = depth.clamp(1, DEEPEST as i32);
+    if depth <= 0 {
+        let kept: Vec<Value> = heap.array_elements(receiver).map(|elements| elements.to_vec()).unwrap_or_default();
+        let copy = heap.alloc_array();
+        for value in kept {
+            heap.array_push(copy, value);
+        }
+        return Value::Array(copy);
+    }
+    let depth = depth.min(DEEPEST as i32);
     let mut out: Vec<Value> = Vec::new();
     let mut stack: Vec<(Value, i32)> = Vec::new();
     let elements: Vec<Value> = heap
@@ -946,7 +957,7 @@ pub fn array_create(args: &[Value], heap: &mut Heap) -> Value {
     if args.len() <= 1 {
         return Value::Array(arr_id);
     }
-    if args.len() == 2 {
+    if args.len() == 2 && matches!(args[1], Value::Int(_) | Value::Number(_)) {
         let n = to_number(&args[1]);
         if n.fract() == 0.0 && (0.0..=10_000_000.0).contains(&n) {
             // `new Array(n)` has n holes, not n undefined elements.
