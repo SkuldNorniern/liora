@@ -91,7 +91,7 @@
   }
   function mathValue(x) {
     var p = toPrimitiveNumber(x);
-    if (typeof p === 'bigint') return String(p);
+    if (typeof p === 'bigint') return String(p) + 'n';
     if (typeof p === 'string') return p;
     var n = Number(p);
     return n === 0 && 1 / n < 0 ? '-0' : String(n);
@@ -122,18 +122,27 @@
   var fallbackLocale = bestAvailable(defaultLocale) || 'en-US';
   function resolveLocale(locales) {
     var list = localeList(locales);
+    return list.length ? list[0] : defaultLocale;
+  }
+  var supportedLocalesOf = function supportedLocalesOf(locales) {
+    var list = localeList(locales);
+    var o = options(arguments[1]);
+    getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+    return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
+  };
+  var supportedAnyOf = function supportedLocalesOf(locales) {
+    var list = localeList(locales);
+    getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+    return list;
+  };
+  function resolveData(locales) {
+    var list = localeList(locales);
     for (var i = 0; i < list.length; i++) {
       var parts = splitExtension(list[i]);
       var best = bestAvailable(parts.base);
       if (best !== undefined) return best + parts.ext;
     }
     return fallbackLocale;
-  }
-  function supportedLocalesOf(locales, opts) {
-    var list = localeList(locales);
-    var o = options(opts);
-    getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit');
-    return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
   }
   function matcherOption(o) { return getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit'); }
   function numberingExtension(ext) {
@@ -153,6 +162,13 @@
     if (requested !== undefined && requested !== '' && N.nuKnown(requested) !== undefined) { value = requested; addition = '-u-nu-' + requested; }
     if (optionValue !== undefined && N.nuKnown(optionValue) !== undefined && optionValue !== value) { value = optionValue; addition = ''; }
     return { data: found, locale: found + addition, numberingSystem: value };
+  }
+  function numberingOption(o) {
+    var value = o.numberingSystem;
+    if (value === undefined) return undefined;
+    value = String(value);
+    if (!typeRule.test(value)) throw new RangeError('Invalid numberingSystem : ' + value);
+    return value.toLowerCase();
   }
   var typeRule = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
   var simpleUnits = ['acre', 'bit', 'byte', 'celsius', 'centimeter', 'day', 'degree', 'fahrenheit', 'fluid-ounce', 'foot', 'gallon', 'gigabit', 'gigabyte', 'gram', 'hectare', 'hour', 'inch', 'kilobit', 'kilobyte', 'kilogram', 'kilometer', 'liter', 'megabit', 'megabyte', 'meter', 'microsecond', 'mile', 'mile-scandinavian', 'milliliter', 'millimeter', 'millisecond', 'minute', 'month', 'nanosecond', 'ounce', 'percent', 'petabyte', 'pound', 'second', 'stone', 'terabit', 'terabyte', 'week', 'yard', 'year'];
@@ -228,7 +244,7 @@
     });
   }
   function NumberFormat(locales, opts) {
-    var self = new.target === undefined ? Object.create(NumberFormat.prototype) : this;
+    var self = new.target === undefined || !(this instanceof NumberFormat) ? Object.create(NumberFormat.prototype) : this;
     var requested = localeList(locales);
     var o = options(opts);
     matcherOption(o);
@@ -309,7 +325,7 @@
     },
   };
   function isNaNValue(text) {
-    var t = String(text).trim();
+    var t = String(text).trim().replace(/n$/, '');
     return t === 'NaN' || (!/^[+-]?(Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/.test(t) && t !== '');
   }
   function join(parts) {
@@ -337,7 +353,7 @@
   var weekdaysLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var koWeekdays = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
   var calendars = ['buddhist', 'chinese', 'coptic', 'dangi', 'ethioaa', 'ethiopic', 'gregory', 'hebrew', 'indian', 'islamic-civil', 'islamic-tbla', 'islamic-umalqura', 'iso8601', 'japanese', 'persian', 'roc'];
-  var calendarAliases = { islamicc: 'islamic-civil', 'ethiopic-amete-alem': 'ethioaa' };
+  var calendarAliases = { islamic: 'islamic-tbla', islamicc: 'islamic-civil', 'ethiopic-amete-alem': 'ethioaa' };
   var dateFields = ['weekday', 'era', 'year', 'month', 'day'];
   var timeFields = ['dayPeriod', 'hour', 'minute', 'second', 'fractionalSecondDigits'];
   var componentValues = { weekday: ['narrow', 'short', 'long'], era: ['narrow', 'short', 'long'], year: ['2-digit', 'numeric'], month: ['2-digit', 'numeric', 'narrow', 'short', 'long'], day: ['2-digit', 'numeric'], dayPeriod: ['narrow', 'short', 'long'], hour: ['2-digit', 'numeric'], minute: ['2-digit', 'numeric'], second: ['2-digit', 'numeric'], timeZoneName: ['short', 'long', 'shortOffset', 'longOffset', 'shortGeneric', 'longGeneric'] };
@@ -383,7 +399,9 @@
     var r = self._r = { locale: resolveLocale(locales), calendar: 'gregory', numberingSystem: 'latn' };
     getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit');
     var calendarOption = o.calendar === undefined ? undefined : String(o.calendar);
-    if (o.numberingSystem !== undefined && !/^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i.test(String(o.numberingSystem))) throw new RangeError('Invalid numberingSystem : ' + o.numberingSystem);
+    var nuOption = o.numberingSystem;
+    if (nuOption !== undefined) { nuOption = String(nuOption); if (!typeRule.test(nuOption)) throw new RangeError('Invalid numberingSystem : ' + nuOption); nuOption = nuOption.toLowerCase(); }
+    r.numberingSystem = resolveNumbering(locales, nuOption).numberingSystem;
     r.calendar = resolveCalendar(r.locale, calendarOption);
     var hour12 = o.hour12 === undefined ? undefined : Boolean(o.hour12);
     var hourCycle = getOption(o, 'hourCycle', ['h11', 'h12', 'h23', 'h24'], undefined);
@@ -588,7 +606,17 @@
     setup(this, locales, opts, 'any', 'date');
   }
   function formattable(date) { return date === undefined ? Date.now() : typeof date === 'object' && date !== null && natives.info(date) !== undefined ? date : Number(date); }
-  function partitions(self, date) { return dateParts(self, handle(self, formattable(date))); }
+  function localizeDigits(parts, nu) {
+    var digits = N.nuKnown(nu);
+    if (nu === 'latn' || digits === undefined) return parts;
+    var chars = Array.from(digits);
+    return parts.map(function (part) {
+      if (part.type === 'literal') return part;
+      part.value = part.value.replace(/[0-9]/g, function (d) { return chars[d]; });
+      return part;
+    });
+  }
+  function partitions(self, date) { return localizeDigits(dateParts(self, handle(self, formattable(date))), self._r.numberingSystem); }
   hidden(DateTimeFormat.prototype, 'formatToParts', function (date) { return partitions(slot(this), date); });
   define(DateTimeFormat.prototype, 'format', {
     get: function () { var self = slot(this); return function (date) { return join(partitions(self, date)); }; },
@@ -628,16 +656,28 @@
     for (var key in slot(this)._r) put(out, key, this._r[key]);
     return out;
   });
-  hidden(DateTimeFormat, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(DateTimeFormat, 'supportedLocalesOf', supportedAnyOf);
 
   // ---- collation, plurals, relative time, lists --------------------------
+  function collationOf(o, locales) {
+    var listed = N.values('collation').split(',');
+    var option = o.collation;
+    if (option !== undefined) {
+      option = String(option);
+      if (!typeRule.test(option)) throw new RangeError('Invalid collation : ' + option);
+      option = option.toLowerCase();
+      if (listed.indexOf(option) >= 0) return option;
+    }
+    var keyed = /-u(?:-[a-z0-9]{2,8})*?-co-([a-z0-9]{3,8})/.exec(resolveLocale(locales));
+    return keyed && listed.indexOf(keyed[1]) >= 0 ? keyed[1] : 'default';
+  }
   function Collator(locales, opts) {
     if (!(this instanceof Collator)) return new Collator(locales, opts);
     var o = options(opts);
     this._r = {
-      locale: resolveLocale(locales), usage: getOption(o, 'usage', ['sort', 'search'], 'sort'),
+      locale: resolveLocale(locales).replace(/-co(-[a-z0-9]{3,8})+/, '').replace(/-u(?=$|-[a-z0-9](-|$))/, ''), usage: getOption(o, 'usage', ['sort', 'search'], 'sort'),
       sensitivity: getOption(o, 'sensitivity', ['base', 'accent', 'case', 'variant'], 'variant'),
-      ignorePunctuation: getOption(o, 'ignorePunctuation', true, false), collation: 'default',
+      ignorePunctuation: getOption(o, 'ignorePunctuation', true, false), collation: collationOf(o, locales),
       numeric: getOption(o, 'numeric', true, false), caseFirst: getOption(o, 'caseFirst', ['upper', 'lower', 'false'], 'false'),
     };
   }
@@ -677,14 +717,14 @@
     configurable: true,
   });
   hidden(Collator.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(Collator, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(Collator, 'supportedLocalesOf', supportedAnyOf);
 
   function PluralRules(locales, opts) {
     if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
     var requested = localeList(locales);
     var o = options(opts);
     matcherOption(o);
-    var r = { locale: splitExtension(resolveLocale(requested)).base };
+    var r = { locale: splitExtension(resolveData(requested)).base };
     r.type = getOption(o, 'type', ['cardinal', 'ordinal'], 'cardinal');
     digitOptions(r, o, 0, 3, 'standard');
     var cfg = 'loc=' + r.locale + ';nu=latn;style=decimal;not=standard;sign=auto;grp=false' + digitConfig(r);
@@ -693,14 +733,14 @@
   var prMethods = {
     select(n) {
       var s = slotOf(prSlots, this, 'PluralRules');
-      return N.pluralSelect(s.cfg, String(+n === 0 && 1 / +n < 0 ? '-0' : +n), s.r.type);
+      return N.pluralSelect(s.cfg, mathValue(n), s.r.type);
     },
     selectRange(start, end) {
       var s = slotOf(prSlots, this, 'PluralRules');
       if (start === undefined || end === undefined) throw new TypeError('start and end are required');
-      var x = +start, y = +end;
-      if (x !== x || y !== y) throw new RangeError('Invalid number value');
-      return N.pluralSelect(s.cfg, String(y), s.r.type);
+      var x = mathValue(start), y = mathValue(end);
+      if (x === 'NaN' || y === 'NaN') throw new RangeError('Invalid number value');
+      return N.pluralSelect(s.cfg, y, s.r.type);
     },
     resolvedOptions() {
       var s = slotOf(prSlots, this, 'PluralRules');
@@ -722,7 +762,7 @@
   function RelativeTimeFormat(locales, opts) {
     if (!(this instanceof RelativeTimeFormat)) throw new TypeError("Constructor Intl.RelativeTimeFormat requires 'new'");
     var o = options(opts);
-    this._r = { locale: resolveLocale(locales), style: getOption(o, 'style', ['long', 'short', 'narrow'], 'long'), numeric: getOption(o, 'numeric', ['always', 'auto'], 'always'), numberingSystem: 'latn' };
+    this._r = { locale: resolveLocale(locales), style: getOption(o, 'style', ['long', 'short', 'narrow'], 'long'), numeric: getOption(o, 'numeric', ['always', 'auto'], 'always'), numberingSystem: resolveNumbering(locales, numberingOption(o)).numberingSystem };
   }
   hidden(RelativeTimeFormat.prototype, 'format', function (value, unit) {
     value = Number(value);
@@ -734,7 +774,7 @@
       if (special[unit] && special[unit][String(value)] !== undefined && language(r.locale) !== 'ko') return special[unit][String(value)];
     }
     var abs = Math.abs(value);
-    var formatted = new NumberFormat(r.locale).format(abs);
+    var formatted = new NumberFormat(r.locale, { numberingSystem: r.numberingSystem }).format(abs);
     if (language(r.locale) === 'ko') {
       var koUnits = { year: '년', quarter: '분기', month: '개월', week: '주', day: '일', hour: '시간', minute: '분', second: '초' };
       return formatted + koUnits[unit] + (value < 0 || (value === 0 && 1 / value < 0) ? ' 전' : ' 후');
@@ -744,7 +784,7 @@
   });
   hidden(RelativeTimeFormat.prototype, 'formatToParts', function (value, unit) { return [{ type: 'literal', value: this.format(value, unit) }]; });
   hidden(RelativeTimeFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(RelativeTimeFormat, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(RelativeTimeFormat, 'supportedLocalesOf', supportedAnyOf);
 
   function ListFormat(locales, opts) {
     if (!(this instanceof ListFormat)) throw new TypeError("Constructor Intl.ListFormat requires 'new'");
@@ -765,7 +805,7 @@
     return items.slice(0, -1).join(', ') + (ko || r.type === 'unit' ? ', ' : ',' + word) + items[items.length - 1];
   });
   hidden(ListFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(ListFormat, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(ListFormat, 'supportedLocalesOf', supportedAnyOf);
 
   // ---- locales, segments, names -------------------------------------------
   var typeSyntax = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
@@ -867,7 +907,7 @@
     return result;
   });
   hidden(Segmenter.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(Segmenter, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(Segmenter, 'supportedLocalesOf', supportedAnyOf);
 
   var languageNames = { en: 'English', ko: 'Korean', ja: 'Japanese', zh: 'Chinese', de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', ru: 'Russian', ar: 'Arabic', hi: 'Hindi' };
   var regionNames = { US: 'United States', KR: 'South Korea', JP: 'Japan', CN: 'China', DE: 'Germany', FR: 'France', ES: 'Spain', BR: 'Brazil', IT: 'Italy', RU: 'Russia', IN: 'India', GB: 'United Kingdom', CA: 'Canada', AU: 'Australia', MX: 'Mexico', EG: 'Egypt' };
@@ -886,7 +926,7 @@
     return found !== undefined ? found : r.fallback === 'code' ? code : undefined;
   });
   hidden(DisplayNames.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(DisplayNames, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(DisplayNames, 'supportedLocalesOf', supportedAnyOf);
 
   // ---- the Intl object -----------------------------------------------------
   var Intl = {};
@@ -897,7 +937,7 @@
   }
   hidden(Intl, 'getCanonicalLocales', function (locales) { return localeList(locales); });
   hidden(Intl, 'supportedValuesOf', function supportedValuesOf(key) {
-    key = String(key);
+    key = `${key}`;
     var list = N.values(key);
     if (list === undefined) throw new RangeError('Invalid key : ' + key);
     return list.split(',');
