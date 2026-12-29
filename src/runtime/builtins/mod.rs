@@ -899,6 +899,7 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "Error",
         entry: BuiltinEntry::Normal(error::error),
     },
+    BuiltinDef { category: "Error", name: "AggregateError", entry: BuiltinEntry::Throwing(error::aggregate_error) },
     BuiltinDef {
         category: "Error",
         name: "captureStackTrace",
@@ -3325,7 +3326,7 @@ pub(crate) fn traits(id: u16) -> u8 {
             .iter()
             .map(|def| match (def.category, def.name) {
                 ("Type", "Error")
-                | ("Error", "ReferenceError" | "TypeError" | "RangeError" | "SyntaxError" | "URIError" | "EvalError" | "captureStackTrace") => ERROR,
+                | ("Error", "ReferenceError" | "TypeError" | "RangeError" | "SyntaxError" | "URIError" | "EvalError" | "AggregateError" | "captureStackTrace") => ERROR,
                 ("Global", "eval") => READS_SCOPE | NESTS,
                 ("Function", "call") => FUNCTION_CALL,
                 ("Function", "apply") => FUNCTION_APPLY,

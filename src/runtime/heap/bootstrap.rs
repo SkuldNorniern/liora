@@ -631,7 +631,7 @@ impl Heap {
         self.set_prop(
             aggregate_err_id,
             "__call__",
-            Value::Builtin(b("Type", "Error")),
+            Value::Builtin(b("Error", "AggregateError")),
         );
         self.define_own_data(aggregate_err_id, "length", Value::Int(2), super::property_map::attr::CONFIGURABLE);
         self.set_prop(global_id, "AggregateError", Value::Object(aggregate_err_id));
@@ -1401,6 +1401,7 @@ impl Heap {
                 ("RegExp", "create"),
                 ("Date", "create"),
                 ("Symbol", "create"),
+                ("Error", "AggregateError"),
                 ("Promise", "constructor"),
                 ("Proxy", "create"),
                 ("Map", "create"),

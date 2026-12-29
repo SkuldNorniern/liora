@@ -1,5 +1,6 @@
 use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
+use super::{BuiltinContext, BuiltinError};
 
 fn make_error(heap: &mut Heap, message: Option<String>, constructor_name: &str) -> Value {
     let prototype = match heap.intrinsic(constructor_name) {
@@ -89,6 +90,41 @@ fn construct(args: &[Value], constructor_name: &str, heap: &mut Heap) -> Value {
         heap.define_own_data(*id, "cause", cause, super::super::heap::property_map::attr::WRITABLE | super::super::heap::property_map::attr::CONFIGURABLE);
     }
     error
+}
+
+/// `AggregateError(errors, message, options)`: the message is converted first, then `cause` is
+/// read, then the iterable is walked into the own `errors` array.
+pub fn aggregate_error(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, aggregate_converted, ctx)
+}
+
+fn aggregate_converted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let message = args.get(1).filter(|value| !matches!(value, Value::Undefined)).map(|value| value.to_string());
+    let error = make_error(ctx.heap, message, "AggregateError");
+    if let (Value::Object(id), Some(Value::Object(options))) = (&error, args.get(2))
+        && ctx.heap.object_has_property(*options, "cause")
+    {
+        let cause = ctx.heap.get_prop(*options, "cause");
+        ctx.heap.define_own_data(*id, "cause", cause, super::super::heap::property_map::attr::WRITABLE | super::super::heap::property_map::attr::CONFIGURABLE);
+    }
+    let list = ctx.heap.alloc_array();
+    let items = super::native_call::Items::new(
+        vec![error, Value::Array(list)],
+        |heap, state, value| {
+            if let Some(Value::Array(list)) = state.get(1) {
+                heap.array_push(*list, value);
+            }
+            Ok(())
+        },
+        |heap, state| {
+            if let (Some(Value::Object(id)), Some(list)) = (state.first(), state.get(1)) {
+                heap.define_own_data(*id, "errors", list.clone(), crate::runtime::heap::property_map::attr::HIDDEN);
+            }
+            state.into_iter().next().unwrap_or(Value::Undefined)
+        },
+    );
+    let step = super::native_call::for_each_value(args.first().cloned().unwrap_or(Value::Undefined), ctx.heap, items);
+    super::native_call::run(step, ctx.heap)
 }
 
 pub fn error(args: &[Value], heap: &mut Heap) -> Value {

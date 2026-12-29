@@ -245,6 +245,29 @@ pub(crate) fn promise_untouched(promise: &Value, heap: &mut Heap) -> bool {
         || crate::vm::props::resolve_get_prop(promise, "constructor", None, heap) == heap.intrinsic("Promise")
 }
 
+/// Whether `Promise.prototype.then` is still the built-in one.
+fn then_untouched(heap: &mut Heap) -> bool {
+    static THEN: OnceLock<Option<u16>> = OnceLock::new();
+    let then = *THEN.get_or_init(|| super::resolve("Promise", "then"));
+    let Some(prototype) = heap.intrinsic("Promise").as_object_id().and_then(|constructor| heap.get_prop(constructor, "prototype").as_object_id()) else { return false };
+    heap.js_accessor(prototype, "then").is_none() && matches!(heap.get_prop(prototype, "then"), Value::Builtin(found) if Some(found) == then)
+}
+
+/// An array the combinators can walk without script: its default iteration, and elements that are
+/// not objects or are promises that keep their own `then` and `constructor`.
+fn plain_promise_list(items: &Value, heap: &mut Heap) -> bool {
+    let Value::Array(id) = items else { return false };
+    let values = i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX));
+    if !is_plain_array(*id, heap) || !heap.array_iterates_with_builtin(*id, values) || heap.array_has_holes(*id) {
+        return false;
+    }
+    let elements = heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default();
+    elements.iter().all(|element| match element {
+        Value::Promise(_) => !heap.exotic_has_own(element, "then") && promise_untouched(element, heap),
+        other => !native_call::is_object(other),
+    })
+}
+
 /// Whether `Promise.resolve` is still the built-in one.
 fn resolves_natively(promise: &Value, heap: &mut Heap) -> bool {
     static RESOLVE: OnceLock<Option<u16>> = OnceLock::new();
@@ -326,7 +349,8 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
             })
         }
         (Kind::PromiseStatic, value) => {
-            *value == heap.intrinsic("Promise") && (!matches!(BUILTINS[index].name, "all" | "allSettled" | "race" | "any") || resolves_natively(value, heap))
+            *value == heap.intrinsic("Promise")
+                && (!matches!(BUILTINS[index].name, "all" | "allSettled" | "race" | "any") || (resolves_natively(value, heap) && then_untouched(heap) && args.get(1).is_some_and(|items| plain_promise_list(items, heap))))
         }
         (Kind::Subarray, Value::Object(id)) => plain_subarray(*id, args, heap),
         (Kind::Subarray, _) => false,
