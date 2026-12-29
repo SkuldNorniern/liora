@@ -543,6 +543,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
         }
         Some(Value::Builtin(_)) => function_prototype_value(heap),
         Some(Value::Promise(_)) => collection_prototype(heap, "Promise"),
+        Some(Value::Date(_)) => collection_prototype(heap, "Date"),
         _ => Value::Null,
     }
 }
@@ -664,7 +665,7 @@ pub fn is_prototype_of_op(args: &[Value], ctx: &mut super::BuiltinContext) -> Re
 pub fn is_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     let Some(this) = args.first().cloned() else { return Value::Bool(false) };
     let Some(mut current) = args.get(1).cloned() else { return Value::Bool(false) };
-    if !matches!(current, Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::DynamicFunction(_)) {
+    if !super::native_call::is_object(&current) {
         return Value::Bool(false);
     }
     for _ in 0..10_000 {
