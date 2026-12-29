@@ -246,6 +246,9 @@ impl Heap {
         if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
+        if let Some(fallback) = self.object_prototype_id.filter(|_| self.function_object(false, func_index).is_some_and(|holder| self.object_has_own_property(holder, "prototype"))) {
+            return fallback;
+        }
         let prototype_id = self.alloc_object();
         self.link_prototype(false, func_index, prototype_id, Value::Function(func_index));
         prototype_id
@@ -264,6 +267,9 @@ impl Heap {
         let own = self.get_dynamic_function_prop(dynamic_function_index, "prototype");
         if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
+        }
+        if let Some(fallback) = self.object_prototype_id.filter(|_| self.dynamic_function_has_own_property(dynamic_function_index, "prototype")) {
+            return fallback;
         }
         let kind = self.dynamic_chunks.get(dynamic_function_index).filter(|chunk| chunk.is_generator).and_then(|chunk| chunk.special_kind());
         if let Some(kind) = kind {

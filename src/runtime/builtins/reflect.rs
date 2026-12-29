@@ -279,7 +279,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     if let Some(proto) = new_target_proto {
         ctx.heap.set_prototype(new_object, Some(proto));
     }
-    let explicit_target = a.len() > 2;
+    let explicit_target = a.len() > 2 && new_target_proto.is_some();
     let new_obj_value = Value::Object(new_object);
     let adopt = move |result: Value, heap: &mut crate::runtime::Heap| {
         if explicit_target {
