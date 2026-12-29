@@ -25,6 +25,7 @@
   function localeList(locales) {
     if (locales === undefined) return [];
     if (typeof locales === 'string' || isLocale(locales)) return [canonical(isLocale(locales) ? tagOf(locales) : locales)];
+    if (locales === null) throw new TypeError('Cannot convert undefined or null to object');
     var list = [];
     var object = Object(locales);
     var length = Math.min(Math.max(Math.trunc(Number(object.length)) || 0, 0), 9007199254740991);
@@ -32,8 +33,10 @@
       if (!(i in object)) continue;
       var value = object[i];
       if (typeof value !== 'string' && (typeof value !== 'object' || value === null) && typeof value !== 'function') throw new TypeError('Language tag must be a string or an object');
-      var c = canonical(isLocale(value) ? tagOf(value) : String(value));
-      if (list.indexOf(c) < 0) list.push(c);
+      var c = canonical(isLocale(value) ? tagOf(value) : `${value}`);
+      var seen = false;
+      for (var k = 0; k < list.length; k++) if (list[k] === c) seen = true;
+      if (!seen) list[list.length] = c;
     }
     return list;
   }
@@ -50,7 +53,7 @@
   function getOption(opts, name, allowed, fallback) {
     var value = opts[name];
     if (value === undefined) return fallback;
-    value = typeof allowed === 'boolean' ? Boolean(value) : String(value);
+    value = typeof allowed === 'boolean' ? Boolean(value) : `${value}`;
     if (Array.isArray(allowed) && allowed.indexOf(value) < 0) throw new RangeError('Value ' + value + ' out of range for ' + name);
     return value;
   }
@@ -65,8 +68,13 @@
   // ---- numbers -------------------------------------------------------------
   var apply = Reflect.apply, wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
   var nfSlots = new WeakMap(), prSlots = new WeakMap();
+  var legacySymbol = Symbol('IntlLegacyConstructedSymbol');
   function slotOf(map, o, what) {
     var r = (typeof o === 'object' || typeof o === 'function') && o !== null ? apply(wmGet, map, [o]) : undefined;
+    if (r === undefined && map === nfSlots && typeof o === 'object' && o !== null && o instanceof NumberFormat) {
+      var inner = o[legacySymbol];
+      if (typeof inner === 'object' && inner !== null) r = apply(wmGet, map, [inner]);
+    }
     if (r === undefined) throw new TypeError('Method called on incompatible receiver: not an Intl.' + what);
     return r;
   }
@@ -124,17 +132,20 @@
     var list = localeList(locales);
     return list.length ? list[0] : defaultLocale;
   }
-  var supportedLocalesOf = function supportedLocalesOf(locales) {
-    var list = localeList(locales);
-    var o = options(arguments[1]);
-    getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit');
-    return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
-  };
-  var supportedAnyOf = function supportedLocalesOf(locales) {
-    var list = localeList(locales);
-    getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
-    return list;
-  };
+  var supportedLocalesOf = {
+    supportedLocalesOf(locales) {
+      var list = localeList(locales);
+      getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+      return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
+    },
+  }.supportedLocalesOf;
+  var supportedAnyOf = {
+    supportedLocalesOf(locales) {
+      var list = localeList(locales);
+      getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+      return list;
+    },
+  }.supportedLocalesOf;
   function resolveData(locales) {
     var list = localeList(locales);
     for (var i = 0; i < list.length; i++) {
@@ -243,7 +254,9 @@
       return { type: f[0], value: f[1], source: f[2] === '1' ? 'startRange' : f[2] === '2' ? 'endRange' : 'shared' };
     });
   }
-  function NumberFormat(locales, opts) {
+  function NumberFormat() {
+    var locales = arguments[0], opts = arguments[1];
+    var legacy = new.target === undefined && this instanceof NumberFormat ? this : undefined;
     var self = new.target === undefined || !(this instanceof NumberFormat) ? Object.create(NumberFormat.prototype) : this;
     var requested = localeList(locales);
     var o = options(opts);
@@ -251,23 +264,19 @@
     var nuOption = o.numberingSystem;
     if (nuOption !== undefined) { nuOption = String(nuOption); if (!typeRule.test(nuOption)) throw new RangeError('Invalid numberingSystem : ' + nuOption); nuOption = nuOption.toLowerCase(); }
     var found = resolveNumbering(requested, nuOption);
-    var r = { locale: found.locale, numberingSystem: found.numberingSystem };
+    var r = Object.assign(Object.create(null), { locale: found.locale, numberingSystem: found.numberingSystem });
     r.style = getOption(o, 'style', ['decimal', 'percent', 'currency', 'unit'], 'decimal');
     var currency = o.currency;
-    if (currency !== undefined) { currency = String(currency); if (!/^[A-Za-z]{3}$/.test(currency)) throw new RangeError('Invalid currency code : ' + currency); }
+    if (currency !== undefined) { currency = `${currency}`; if (!/^[A-Za-z]{3}$/.test(currency)) throw new RangeError('Invalid currency code : ' + currency); }
+    if (r.style === 'currency' && currency === undefined) throw new TypeError('Currency code is required with currency style.');
     var currencyDisplay = getOption(o, 'currencyDisplay', ['code', 'symbol', 'narrowSymbol', 'name'], 'symbol');
     var currencySign = getOption(o, 'currencySign', ['standard', 'accounting'], 'standard');
     var unit = o.unit;
-    if (unit !== undefined) { unit = String(unit); if (!wellFormedUnit(unit)) throw new RangeError('Invalid unit argument for Intl.NumberFormat() \'' + unit + '\''); }
+    if (unit !== undefined) { unit = `${unit}`; if (!wellFormedUnit(unit)) throw new RangeError('Invalid unit argument for Intl.NumberFormat() \'' + unit + '\''); }
+    if (r.style === 'unit' && unit === undefined) throw new TypeError('Unit is required with unit style.');
     var unitDisplay = getOption(o, 'unitDisplay', ['short', 'narrow', 'long'], 'short');
-    if (r.style === 'currency') {
-      if (currency === undefined) throw new TypeError('Currency code is required with currency style.');
-      r.currency = currency.toUpperCase(); r.currencyDisplay = currencyDisplay; r.currencySign = currencySign;
-    }
-    if (r.style === 'unit') {
-      if (unit === undefined) throw new TypeError('Unit is required with unit style.');
-      r.unit = unit; r.unitDisplay = unitDisplay;
-    }
+    if (r.style === 'currency') { r.currency = currency.toUpperCase(); r.currencyDisplay = currencyDisplay; r.currencySign = currencySign; }
+    if (r.style === 'unit') { r.unit = unit; r.unitDisplay = unitDisplay; }
     var notation = getOption(o, 'notation', ['standard', 'scientific', 'engineering', 'compact'], 'standard');
     var mnfdDefault = 0, mxfdDefault = r.style === 'percent' ? 0 : 3;
     if (r.style === 'currency' && notation === 'standard') { var cd = Number(N.curdigits(r.currency)); mnfdDefault = cd; mxfdDefault = cd; }
@@ -295,8 +304,13 @@
     if (r.style === 'unit') cfg += ';unit=' + r.unit + ';ud=' + r.unitDisplay;
     if (notation === 'compact') cfg += ';cdisp=' + r.compactDisplay;
     apply(wmSet, nfSlots, [self, { r: r, cfg: cfg, bound: undefined }]);
+    if (legacy !== undefined) {
+      define(legacy, legacySymbol, { value: self });
+      return legacy;
+    }
     return self;
   }
+  define(NumberFormat, 'prototype', { writable: false });
   var nfMethods = {
     formatToParts(x) {
       var s = slotOf(nfSlots, this, 'NumberFormat');
@@ -334,18 +348,15 @@
     return out;
   }
   for (var nfKey in nfMethods) hidden(NumberFormat.prototype, nfKey, nfMethods[nfKey]);
-  define(NumberFormat.prototype, 'format', {
-    get: function () {
+  function boundFormat(cfg) { return (x) => N.nfs(cfg, mathValue(x)); }
+  var formatGetter = Object.getOwnPropertyDescriptor({
+    get format() {
       var s = slotOf(nfSlots, this, 'NumberFormat');
-      if (s.bound === undefined) {
-        var cfg = s.cfg;
-        s.bound = { format: function (x) { return N.nfs(cfg, mathValue(x)); } }.format;
-        define(s.bound, 'name', { value: '', configurable: true });
-      }
+      if (s.bound === undefined) s.bound = boundFormat(s.cfg);
       return s.bound;
     },
-    configurable: true,
-  });
+  }, 'format').get;
+  define(NumberFormat.prototype, 'format', { get: formatGetter, configurable: true });
   hidden(NumberFormat, 'supportedLocalesOf', supportedLocalesOf);
 
   // ---- dates ---------------------------------------------------------------
@@ -719,17 +730,22 @@
   hidden(Collator.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
   hidden(Collator, 'supportedLocalesOf', supportedAnyOf);
 
-  function PluralRules(locales, opts) {
+  function PluralRules() {
     if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
-    var requested = localeList(locales);
-    var o = options(opts);
+    var self = this instanceof PluralRules ? this : Object.create(PluralRules.prototype);
+    var requested = localeList(arguments[0]);
+    var o = options(arguments[1]);
     matcherOption(o);
-    var r = { locale: splitExtension(resolveData(requested)).base };
+    var r = Object.assign(Object.create(null), { locale: splitExtension(resolveData(requested)).base });
     r.type = getOption(o, 'type', ['cardinal', 'ordinal'], 'cardinal');
-    digitOptions(r, o, 0, 3, 'standard');
-    var cfg = 'loc=' + r.locale + ';nu=latn;style=decimal;not=standard;sign=auto;grp=false' + digitConfig(r);
-    apply(wmSet, prSlots, [this, { r: r, cfg: cfg }]);
+    r.notation = getOption(o, 'notation', ['standard', 'scientific', 'engineering', 'compact'], 'standard');
+    r.compactDisplay = getOption(o, 'compactDisplay', ['short', 'long'], 'short');
+    digitOptions(r, o, 0, r.notation === 'compact' ? 0 : 3, r.notation);
+    var cfg = 'loc=' + r.locale + ';nu=latn;style=decimal;not=' + r.notation + ';sign=auto;grp=false;cdisp=' + r.compactDisplay + digitConfig(r);
+    apply(wmSet, prSlots, [self, { r: r, cfg: cfg }]);
+    return self;
   }
+  define(PluralRules, 'prototype', { writable: false });
   var prMethods = {
     select(n) {
       var s = slotOf(prSlots, this, 'PluralRules');
@@ -745,7 +761,7 @@
     resolvedOptions() {
       var s = slotOf(prSlots, this, 'PluralRules');
       var r = s.r, out = {};
-      var order = ['locale', 'type', 'minimumIntegerDigits', 'minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits'];
+      var order = ['locale', 'type', 'notation', r.notation === 'compact' ? 'compactDisplay' : '', 'minimumIntegerDigits', 'minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits'];
       for (var i = 0; i < order.length; i++) if (r[order[i]] !== undefined) put(out, order[i], r[order[i]]);
       put(out, 'pluralCategories', N.pluralCategories(language(r.locale), r.type).split(','));
       put(out, 'roundingIncrement', r.roundingIncrement);
@@ -935,13 +951,15 @@
     hidden(Intl, name, constructors[name]);
     define(constructors[name].prototype, Symbol.toStringTag, { value: 'Intl.' + name, configurable: true });
   }
-  hidden(Intl, 'getCanonicalLocales', function (locales) { return localeList(locales); });
-  hidden(Intl, 'supportedValuesOf', function supportedValuesOf(key) {
-    key = `${key}`;
-    var list = N.values(key);
-    if (list === undefined) throw new RangeError('Invalid key : ' + key);
-    return list.split(',');
-  });
+  hidden(Intl, 'getCanonicalLocales', { getCanonicalLocales(locales) { return localeList(locales); } }.getCanonicalLocales);
+  hidden(Intl, 'supportedValuesOf', {
+    supportedValuesOf(key) {
+      key = `${key}`;
+      var list = N.values(key);
+      if (list === undefined) throw new RangeError('Invalid key : ' + key);
+      return list.split(',');
+    },
+  }.supportedValuesOf);
   define(Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
 
   // ---- toLocaleString and the like -----------------------------------------
