@@ -51,36 +51,9 @@ pub fn capture_stack_trace(args: &[Value], heap: &mut Heap) -> Value {
     Value::Undefined
 }
 
-fn is_likely_this_arg(v: &Value) -> bool {
-    matches!(
-        v,
-        Value::Object(_)
-            | Value::Array(_)
-            | Value::Map(_)
-            | Value::Set(_)
-            | Value::Date(_)
-            | Value::Function(_)
-            | Value::DynamicFunction(_)
-            | Value::Builtin(_)
-            | Value::BoundBuiltin(_, _, _)
-            | Value::BoundFunction(_)
-            | Value::Generator(_)
-            | Value::Promise(_)
-    )
-}
-
-/// The `(message, options)` of an error constructor's arguments, which may follow a receiver.
-fn constructor_args(args: &[Value]) -> (Option<&Value>, Option<&Value>) {
-    match args {
-        [first, message, rest @ ..] if is_likely_this_arg(first) => (Some(message), rest.first()),
-        [first] if is_likely_this_arg(first) => (None, None),
-        _ => (args.first(), args.get(1)),
-    }
-}
-
 /// An error made by its constructor: the message as text, and `cause` when the options have one.
 fn construct(args: &[Value], constructor_name: &str, heap: &mut Heap) -> Value {
-    let (message, options) = constructor_args(args);
+    let (message, options) = (args.first(), args.get(1));
     let message = message.filter(|v| !matches!(v, Value::Undefined)).map(|v| v.to_string());
     let error = make_error(heap, message, constructor_name);
     if let (Value::Object(id), Some(Value::Object(options))) = (&error, options)
@@ -220,25 +193,132 @@ pub fn aggregate_error_value(heap: &mut Heap, errors: Value, message: &str) -> V
     error
 }
 
-/// `Error.prototype.toString()`: `name: message`, with a missing name read
-/// as "Error" and a missing message as the empty string.
-pub fn error_to_string(args: &[Value], heap: &mut Heap) -> Value {
-    let Some(Value::Object(id)) = args.first() else {
-        return Value::String(JsStr::from("[object Error]".to_string()));
+const KINDS: [&str; 6] = ["Error", "ReferenceError", "TypeError", "RangeError", "SyntaxError", "URIError"];
+
+/// `Error(message, options)` and its subclasses called from script: the message converts first
+/// (it may run script and may refuse a Symbol), then `cause` is read from the options.
+fn checked(args: &[Value], ctx: &mut BuiltinContext, kind: &str) -> Result<Value, BuiltinError> {
+    let message = args.first().cloned().unwrap_or(Value::Undefined);
+    let state = vec![args.get(1).cloned().unwrap_or(Value::Undefined), Value::String(JsStr::from(kind.to_string()))];
+    let step = if super::native_call::is_object(&message) {
+        super::native_call::to_primitive_with(message, super::native_call::Hint::String, ctx.heap, state, made)
+    } else {
+        made(state, message, ctx.heap)
     };
-    let text = |v: Value, default: &str| match v {
-        Value::Undefined => default.to_string(),
-        Value::String(s) => s.into(),
-        other => crate::runtime::builtins::to_prop_key_with_heap(&other, heap),
+    super::native_call::run(step, ctx.heap)
+}
+
+fn made(state: Vec<Value>, message: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    use super::native_call::NativeStep;
+    if matches!(message, Value::Symbol(_)) {
+        return NativeStep::Throw(type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()))], heap));
+    }
+    let [options, Value::String(kind)] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("two values are held")) else {
+        return NativeStep::Done(Value::Undefined);
     };
-    let name = text(heap.get_prop(*id, "name"), "Error");
-    let message = text(heap.get_prop(*id, "message"), "");
-    let out = if name.is_empty() {
+    let text = (!matches!(message, Value::Undefined)).then(|| message.to_string());
+    let error = make_error(heap, text, &kind.to_string());
+    if !super::native_call::is_object(&options) {
+        return NativeStep::Done(error);
+    }
+    if super::proxy::is_proxy_object(&options, heap)
+        && let Some(has) = super::resolve("Reflect", "has")
+    {
+        let key = heap.property_key_value("cause");
+        return NativeStep::call_with(Value::Builtin(has), Value::Undefined, vec![options.clone(), key], vec![error, options], |state, present, heap| {
+            let [error, options] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("two values are held"));
+            if super::is_truthy(&present) { read_cause(error, options, heap) } else { NativeStep::Done(error) }
+        });
+    }
+    if super::proxy::ordinary_has(&options, "cause", heap) { read_cause(error, options, heap) } else { NativeStep::Done(error) }
+}
+
+fn read_cause(error: Value, options: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    super::native_call::get_with(options, "cause", heap, vec![error], |state, cause, heap| {
+        let error = state.into_iter().next().unwrap_or(Value::Undefined);
+        if let Value::Object(id) = &error {
+            let attrs = crate::runtime::heap::property_map::attr::WRITABLE | crate::runtime::heap::property_map::attr::CONFIGURABLE;
+            heap.define_own_data(*id, "cause", cause, attrs);
+        }
+        super::native_call::NativeStep::Done(error)
+    }, |_, thrown, _| super::native_call::NativeStep::Throw(thrown))
+}
+
+macro_rules! checked_constructors {
+    ($($function:ident => $kind:expr),*) => {
+        $(pub fn $function(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+            checked(args, ctx, KINDS[$kind])
+        })*
+    };
+}
+
+checked_constructors!(error_checked => 0, reference_error_checked => 1, type_error_checked => 2, range_error_checked => 3, syntax_error_checked => 4, uri_error_checked => 5);
+
+pub fn eval_error_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    checked(args, ctx, "EvalError")
+}
+
+fn text_of(primitive: &Value, heap: &mut Heap) -> Result<String, Value> {
+    match primitive {
+        Value::Symbol(_) => Err(type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()))], heap)),
+        other => Ok(other.to_string().to_string()),
+    }
+}
+
+fn read_error_field(state: Vec<Value>, field: &str, heap: &mut Heap, then: super::native_call::Resume) -> super::native_call::NativeStep {
+    let this = state.first().cloned().unwrap_or(Value::Undefined);
+    super::native_call::get_with(this, field, heap, state, then, |_, thrown, _| super::native_call::NativeStep::Throw(thrown))
+}
+
+fn converted(value: Value, default: &str, state: Vec<Value>, heap: &mut Heap, then: super::native_call::Resume) -> super::native_call::NativeStep {
+    match value {
+        Value::Undefined => then(state, Value::String(JsStr::from(default.to_string())), heap),
+        value if super::native_call::is_object(&value) => super::native_call::to_primitive_with(value, super::native_call::Hint::String, heap, state, then),
+        value => then(state, value, heap),
+    }
+}
+
+fn name_read(state: Vec<Value>, name: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    converted(name, "Error", state, heap, name_converted)
+}
+
+fn name_converted(mut state: Vec<Value>, name: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    match text_of(&name, heap) {
+        Ok(text) => {
+            state.push(Value::String(JsStr::from(text)));
+            read_error_field(state, "message", heap, message_read)
+        }
+        Err(thrown) => super::native_call::NativeStep::Throw(thrown),
+    }
+}
+
+fn message_read(state: Vec<Value>, message: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    converted(message, "", state, heap, message_converted)
+}
+
+fn message_converted(state: Vec<Value>, message: Value, heap: &mut Heap) -> super::native_call::NativeStep {
+    let message = match text_of(&message, heap) {
+        Ok(text) => text,
+        Err(thrown) => return super::native_call::NativeStep::Throw(thrown),
+    };
+    let name = state.get(1).map(|name| name.to_string().to_string()).unwrap_or_default();
+    let text = if name.is_empty() {
         message
     } else if message.is_empty() {
         name
     } else {
         format!("{name}: {message}")
     };
-    Value::String(out.into())
+    super::native_call::NativeStep::Done(Value::String(JsStr::from(text)))
+}
+
+/// `Error.prototype.toString`: the `name` and `message` of any object, read through getters and
+/// converted to text.
+pub fn error_to_string_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let this = args.first().cloned().unwrap_or(Value::Undefined);
+    if !super::native_call::is_object(&this) {
+        return Err(BuiltinError::Throw(type_error(&[Value::String(JsStr::from("Error.prototype.toString requires that 'this' be an Object".to_string()))], ctx.heap)));
+    }
+    let step = read_error_field(vec![this], "name", ctx.heap, name_read);
+    super::native_call::run(step, ctx.heap)
 }

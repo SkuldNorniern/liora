@@ -897,7 +897,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Type",
         name: "Error",
-        entry: BuiltinEntry::Normal(error::error),
+        entry: BuiltinEntry::Throwing(error::error_checked),
     },
     BuiltinDef { category: "Error", name: "AggregateError", entry: BuiltinEntry::Throwing(error::aggregate_error) },
     BuiltinDef {
@@ -1814,37 +1814,37 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Error",
         name: "toString",
-        entry: BuiltinEntry::Normal(error::error_to_string),
+        entry: BuiltinEntry::Throwing(error::error_to_string_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "ReferenceError",
-        entry: BuiltinEntry::Normal(error::reference_error),
+        entry: BuiltinEntry::Throwing(error::reference_error_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "TypeError",
-        entry: BuiltinEntry::Normal(error::type_error),
+        entry: BuiltinEntry::Throwing(error::type_error_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "RangeError",
-        entry: BuiltinEntry::Normal(error::range_error),
+        entry: BuiltinEntry::Throwing(error::range_error_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "SyntaxError",
-        entry: BuiltinEntry::Normal(error::syntax_error),
+        entry: BuiltinEntry::Throwing(error::syntax_error_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "URIError",
-        entry: BuiltinEntry::Normal(error::uri_error),
+        entry: BuiltinEntry::Throwing(error::uri_error_checked),
     },
     BuiltinDef {
         category: "Error",
         name: "EvalError",
-        entry: BuiltinEntry::Normal(error::eval_error),
+        entry: BuiltinEntry::Throwing(error::eval_error_checked),
     },
     BuiltinDef {
         category: "$262",
@@ -3045,6 +3045,7 @@ pub fn length(id: u16) -> i32 {
             | "toWellFormed" | "valueOf" | "toString" | "symbol_iterator") => 0,
         ("String", _) => 1,
         ("Error", "toString") => 0,
+        ("Type", "Error") => 1,
         ("Error", _) => 1,
         ("RegExp", "compile" | "symbol_replace" | "symbol_split" | "create" | "construct") => 2,
         ("RegExp", "toString" | "get_global" | "get_ignoreCase" | "get_multiline" | "get_dotAll" | "get_unicode"
