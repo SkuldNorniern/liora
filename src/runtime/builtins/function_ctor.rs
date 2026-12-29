@@ -159,7 +159,7 @@ fn construct_source(name: &'static str, keyword: &str, args: &[Value], ctx: &mut
             html_comments::normalize_function_constructor_source(&source_of(v), false, "/**/")
         })
         .collect();
-    let param_list = params.join(", ");
+    let param_list = params.join(",");
     let duplicate_parameters = has_duplicate_parameters(&param_list);
     let strict_body = body_has_use_strict_directive(&body);
     if duplicate_parameters && strict_body {
@@ -173,7 +173,7 @@ fn construct_source(name: &'static str, keyword: &str, args: &[Value], ctx: &mut
     ctx.heap.note_source(&body);
     ctx.heap.note_source(&param_list);
     let wrapped = format!(
-        "function main() {{ return ({keyword}({}) {{\n{}\n}}); }}\n",
+        "function main() {{ return ({keyword}({}\n) {{\n{}\n}}); }}\n",
         effective_param_list, body
     );
     for apart in [format!("function main() {{ ({keyword}({effective_param_list}\n) {{}}); }}\n"), format!("function main() {{ ({keyword}() {{\n{body}\n}}); }}\n")] {
@@ -215,6 +215,7 @@ fn construct_source(name: &'static str, keyword: &str, args: &[Value], ctx: &mut
         Ok(Completion::Return(v)) => {
             if let Value::DynamicFunction(fresh) = v {
                 init_dynamic_function_metadata(fresh, ctx);
+                ctx.heap.constructed_functions.insert(fresh);
                 return Ok(v);
             }
             Ok(v)

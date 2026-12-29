@@ -196,7 +196,11 @@ pub fn function_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Va
     };
     let shown = chunk.and_then(|chunk| chunk.source_span.as_ref()).filter(|source| !source.native);
     if let Some(text) = shown.and_then(|source| source.function_text()) {
-        return Ok(Value::String(JsStr::from(text.to_string())));
+        let anonymous = matches!(target, Value::DynamicFunction(index) if ctx.heap.constructed_functions.contains(&index));
+        return Ok(Value::String(JsStr::from(match text.find('(') {
+            Some(at) if anonymous => format!("{} anonymous{}", &text[..at], &text[at..]),
+            _ => text.to_string(),
+        })));
     }
     // A bound function's name ("bound f") is not an identifier: it prints anonymously.
     let bound = matches!(target, Value::BoundFunction(..) | Value::BoundBuiltin(..));

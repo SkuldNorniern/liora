@@ -221,6 +221,8 @@ pub struct Heap {
     pub(crate) collection_target: Option<Value>,
     /// Script names by their text's address, for stack frames.
     pub(crate) script_names_by_text: HashMap<usize, (String, u32)>,
+    /// Dynamic functions the `Function` constructors made: their source text names them `anonymous`.
+    pub(crate) constructed_functions: std::collections::HashSet<usize>,
     /// Script texts kept alive for as long as their address names them in `script_names_by_text`.
     script_texts: Vec<std::rc::Rc<str>>,
     /// Set while a direct `eval(...)` runs: its `var`s belong to the caller, not the global object.
@@ -361,6 +363,7 @@ impl Default for Heap {
             constructing_receiver: None,
             collection_target: None,
             script_names_by_text: HashMap::default(),
+            constructed_functions: std::collections::HashSet::new(),
             script_texts: Vec::new(),
             direct_eval: false,
             private_names: 0,
