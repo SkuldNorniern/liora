@@ -11,5 +11,5 @@ pub mod trie;
 pub use ast::*;
 pub use early_errors::{EarlyError, check as check_early_errors};
 pub use lexer::Lexer;
-pub use parser::{ParseError, Parser};
+pub use parser::{ParseError, Parser, using::dispose_module_body};
 pub use token_type::{Token, TokenType};

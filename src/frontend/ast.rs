@@ -15,6 +15,8 @@ pub struct Script {
 pub struct Module {
     pub span: Span,
     pub items: Vec<ModuleItem>,
+    /// The `using` declarations among its statements, and whether each is `await using`.
+    pub using: Vec<(u32, bool)>,
     /// The `with { key: "value" }` entries of each `export ... from`, by specifier and in source order.
     pub export_attributes: Vec<(String, Vec<(String, String)>)>,
 }

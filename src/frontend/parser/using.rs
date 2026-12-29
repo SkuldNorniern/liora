@@ -19,6 +19,136 @@ pub(super) struct Using {
     pub(super) arrow_awaits: bool,
 }
 
+fn name_expr(ids: &mut u32, name: &str, span: Span) -> Expression {
+    Expression::Identifier(IdentifierExpr { id: fresh(ids), span, name: name.to_string() })
+}
+
+fn fresh(ids: &mut u32) -> NodeId {
+    *ids += 1;
+    NodeId(*ids - 1)
+}
+
+fn hint_literal(ids: &mut u32, is_await: bool, span: Span) -> Expression {
+    Expression::Literal(LiteralExpr { id: fresh(ids), span, value: LiteralValue::Int(i64::from(is_await)), legacy_octal: false })
+}
+
+fn open_call(ids: &mut u32, helper: &str, args: Vec<Expression>, span: Span) -> Expression {
+    let callee = name_expr(ids, helper, span);
+    Expression::Call(CallExpr { id: fresh(ids), span, callee: Box::new(callee), args: args.into_iter().map(CallArg::Expr).collect(), optional: false })
+}
+
+fn helper_call(ids: &mut u32, helper: &str, mut args: Vec<Expression>, span: Span) -> Expression {
+    args.insert(0, name_expr(ids, STACK, span));
+    open_call(ids, helper, args, span)
+}
+
+fn hidden_const(ids: &mut u32, name: &str, init: Expression, span: Span) -> Statement {
+    let declarator = VarDeclarator { id: fresh(ids), span, binding: Binding::Ident(name.to_string()), init: Some(Box::new(init)) };
+    Statement::ConstDecl(ConstDeclStmt { id: fresh(ids), span, declarations: vec![declarator] })
+}
+
+fn block_of(ids: &mut u32, body: Vec<Statement>, span: Span) -> Statement {
+    Statement::Block(BlockStmt { id: fresh(ids), span, body })
+}
+
+fn resource_step(ids: &mut u32, name: &str, is_await: bool, span: Span) -> VarDeclarator {
+    let value = name_expr(ids, name, span);
+    let hint = hint_literal(ids, is_await, span);
+    let call = helper_call(ids, "__liora_using_add", vec![value, hint], span);
+    VarDeclarator { id: fresh(ids), span, binding: Binding::Ident(format!("%added{}", ids)), init: Some(Box::new(call)) }
+}
+
+/// The `const` of a `using` declaration with a step after each binding that puts it on the stack.
+fn push_resources(ids: &mut u32, mut decl: ConstDeclStmt, is_await: bool) -> Statement {
+    let span = decl.span;
+    let mut declarations = Vec::new();
+    for declaration in std::mem::take(&mut decl.declarations) {
+        let Binding::Ident(name) = &declaration.binding else { unreachable!("using declarations bind identifiers") };
+        let step = resource_step(ids, name, is_await, span);
+        declarations.push(declaration);
+        declarations.push(step);
+    }
+    decl.declarations = declarations;
+    Statement::ConstDecl(decl)
+}
+
+/// `rest` run with a stack of resources, which is disposed when it ends in any way.
+fn with_stack(ids: &mut u32, rest: Vec<Statement>, is_await: bool, span: Span) -> Vec<Statement> {
+    let open = open_call(ids, "__liora_using_open", Vec::new(), span);
+    let opened = hidden_const(ids, STACK, open, span);
+    let caught = name_expr(ids, "%caught", span);
+    let failed = helper_call(ids, "__liora_using_fail", vec![caught], span);
+    let failed = hidden_const(ids, "%failed", failed, span);
+    let catch_body = block_of(ids, vec![failed], span);
+    let close = helper_call(ids, if is_await { "__liora_using_close_async" } else { "__liora_using_close" }, Vec::new(), span);
+    let mut closing = vec![hidden_const(ids, "%closing", close, span)];
+    if is_await {
+        let left = name_expr(ids, "%closing", span);
+        let argument = Box::new(name_expr(ids, "%closing", span));
+        let right = Expression::Await(AwaitExpr { id: fresh(ids), span, argument });
+        let both = Expression::Binary(BinaryExpr { id: fresh(ids), span, op: BinaryOp::LogicalAnd, left: Box::new(left), right: Box::new(right) });
+        closing.push(Statement::Expression(ExpressionStmt { id: fresh(ids), span, expression: Box::new(both) }));
+    }
+    let finally_body = block_of(ids, closing, span);
+    let body = block_of(ids, rest, span);
+    let guarded = Statement::Try(TryStmt { id: fresh(ids), span, body: Box::new(body), catch_param: Some("%caught".to_string()), catch_body: Some(Box::new(catch_body)), finally_body: Some(Box::new(finally_body)) });
+    vec![opened, guarded]
+}
+
+/// A module's statements with the `using` declarations in effect from the first one on, until
+/// the module ends. What the rest declares with plain bindings is declared before it instead,
+/// so that exports and functions see it.
+pub fn dispose_module_body(body: Vec<Statement>, using: &[(u32, bool)], ids: &mut u32) -> Vec<Statement> {
+    let kind = |statement: &Statement| match statement {
+        Statement::ConstDecl(decl) => using.iter().find(|(id, _)| *id == decl.id.0).map(|(_, is_await)| *is_await),
+        _ => None,
+    };
+    let Some(first) = body.iter().position(|statement| kind(statement).is_some()) else { return body };
+    let any_await = body.iter().any(|statement| kind(statement) == Some(true));
+    let mut kept = body;
+    let tail = kept.split_off(first);
+    let span = tail[0].span();
+    let plain = |declarations: &[VarDeclarator]| declarations.iter().all(|d| matches!(d.binding, Binding::Ident(_)));
+    let mut hoisted = Vec::new();
+    let mut inside = Vec::new();
+    for statement in tail {
+        let using_kind = kind(&statement);
+        let (declarations, constant) = match statement {
+            Statement::FunctionDecl(_) => {
+                kept.push(statement);
+                continue;
+            }
+            Statement::LetDecl(decl) if plain(&decl.declarations) => (decl.declarations, false),
+            Statement::ConstDecl(decl) if plain(&decl.declarations) => (decl.declarations, true),
+            other => {
+                inside.push(other);
+                continue;
+            }
+        };
+        let _ = constant;
+        for declarator in declarations {
+            let Binding::Ident(name) = &declarator.binding else { unreachable!("checked plain") };
+            let name = name.clone();
+            let span = declarator.span;
+            hoisted.push(VarDeclarator { id: fresh(ids), span, binding: Binding::Ident(name.clone()), init: None });
+            if let Some(init) = declarator.init {
+                let left = name_expr(ids, &name, span);
+                let assign = Expression::Assign(AssignExpr { id: fresh(ids), span, left: Box::new(left), right: init });
+                inside.push(Statement::Expression(ExpressionStmt { id: fresh(ids), span, expression: Box::new(assign) }));
+            }
+            if let Some(is_await) = using_kind {
+                let step = resource_step(ids, &name, is_await, span);
+                inside.push(Statement::ConstDecl(ConstDeclStmt { id: fresh(ids), span, declarations: vec![step] }));
+            }
+        }
+    }
+    if !hoisted.is_empty() {
+        kept.push(Statement::LetDecl(LetDeclStmt { id: fresh(ids), span, declarations: hoisted }));
+    }
+    kept.extend(with_stack(ids, inside, any_await, span));
+    kept
+}
+
 impl Parser {
     fn word_at(&self, at: usize, word: &str) -> bool {
         self.tokens.get(at).is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == word && !self.token_is_escaped(t))
@@ -73,70 +203,6 @@ impl Parser {
         Ok(Statement::ConstDecl(ConstDeclStmt { id, span, declarations }))
     }
 
-    fn name_expr(&mut self, name: &str, span: Span) -> Expression {
-        Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: name.to_string() })
-    }
-
-    fn open_call(&mut self, helper: &str, args: Vec<Expression>, span: Span) -> Expression {
-        let callee = self.name_expr(helper, span);
-        Expression::Call(CallExpr { id: self.next_id(), span, callee: Box::new(callee), args: args.into_iter().map(CallArg::Expr).collect(), optional: false })
-    }
-
-    fn helper_call(&mut self, helper: &str, mut args: Vec<Expression>, span: Span) -> Expression {
-        args.insert(0, self.name_expr(STACK, span));
-        self.open_call(helper, args, span)
-    }
-
-    fn hidden_const(&mut self, name: &str, init: Expression, span: Span) -> Statement {
-        let declarator = VarDeclarator { id: self.next_id(), span, binding: Binding::Ident(name.to_string()), init: Some(Box::new(init)) };
-        Statement::ConstDecl(ConstDeclStmt { id: self.next_id(), span, declarations: vec![declarator] })
-    }
-
-    fn block_of(&mut self, body: Vec<Statement>, span: Span) -> Statement {
-        Statement::Block(BlockStmt { id: self.next_id(), span, body })
-    }
-
-    /// The `const` of a `using` declaration with a step after each binding that puts it on the stack.
-    fn push_resources(&mut self, mut decl: ConstDeclStmt, is_await: bool) -> Statement {
-        let span = decl.span;
-        let mut declarations = Vec::new();
-        for declaration in std::mem::take(&mut decl.declarations) {
-            let Binding::Ident(name) = &declaration.binding else { unreachable!("using declarations bind identifiers") };
-            let value = self.name_expr(name, span);
-            let hint = Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::Int(i64::from(is_await)), legacy_octal: false });
-            let call = self.helper_call("__liora_using_add", vec![value, hint], span);
-            self.using.seen += 1;
-            let hidden = format!("%added{}", self.using.seen);
-            declarations.push(declaration);
-            declarations.push(VarDeclarator { id: self.next_id(), span, binding: Binding::Ident(hidden), init: Some(Box::new(call)) });
-        }
-        decl.declarations = declarations;
-        Statement::ConstDecl(decl)
-    }
-
-    /// `rest` run with a stack of resources, which is disposed when it ends in any way.
-    fn with_stack(&mut self, rest: Vec<Statement>, is_await: bool, span: Span) -> Vec<Statement> {
-        let open = self.open_call("__liora_using_open", Vec::new(), span);
-        let opened = self.hidden_const(STACK, open, span);
-        let caught = self.name_expr("%caught", span);
-        let failed = self.helper_call("__liora_using_fail", vec![caught], span);
-        let failed = self.hidden_const("%failed", failed, span);
-        let catch_body = self.block_of(vec![failed], span);
-        let close = self.helper_call(if is_await { "__liora_using_close_async" } else { "__liora_using_close" }, Vec::new(), span);
-        let mut closing = vec![self.hidden_const("%closing", close, span)];
-        if is_await {
-            let left = self.name_expr("%closing", span);
-            let argument = Box::new(self.name_expr("%closing", span));
-            let right = Expression::Await(AwaitExpr { id: self.next_id(), span, argument });
-            let both = Expression::Binary(BinaryExpr { id: self.next_id(), span, op: BinaryOp::LogicalAnd, left: Box::new(left), right: Box::new(right) });
-            closing.push(Statement::Expression(ExpressionStmt { id: self.next_id(), span, expression: Box::new(both) }));
-        }
-        let finally_body = self.block_of(closing, span);
-        let body = self.block_of(rest, span);
-        let guarded = Statement::Try(TryStmt { id: self.next_id(), span, body: Box::new(body), catch_param: Some("%caught".to_string()), catch_body: Some(Box::new(catch_body)), finally_body: Some(Box::new(finally_body)) });
-        vec![opened, guarded]
-    }
-
     fn is_using_decl(&self, statement: &Statement) -> Option<bool> {
         match statement {
             Statement::ConstDecl(decl) => self.using.decls.get(&decl.id.0).copied(),
@@ -159,59 +225,34 @@ impl Parser {
                 Some(is_await) => {
                     any_await |= is_await;
                     let Statement::ConstDecl(decl) = statement else { unreachable!() };
-                    changed.push(self.push_resources(decl, is_await));
+                    changed.push(push_resources(&mut self.next_id, decl, is_await));
                 }
                 None => changed.push(statement),
             }
         }
-        head.extend(self.with_stack(changed, any_await, span));
+        head.extend(with_stack(&mut self.next_id, changed, any_await, span));
         head
     }
 
-    /// The body of a `for` loop whose head declares `using` bindings: they join the stack for one iteration.
+    /// The body of a `for` loop whose head declares a `using` binding: it joins the stack for one iteration.
     pub(super) fn dispose_iteration(&mut self, name: &str, is_await: bool, body: Statement, span: Span) -> Statement {
-        let value = self.name_expr(name, span);
-        let hint = Expression::Literal(LiteralExpr { id: self.next_id(), span, value: LiteralValue::Int(i64::from(is_await)), legacy_octal: false });
-        let add = self.helper_call("__liora_using_add", vec![value, hint], span);
-        self.using.seen += 1;
-        let added = self.hidden_const(&format!("%added{}", self.using.seen), add, span);
-        let list = self.with_stack(vec![added, body], is_await, span);
-        self.block_of(list, span)
+        let step = resource_step(&mut self.next_id, name, is_await, span);
+        let added = Statement::ConstDecl(ConstDeclStmt { id: fresh(&mut self.next_id), span, declarations: vec![step] });
+        let list = with_stack(&mut self.next_id, vec![added, body], is_await, span);
+        block_of(&mut self.next_id, list, span)
     }
 
     /// A `for (using ...;;)` statement: the declaration encloses the loop.
     pub(super) fn dispose_loop(&mut self, decl: Statement, is_await: bool, looped: Statement, span: Span) -> Statement {
         let Statement::ConstDecl(decl) = decl else { unreachable!("a using head is a const declaration") };
-        let decl = self.push_resources(decl, is_await);
-        let list = self.with_stack(vec![decl, looped], is_await, span);
-        self.block_of(list, span)
+        let decl = push_resources(&mut self.next_id, decl, is_await);
+        let list = with_stack(&mut self.next_id, vec![decl, looped], is_await, span);
+        block_of(&mut self.next_id, list, span)
     }
 
-    /// A module body from its first `using` declaration on, in effect until the module ends.
-    pub(super) fn dispose_module(&mut self, items: Vec<ModuleItem>, span: Span) -> Result<Vec<ModuleItem>, ParseError> {
-        let Some(first) = items.iter().position(|item| matches!(item, ModuleItem::Statement(s) if self.is_using_decl(s).is_some())) else { return Ok(items) };
-        let mut kept = items;
-        let tail = kept.split_off(first);
-        let mut statements = Vec::new();
-        for item in tail {
-            match item {
-                ModuleItem::Statement(statement) => statements.push(statement),
-                _ => return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "an import or export may not follow a using declaration".to_string(), span: Some(span) }),
-            }
-        }
-        let any_await = statements.iter().any(|s| self.is_using_decl(s) == Some(true));
-        let mut changed = Vec::with_capacity(statements.len());
-        for statement in statements {
-            match self.is_using_decl(&statement) {
-                Some(is_await) => {
-                    let Statement::ConstDecl(decl) = statement else { unreachable!() };
-                    changed.push(self.push_resources(decl, is_await));
-                }
-                None => changed.push(statement),
-            }
-        }
-        kept.extend(self.with_stack(changed, any_await, span).into_iter().map(ModuleItem::Statement));
-        Ok(kept)
+    /// The `using` declarations read so far, for `dispose_module_body`.
+    pub(super) fn module_using(&self) -> Vec<(u32, bool)> {
+        self.using.decls.iter().map(|(id, is_await)| (*id, *is_await)).collect()
     }
 
     pub(super) fn parse_for_using(&mut self, start: Span, id: NodeId, is_for_await: bool, is_await: bool) -> Result<Statement, ParseError> {

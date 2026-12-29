@@ -175,7 +175,8 @@ pub fn wrap(module: Module, info: &super::module_link::ModuleInfo) -> Result<(Fu
             lexical.insert(name);
         }
     }
-    let body = ordered;
+    let mut fresh = SYNTHETIC + 1000;
+    let body = crate::frontend::dispose_module_body(ordered, &module.using, &mut fresh);
     let mut prologue = String::new();
     for (name, dep) in &deferred_bindings {
         prologue.push_str(&format!("var {name} = __liora_defer({dep});\n"));

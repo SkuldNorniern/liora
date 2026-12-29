@@ -7,7 +7,7 @@ use crate::runtime::js_str::lone;
 use crate::runtime::stack;
 
 mod cover;
-mod using;
+pub mod using;
 pub(crate) use cover::assignment_binding;
 
 const MAX_RECURSION: u32 = 2_000;
@@ -1055,8 +1055,8 @@ impl Parser {
         }
         self.async_depth -= 1;
         let end_span = self.current().map(|t| t.span).unwrap_or(start_span);
-        let items = if self.using.seen == 0 { items } else { self.dispose_module(items, start_span)? };
-        Ok(Module { span: start_span.merge(end_span), items, export_attributes: std::mem::take(&mut self.export_attributes) })
+        let using = self.module_using();
+        Ok(Module { span: start_span.merge(end_span), items, using, export_attributes: std::mem::take(&mut self.export_attributes) })
     }
 
     fn is_contextual(&self, word: &str) -> bool {
