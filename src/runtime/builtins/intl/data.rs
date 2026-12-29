@@ -42,8 +42,9 @@ impl Section {
         let (mut low, mut high) = (0, text.len());
         while low < high {
             let mid = (low + high) / 2;
-            let start = text[..mid].rfind('\n').map_or(0, |i| i + 1);
-            let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+            let bytes = text.as_bytes();
+            let start = bytes[..mid].iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+            let end = bytes[start..].iter().position(|b| *b == b'\n').map_or(text.len(), |i| start + i);
             let line = &text[start..end];
             let (k, v) = line.split_once('\t').unwrap_or((line, ""));
             match k.cmp(key) {
