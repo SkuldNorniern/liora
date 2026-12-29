@@ -3519,7 +3519,10 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
                     terminator: HirTerminator::Return { span: l.span },
                 });
                 let previous = ctx.label_map.insert(l.label.clone(), (exit_id, exit_id));
-                let hit = compile_statement(&l.body, ctx)?;
+                ctx.construct_exits.push(exit_id);
+                let hit = compile_statement(&l.body, ctx);
+                ctx.construct_exits.pop();
+                let hit = hit?;
                 if !hit {
                     ctx.blocks[ctx.current_block].terminator =
                         HirTerminator::Jump { target: exit_id };
