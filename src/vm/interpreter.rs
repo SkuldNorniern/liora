@@ -594,8 +594,7 @@ fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<us
         Value::Array(id) if !heap.array_has_own_property(*id, key) => {
             return heap.exotic_prototype(value).or_else(|| heap.array_prototype_value().as_object_id());
         }
-        // `size` is answered without its getter.
-        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) if key != "size" => {
+        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) => {
             if heap.exotic_object(value).is_some_and(|own| heap.object_has_own_property(own, key)) {
                 return None;
             }
