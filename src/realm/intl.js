@@ -34,9 +34,7 @@
       var value = object[i];
       if (typeof value !== 'string' && (typeof value !== 'object' || value === null) && typeof value !== 'function') throw new TypeError('Language tag must be a string or an object');
       var c = canonical(isLocale(value) ? tagOf(value) : `${value}`);
-      var seen = false;
-      for (var k = 0; k < list.length; k++) if (list[k] === c) seen = true;
-      if (!seen) list[list.length] = c;
+      if (!has(list, c)) append(list, c);
     }
     return list;
   }
@@ -50,11 +48,18 @@
     if (value === null) throw new TypeError('Options must be an object');
     return Object(value);
   }
+  function has(list, value) {
+    for (var i = 0; i < list.length; i++) if (list[i] === value) return true;
+    return false;
+  }
+  function append(list, value) {
+    define(list, list.length, { value: value, writable: true, enumerable: true, configurable: true });
+  }
   function getOption(opts, name, allowed, fallback) {
     var value = opts[name];
     if (value === undefined) return fallback;
     value = typeof allowed === 'boolean' ? Boolean(value) : `${value}`;
-    if (Array.isArray(allowed) && allowed.indexOf(value) < 0) throw new RangeError('Value ' + value + ' out of range for ' + name);
+    if (Array.isArray(allowed) && !has(allowed, value)) throw new RangeError('Value ' + value + ' out of range for ' + name);
     return value;
   }
   function getNumber(opts, name, min, max, fallback) {
@@ -136,14 +141,18 @@
     supportedLocalesOf(locales) {
       var list = localeList(locales);
       getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
-      return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
+      var kept = [];
+      for (var i = 0; i < list.length; i++) if (bestAvailable(splitExtension(list[i]).base) !== undefined) append(kept, list[i]);
+      return kept;
     },
   }.supportedLocalesOf;
   var supportedAnyOf = {
     supportedLocalesOf(locales) {
       var list = localeList(locales);
       getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
-      return list;
+      var kept = [];
+      for (var i = 0; i < list.length; i++) if (list[i] !== 'zxx' && list[i].slice(0, 4) !== 'zxx-') append(kept, list[i]);
+      return kept;
     },
   }.supportedLocalesOf;
   function resolveData(locales) {
@@ -194,7 +203,7 @@
     var mnfd = o.minimumFractionDigits, mxfd = o.maximumFractionDigits, mnsd = o.minimumSignificantDigits, mxsd = o.maximumSignificantDigits;
     r.minimumIntegerDigits = mnid;
     var increment = digitOption(o, 'roundingIncrement', 1, 5000, 1);
-    if (roundingIncrements.indexOf(increment) < 0) throw new RangeError('roundingIncrement value is out of range.');
+    if (!has(roundingIncrements, increment)) throw new RangeError('roundingIncrement value is out of range.');
     var mode = getOption(o, 'roundingMode', ['ceil', 'floor', 'expand', 'trunc', 'halfCeil', 'halfFloor', 'halfExpand', 'halfTrunc', 'halfEven'], 'halfExpand');
     var priority = getOption(o, 'roundingPriority', ['auto', 'morePrecision', 'lessPrecision'], 'auto');
     if (increment !== 1) mxfdDefault = mnfdDefault;
@@ -670,6 +679,13 @@
   hidden(DateTimeFormat, 'supportedLocalesOf', supportedAnyOf);
 
   // ---- collation, plurals, relative time, lists --------------------------
+  function withoutCollation(locale) {
+    var at = locale.indexOf('-x-');
+    var head = at < 0 ? locale : locale.slice(0, at), tail = at < 0 ? '' : locale.slice(at);
+    var cut = head.replace(/-co(-[a-z0-9]{3,8})+/, '');
+    if (cut !== head) cut = cut.replace(/-u(?=$|-[a-z0-9](-|$))/, '');
+    return cut + tail;
+  }
   function collationOf(o, locales) {
     var listed = N.values('collation').split(',');
     var option = o.collation;
@@ -679,14 +695,14 @@
       option = option.toLowerCase();
       if (listed.indexOf(option) >= 0) return option;
     }
-    var keyed = /-u(?:-[a-z0-9]{2,8})*?-co-([a-z0-9]{3,8})/.exec(resolveLocale(locales));
+    var keyed = /-u(?:-[a-z0-9]{2,8})*?-co-([a-z0-9]{3,8})/.exec(resolveLocale(locales).replace(/-x-.*$/, ''));
     return keyed && listed.indexOf(keyed[1]) >= 0 ? keyed[1] : 'default';
   }
   function Collator(locales, opts) {
     if (!(this instanceof Collator)) return new Collator(locales, opts);
     var o = options(opts);
     this._r = {
-      locale: resolveLocale(locales).replace(/-co(-[a-z0-9]{3,8})+/, '').replace(/-u(?=$|-[a-z0-9](-|$))/, ''), usage: getOption(o, 'usage', ['sort', 'search'], 'sort'),
+      locale: withoutCollation(resolveLocale(locales)), usage: getOption(o, 'usage', ['sort', 'search'], 'sort'),
       sensitivity: getOption(o, 'sensitivity', ['base', 'accent', 'case', 'variant'], 'variant'),
       ignorePunctuation: getOption(o, 'ignorePunctuation', true, false), collation: collationOf(o, locales),
       numeric: getOption(o, 'numeric', true, false), caseFirst: getOption(o, 'caseFirst', ['upper', 'lower', 'false'], 'false'),
@@ -855,7 +871,8 @@
       }
       var hc = typeOption(o, 'hourCycle', ['h11', 'h12', 'h23', 'h24']);
       var kf = typeOption(o, 'caseFirst', ['upper', 'lower', 'false']);
-      var kn = o.numeric === undefined ? undefined : String(Boolean(o.numeric));
+      var kn = o.numeric;
+      kn = kn === undefined ? undefined : String(Boolean(kn));
       var nu = typeOption(o, 'numberingSystem');
       var made = N.make(text, language, script, region, variants, calendar, collation, fw, hc, kf, kn, nu);
       if (made === undefined) throw new RangeError('Incorrect locale information provided');
