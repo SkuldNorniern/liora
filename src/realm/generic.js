@@ -357,27 +357,22 @@
     }
     return target;
   };
-  var NativeMap = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set;
+  var NativeMap = Map, mapGet = Function.prototype.call.bind(Map.prototype.get), mapSet = Function.prototype.call.bind(Map.prototype.set);
   function grouped(items, callback, byProperty) {
     if (items === undefined || items === null) throw new TypeError('groupBy called on null or undefined');
     if (typeof callback !== 'function') throw new TypeError('groupBy: callback is not a function');
-    var table = new NativeMap(), order = [], position = 0;
+    var result = byProperty ? create(null) : new NativeMap(), position = 0;
     for (var value of items) {
-      var key = callback(value, position++);
-      if (byProperty) key = typeof key === 'symbol' ? key : `${key}`;
-      else if (key === 0) key = 0;
-      var list = call(mapGet, table, key);
-      if (list === undefined) {
-        list = [];
-        call(mapSet, table, key, list);
-        put(order, order.length, key);
+      var key = callback(value, position++), list;
+      if (byProperty) {
+        if (typeof key !== 'symbol') key = `${key}`;
+        list = result[key];
+        if (list === undefined) put(result, key, [value]); else list.push(value);
+      } else {
+        if (key === 0) key = 0;
+        list = mapGet(result, key);
+        if (list === undefined) mapSet(result, key, [value]); else list.push(value);
       }
-      put(list, list.length, value);
-    }
-    var result = byProperty ? create(null) : new NativeMap();
-    for (var i = 0; i < order.length; i++) {
-      if (byProperty) put(result, order[i], call(mapGet, table, order[i]));
-      else call(mapSet, result, order[i], call(mapGet, table, order[i]));
     }
     return result;
   }
