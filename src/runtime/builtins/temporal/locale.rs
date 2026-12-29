@@ -47,6 +47,16 @@ pub fn fields(args: &[Value], _heap: &mut Heap) -> Value {
     text(format!("{era};{era_year};{};{};{}", calendar.year(date), calendar.month(date), calendar.day(date)))
 }
 
+/// The canonical spelling of a time zone name, undefined for a zone it does not know.
+pub fn zone_id(args: &[Value], _heap: &mut Heap) -> Value {
+    let args = if args.len() > 1 { &args[1..] } else { args };
+    let Some(Value::String(name)) = args.first() else { return Value::Undefined };
+    match parse_identifier(&name.to_string()) {
+        Ok(zone) => text(zone.id()),
+        Err(_) => Value::Undefined,
+    }
+}
+
 /// A time zone's offset in milliseconds at a UTC time value, undefined for a zone it does not know.
 pub fn offset(args: &[Value], _heap: &mut Heap) -> Value {
     let args = if args.len() > 2 { &args[1..] } else { args };

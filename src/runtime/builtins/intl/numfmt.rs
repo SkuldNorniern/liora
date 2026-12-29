@@ -196,6 +196,11 @@ fn symbols(cfg: &Config) -> std::rc::Rc<Symbols> {
     cfg.sym.get_or_init(|| std::rc::Rc::new(build_symbols(cfg))).clone()
 }
 
+pub fn decimal_symbol(locale: &str, nu: &str) -> String {
+    let cfg = Config::parse(&format!("loc={locale};nu={nu}"));
+    symbols(&cfg).decimal.clone()
+}
+
 fn build_symbols(cfg: &Config) -> Symbols {
     let own = |k: &str, d: &str| get("nsym", &cfg.locale, k).unwrap_or(d).to_string();
     let default_nu = get("nsym", &cfg.locale, "nu").unwrap_or("latn");

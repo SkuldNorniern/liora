@@ -1164,6 +1164,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Temporal", name: "info", entry: BuiltinEntry::Normal(temporal::locale::info) },
     BuiltinDef { category: "Temporal", name: "offset", entry: BuiltinEntry::Normal(temporal::locale::offset) },
     BuiltinDef { category: "Temporal", name: "fields", entry: BuiltinEntry::Normal(temporal::locale::fields) },
+    BuiltinDef { category: "Temporal", name: "zoneId", entry: BuiltinEntry::Normal(temporal::locale::zone_id) },
     BuiltinDef { category: "Intl", name: "canon", entry: BuiltinEntry::Normal(intl::canon) },
     BuiltinDef { category: "Intl", name: "make", entry: BuiltinEntry::Normal(intl::make) },
     BuiltinDef { category: "Intl", name: "part", entry: BuiltinEntry::Normal(intl::part) },
@@ -1183,6 +1184,10 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Intl", name: "list", entry: BuiltinEntry::Normal(intl::list_format) },
     BuiltinDef { category: "Intl", name: "rtf", entry: BuiltinEntry::Normal(intl::relative_format) },
     BuiltinDef { category: "Intl", name: "dur", entry: BuiltinEntry::Normal(intl::duration_format) },
+    BuiltinDef { category: "Intl", name: "dtf", entry: BuiltinEntry::Normal(intl::date_format) },
+    BuiltinDef { category: "Intl", name: "dtp", entry: BuiltinEntry::Normal(intl::date_pattern) },
+    BuiltinDef { category: "Intl", name: "dtr", entry: BuiltinEntry::Normal(intl::date_range) },
+    BuiltinDef { category: "Intl", name: "dget", entry: BuiltinEntry::Normal(intl::date_data) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "RegExp",

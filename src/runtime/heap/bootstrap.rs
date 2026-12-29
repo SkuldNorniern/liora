@@ -853,10 +853,11 @@ impl Heap {
         self.set_prop(locale_id, "info", Value::Builtin(b("Temporal", "info")));
         self.set_prop(locale_id, "offset", Value::Builtin(b("Temporal", "offset")));
         self.set_prop(locale_id, "fields", Value::Builtin(b("Temporal", "fields")));
+        self.set_prop(locale_id, "zoneId", Value::Builtin(b("Temporal", "zoneId")));
         self.set_prop(global_id, "liora_temporal", Value::Object(locale_id));
         self.temporal.helpers = Some(locale_id);
         let intl_id = self.alloc_object();
-        for name in ["canon", "make", "part", "maximize", "minimize", "info", "values", "nf", "nfs", "nfr", "pluralSelect", "pluralCategories", "avail", "curdigits", "nuKnown", "nuDefault", "list", "rtf", "dur"] {
+        for name in ["canon", "make", "part", "maximize", "minimize", "info", "values", "nf", "nfs", "nfr", "pluralSelect", "pluralCategories", "avail", "curdigits", "nuKnown", "nuDefault", "list", "rtf", "dur", "dtf", "dtp", "dtr", "dget"] {
             self.set_prop(intl_id, name, Value::Builtin(b("Intl", name)));
         }
         self.set_prop(global_id, "liora_intl", Value::Object(intl_id));

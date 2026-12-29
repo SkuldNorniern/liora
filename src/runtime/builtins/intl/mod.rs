@@ -2,6 +2,7 @@
 use crate::runtime::{Heap, JsStr, Value};
 
 mod data;
+mod datefmt;
 mod decimal;
 mod duration;
 mod likely;
@@ -168,4 +169,31 @@ pub fn duration_format(args: &[Value], _heap: &mut Heap) -> Value {
     let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
     let request = duration::Request::parse(get(0), get(1));
     text(Some(numfmt::encode(&duration::format_parts(&request))))
+}
+
+pub fn date_format(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let ms: i128 = get(1).parse().unwrap_or(0);
+    let offset: i64 = get(2).parse().unwrap_or(0);
+    text(Some(numfmt::encode(&datefmt::format(get(0), ms, offset))))
+}
+
+pub fn date_pattern(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let config = datefmt::Config::parse(a.first().and_then(|v| v.as_deref()).unwrap_or(""));
+    text(Some(datefmt::pattern(&config)))
+}
+
+pub fn date_range(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let number = |i: usize| get(i).parse::<i128>().unwrap_or(0);
+    text(Some(numfmt::encode(&datefmt::range(get(0), number(1), number(2) as i64, number(3), number(4) as i64))))
+}
+
+pub fn date_data(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    text(datefmt::get(get(0), get(1), get(2)).map(str::to_string))
 }
