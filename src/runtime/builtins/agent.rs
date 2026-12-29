@@ -243,7 +243,7 @@ fn read_word(heap: &Heap, view: TypedView, at: usize) -> u64 {
         return block.load(at, view.kind.size(), Ordering::SeqCst);
     }
     let mut word = [0u8; 8];
-    if let Some(bytes) = heap.array_buffer_bytes(view.buffer).and_then(|bytes| bytes.get(at..at + view.kind.size()).map(<[u8]>::to_vec)) {
+    if let Some(bytes) = heap.buffer_range(view.buffer, at, view.kind.size()) {
         word[..bytes.len()].copy_from_slice(&bytes);
     }
     u64::from_le_bytes(word)

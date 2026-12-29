@@ -247,6 +247,16 @@ impl Heap {
         })
     }
 
+    /// `length` bytes of a buffer from `start`, when they are all there; only a shared buffer's are copied.
+    pub fn buffer_range(&self, id: usize, start: usize, length: usize) -> Option<Cow<'_, [u8]>> {
+        let buffer = self.array_buffers.get(&id)?;
+        let end = start.checked_add(length)?;
+        match &buffer.block {
+            Some(block) => (end <= block.len()).then(|| Cow::Owned(block.read(start, length))),
+            None => buffer.bytes.get(start..end).map(Cow::Borrowed),
+        }
+    }
+
     /// The bytes of a buffer held by this heap alone, as a `Vec`.
     pub fn array_buffer_bytes_mut(&mut self, id: usize) -> Option<&mut Vec<u8>> {
         self.array_buffers.get_mut(&id).filter(|b| b.block.is_none()).map(|b| &mut b.bytes)
@@ -438,6 +448,20 @@ impl Heap {
         match key {
             NumericKey::Index(index) if index < self.typed_length(view) => Some(index),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn range_of_shared_and_own_buffer_stops_at_its_end() {
+        let mut heap = crate::runtime::Heap::new();
+        for shared in [false, true] {
+            let id = heap.alloc_buffer(vec![1, 2, 3, 4], None, shared, None);
+            assert_eq!(heap.buffer_range(id, 1, 2).as_deref(), Some(&[2u8, 3][..]));
+            assert_eq!(heap.buffer_range(id, 3, 2), None);
+            assert_eq!(heap.buffer_range(id, usize::MAX, 2), None);
         }
     }
 }

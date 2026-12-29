@@ -110,7 +110,7 @@ pub fn ta_copy(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     if from.kind == to.kind {
         let size = from.kind.size();
         let (start, at) = (from.offset + source_at * size, to.offset + target_at * size);
-        let bytes = heap.array_buffer_bytes(from.buffer).and_then(|b| b.get(start..start + n * size).map(<[u8]>::to_vec)).unwrap_or_default();
+        let bytes = heap.buffer_range(from.buffer, start, n * size).map(|b| b.into_owned()).unwrap_or_default();
         heap.edit_buffer_bytes(to.buffer, at, bytes.len(), |slot| slot.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
@@ -162,8 +162,7 @@ pub fn ta_search(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     let (from, end) = (count(args, 2), count(args, 3).min(length));
     let kind = view.kind;
     let size = kind.size();
-    let Some(bytes) = heap.array_buffer_bytes(view.buffer) else { return Ok(Value::Int(-1)) };
-    let Some(bytes) = bytes.get(view.offset..view.offset + length * size) else { return Ok(Value::Int(-1)) };
+    let Some(bytes) = heap.buffer_range(view.buffer, view.offset, length * size) else { return Ok(Value::Int(-1)) };
     let matches: Box<dyn Fn(&[u8]) -> bool> = match args.get(1) {
         Some(Value::Int(_) | Value::Number(_)) if !is_big(kind) => {
             let target = to_number(&args[1]);
@@ -421,7 +420,8 @@ pub fn buf_copy(args: &[Value], ctx: &mut BuiltinContext) -> Result {
     let heap = &mut *ctx.heap;
     let (Some(from), Some(to)) = (id(args, 0), id(args, 2)) else { return Ok(Value::Undefined) };
     let (start, at, n) = (count(args, 1), count(args, 3), count(args, 4));
-    let bytes: Vec<u8> = heap.array_buffer_bytes(from).map(|b| b.get(start..).unwrap_or(&[])[..n.min(b.len().saturating_sub(start))].to_vec()).unwrap_or_default();
+    let there = heap.array_buffer_data(from).map_or(0, |source| source.byte_len().saturating_sub(start)).min(n);
+    let bytes = heap.buffer_range(from, start, there).map(|b| b.into_owned()).unwrap_or_default();
     let room = heap.array_buffer_data(to).map_or(0, |target| target.byte_len().saturating_sub(at)).min(bytes.len());
     heap.edit_buffer_bytes(to, at, room, |slot| slot.copy_from_slice(&bytes[..room]));
     Ok(Value::Undefined)

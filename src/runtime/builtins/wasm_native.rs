@@ -113,9 +113,7 @@ fn bytes_of(value: &Value, heap: &crate::runtime::Heap) -> Option<Vec<u8>> {
         return Some(bytes.to_vec());
     }
     if let Some(view) = heap.typed_view(*id) {
-        let bytes = heap.array_buffer_bytes(view.buffer)?;
-        let end = view.offset + view.length * view.kind.size();
-        return bytes.get(view.offset..end).map(<[u8]>::to_vec);
+        return heap.buffer_range(view.buffer, view.offset, view.length * view.kind.size()).map(|bytes| bytes.into_owned());
     }
     None
 }

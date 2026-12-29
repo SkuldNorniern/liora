@@ -281,7 +281,7 @@ fn data_view_float16(args: &[Value], ctx: &mut BuiltinContext, write: bool) -> R
         heap.edit_buffer_bytes(record.buffer, start, 2, |target| target.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
-    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + 2).map(<[u8]>::to_vec)).unwrap_or_default();
+    let mut bytes = heap.buffer_range(record.buffer, start, 2).map(|b| b.into_owned()).unwrap_or_default();
     if !little {
         bytes.reverse();
     }
@@ -650,7 +650,7 @@ fn data_view_access(args: &[Value], ctx: &mut BuiltinContext, kind: ElementKind,
         heap.edit_buffer_bytes(record.buffer, start, size, |target| target.copy_from_slice(&bytes));
         return Ok(Value::Undefined);
     }
-    let mut bytes = heap.array_buffer_bytes(record.buffer).and_then(|b| b.get(start..start + size).map(<[u8]>::to_vec)).unwrap_or_default();
+    let mut bytes = heap.buffer_range(record.buffer, start, size).map(|b| b.into_owned()).unwrap_or_default();
     if !little {
         bytes.reverse();
     }
