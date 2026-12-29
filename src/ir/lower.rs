@@ -4147,6 +4147,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     span: w.span,
                 },
             );
+            op(ctx, HirOp::CallBuiltin { builtin: b("Object", "toObject"), argc: 1, span: w.span });
             let with_slot = alloc_slot(ctx);
             op(
                 ctx,
@@ -10711,6 +10712,15 @@ mod tests {
     fn bigint_compares_with_prefixed_string() {
         let result = crate::driver::Driver::run(
             "function main() { return ('0x10' > 15n ? 1 : 0) + ('0x10' < 17n ? 2 : 0) + (16n == '0x10' ? 4 : 0) + ('1e3' < 1000n ? 0 : 8); }",
+        )
+        .expect("run");
+        assert_eq!(result, 15);
+    }
+
+    #[test]
+    fn with_reads_names_from_exotic_values_and_primitives() {
+        let result = crate::driver::Driver::run(
+            "function main() { var n = 0; with (new Map) { if (typeof size === 'number' && typeof get === 'function') n += 1; } with (Promise.resolve(1)) { if (then === Promise.prototype.then) n += 2; } with ('abc') { if (length === 3) n += 4; } with (function (a, b) {}) { if (length === 2 && typeof call === 'function') n += 8; } return n; }",
         )
         .expect("run");
         assert_eq!(result, 15);

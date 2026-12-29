@@ -45,14 +45,7 @@ pub(crate) fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
     match target {
         Value::Object(id) => heap.object_has_property(*id, key),
         Value::Array(id) => heap.array_has_property(*id, key),
-        Value::Function(function_index) => {
-            heap.function_has_own_property(*function_index, key)
-                || matches!(key, "call" | "apply" | "bind")
-        }
-        Value::Builtin(id) => {
-            (key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key)
-        }
-        _ => false,
+        other => crate::vm::ops::in_check(&Value::String(JsStr::from(key.to_string())), other, heap).unwrap_or(false),
     }
 }
 
@@ -95,29 +88,7 @@ fn ordinary_get(target: &Value, key: &str, heap: &Heap) -> Value {
     match target {
         Value::Object(id) => heap.get_prop(*id, key),
         Value::Array(id) => heap.get_array_prop(*id, key),
-        Value::Function(function_index) => {
-            let own = heap.get_function_prop(*function_index, key);
-            if !matches!(own, Value::Undefined) {
-                own
-            } else {
-                match key {
-                    "call" => Value::Builtin(
-                        crate::runtime::builtins::resolve("Function", "call")
-                            .expect("Function.call builtin"),
-                    ),
-                    "apply" => Value::Builtin(
-                        crate::runtime::builtins::resolve("Function", "apply")
-                            .expect("Function.apply builtin"),
-                    ),
-                    "bind" => Value::Builtin(
-                        crate::runtime::builtins::resolve("Function", "bind")
-                            .expect("Function.bind builtin"),
-                    ),
-                    _ => Value::Undefined,
-                }
-            }
-        }
-        _ => Value::Undefined,
+        other => crate::vm::props::resolve_get_prop(other, key, None, heap),
     }
 }
 
