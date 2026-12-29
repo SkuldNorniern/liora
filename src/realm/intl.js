@@ -599,14 +599,16 @@
     var record = handle(s, formattable(date));
     return renderParts(s, record, record.ms);
   }
+  function formatMs(s, ms) {
+    if (s.cfg === undefined) { s.cfg = configOf(s, { f: undefined, kind: 'general' }); s.fixed = fixedOffset(s.r.timeZone); }
+    return N.dtt(s.cfg, String(ms), String(s.fixed !== undefined ? s.fixed : offsetOf(s.r.timeZone, ms)));
+  }
   var formatDescriptor = Object.getOwnPropertyDescriptor({
     get format() {
       var s = slotOf(dtfSlots, this, 'DateTimeFormat');
       if (s.bound === undefined) s.bound = (date) => {
         if (typeof date === 'object' && date !== null) return plain(renderTo(s, date));
-        var ms = clip(date === undefined ? Date.now() : Number(date));
-        if (s.cfg === undefined) { s.cfg = configOf(s, { f: undefined, kind: 'general' }); s.fixed = fixedOffset(s.r.timeZone); }
-        return N.dtt(s.cfg, String(ms), String(s.fixed !== undefined ? s.fixed : offsetOf(s.r.timeZone, ms)));
+        return formatMs(s, clip(date === undefined ? Date.now() : Number(date)));
       };
       return s.bound;
     },
@@ -713,11 +715,14 @@
     return self;
   }
   define(Collator, 'prototype', { writable: false });
+  var lastCollator, lastCompare;
   var collatorCompare = Object.getOwnPropertyDescriptor({
     get compare() {
+      if (this === lastCollator) return lastCompare;
       var s = slotOf(collSlots, this, 'Collator');
       if (s.bound === undefined) s.bound = (x, y) => N.coll(s.cfg, typeof x === 'string' ? x : `${x}`, typeof y === 'string' ? y : `${y}`);
-      return s.bound;
+      lastCollator = this;
+      return lastCompare = s.bound;
     },
   }, 'compare').get;
   define(Collator.prototype, 'compare', { get: collatorCompare, configurable: true });
@@ -725,12 +730,12 @@
     resolvedOptions() { return copy(slotOf(collSlots, this, 'Collator').r); },
   });
   hidden(Collator, 'supportedLocalesOf', supportedLocalesOf);
-  var defaultCompare;
+  var defaultCfg;
   hidden(String.prototype, 'localeCompare', { localeCompare(that, locales, opts) {
     if (this === undefined || this === null) throw new TypeError('String.prototype.localeCompare called on null or undefined');
     if (locales === undefined && opts === undefined) {
-      if (defaultCompare === undefined) defaultCompare = new Collator().compare;
-      return defaultCompare(this, that);
+      if (defaultCfg === undefined) defaultCfg = slotOf(collSlots, new Collator(), 'Collator').cfg;
+      return N.coll(defaultCfg, typeof this === 'string' ? this : `${this}`, typeof that === 'string' ? that : `${that}`);
     }
     return new Collator(locales, opts).compare(this, that);
   } }.localeCompare);
@@ -1243,11 +1248,11 @@
       var o = Object.create(opts === undefined ? null : options(opts));
       var given = needs.some(function (field) { return o[field] !== undefined; });
       if (o.dateStyle === undefined && o.timeStyle === undefined && !given) fills.forEach(function (field) { o[field] = 'numeric'; });
-      return new DateTimeFormat(locales, o);
+      return apply(wmGet, dtfSlots, [new DateTimeFormat(locales, o)]);
     }
     hidden(Date.prototype, name, { [name](locales, opts) {
       var t = Date.prototype.getTime.call(this);
-      return isFinite(t) ? formatter(make, name, locales, opts).format(t) : 'Invalid Date';
+      return isFinite(t) ? formatMs(formatter(make, name, locales, opts), clip(t)) : 'Invalid Date';
     } }[name]);
     define(Date.prototype[name], 'length', { value: 0, configurable: true });
   }
