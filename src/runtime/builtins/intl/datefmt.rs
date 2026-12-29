@@ -614,7 +614,7 @@ fn offset_text(c: &Config, long: bool, offset_ms: i64) -> String {
     format!("{head}{number}{tail}")
 }
 
-fn zone_text(c: &Config, letters: &str, zone: &Zone) -> String {
+fn zone_text(c: &Config, letters: &str, zone: &Zone, ms: i128) -> String {
     let utc = matches!(zone.id, "UTC" | "Etc/UTC" | "Etc/GMT" | "GMT");
     let greenwich = zone.id == "+00:00" && zone.offset_ms == 0;
     match letters {
@@ -635,7 +635,7 @@ fn zone_text(c: &Config, letters: &str, zone: &Zone) -> String {
             names.get(usize::from(letters.len() == 4)).copied().unwrap_or("GMT").to_string()
         }
         _ => {
-            if let Some(name) = zone_name(c, letters, zone) {
+            if let Some(name) = zone_name(c, letters, zone, ms) {
                 return name;
             }
             offset_text(c, matches!(letters, "zzzz" | "vvvv"), zone.offset_ms)
@@ -643,12 +643,16 @@ fn zone_text(c: &Config, letters: &str, zone: &Zone) -> String {
     }
 }
 
-fn zone_name(c: &Config, letters: &str, zone: &Zone) -> Option<String> {
+fn zone_name(c: &Config, letters: &str, zone: &Zone, ms: i128) -> Option<String> {
     let entry = get("und", "gregory", &format!("zm.{}", zone.id)).or_else(|| {
         let primary = crate::runtime::builtins::temporal::zone::parse_identifier(zone.id).ok()?.primary_id();
         get("und", "gregory", &format!("zm.{primary}"))
     })?;
-    let (group, standard) = entry.split_once(':')?;
+    let (group, rest) = entry.split_once(':')?;
+    let (standard, from) = rest.split_once(':').unwrap_or((rest, ""));
+    if from.parse::<i128>().is_ok_and(|from| ms < from) {
+        return None;
+    }
     let names = list(&c.locale, "gregory", &format!("zn.{group}"));
     let daylight = zone.offset_ms / 60_000 > standard.parse::<i64>().ok()?;
     let at = usize::from(daylight) * 4 + match letters {
@@ -731,7 +735,11 @@ pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) 
                             push("month", at.and_then(|i| names.get(i)).copied().unwrap_or("").to_string());
                         }
                     }
-                    'd' => push("day", localize(pad(cal.day, count))),
+                    'd' => {
+                        let text = pad(cal.day, count);
+                        let han = c.locale.starts_with("ja") && matches!(c.calendar.as_str(), "chinese" | "dangi") && c.req.date_style == "full";
+                        push("day", if han { text.chars().map(|ch| ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'][ch.to_digit(10).unwrap_or(0) as usize]).collect() } else { localize(text) });
+                    }
                     'E' | 'c' => {
                         let key = format!("w{}.{}", if letter == 'E' { 'f' } else { 's' }, width(count));
                         let names = list(&c.locale, "gregory", &key);
@@ -765,7 +773,7 @@ pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) 
                     }
                     'z' | 'O' | 'v' => {
                         let letters: String = std::iter::repeat_n(letter, count).collect();
-                        push("timeZoneName", zone_text(c, &letters, zone));
+                        push("timeZoneName", zone_text(c, &letters, zone, ms));
                     }
                     _ => {}
                 }
