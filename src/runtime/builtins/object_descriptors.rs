@@ -698,7 +698,7 @@ impl DefineAll {
 pub(crate) fn define_properties_step(target: Value, props: Value, heap: &mut Heap) -> NativeStep {
     let keys = match &props {
         Value::Undefined | Value::Null => return throw_message(heap, "Property descriptors must be an object".into()),
-        Value::Object(id) => heap.object_keys(*id),
+        Value::Object(id) => crate::runtime::builtins::object::visible_object_keys(heap, *id),
         // Other primitives have no own enumerable properties.
         other if !native_call::is_object(other) => return NativeStep::Done(target),
         other => crate::runtime::builtins::object::own_enumerable_entries(heap, other).into_iter().map(|(key, _)| key).collect(),
@@ -737,9 +737,15 @@ pub fn get_own_property_descriptors(
             other => other.to_string().into(),
         })
         .collect();
+    let mut names = names;
+    if let Value::Array(symbols_id) = get_own_property_symbols(&[target.clone()], ctx.heap) {
+        let symbols: Vec<Value> = ctx.heap.array_elements(symbols_id).unwrap_or(&[]).to_vec();
+        names.extend(symbols.iter().map(|symbol| to_prop_key_with_heap(symbol, ctx.heap)));
+    }
     let result = ctx.heap.alloc_object();
     for name in names {
-        let descriptor = get_own_property_descriptor(&[target.clone(), Value::String(JsStr::from_carrier(&name))], ctx.heap);
+        let key = ctx.heap.property_key_value(&name);
+        let descriptor = get_own_property_descriptor(&[target.clone(), key], ctx.heap);
         if !matches!(descriptor, Value::Undefined) {
             ctx.heap.set_prop(result, &name, descriptor);
         }

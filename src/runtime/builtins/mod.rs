@@ -790,7 +790,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Object",
         name: "protoSet",
-        entry: BuiltinEntry::Normal(object::proto_set),
+        entry: BuiltinEntry::Throwing(object::proto_set),
     },
     BuiltinDef {
         category: "Object",
@@ -3034,7 +3034,7 @@ pub fn length(id: u16) -> i32 {
         ("Object", "create" | "setPrototypeOf" | "assign" | "hasOwn" | "is" | "getOwnPropertyDescriptor"
             | "defineProperties" | "groupBy" | "__defineGetter__" | "__defineSetter__") => 2,
         ("Object", "defineProperty") => 3,
-        ("Object", "toString" | "toLocaleString" | "valueOf" | "requireObjectCoercible" | "toObject") => 0,
+        ("Object", "toString" | "toLocaleString" | "valueOf" | "requireObjectCoercible") => 0,
         ("Object", _) => 1,
         ("Number", "toLocaleString") => 0,
         ("Number", "valueOf" | "primitiveValueOf") => 0,
