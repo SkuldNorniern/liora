@@ -905,7 +905,20 @@ fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Val
     invalid.then(|| create_native_error(heap, "RangeError", "Invalid array length".to_string()))
 }
 
+#[cold]
+#[inline(never)]
+fn primitive_store_error(heap: &mut Heap, key: &str) -> Value {
+    create_native_error(heap, "TypeError", format!("Cannot create property '{key}' on a primitive value"))
+}
+
+#[cold]
+#[inline(never)]
+fn delete_error(heap: &mut Heap, key: &str) -> Value {
+    create_native_error(heap, "TypeError", format!("Cannot delete property '{key}' of object"))
+}
+
 /// What a store to an array element or `length` throws: a bad length, or in strict code a refused write.
+#[inline(never)]
 fn array_store_error(heap: &mut Heap, id: usize, key: &str, value: &Value, strict: bool) -> Option<Value> {
     if let Some(thrown) = invalid_array_length(heap, key, value) {
         return Some(thrown);
@@ -2226,17 +2239,26 @@ fn run_frames(
             0x24 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() & rhs.to_i32()) });
+                state.stack.push(match (&lhs, &rhs) {
+                    (Value::Int(a), Value::Int(b)) => Value::Int(a & b),
+                    _ => primitive_binary(op, &lhs, &rhs),
+                });
             }
             0x25 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() | rhs.to_i32()) });
+                state.stack.push(match (&lhs, &rhs) {
+                    (Value::Int(a), Value::Int(b)) => Value::Int(a | b),
+                    _ => primitive_binary(op, &lhs, &rhs),
+                });
             }
             0x26 => {
                 let rhs = state.stack.pop().ok_or_else(underflow)?;
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
-                state.stack.push(if matches!((&lhs, &rhs), (Value::BigInt(_), Value::BigInt(_))) { primitive_binary(op, &lhs, &rhs) } else { Value::Int(lhs.to_i32() ^ rhs.to_i32()) });
+                state.stack.push(match (&lhs, &rhs) {
+                    (Value::Int(a), Value::Int(b)) => Value::Int(a ^ b),
+                    _ => primitive_binary(op, &lhs, &rhs),
+                });
             }
             0x27 => {
                 let val = state.stack.pop().ok_or_else(underflow)?;
@@ -2335,7 +2357,7 @@ fn run_frames(
                     }
                 };
                 if !result && chunk.is_strict {
-                    let thrown = create_native_error(heap, "TypeError", format!("Cannot delete property '{key_str}' of object"));
+                    let thrown = delete_error(heap, &key_str);
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                         return Ok(completion);
                     }
@@ -3720,7 +3742,7 @@ fn run_frames(
                             heap.set_dynamic_function_prop(*i, &key_str, value.clone())
                         }
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
-                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            let thrown = primitive_store_error(heap, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                 return Ok(completion);
                             }
@@ -3954,7 +3976,7 @@ fn run_frames(
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
-                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            let thrown = primitive_store_error(heap, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                 return Ok(completion);
                             }
@@ -4188,7 +4210,7 @@ fn run_frames(
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
-                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            let thrown = primitive_store_error(heap, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                 return Ok(completion);
                             }

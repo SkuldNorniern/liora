@@ -144,6 +144,7 @@ fn finish_store(state: Vec<Value>, primitive: Value, heap: &mut Heap) -> NativeS
 
 /// An assignment to a typed array's element that must convert `value` first, which may run script.
 /// `None` when a plain store does it.
+#[inline(never)]
 pub(crate) fn element_store(id: usize, key: &str, value: &Value, heap: &mut Heap) -> Option<NativeStep> {
     let view = heap.typed_view(id)?;
     crate::runtime::heap::buffers::numeric_key(key)?;
