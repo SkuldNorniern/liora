@@ -14,29 +14,25 @@
   delete globalThis.liora_temporal;
 
   // ---- locales -------------------------------------------------------------
+  var N = globalThis.liora_intl;
+  delete globalThis.liora_intl;
+  var isLocale, tagOf;
   function canonical(tag) {
-    if (typeof tag !== 'string' && !(tag instanceof Locale)) throw new TypeError('Language tag must be a string');
-    tag = String(tag);
-    if (!/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(tag.replace(/_/g, '-'))) throw new RangeError('Incorrect locale information provided');
-    var parts = tag.replace(/_/g, '-').split('-');
-    var out = [parts[0].toLowerCase()];
-    for (var i = 1; i < parts.length; i++) {
-      var p = parts[i];
-      if (p.length === 4 && /^[A-Za-z]+$/.test(p) && i === 1) out.push(p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
-      else if ((p.length === 2 && /^[A-Za-z]+$/.test(p)) || (p.length === 3 && /^\d+$/.test(p))) out.push(p.toUpperCase());
-      else out.push(p.toLowerCase());
-    }
-    return out.join('-');
+    var text = N.canon(tag);
+    if (text === undefined) throw new RangeError('Incorrect locale information provided');
+    return text;
   }
   function localeList(locales) {
     if (locales === undefined) return [];
-    if (typeof locales === 'string' || locales instanceof Locale) return [canonical(locales)];
+    if (typeof locales === 'string' || isLocale(locales)) return [canonical(isLocale(locales) ? tagOf(locales) : locales)];
     var list = [];
     var object = Object(locales);
-    var length = object.length >>> 0;
+    var length = Math.min(Math.max(Math.trunc(Number(object.length)) || 0, 0), 9007199254740991);
     for (var i = 0; i < length; i++) {
       if (!(i in object)) continue;
-      var c = canonical(object[i]);
+      var value = object[i];
+      if (typeof value !== 'string' && (typeof value !== 'object' || value === null) && typeof value !== 'function') throw new TypeError('Language tag must be a string or an object');
+      var c = canonical(isLocale(value) ? tagOf(value) : String(value));
       if (list.indexOf(c) < 0) list.push(c);
     }
     return list;
@@ -45,10 +41,6 @@
     var nav = typeof navigator !== 'undefined' && navigator && navigator.language;
     try { return nav ? canonical(nav) : 'en-US'; } catch (e) { return 'en-US'; }
   })();
-  function resolveLocale(locales) {
-    var list = localeList(locales);
-    return list.length ? list[0] : defaultLocale;
-  }
   function language(locale) { return locale.split('-')[0]; }
   function options(value) {
     if (value === undefined) return Object.create(null);
@@ -69,158 +61,275 @@
     if (isNaN(value) || value < min || value > max) throw new RangeError(name + ' value is out of range.');
     return Math.floor(value);
   }
-  function supportedLocalesOf(locales) { return localeList(locales); }
 
   // ---- numbers -------------------------------------------------------------
-  var currencySymbols = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', KRW: '₩', CNY: 'CN¥', INR: '₹', CAD: 'CA$', AUD: 'A$', BRL: 'R$', MXN: 'MX$', CHF: 'CHF', RUB: 'RUB' };
-  var currencyDigits = { JPY: 0, KRW: 0 };
-  function group(digits, separator) {
-    var out = '';
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 === 0) out += separator;
-      out += digits.charAt(i);
-    }
-    return out;
+  var apply = Reflect.apply, wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
+  var nfSlots = new WeakMap(), prSlots = new WeakMap();
+  function slotOf(map, o, what) {
+    var r = (typeof o === 'object' || typeof o === 'function') && o !== null ? apply(wmGet, map, [o]) : undefined;
+    if (r === undefined) throw new TypeError('Method called on incompatible receiver: not an Intl.' + what);
+    return r;
   }
-  function fixed(value, minFraction, maxFraction) {
-    var text = value.toFixed(maxFraction);
-    if (maxFraction > minFraction && text.indexOf('.') >= 0) {
-      var cut = text.length;
-      while (cut > 0 && text.charAt(cut - 1) === '0' && text.length - cut < maxFraction - minFraction) cut--;
-      text = text.slice(0, cut);
-      if (text.charAt(text.length - 1) === '.') text = text.slice(0, -1);
+  function toPrimitiveNumber(x) {
+    if ((typeof x !== 'object' || x === null) && typeof x !== 'function') return x;
+    var exotic = x[Symbol.toPrimitive];
+    if (exotic !== undefined && exotic !== null) {
+      if (typeof exotic !== 'function') throw new TypeError('Symbol.toPrimitive is not a function');
+      var p = apply(exotic, x, ['number']);
+      if ((typeof p !== 'object' || p === null) && typeof p !== 'function') return p;
+      throw new TypeError('Cannot convert object to primitive value');
     }
-    return text;
+    var order = ['valueOf', 'toString'];
+    for (var i = 0; i < 2; i++) {
+      var method = x[order[i]];
+      if (typeof method === 'function') {
+        var v = apply(method, x, []);
+        if ((typeof v !== 'object' || v === null) && typeof v !== 'function') return v;
+      }
+    }
+    throw new TypeError('Cannot convert object to primitive value');
+  }
+  function mathValue(x) {
+    var p = toPrimitiveNumber(x);
+    if (typeof p === 'bigint') return String(p);
+    if (typeof p === 'string') return p;
+    var n = Number(p);
+    return n === 0 && 1 / n < 0 ? '-0' : String(n);
+  }
+  function digitOption(o, name, min, max, fallback) {
+    var value = o[name];
+    return value === undefined ? fallback : defaultNumber(value, min, max, fallback, name);
+  }
+  function defaultNumber(value, min, max, fallback, name) {
+    if (value === undefined) return fallback;
+    value = Number(value);
+    if (value !== value || value < min || value > max) throw new RangeError(name + ' value is out of range.');
+    return Math.floor(value);
+  }
+  function bestAvailable(base) {
+    for (;;) {
+      if (N.avail(base) !== undefined) return base;
+      var i = base.lastIndexOf('-');
+      if (i < 0) return undefined;
+      if (i >= 2 && base.charAt(i - 2) === '-') i -= 2;
+      base = base.slice(0, i);
+    }
+  }
+  function splitExtension(tag) {
+    var i = tag.search(/-[0-9a-z](-|$)/);
+    return i < 0 ? { base: tag, ext: '' } : { base: tag.slice(0, i), ext: tag.slice(i) };
+  }
+  var fallbackLocale = bestAvailable(defaultLocale) || 'en-US';
+  function resolveLocale(locales) {
+    var list = localeList(locales);
+    for (var i = 0; i < list.length; i++) {
+      var parts = splitExtension(list[i]);
+      var best = bestAvailable(parts.base);
+      if (best !== undefined) return best + parts.ext;
+    }
+    return fallbackLocale;
+  }
+  function supportedLocalesOf(locales, opts) {
+    var list = localeList(locales);
+    var o = options(opts);
+    getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+    return list.filter(function (tag) { return bestAvailable(splitExtension(tag).base) !== undefined; });
+  }
+  function matcherOption(o) { return getOption(o, 'localeMatcher', ['lookup', 'best fit'], 'best fit'); }
+  function numberingExtension(ext) {
+    var m = /-u(?:-[a-z0-9]{3,8})*?(?:-[a-z0-9]{2}(?:-[a-z0-9]{3,8})*?)*?-nu-([a-z0-9]{3,8}(?:-[a-z0-9]{3,8})*)/.exec(ext.replace(/-[a-wyz0-9](?:-[a-z0-9]{1,8})+/g, function (s, off) { return s.charAt(1) === 'u' && s.charAt(2) === '-' ? s : ''; }));
+    return m ? m[1].split(/-(?=[a-z0-9]{2}-|[a-z0-9]{2}$)/)[0] : undefined;
+  }
+  function resolveNumbering(locales, optionValue) {
+    var list = localeList(locales);
+    var found, parts;
+    for (var i = 0; i < list.length && found === undefined; i++) {
+      parts = splitExtension(list[i]);
+      found = bestAvailable(parts.base);
+    }
+    if (found === undefined) { found = fallbackLocale; parts = { ext: '' }; }
+    var value = N.nuDefault(found), addition = '';
+    var requested = numberingExtension(parts.ext);
+    if (requested !== undefined && requested !== '' && N.nuKnown(requested) !== undefined) { value = requested; addition = '-u-nu-' + requested; }
+    if (optionValue !== undefined && N.nuKnown(optionValue) !== undefined && optionValue !== value) { value = optionValue; addition = ''; }
+    return { data: found, locale: found + addition, numberingSystem: value };
+  }
+  var typeRule = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
+  var simpleUnits = ['acre', 'bit', 'byte', 'celsius', 'centimeter', 'day', 'degree', 'fahrenheit', 'fluid-ounce', 'foot', 'gallon', 'gigabit', 'gigabyte', 'gram', 'hectare', 'hour', 'inch', 'kilobit', 'kilobyte', 'kilogram', 'kilometer', 'liter', 'megabit', 'megabyte', 'meter', 'microsecond', 'mile', 'mile-scandinavian', 'milliliter', 'millimeter', 'millisecond', 'minute', 'month', 'nanosecond', 'ounce', 'percent', 'petabyte', 'pound', 'second', 'stone', 'terabit', 'terabyte', 'week', 'yard', 'year'];
+  function wellFormedUnit(unit) {
+    if (simpleUnits.indexOf(unit) >= 0) return true;
+    var i = unit.indexOf('-per-');
+    return i > 0 && unit.indexOf('-per-', i + 1) < 0 && simpleUnits.indexOf(unit.slice(0, i)) >= 0 && simpleUnits.indexOf(unit.slice(i + 5)) >= 0;
+  }
+  var roundingIncrements = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
+  function digitOptions(r, o, mnfdDefault, mxfdDefault, notation) {
+    var mnid = digitOption(o, 'minimumIntegerDigits', 1, 21, 1);
+    var mnfd = o.minimumFractionDigits, mxfd = o.maximumFractionDigits, mnsd = o.minimumSignificantDigits, mxsd = o.maximumSignificantDigits;
+    r.minimumIntegerDigits = mnid;
+    var increment = digitOption(o, 'roundingIncrement', 1, 5000, 1);
+    if (roundingIncrements.indexOf(increment) < 0) throw new RangeError('roundingIncrement value is out of range.');
+    var mode = getOption(o, 'roundingMode', ['ceil', 'floor', 'expand', 'trunc', 'halfCeil', 'halfFloor', 'halfExpand', 'halfTrunc', 'halfEven'], 'halfExpand');
+    var priority = getOption(o, 'roundingPriority', ['auto', 'morePrecision', 'lessPrecision'], 'auto');
+    if (increment !== 1) mxfdDefault = mnfdDefault;
+    r.roundingIncrement = increment; r.roundingMode = mode; r.roundingPriority = priority;
+    var strip = getOption(o, 'trailingZeroDisplay', ['auto', 'stripIfInteger'], 'auto');
+    r.trailingZeroDisplay = strip;
+    var hasSd = mnsd !== undefined || mxsd !== undefined, hasFd = mnfd !== undefined || mxfd !== undefined;
+    var needSd = true, needFd = true;
+    if (priority === 'auto') {
+      needSd = hasSd;
+      if (needSd || (!hasFd && notation === 'compact')) needFd = false;
+    }
+    if (needSd) {
+      if (hasSd) {
+        mnsd = defaultNumber(mnsd, 1, 21, 1, 'minimumSignificantDigits');
+        mxsd = defaultNumber(mxsd, mnsd, 21, 21, 'maximumSignificantDigits');
+        r.minimumSignificantDigits = mnsd; r.maximumSignificantDigits = mxsd;
+      } else { r.minimumSignificantDigits = 1; r.maximumSignificantDigits = 21; }
+    }
+    if (needFd) {
+      if (hasFd) {
+        mnfd = defaultNumber(mnfd, 0, 100, undefined, 'minimumFractionDigits');
+        mxfd = defaultNumber(mxfd, 0, 100, undefined, 'maximumFractionDigits');
+        if (mnfd === undefined) mnfd = Math.min(mnfdDefault, mxfd);
+        else if (mxfd === undefined) mxfd = Math.max(mxfdDefault, mnfd);
+        else if (mnfd > mxfd) throw new RangeError('maximumFractionDigits value is out of range.');
+        r.minimumFractionDigits = mnfd; r.maximumFractionDigits = mxfd;
+      } else { r.minimumFractionDigits = mnfdDefault; r.maximumFractionDigits = mxfdDefault; }
+    }
+    if (!needSd && !needFd) {
+      r.minimumFractionDigits = 0; r.maximumFractionDigits = 0; r.minimumSignificantDigits = 1; r.maximumSignificantDigits = 2;
+      r.roundingType = 'more'; r.roundingPriority = 'morePrecision';
+    } else if (priority === 'morePrecision') r.roundingType = 'more';
+    else if (priority === 'lessPrecision') r.roundingType = 'less';
+    else r.roundingType = hasSd ? 'significant' : 'fraction';
+    if (increment !== 1) {
+      if (r.roundingType !== 'fraction') throw new TypeError('roundingIncrement requires fraction digits rounding');
+      if (r.maximumFractionDigits !== r.minimumFractionDigits) throw new RangeError('roundingIncrement requires equal minimum and maximum fraction digits');
+    }
+  }
+  function digitConfig(r) {
+    var s = ';mini=' + r.minimumIntegerDigits + ';rm=' + r.roundingMode + ';ri=' + r.roundingIncrement + ';rt=' + r.roundingType + ';tz=' + (r.trailingZeroDisplay === 'stripIfInteger' ? 'strip' : 'auto');
+    if (r.minimumFractionDigits !== undefined) s += ';minf=' + r.minimumFractionDigits + ';maxf=' + r.maximumFractionDigits;
+    if (r.minimumSignificantDigits !== undefined) s += ';mins=' + r.minimumSignificantDigits + ';maxs=' + r.maximumSignificantDigits;
+    return s;
+  }
+  function parseParts(text) {
+    if (text === '') return [];
+    return text.split('\x1e').map(function (p) {
+      var f = p.split('\x1f');
+      return { type: f[0], value: f[1] };
+    });
+  }
+  function numberRangeParts(text) {
+    return text.split('\x1e').map(function (p) {
+      var f = p.split('\x1f');
+      return { type: f[0], value: f[1], source: f[2] === '1' ? 'startRange' : f[2] === '2' ? 'endRange' : 'shared' };
+    });
   }
   function NumberFormat(locales, opts) {
-    if (!(this instanceof NumberFormat)) return new NumberFormat(locales, opts);
+    var self = new.target === undefined ? Object.create(NumberFormat.prototype) : this;
+    var requested = localeList(locales);
     var o = options(opts);
-    var r = this._r = { locale: resolveLocale(locales), numberingSystem: 'latn' };
+    matcherOption(o);
+    var nuOption = o.numberingSystem;
+    if (nuOption !== undefined) { nuOption = String(nuOption); if (!typeRule.test(nuOption)) throw new RangeError('Invalid numberingSystem : ' + nuOption); nuOption = nuOption.toLowerCase(); }
+    var found = resolveNumbering(requested, nuOption);
+    var r = { locale: found.locale, numberingSystem: found.numberingSystem };
     r.style = getOption(o, 'style', ['decimal', 'percent', 'currency', 'unit'], 'decimal');
+    var currency = o.currency;
+    if (currency !== undefined) { currency = String(currency); if (!/^[A-Za-z]{3}$/.test(currency)) throw new RangeError('Invalid currency code : ' + currency); }
+    var currencyDisplay = getOption(o, 'currencyDisplay', ['code', 'symbol', 'narrowSymbol', 'name'], 'symbol');
+    var currencySign = getOption(o, 'currencySign', ['standard', 'accounting'], 'standard');
+    var unit = o.unit;
+    if (unit !== undefined) { unit = String(unit); if (!wellFormedUnit(unit)) throw new RangeError('Invalid unit argument for Intl.NumberFormat() \'' + unit + '\''); }
+    var unitDisplay = getOption(o, 'unitDisplay', ['short', 'narrow', 'long'], 'short');
     if (r.style === 'currency') {
-      if (o.currency === undefined) throw new TypeError('Currency code is required with currency style.');
-      r.currency = String(o.currency).toUpperCase();
-      r.currencyDisplay = getOption(o, 'currencyDisplay', ['symbol', 'narrowSymbol', 'code', 'name'], 'symbol');
-      r.currencySign = getOption(o, 'currencySign', ['standard', 'accounting'], 'standard');
+      if (currency === undefined) throw new TypeError('Currency code is required with currency style.');
+      r.currency = currency.toUpperCase(); r.currencyDisplay = currencyDisplay; r.currencySign = currencySign;
     }
     if (r.style === 'unit') {
-      if (o.unit === undefined) throw new TypeError('Unit is required with unit style.');
-      r.unit = String(o.unit);
-      r.unitDisplay = getOption(o, 'unitDisplay', ['short', 'narrow', 'long'], 'short');
+      if (unit === undefined) throw new TypeError('Unit is required with unit style.');
+      r.unit = unit; r.unitDisplay = unitDisplay;
     }
-    var cd = r.style === 'currency' ? (r.currency in currencyDigits ? currencyDigits[r.currency] : 2) : 0;
-    r.minimumIntegerDigits = getNumber(o, 'minimumIntegerDigits', 1, 21, 1);
-    var defaultMax = r.style === 'currency' ? cd : r.style === 'percent' ? 0 : 3;
-    r.minimumFractionDigits = getNumber(o, 'minimumFractionDigits', 0, 100, Math.min(cd, o.maximumFractionDigits !== undefined ? Number(o.maximumFractionDigits) : cd));
-    r.maximumFractionDigits = getNumber(o, 'maximumFractionDigits', r.minimumFractionDigits, 100, Math.max(r.minimumFractionDigits, defaultMax));
-    if (o.minimumSignificantDigits !== undefined || o.maximumSignificantDigits !== undefined) {
-      r.minimumSignificantDigits = getNumber(o, 'minimumSignificantDigits', 1, 21, 1);
-      r.maximumSignificantDigits = getNumber(o, 'maximumSignificantDigits', r.minimumSignificantDigits, 21, 21);
-    }
-    var grouping = o.useGrouping;
-    r.useGrouping = grouping === undefined ? 'auto' : grouping === false ? false : grouping === true ? 'always' : String(grouping);
-    r.notation = getOption(o, 'notation', ['standard', 'scientific', 'engineering', 'compact'], 'standard');
-    if (r.notation === 'compact') r.compactDisplay = getOption(o, 'compactDisplay', ['short', 'long'], 'short');
-    r.signDisplay = getOption(o, 'signDisplay', ['auto', 'never', 'always', 'exceptZero', 'negative'], 'auto');
-  }
-  function finiteNumber(big) {
-    var n = Number(big);
-    return isFinite(n) ? n : (n > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE);
-  }
-  function formatNumberParts(r, x) {
-    x = Number(x);
-    var parts = [];
-    var negative = x < 0 || (x === 0 && 1 / x < 0);
-    var magnitude = Math.abs(x);
-    if (r.style === 'percent') magnitude *= 100;
-    var suffix = '';
-    if (r.notation === 'compact' && isFinite(magnitude)) {
-      var units = r.compactDisplay === 'long' ? [[1e12, ' trillion'], [1e9, ' billion'], [1e6, ' million'], [1e3, ' thousand']] : [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
-      if (language(r.locale) === 'ko') units = [[1e12, '조'], [1e8, '억'], [1e4, '만'], [1e3, '천']];
-      for (var u = 0; u < units.length; u++) {
-        if (magnitude >= units[u][0]) { magnitude /= units[u][0]; suffix = units[u][1]; break; }
-      }
-      if (r.minimumSignificantDigits === undefined && magnitude < 100) magnitude = Math.round(magnitude * 10) / 10;
-      else magnitude = Math.round(magnitude);
-    }
-    var text;
-    if (!isFinite(magnitude)) text = isNaN(magnitude) ? 'NaN' : '∞';
-    else if (r.notation === 'scientific' || r.notation === 'engineering') {
-      var exp = magnitude === 0 ? 0 : Math.floor(Math.log(magnitude) / Math.LN10);
-      if (r.notation === 'engineering') exp -= ((exp % 3) + 3) % 3;
-      text = fixed(magnitude / Math.pow(10, exp), 0, 3) + 'E' + exp;
-    } else if (r.maximumSignificantDigits !== undefined) {
-      text = String(Number(magnitude.toPrecision(r.maximumSignificantDigits)));
-    } else if (suffix) {
-      text = String(magnitude);
-    } else {
-      text = fixed(magnitude, r.minimumFractionDigits, r.maximumFractionDigits);
-    }
-    var integer = text, fraction = '';
-    var dot = text.indexOf('.');
-    if (dot >= 0 && isFinite(magnitude)) { integer = text.slice(0, dot); fraction = text.slice(dot + 1); }
-    while (integer.length < r.minimumIntegerDigits && /^\d+$/.test(integer)) integer = '0' + integer;
-    var useGroup = r.useGrouping === 'always' || (r.useGrouping === 'auto' || r.useGrouping === 'min2' ? (r.useGrouping !== 'min2' || integer.length >= 5) : false);
-    var isZero = magnitude === 0 || Number(text) === 0;
-    var sign = '';
-    switch (r.signDisplay) {
-      case 'auto': sign = negative ? '-' : ''; break;
-      case 'always': sign = negative ? '-' : '+'; break;
-      case 'exceptZero': sign = isZero ? '' : negative ? '-' : '+'; break;
-      case 'negative': sign = negative && !isZero ? '-' : ''; break;
-      default: sign = '';
-    }
-    var accounting = r.currencySign === 'accounting' && sign === '-';
-    if (accounting) parts.push({ type: 'literal', value: '(' });
-    else if (sign) parts.push({ type: sign === '-' ? 'minusSign' : 'plusSign', value: sign });
-    if (r.style === 'currency') {
-      var symbol = r.currencyDisplay === 'code' ? r.currency + ' ' : r.currencyDisplay === 'name' ? '' : (currencySymbols[r.currency] || r.currency + ' ');
-      if (symbol) parts.push({ type: 'currency', value: symbol });
-    }
-    if (!isFinite(magnitude)) parts.push({ type: isNaN(magnitude) ? 'nan' : 'infinity', value: integer });
-    else if (/E/.test(integer + fraction)) {
-      var e = (integer + (fraction ? '.' + fraction : '')).split('E');
-      parts.push({ type: 'integer', value: e[0] });
-      parts.push({ type: 'exponentSeparator', value: 'E' });
-      parts.push({ type: 'exponentInteger', value: e[1] });
-    } else {
-      if (useGroup) {
-        var grouped = group(integer, ',').split(',');
-        for (var g = 0; g < grouped.length; g++) {
-          if (g > 0) parts.push({ type: 'group', value: ',' });
-          parts.push({ type: 'integer', value: grouped[g] });
+    var notation = getOption(o, 'notation', ['standard', 'scientific', 'engineering', 'compact'], 'standard');
+    var mnfdDefault = 0, mxfdDefault = r.style === 'percent' ? 0 : 3;
+    if (r.style === 'currency' && notation === 'standard') { var cd = Number(N.curdigits(r.currency)); mnfdDefault = cd; mxfdDefault = cd; }
+    if (notation === 'compact') { mnfdDefault = 0; mxfdDefault = 0; }
+    r.notation = notation;
+    digitOptions(r, o, mnfdDefault, mxfdDefault, notation);
+    if (notation === 'compact') r.compactDisplay = getOption(o, 'compactDisplay', ['short', 'long'], 'short');
+    else getOption(o, 'compactDisplay', ['short', 'long'], 'short');
+    var grouping = o.useGrouping, useGrouping = notation === 'compact' ? 'min2' : 'auto';
+    if (grouping !== undefined) {
+      if (grouping === true) useGrouping = 'always';
+      else if (!grouping) useGrouping = false;
+      else {
+        var gs = String(grouping);
+        if (gs !== 'true' && gs !== 'false') {
+          if (gs !== 'min2' && gs !== 'auto' && gs !== 'always') throw new RangeError('Value ' + gs + ' out of range for useGrouping');
+          useGrouping = gs;
         }
-      } else parts.push({ type: 'integer', value: integer });
-      if (fraction) {
-        parts.push({ type: 'decimal', value: '.' });
-        parts.push({ type: 'fraction', value: fraction });
       }
     }
-    if (suffix) {
-      if (suffix.charAt(0) === ' ') parts.push({ type: 'literal', value: ' ' });
-      parts.push({ type: 'compact', value: suffix.trim() });
-    }
-    if (r.style === 'percent') parts.push({ type: 'percentSign', value: '%' });
-    if (r.style === 'currency' && r.currencyDisplay === 'name') parts.push({ type: 'literal', value: ' ' }, { type: 'currency', value: r.currency });
-    if (r.style === 'unit') parts.push({ type: 'literal', value: ' ' }, { type: 'unit', value: r.unit });
-    if (accounting) parts.push({ type: 'literal', value: ')' });
-    return parts;
+    r.useGrouping = useGrouping;
+    r.signDisplay = getOption(o, 'signDisplay', ['auto', 'never', 'always', 'exceptZero', 'negative'], 'auto');
+    var cfg = 'loc=' + found.data + ';nu=' + found.numberingSystem + ';style=' + r.style + ';not=' + notation + ';sign=' + r.signDisplay + ';grp=' + r.useGrouping + digitConfig(r);
+    if (r.style === 'currency') cfg += ';cur=' + r.currency + ';cd=' + r.currencyDisplay + ';cs=' + r.currencySign;
+    if (r.style === 'unit') cfg += ';unit=' + r.unit + ';ud=' + r.unitDisplay;
+    if (notation === 'compact') cfg += ';cdisp=' + r.compactDisplay;
+    apply(wmSet, nfSlots, [self, { r: r, cfg: cfg, bound: undefined }]);
+    return self;
+  }
+  var nfMethods = {
+    formatToParts(x) {
+      var s = slotOf(nfSlots, this, 'NumberFormat');
+      return parseParts(N.nf(s.cfg, mathValue(x)));
+    },
+    formatRange(x, y) {
+      var s = slotOf(nfSlots, this, 'NumberFormat');
+      if (x === undefined || y === undefined) throw new TypeError('start and end are required');
+      var a = mathValue(x), b = mathValue(y);
+      if (isNaNValue(a) || isNaNValue(b)) throw new RangeError('Invalid number value');
+      return join(numberRangeParts(N.nfr(s.cfg, a, b)));
+    },
+    formatRangeToParts(x, y) {
+      var s = slotOf(nfSlots, this, 'NumberFormat');
+      if (x === undefined || y === undefined) throw new TypeError('start and end are required');
+      var a = mathValue(x), b = mathValue(y);
+      if (isNaNValue(a) || isNaNValue(b)) throw new RangeError('Invalid number value');
+      return numberRangeParts(N.nfr(s.cfg, a, b));
+    },
+    resolvedOptions() {
+      var s = slotOf(nfSlots, this, 'NumberFormat');
+      var r = s.r, out = {};
+      var order = ['locale', 'numberingSystem', 'style', 'currency', 'currencyDisplay', 'currencySign', 'unit', 'unitDisplay', 'minimumIntegerDigits', 'minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits', 'useGrouping', 'notation', 'compactDisplay', 'signDisplay', 'roundingIncrement', 'roundingMode', 'roundingPriority', 'trailingZeroDisplay'];
+      for (var i = 0; i < order.length; i++) if (r[order[i]] !== undefined) put(out, order[i], r[order[i]]);
+      return out;
+    },
+  };
+  function isNaNValue(text) {
+    var t = String(text).trim();
+    return t === 'NaN' || (!/^[+-]?(Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/.test(t) && t !== '');
   }
   function join(parts) {
     var out = '';
     for (var i = 0; i < parts.length; i++) out += parts[i].value;
     return out;
   }
-  hidden(NumberFormat.prototype, 'formatToParts', function (x) { return formatNumberParts(this._r, x); });
+  for (var nfKey in nfMethods) hidden(NumberFormat.prototype, nfKey, nfMethods[nfKey]);
   define(NumberFormat.prototype, 'format', {
     get: function () {
-      var r = this._r;
-      return function (x) { return join(formatNumberParts(r, typeof x === 'bigint' ? finiteNumber(x) : x)); };
+      var s = slotOf(nfSlots, this, 'NumberFormat');
+      if (s.bound === undefined) {
+        var cfg = s.cfg;
+        s.bound = { format: function (x) { return N.nfs(cfg, mathValue(x)); } }.format;
+        define(s.bound, 'name', { value: '', configurable: true });
+      }
+      return s.bound;
     },
     configurable: true,
   });
-  hidden(NumberFormat.prototype, 'formatRange', function (a, b) { return this.format(a) + '–' + this.format(b); });
-  hidden(NumberFormat.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
   hidden(NumberFormat, 'supportedLocalesOf', supportedLocalesOf);
 
   // ---- dates ---------------------------------------------------------------
@@ -514,9 +623,6 @@
     if (info[1] !== 'iso8601' && info[1] !== self._r.calendar) throw new RangeError('calendar mismatch');
     return join(dateParts(self, { f: formatFor(self, 'instant'), ms: +info[2], plain: false }));
   };
-  hidden(NumberFormat.prototype, 'formatRangeToParts', function (a, b) {
-    return rangeParts(formatNumberParts(this._r, a), formatNumberParts(this._r, b), '–');
-  });
   hidden(DateTimeFormat.prototype, 'resolvedOptions', function () {
     var out = {};
     for (var key in slot(this)._r) put(out, key, this._r[key]);
@@ -574,28 +680,42 @@
   hidden(Collator, 'supportedLocalesOf', supportedLocalesOf);
 
   function PluralRules(locales, opts) {
-    if (!(this instanceof PluralRules)) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
+    if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
+    var requested = localeList(locales);
     var o = options(opts);
-    this._r = { locale: resolveLocale(locales), type: getOption(o, 'type', ['cardinal', 'ordinal'], 'cardinal'), minimumIntegerDigits: 1, minimumFractionDigits: 0, maximumFractionDigits: 3 };
+    matcherOption(o);
+    var r = { locale: splitExtension(resolveLocale(requested)).base };
+    r.type = getOption(o, 'type', ['cardinal', 'ordinal'], 'cardinal');
+    digitOptions(r, o, 0, 3, 'standard');
+    var cfg = 'loc=' + r.locale + ';nu=latn;style=decimal;not=standard;sign=auto;grp=false' + digitConfig(r);
+    apply(wmSet, prSlots, [this, { r: r, cfg: cfg }]);
   }
-  function plural(r, n) {
-    n = Number(n);
-    if (language(r.locale) === 'ko' || language(r.locale) === 'ja' || language(r.locale) === 'zh') return 'other';
-    if (r.type === 'ordinal') {
-      var ten = n % 10, hundred = n % 100;
-      if (ten === 1 && hundred !== 11) return 'one';
-      if (ten === 2 && hundred !== 12) return 'two';
-      if (ten === 3 && hundred !== 13) return 'few';
-      return 'other';
-    }
-    return n === 1 ? 'one' : 'other';
-  }
-  hidden(PluralRules.prototype, 'select', function (n) { return plural(this._r, n); });
-  hidden(PluralRules.prototype, 'resolvedOptions', function () {
-    var o = Object.assign({}, this._r);
-    o.pluralCategories = o.type === 'ordinal' ? ['few', 'one', 'two', 'other'] : ['one', 'other'];
-    return o;
-  });
+  var prMethods = {
+    select(n) {
+      var s = slotOf(prSlots, this, 'PluralRules');
+      return N.pluralSelect(s.cfg, String(+n === 0 && 1 / +n < 0 ? '-0' : +n), s.r.type);
+    },
+    selectRange(start, end) {
+      var s = slotOf(prSlots, this, 'PluralRules');
+      if (start === undefined || end === undefined) throw new TypeError('start and end are required');
+      var x = +start, y = +end;
+      if (x !== x || y !== y) throw new RangeError('Invalid number value');
+      return N.pluralSelect(s.cfg, String(y), s.r.type);
+    },
+    resolvedOptions() {
+      var s = slotOf(prSlots, this, 'PluralRules');
+      var r = s.r, out = {};
+      var order = ['locale', 'type', 'minimumIntegerDigits', 'minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits'];
+      for (var i = 0; i < order.length; i++) if (r[order[i]] !== undefined) put(out, order[i], r[order[i]]);
+      put(out, 'pluralCategories', N.pluralCategories(language(r.locale), r.type).split(','));
+      put(out, 'roundingIncrement', r.roundingIncrement);
+      put(out, 'roundingMode', r.roundingMode);
+      put(out, 'roundingPriority', r.roundingPriority);
+      put(out, 'trailingZeroDisplay', r.trailingZeroDisplay);
+      return out;
+    },
+  };
+  for (var prKey in prMethods) hidden(PluralRules.prototype, prKey, prMethods[prKey]);
   hidden(PluralRules, 'supportedLocalesOf', supportedLocalesOf);
 
   var relativeUnits = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute', 'second'];
@@ -648,36 +768,73 @@
   hidden(ListFormat, 'supportedLocalesOf', supportedLocalesOf);
 
   // ---- locales, segments, names -------------------------------------------
-  function Locale(tag, opts) {
-    if (!(this instanceof Locale)) throw new TypeError("Constructor Intl.Locale requires 'new'");
-    var text = tag instanceof Locale ? tag.toString() : tag;
-    if (typeof text !== 'string') throw new TypeError('First argument to Intl.Locale constructor must be a string or Locale object');
-    var c = canonical(text).split('-u-')[0].split('-');
-    var o = options(opts);
-    this._language = o.language !== undefined ? String(o.language) : c[0];
-    for (var i = 1; i < c.length; i++) {
-      if (c[i].length === 4 && !this._script) this._script = c[i];
-      else if ((c[i].length === 2 || /^\d{3}$/.test(c[i])) && !this._region) this._region = c[i];
-    }
-    if (o.script !== undefined) this._script = String(o.script);
-    if (o.region !== undefined) this._region = String(o.region);
-    this._calendar = o.calendar; this._hourCycle = o.hourCycle; this._numberingSystem = o.numberingSystem;
+  var typeSyntax = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
+  var weekdays = { '0': 'sun', '1': 'mon', '2': 'tue', '3': 'wed', '4': 'thu', '5': 'fri', '6': 'sat', '7': 'sun' };
+  function typeOption(o, name, allowed) {
+    var value = o[name];
+    if (value === undefined) return undefined;
+    value = String(value);
+    if (allowed ? allowed.indexOf(value) < 0 : !typeSyntax.test(value)) throw new RangeError('Value ' + value + ' out of range for ' + name);
+    return value;
   }
-  var localeProto = Locale.prototype;
-  hidden(localeProto, 'toString', function () { return this.baseName; });
-  define(localeProto, 'baseName', { get: function () { return [this._language, this._script, this._region].filter(Boolean).join('-'); }, configurable: true });
-  define(localeProto, 'language', { get: function () { return this._language; }, configurable: true });
-  define(localeProto, 'script', { get: function () { return this._script; }, configurable: true });
-  define(localeProto, 'region', { get: function () { return this._region; }, configurable: true });
-  define(localeProto, 'calendar', { get: function () { return this._calendar; }, configurable: true });
-  define(localeProto, 'hourCycle', { get: function () { return this._hourCycle; }, configurable: true });
-  define(localeProto, 'numberingSystem', { get: function () { return this._numberingSystem; }, configurable: true });
-  var likely = { en: ['Latn', 'US'], ko: ['Kore', 'KR'], ja: ['Jpan', 'JP'], zh: ['Hans', 'CN'], de: ['Latn', 'DE'], fr: ['Latn', 'FR'], es: ['Latn', 'ES'], pt: ['Latn', 'BR'], it: ['Latn', 'IT'], ru: ['Cyrl', 'RU'], ar: ['Arab', 'EG'], hi: ['Deva', 'IN'] };
-  hidden(localeProto, 'maximize', function () {
-    var add = likely[this._language] || [];
-    return new Locale([this._language, this._script || add[0], this._region || add[1]].filter(Boolean).join('-'));
-  });
-  hidden(localeProto, 'minimize', function () { return new Locale(this._language); });
+  function text_(value) { return value === undefined ? undefined : String(value); }
+  function numbers(text) { return text === '' ? [] : text.split(',').map(Number); }
+  function listOf(text) { return text === undefined || text === '' ? [] : text.split(','); }
+  function sorted(text) { return listOf(text).sort(); }
+  class Locale {
+    #tag;
+    static { isLocale = function (o) { return typeof o === 'object' && o !== null && #tag in o; }; tagOf = function (o) { return o.#tag; }; }
+    constructor(tag, ...rest) {
+      if (typeof tag !== 'string' && (typeof tag !== 'object' || tag === null) && typeof tag !== 'function') throw new TypeError('First argument to Intl.Locale constructor must be a string or Locale object');
+      var text = isLocale(tag) ? tag.#tag : String(tag);
+      var o = options(rest[0]);
+      var language = text_(o.language), script = text_(o.script), region = text_(o.region), variants = text_(o.variants);
+      var calendar = typeOption(o, 'calendar');
+      var collation = typeOption(o, 'collation');
+      var fw = o.firstDayOfWeek;
+      if (fw !== undefined) {
+        fw = String(fw);
+        if (Object.prototype.hasOwnProperty.call(weekdays, fw)) fw = weekdays[fw];
+        if (!typeSyntax.test(fw)) throw new RangeError('Value ' + fw + ' out of range for firstDayOfWeek');
+      }
+      var hc = typeOption(o, 'hourCycle', ['h11', 'h12', 'h23', 'h24']);
+      var kf = typeOption(o, 'caseFirst', ['upper', 'lower', 'false']);
+      var kn = o.numeric === undefined ? undefined : String(Boolean(o.numeric));
+      var nu = typeOption(o, 'numberingSystem');
+      var made = N.make(text, language, script, region, variants, calendar, collation, fw, hc, kf, kn, nu);
+      if (made === undefined) throw new RangeError('Incorrect locale information provided');
+      this.#tag = made;
+    }
+    get baseName() { return N.part(this.#tag, 'baseName'); }
+    get calendar() { return N.part(this.#tag, 'calendar'); }
+    get caseFirst() { return N.part(this.#tag, 'caseFirst'); }
+    get collation() { return N.part(this.#tag, 'collation'); }
+    get firstDayOfWeek() { return N.part(this.#tag, 'firstDayOfWeek'); }
+    get hourCycle() { return N.part(this.#tag, 'hourCycle'); }
+    get language() { return N.part(this.#tag, 'language'); }
+    get numberingSystem() { return N.part(this.#tag, 'numberingSystem'); }
+    get numeric() { return N.part(this.#tag, 'numeric') === 'true'; }
+    get region() { return N.part(this.#tag, 'region'); }
+    get script() { return N.part(this.#tag, 'script'); }
+    get variants() { return N.part(this.#tag, 'variants'); }
+    maximize() { return new Locale(N.maximize(this.#tag)); }
+    minimize() { return new Locale(N.minimize(this.#tag)); }
+    toString() { return this.#tag; }
+    getCalendars() { return listOf(N.info(this.#tag, 'calendars')); }
+    getCollations() { return sorted(N.info(this.#tag, 'collations')); }
+    getHourCycles() { return listOf(N.info(this.#tag, 'hourCycles')); }
+    getNumberingSystems() { return listOf(N.info(this.#tag, 'numberingSystems')); }
+    getTimeZones() {
+      var zones = N.info(this.#tag, 'timeZones');
+      return zones === undefined ? undefined : sorted(zones);
+    }
+    getTextInfo() { return { direction: N.info(this.#tag, 'direction') || undefined }; }
+    getWeekInfo() {
+      var week = N.info(this.#tag, 'week').split(';');
+      return { firstDay: Number(week[0]), weekend: numbers(week[2].split('').join(',')) };
+    }
+  }
+  define(Locale.prototype, Symbol.toStringTag, { value: 'Intl.Locale', configurable: true });
 
   function Segmenter(locales, opts) {
     if (!(this instanceof Segmenter)) throw new TypeError("Constructor Intl.Segmenter requires 'new'");
@@ -739,10 +896,11 @@
     define(constructors[name].prototype, Symbol.toStringTag, { value: 'Intl.' + name, configurable: true });
   }
   hidden(Intl, 'getCanonicalLocales', function (locales) { return localeList(locales); });
-  hidden(Intl, 'supportedValuesOf', function (key) {
-    var values = { calendar: calendars, collation: ['default'], currency: Object.keys(currencySymbols).sort(), numberingSystem: ['latn'], timeZone: ['UTC'], unit: ['byte', 'day', 'hour', 'kilobyte', 'kilometer', 'megabyte', 'meter', 'minute', 'month', 'percent', 'second', 'week', 'year'] }[String(key)];
-    if (!values) throw new RangeError('Invalid key : ' + key);
-    return values.slice();
+  hidden(Intl, 'supportedValuesOf', function supportedValuesOf(key) {
+    key = String(key);
+    var list = N.values(key);
+    if (list === undefined) throw new RangeError('Invalid key : ' + key);
+    return list.split(',');
   });
   define(Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
 
@@ -777,5 +935,10 @@
     return formatter(makeNumber, 'number', locales, opts).format(numberValue.call(this));
   } }.toLocaleString);
   define(Number.prototype.toLocaleString, 'length', { value: 0, configurable: true });
+  var bigintValue = BigInt.prototype.valueOf;
+  hidden(BigInt.prototype, 'toLocaleString', { toLocaleString(locales, opts) {
+    return formatter(makeNumber, 'number', locales, opts).format(bigintValue.call(this));
+  } }.toLocaleString);
+  define(BigInt.prototype.toLocaleString, 'length', { value: 0, configurable: true });
   hidden(globalThis, 'Intl', Intl);
 })();
