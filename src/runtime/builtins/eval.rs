@@ -3,7 +3,7 @@ use crate::runtime::JsStr;
 use super::BuiltinContext;
 use crate::frontend::Parser;
 use crate::frontend::early_errors::{CheckOptions, check_with};
-use crate::frontend::ast::{Statement, ReturnStmt};
+use crate::frontend::ast::Statement;
 use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
 use crate::runtime::Value;
 use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
@@ -105,7 +105,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         None => code,
     };
     ctx.heap.note_source(&code);
-    let wrapper = if global { "__liora_script__" } else { "main" };
+    let wrapper = if global { "__liora_script__" } else { "__liora_eval__" };
     let wrapped = format!("function {wrapper}() {{\n{}\n}}\n", code);
     let mut script = match Parser::new(&wrapped).parse() {
         Ok(s) => s,
@@ -139,18 +139,6 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
                 DeclareError::Type(message) => throw_error(ctx, "TypeError", message),
             });
         }
-    }
-    if let Some(Statement::FunctionDecl(main)) = script.body.first_mut()
-        && let Statement::Block(body) = std::rc::Rc::make_mut(&mut main.body)
-        && let Some(last) = body.body.last_mut()
-        && let Statement::Expression(expr) = last
-        && expr.id.0 & (1 << 31) == 0
-    {
-        *last = Statement::Return(ReturnStmt {
-            id: expr.id,
-            span: expr.span,
-            argument: Some(expr.expression.clone()),
-        });
     }
     let declared_here: Vec<String> = match script.body.first() {
         Some(Statement::FunctionDecl(main)) => match main.body.as_ref() {

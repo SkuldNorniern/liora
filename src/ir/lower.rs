@@ -786,6 +786,7 @@ fn compile_init_block(
         pending_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        completion: None,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -1178,6 +1179,7 @@ struct LowerCtx<'a> {
     arguments_parameter: bool,
     /// Compiling the constructor of a class with a parent.
     derived_ctor: bool,
+    completion: Option<u32>,
     /// Function code: a function declared in a block belongs to the block.
     block_functions: bool,
     /// Set just before a block's statements are compiled: they are not a function's body.
@@ -1626,7 +1628,33 @@ fn renew_bindings(slots: &[u32], span: Span, ctx: &mut LowerCtx<'_>) {
 }
 
 /// The catch clause: its parameter is bound only inside it.
+/// The value of the script or eval code so far becomes `undefined`: the statement that follows has none of its own yet.
+fn reset_completion(span: Span, ctx: &mut LowerCtx<'_>) {
+    if let Some(id) = ctx.completion {
+        op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        op(ctx, HirOp::StoreLocal { id, span });
+    }
+}
+
+/// What the code so far is worth, kept while a `finally` block runs: its own value is dropped.
+fn compile_finally_body(body: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    let Some(id) = ctx.completion else { return compile_statement(body, ctx) };
+    let span = body.span();
+    let kept = alloc_slot(ctx);
+    op(ctx, HirOp::LoadLocal { id, span });
+    op(ctx, HirOp::StoreLocal { id: kept, span });
+    let exits = compile_statement(body, ctx)?;
+    if !exits {
+        op(ctx, HirOp::LoadLocal { id: kept, span });
+        op(ctx, HirOp::StoreLocal { id, span });
+    }
+    Ok(exits)
+}
+
+const COMPLETION_WRAPPERS: [&str; 2] = ["__liora_script__", "__liora_eval__"];
+
 fn compile_catch_body(body: &Statement, param: Option<&str>, slot: u32, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
+    reset_completion(body.span(), ctx);
     ctx.locals.push_scope();
     if let Some(param) = param {
         // The parameter gets a slot of its own: renewing it first keeps the
@@ -3176,6 +3204,7 @@ fn compile_function(
         pending_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        completion: None,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -3240,7 +3269,18 @@ fn compile_function(
 
     ctx.async_generator = f.is_async && f.is_generator;
     ctx.function_body = true;
-    let _ = compile_statement(&f.body, &mut ctx)?;
+    if COMPLETION_WRAPPERS.contains(&f.name.as_str()) {
+        let slot = alloc_slot(&mut ctx);
+        op(&mut ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        op(&mut ctx, HirOp::StoreLocal { id: slot, span });
+        ctx.completion = Some(slot);
+    }
+    let ended = compile_statement(&f.body, &mut ctx)?;
+    if let Some(slot) = ctx.completion
+        && !ended
+    {
+        op(&mut ctx, HirOp::LoadLocal { id: slot, span });
+    }
 
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     settle_declarations(&mut ctx.blocks, &ctx.needs_init);
@@ -3303,6 +3343,11 @@ fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statem
 fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     if crate::runtime::stack::is_low() {
         return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
+    }
+    if ctx.completion.is_some()
+        && matches!(stmt, Statement::If(_) | Statement::While(_) | Statement::DoWhile(_) | Statement::For(_) | Statement::ForIn(_) | Statement::ForOf(_) | Statement::Switch(_) | Statement::Try(_) | Statement::With(_))
+    {
+        reset_completion(stmt.span(), ctx);
     }
     if let Statement::Switch(switch) = stmt {
         if ctx.wrapped_switch == Some(switch.id) {
@@ -3769,7 +3814,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 }
 
                 ctx.current_block = finally_id as usize;
-                let finally_exits = compile_statement(finally_body, ctx)?;
+                let finally_exits = compile_finally_body(finally_body, ctx)?;
                 let finally_end = ctx.current_block;
                 let next = dispatch_finally_exits(ctx, frame, normal_entry, after_id, t.span);
                 ctx.current_block = finally_end;
@@ -3849,7 +3894,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 }
 
                 ctx.current_block = finally_id as usize;
-                let finally_exits = compile_statement(finally_body, ctx)?;
+                let finally_exits = compile_finally_body(finally_body, ctx)?;
                 let finally_end = ctx.current_block;
                 let next = dispatch_finally_exits(ctx, frame, normal_entry, after_id, t.span);
                 ctx.current_block = finally_end;
@@ -3870,9 +3915,11 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
         }
         Statement::Expression(e) => {
             compile_expression(&e.expression, ctx)?;
-            ctx.blocks[ctx.current_block]
-                .ops
-                .push(HirOp::Pop { span: e.span });
+            let finish = match ctx.completion {
+                Some(id) if e.id.0 & (1 << 31) == 0 => HirOp::StoreLocal { id, span: e.span },
+                _ => HirOp::Pop { span: e.span },
+            };
+            op(ctx, finish);
             return Ok(false);
         }
         Statement::Empty(_) => return Ok(false),
@@ -4196,7 +4243,10 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             let patch_start = ctx.blocks.len();
 
             if let Some(ref init) = f.init {
-                compile_statement(init, ctx)?;
+                let completion = ctx.completion.take();
+                let compiled = compile_statement(init, ctx);
+                ctx.completion = completion;
+                compiled?;
             }
             // Each iteration has its own copy of the head's `let` bindings.
             renew_bindings(&iteration_bindings, f.span, ctx);
@@ -5686,6 +5736,7 @@ fn compile_function_expr_to_hir(
         pending_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        completion: None,
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -5742,7 +5793,16 @@ fn compile_function_expr_to_hir(
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
     if body_after_parameters {
         for hoisted_var_name in &hoisted_var_names.names {
-            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+            if param_names.contains(hoisted_var_name) {
+                let (from, to) = (ctx.locals[hoisted_var_name.as_str()], ctx.next_slot);
+                ctx.next_slot += 1;
+                op(&mut ctx, HirOp::LoadLocal { id: from, span });
+                op(&mut ctx, HirOp::StoreLocal { id: to, span });
+                ctx.locals.push_scope();
+                ctx.locals.bind_scoped(hoisted_var_name, to);
+            } else {
+                ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+            }
         }
         declare_block_functions(&fe.body, &param_names, &mut ctx);
     }
@@ -7346,11 +7406,10 @@ fn compile_identifier_call_with(
         ctx.current_block = miss_block as usize;
     }
 
-    let fallback_receiver = HirConst::Global("globalThis".to_string());
     op(
         ctx,
         HirOp::LoadConst {
-            value: fallback_receiver,
+            value: HirConst::Undefined,
             span: call_expr.span,
         },
     );
