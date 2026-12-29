@@ -847,7 +847,7 @@ pub fn encode(parts: &[Part]) -> String {
         out.push('\u{1f}');
         out.push_str(&p.value);
         out.push('\u{1f}');
-        out.push((b'0' + p.source) as char);
+        out.push(char::from(b'0' + p.source));
     }
     out
 }

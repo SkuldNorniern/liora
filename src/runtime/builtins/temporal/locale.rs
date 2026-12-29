@@ -23,13 +23,14 @@ pub fn info(args: &[Value], heap: &mut Heap) -> Value {
     let args = if args.len() > 1 { &args[1..] } else { args };
     let noon = super::arith::NOON;
     let (kind, calendar, ms, zone) = match args.first().and_then(|value| record(heap, value)) {
-        Some(Record::Instant(ns)) => ("instant", "", ns.div_euclid(1_000_000), String::new()),
-        Some(Record::Time(time)) => ("time", "", time.as_ns().div_euclid(1_000_000), String::new()),
-        Some(Record::Date(date, calendar)) => ("date", calendar.id(), date_ms(date, noon), String::new()),
-        Some(Record::DateTime(date, time, calendar)) => ("dateTime", calendar.id(), date_ms(date, time), String::new()),
-        Some(Record::YearMonth(date, calendar)) => ("yearMonth", calendar.id(), date_ms(date, noon), String::new()),
-        Some(Record::MonthDay(date, calendar)) => ("monthDay", calendar.id(), date_ms(date, noon), String::new()),
-        Some(Record::Zoned(ns, zone, calendar)) => ("zoned", calendar.id(), ns.div_euclid(1_000_000), zone.id()),
+        Some(Record::Duration(duration)) => ("duration", "", duration.fields().iter().map(i128::to_string).collect::<Vec<_>>().join(","), String::new()),
+        Some(Record::Instant(ns)) => ("instant", "", (ns.div_euclid(1_000_000)).to_string(), String::new()),
+        Some(Record::Time(time)) => ("time", "", time.as_ns().div_euclid(1_000_000).to_string(), String::new()),
+        Some(Record::Date(date, calendar)) => ("date", calendar.id(), date_ms(date, noon).to_string(), String::new()),
+        Some(Record::DateTime(date, time, calendar)) => ("dateTime", calendar.id(), date_ms(date, time).to_string(), String::new()),
+        Some(Record::YearMonth(date, calendar)) => ("yearMonth", calendar.id(), date_ms(date, noon).to_string(), String::new()),
+        Some(Record::MonthDay(date, calendar)) => ("monthDay", calendar.id(), date_ms(date, noon).to_string(), String::new()),
+        Some(Record::Zoned(ns, zone, calendar)) => ("zoned", calendar.id(), ns.div_euclid(1_000_000).to_string(), zone.id()),
         _ => return Value::Undefined,
     };
     text(format!("{kind};{calendar};{ms};{zone}"))

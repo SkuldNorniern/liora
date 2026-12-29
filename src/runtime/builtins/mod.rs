@@ -1180,6 +1180,9 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Intl", name: "curdigits", entry: BuiltinEntry::Normal(intl::currency_digits) },
     BuiltinDef { category: "Intl", name: "nuKnown", entry: BuiltinEntry::Normal(intl::numbering_system) },
     BuiltinDef { category: "Intl", name: "nuDefault", entry: BuiltinEntry::Normal(intl::default_numbering_system) },
+    BuiltinDef { category: "Intl", name: "list", entry: BuiltinEntry::Normal(intl::list_format) },
+    BuiltinDef { category: "Intl", name: "rtf", entry: BuiltinEntry::Normal(intl::relative_format) },
+    BuiltinDef { category: "Intl", name: "dur", entry: BuiltinEntry::Normal(intl::duration_format) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "RegExp",

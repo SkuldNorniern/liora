@@ -3,7 +3,9 @@ use crate::runtime::{Heap, JsStr, Value};
 
 mod data;
 mod decimal;
+mod duration;
 mod likely;
+mod list;
 mod numfmt;
 mod locale;
 mod plural;
@@ -141,4 +143,29 @@ pub fn default_numbering_system(args: &[Value], _heap: &mut Heap) -> Value {
     let a = strings(args);
     let tag = a.first().cloned().flatten().unwrap_or_default();
     text(Some(numfmt::get("nsym", &tag, "nu").unwrap_or("latn").to_string()))
+}
+
+pub fn list_format(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let items: Vec<String> = a.iter().skip(3).map(|v| v.clone().unwrap_or_default()).collect();
+    let mut parts = list::list_parts(get(0), get(1), get(2), &items);
+    for part in parts.iter_mut().filter(|p| p.kind == "element") {
+        part.value.clear();
+    }
+    text(Some(numfmt::encode(&parts)))
+}
+
+pub fn relative_format(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let cfg = config(get(0));
+    text(Some(numfmt::encode(&list::relative_parts(&cfg, get(1), get(2), get(3), get(4)))))
+}
+
+pub fn duration_format(args: &[Value], _heap: &mut Heap) -> Value {
+    let a = strings(args);
+    let get = |i: usize| a.get(i).and_then(|v| v.as_deref()).unwrap_or("");
+    let request = duration::Request::parse(get(0), get(1));
+    text(Some(numfmt::encode(&duration::format_parts(&request))))
 }
