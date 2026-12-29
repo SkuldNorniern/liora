@@ -449,6 +449,22 @@ impl Turns for SetWalk {
 
 /// IteratorClose for an early exit, then `then`.
 pub(super) fn close_then(iterator: Value, then: Box<dyn FnOnce(&mut Heap) -> NativeStep>, heap: &mut Heap) -> NativeStep {
+    let read = native_call::proxy_get(&iterator, "return", heap).or_else(|| native_call::getter_of(&iterator, "return", heap).map(|getter| (getter, Vec::new())));
+    if let Some((callee, args)) = read {
+        let this = if args.is_empty() { iterator.clone() } else { Value::Undefined };
+        return NativeStep::call_held(
+            callee,
+            this,
+            args,
+            vec![iterator.clone()],
+            Box::new(move |ret, heap| {
+                if !is_callable_value(&ret, heap) {
+                    return then(heap);
+                }
+                NativeStep::Call { callee: ret, this_arg: iterator, args: Vec::new(), then: Box::new(move |_, heap| then(heap)) }
+            }),
+        );
+    }
     let ret = resolve_get_prop(&iterator, "return", None, heap);
     if !is_callable_value(&ret, heap) {
         return then(heap);

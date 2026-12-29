@@ -54,19 +54,56 @@ fn direct(iterator: Value, heap: &mut Heap) -> NativeStep {
     if !is_object(&iterator) {
         return NativeStep::Throw(type_error(heap, "Iterator.from: iterator is not an object"));
     }
-    native_call::get_with(iterator.clone(), "next", heap, vec![iterator], |state, next, heap| {
+    native_call::get_with(iterator.clone(), "next", heap, vec![iterator.clone()], |state, next, heap| {
         let iterator = state.into_iter().next().unwrap_or(Value::Undefined);
-        if let Some(prototype) = iterator_prototype(heap)
-            && super::object::is_prototype_of(&[Value::Object(prototype), iterator.clone()], heap) == Value::Bool(true)
-        {
-            return NativeStep::Done(iterator);
-        }
-        let Some(prototype) = wrapper_prototype(heap) else { return NativeStep::Done(iterator) };
-        let wrapper = heap.alloc_object_with_prototype(Some(prototype));
-        heap.set_prop(wrapper, "__iter_wrapped_target", iterator);
-        heap.set_prop(wrapper, "__iter_wrapped_next", next);
-        NativeStep::Done(Value::Object(wrapper))
+        inherits(vec![iterator.clone(), next, iterator], heap)
     }, thrown)
+}
+
+/// Walks the prototype chain of `state[2]` (through proxy traps) looking for `%Iterator.prototype%`; the
+/// iterator is wrapped when the chain ends without it.
+fn inherits(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
+    let [iterator, next, mut candidate] = <[Value; 3]>::try_from(state).unwrap_or_else(|_| unreachable!("three values are held"));
+    loop {
+        if super::proxy::is_proxy_object(&candidate, heap) {
+            let Some(get_prototype) = super::resolve("Reflect", "getPrototypeOf") else { break };
+            return NativeStep::call_with(Value::Builtin(get_prototype), Value::Undefined, vec![candidate], vec![iterator, next], |held, prototype, heap| {
+                let [iterator, next] = <[Value; 2]>::try_from(held).unwrap_or_else(|_| unreachable!("two values are held"));
+                reached(iterator, next, prototype, heap)
+            });
+        }
+        let Value::Object(id) = candidate else {
+            let Some(prototype) = iterator_prototype(heap) else { break };
+            if super::object::is_prototype_of(&[Value::Object(prototype), candidate], heap) == Value::Bool(true) {
+                return NativeStep::Done(iterator);
+            }
+            break;
+        };
+        match heap.get_proto(id) {
+            Some(proto) if Some(proto) == iterator_prototype(heap) => return NativeStep::Done(iterator),
+            Some(proto) => candidate = Value::Object(proto),
+            None => break,
+        }
+    }
+    wrap(iterator, next, heap)
+}
+
+fn reached(iterator: Value, next: Value, prototype: Value, heap: &mut Heap) -> NativeStep {
+    if matches!(prototype, Value::Object(id) if Some(id) == iterator_prototype(heap)) {
+        return NativeStep::Done(iterator);
+    }
+    if !is_object(&prototype) {
+        return wrap(iterator, next, heap);
+    }
+    inherits(vec![iterator.clone(), next, prototype], heap)
+}
+
+fn wrap(iterator: Value, next: Value, heap: &mut Heap) -> NativeStep {
+    let Some(prototype) = wrapper_prototype(heap) else { return NativeStep::Done(iterator) };
+    let wrapper = heap.alloc_object_with_prototype(Some(prototype));
+    heap.set_prop(wrapper, "__iter_wrapped_target", iterator);
+    heap.set_prop(wrapper, "__iter_wrapped_next", next);
+    NativeStep::Done(Value::Object(wrapper))
 }
 
 fn wrapped(args: &[Value], heap: &mut Heap) -> Result<(Value, Value), BuiltinError> {
