@@ -506,10 +506,7 @@ fn index_of_impl(args: &[Value], heap: &Heap) -> Value {
         let from = from_val.map_or(0.0, |v| to_number(v).trunc().clamp(0.0, len));
         s.find_units(&search.text(), if from.is_nan() { 0 } else { from as usize }).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
-        let elements: Vec<Value> = heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default();
+        let elements: &[Value] = heap.array_elements(*id).unwrap_or(&[]);
         let from = from_val
             .map(|v| {
                 let n = to_number(v) as i32;
@@ -550,10 +547,7 @@ fn last_index_of_impl(args: &[Value], heap: &Heap) -> Value {
         let from = if from.is_nan() { s.units() } else { from.clamp(0.0, s.units() as f64) as usize };
         s.rfind_units(&search.text(), from).map_or(-1, |i| i as i32)
     } else if let Value::Array(id) = receiver {
-        let elements: Vec<Value> = heap
-            .array_elements(*id)
-            .map(|s| s.to_vec())
-            .unwrap_or_default();
+        let elements: &[Value] = heap.array_elements(*id).unwrap_or(&[]);
         let len = elements.len() as f64;
         // One past the last index to look at.
         let from = from_val.map_or(len, |v| {
@@ -582,7 +576,7 @@ pub fn last_index_of(args: &[Value], heap: &mut Heap) -> Value {
 pub fn includes(args: &[Value], heap: &mut Heap) -> Value {
     if let Some(Value::Array(id)) = args.first() {
         // includes uses SameValueZero, so NaN matches NaN.
-        let elements = heap.array_elements(*id).map(|s| s.to_vec()).unwrap_or_default();
+        let elements: &[Value] = heap.array_elements(*id).unwrap_or(&[]);
         let search = args.get(1).cloned().unwrap_or(Value::Undefined);
         let from = args.get(2).map_or(0, |v| {
             let n = to_number(v) as i32;
