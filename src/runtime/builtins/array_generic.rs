@@ -317,7 +317,12 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     for i in after.len()..length {
         heap.delete_prop(object, &i.to_string());
     }
-    heap.set_prop(object, "length", i32::try_from(after.len()).map(Value::Int).unwrap_or(Value::Number(after.len() as f64)));
+    if matches!(BUILTINS[index].name, "push" | "pop" | "shift" | "unshift" | "splice") {
+        if heap.typed_view(object).is_some() {
+            return Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("Cannot set property length of a typed array".to_string()))], heap)));
+        }
+        heap.set_prop(object, "length", i32::try_from(after.len()).map(Value::Int).unwrap_or(Value::Number(after.len() as f64)));
+    }
     // Methods that return their receiver return the array-like itself.
     Ok(if result == Value::Array(temp) { Value::Object(object) } else { result })
 }
@@ -325,6 +330,15 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn array_methods_leave_length_of_typed_array_to_its_buffer() {
+        let result = crate::driver::Driver::run(
+            "function main() { var b = new ArrayBuffer(4, { maxByteLength: 8 }), a = new Uint8Array(b), P = Array.prototype, thrown = 0; P.fill.call(a, 1); P.reverse.call(a); P.copyWithin.call(a, 0, 1); for (var m of ['push', 'pop', 'shift', 'unshift', 'splice']) try { P[m].call(a, 0, 1); } catch (e) { if (e instanceof TypeError) thrown++; } b.resize(6); return Object.getOwnPropertyNames(a).length * 100 + a.length * 10 + thrown; }",
+        )
+        .expect("run");
+        assert_eq!(result, 665);
+    }
 
     #[test]
     fn an_index_accessor_on_the_chain_is_found() {
