@@ -64,6 +64,7 @@ mod string_regexp;
 mod stubs;
 mod symbol;
 mod using;
+pub(crate) mod intl;
 pub(crate) mod temporal;
 mod timeout;
 pub(crate) mod typed_array;
@@ -1163,6 +1164,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Temporal", name: "info", entry: BuiltinEntry::Normal(temporal::locale::info) },
     BuiltinDef { category: "Temporal", name: "offset", entry: BuiltinEntry::Normal(temporal::locale::offset) },
     BuiltinDef { category: "Temporal", name: "fields", entry: BuiltinEntry::Normal(temporal::locale::fields) },
+    BuiltinDef { category: "Intl", name: "canon", entry: BuiltinEntry::Normal(intl::canon) },
+    BuiltinDef { category: "Intl", name: "make", entry: BuiltinEntry::Normal(intl::make) },
+    BuiltinDef { category: "Intl", name: "part", entry: BuiltinEntry::Normal(intl::part) },
+    BuiltinDef { category: "Intl", name: "maximize", entry: BuiltinEntry::Normal(intl::maximize) },
+    BuiltinDef { category: "Intl", name: "minimize", entry: BuiltinEntry::Normal(intl::minimize) },
+    BuiltinDef { category: "Intl", name: "info", entry: BuiltinEntry::Normal(intl::info) },
+    BuiltinDef { category: "Intl", name: "values", entry: BuiltinEntry::Normal(intl::values) },
+    BuiltinDef { category: "Intl", name: "nf", entry: BuiltinEntry::Normal(intl::number_parts) },
+    BuiltinDef { category: "Intl", name: "nfs", entry: BuiltinEntry::Normal(intl::number_text) },
+    BuiltinDef { category: "Intl", name: "nfr", entry: BuiltinEntry::Normal(intl::number_range) },
+    BuiltinDef { category: "Intl", name: "pluralSelect", entry: BuiltinEntry::Normal(intl::plural_select) },
+    BuiltinDef { category: "Intl", name: "pluralCategories", entry: BuiltinEntry::Normal(intl::plural_categories) },
+    BuiltinDef { category: "Intl", name: "avail", entry: BuiltinEntry::Normal(intl::available) },
+    BuiltinDef { category: "Intl", name: "curdigits", entry: BuiltinEntry::Normal(intl::currency_digits) },
+    BuiltinDef { category: "Intl", name: "nuKnown", entry: BuiltinEntry::Normal(intl::numbering_system) },
+    BuiltinDef { category: "Intl", name: "nuDefault", entry: BuiltinEntry::Normal(intl::default_numbering_system) },
     BuiltinDef { category: "Generator", name: "self", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
         category: "RegExp",
