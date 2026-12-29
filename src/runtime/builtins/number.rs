@@ -360,6 +360,42 @@ fn exponent_suffix(exponent: i32) -> String {
     format!("e{}{}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
 }
 
+/// `toFixed` of a finite non-negative value below 1e21 by exact integer arithmetic: the value is
+/// `mantissa * 2^exponent`, scaled by `10^fraction_digits` and rounded half up.
+fn fixed_with_integers(abs: f64, fraction_digits: usize) -> Option<String> {
+    if fraction_digits > 22 {
+        return None;
+    }
+    let bits = abs.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mantissa, exponent) = if biased == 0 { (fraction, -1074) } else { (fraction | (1u64 << 52), biased - 1075) };
+    let scale = 10u128.pow(fraction_digits as u32);
+    let scaled = if exponent >= 0 {
+        if exponent > 70 {
+            return None;
+        }
+        let whole = u128::from(mantissa) << exponent;
+        whole.checked_mul(scale)?
+    } else {
+        let shift = (-exponent) as u32;
+        if shift >= 128 {
+            0
+        } else {
+            (u128::from(mantissa) * scale + (1u128 << (shift - 1))) >> shift
+        }
+    };
+    let mut digits = scaled.to_string();
+    if fraction_digits == 0 {
+        return Some(digits);
+    }
+    if digits.len() <= fraction_digits {
+        digits.insert_str(0, &"0".repeat(fraction_digits + 1 - digits.len()));
+    }
+    digits.insert(digits.len() - fraction_digits, '.');
+    Some(digits)
+}
+
 /// `Number.prototype.toFixed(fractionDigits)`.
 pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResult {
     let x = this_number(args, ctx)?;
@@ -371,6 +407,9 @@ pub fn to_fixed(args: &[Value], ctx: &mut super::BuiltinContext) -> BuiltinResul
         return Ok(Value::String(JsStr::from(crate::runtime::value::number_to_js_string(x))));
     }
     let fraction_digits = fraction_digits as usize;
+    if let Some(fixed) = fixed_with_integers(x.abs(), fraction_digits) {
+        return Ok(Value::String(JsStr::from(if x < 0.0 { format!("-{fixed}") } else { fixed })));
+    }
     let (digits, int_len) = exact_fixed_digits(x.abs(), fraction_digits);
     let (digits, carry) = round_digits(digits, int_len + fraction_digits);
     let text = ascii(&digits);
