@@ -3703,6 +3703,13 @@ fn run_frames(
                         Value::DynamicFunction(i) => {
                             heap.set_dynamic_function_prop(*i, &key_str, value.clone())
                         }
+                        Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
+                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         _ => {}
                     }
                     state.stack.push(value);
@@ -3912,6 +3919,13 @@ fn run_frames(
                         }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
+                        Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
+                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         _ => {}
                     }
                     state.stack.push(value);
@@ -4131,6 +4145,13 @@ fn run_frames(
                         }
                         Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
+                        Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
+                            let thrown = create_native_error(heap, "TypeError", format!("Cannot create property '{key_str}' on a primitive value"));
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         _ => {}
                     }
                     state.stack.push(value);
