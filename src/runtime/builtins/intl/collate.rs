@@ -7,6 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 #[derive(Clone, PartialEq, Default)]
 struct Options {
     language: String,
+    traditional: bool,
     phonebook: bool,
     strength: u8,
     ignore_punctuation: bool,
@@ -20,7 +21,10 @@ impl Options {
         for pair in text.split(';') {
             let Some((k, v)) = pair.split_once('=') else { continue };
             match k {
-                "loc" => o.language = v.split('-').next().unwrap_or("").to_string(),
+                "loc" => {
+                    o.language = v.split('-').next().unwrap_or("").to_string();
+                    o.traditional = v.split('-').any(|p| matches!(p, "Hant" | "TW" | "HK" | "MO"));
+                }
                 "co" => o.phonebook = v == "phonebk",
                 "sens" => o.strength = match v { "base" => 1, "accent" => 2, "case" => 4, _ => 3 },
                 "ip" => o.ignore_punctuation = v == "true",
@@ -48,12 +52,131 @@ fn tailored(o: &Options, c: char) -> Option<(char, u64)> {
         "tr" | "az" => &[('ç', 'c', 1), ('ğ', 'g', 1), ('ı', 'h', 1), ('ö', 'o', 1), ('ş', 's', 1), ('ü', 'u', 1)],
         "pl" => &[('ą', 'a', 1), ('ć', 'c', 1), ('ę', 'e', 1), ('ł', 'l', 1), ('ń', 'n', 1), ('ó', 'o', 1), ('ś', 's', 1), ('ź', 'z', 1), ('ż', 'z', 2)],
         "cs" | "sk" => &[('č', 'c', 1), ('ř', 'r', 1), ('š', 's', 1), ('ž', 'z', 1)],
+        "zh" => &[('é', 'e', 0), ('e', 'e', 1)],
         "hu" => &[('ö', 'o', 1), ('ü', 'u', 1)],
         "et" => &[('š', 's', 1), ('ž', 's', 2), ('õ', 'w', 1), ('ä', 'w', 2), ('ö', 'w', 3), ('ü', 'w', 4)],
         _ => &[],
     };
     let lower = c.to_lowercase().next().unwrap_or(c);
     table.iter().find(|(from, _, _)| *from == lower).map(|(_, base, n)| (*base, *n))
+}
+
+fn bias(o: &Options, c: char) -> u64 {
+    let (hangul, kana, han) = match o.language.as_str() {
+        "ko" => (6, 9, 7),
+        "ja" => (11, 9, 10),
+        "zh" => (9, 10, 7),
+        _ => (9, 10, 11),
+    };
+    match c as u32 {
+        0xAC00..=0xD7A3 | 0x1100..=0x11FF | 0x3130..=0x318F => hangul,
+        0x3041..=0x30FF => kana,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FFFF => han,
+        _ => 8,
+    }
+}
+
+thread_local! {
+    static HAN: RefCell<std::collections::HashMap<&'static str, std::collections::HashMap<char, u64>>> = RefCell::new(std::collections::HashMap::new());
+}
+
+static HAN_DATA: &str = include_str!("data/han.dat");
+
+fn han_rank(o: &Options, c: char) -> Option<u64> {
+    let name = match (o.language.as_str(), o.traditional) {
+        ("ko", _) => "ko",
+        ("zh", false) => "zh",
+        ("zh", true) => "zht",
+        _ => return None,
+    };
+    HAN.with(|han| {
+        let mut han = han.borrow_mut();
+        let table = han.entry(name).or_insert_with(|| {
+            let mut chars = std::collections::HashMap::new();
+            let mut lines = HAN_DATA.lines();
+            while let Some(line) = lines.next() {
+                if line.strip_prefix('@') == Some(name) {
+                    for (i, ch) in lines.next().unwrap_or("").chars().enumerate() {
+                        chars.insert(ch, i as u64 + 1);
+                    }
+                }
+            }
+            chars
+        });
+        Some(table.get(&c).copied().unwrap_or(0x20000 + u64::from(c as u32)))
+    })
+}
+
+fn root_variant(c: char) -> Option<(char, u64)> {
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    match lower {
+        'ł' => Some(('l', 1)),
+        'đ' => Some(('d', 1)),
+        'ħ' => Some(('h', 1)),
+        'ø' => Some(('o', 1)),
+        'ŧ' => Some(('t', 1)),
+        _ => None,
+    }
+}
+
+fn weight_of(o: &Options, c: char, special: Option<(char, u64)>) -> (u64, u64) {
+    let g = group(c);
+    if g == 3 {
+        return (g, u64::from(c.to_digit(10).unwrap_or(c as u32)));
+    }
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    let (base, extra) = special.unwrap_or((lower, 0));
+    let (base, extra) = if (0x30A1..=0x30F6).contains(&(base as u32)) { (char::from_u32(base as u32 - 0x60).unwrap_or(base), extra) } else { (base, extra) };
+    let b = bias(o, base);
+    match han_rank(o, base).filter(|_| matches!(base as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FFFF)) {
+        Some(rank) => (g, b << 36 | rank * 8),
+        None => (g, b << 36 | (u64::from(base as u32) * 8 + extra)),
+    }
+}
+
+fn tertiary_of(c: char) -> u8 {
+    u8::from(c.is_uppercase() || (0x30A1..=0x30F6).contains(&(c as u32)))
+}
+
+fn simple(c: char) -> bool {
+    c.is_ascii() || (0xAC00..=0xD7A3).contains(&(c as u32))
+}
+
+fn fast(o: &Options, a: &str, b: &str) -> Option<i32> {
+    if o.numeric || o.phonebook || o.ignore_punctuation || tailored(o, 'a').is_some() || !a.chars().all(simple) || !b.chars().all(simple) {
+        return None;
+    }
+    if matches!(o.language.as_str(), "sv" | "fi" | "da" | "nb" | "no" | "nn" | "es" | "tr" | "az" | "pl" | "cs" | "sk" | "hu" | "et" | "zh") {
+        return None;
+    }
+    let key = |c: char| {
+        let (g, w) = weight_of(o, c, None);
+        g << 40 | w
+    };
+    let (mut x, mut y) = (a.chars(), b.chars());
+    loop {
+        match (x.next(), y.next()) {
+            (Some(p), Some(q)) => {
+                let (kp, kq) = (key(p), key(q));
+                if kp != kq {
+                    return Some(if kp < kq { -1 } else { 1 });
+                }
+            }
+            (None, Some(_)) => return Some(-1),
+            (Some(_), None) => return Some(1),
+            (None, None) => break,
+        }
+    }
+    if o.strength == 3 || o.strength == 4 {
+        for (p, q) in a.chars().zip(b.chars()) {
+            let (tp, tq) = (tertiary_of(p), tertiary_of(q));
+            if tp != tq {
+                let order = if tp < tq { -1 } else { 1 };
+                return Some(if o.upper_first { -order } else { order });
+            }
+        }
+    }
+    Some(0)
 }
 
 fn group(c: char) -> u64 {
@@ -88,8 +211,10 @@ fn build(o: &Options, text: &str) -> Key {
                 continue;
             }
         }
-        if let Some(t) = tailored(o, ch) {
+        if let Some(t) = tailored(o, ch).or_else(|| root_variant(ch)) {
             source.push((ch, Some(t)));
+        } else if (0xAC00..=0xD7A3).contains(&(ch as u32)) {
+            source.push((ch, None));
         } else {
             source.extend(std::iter::once(ch).nfd().map(|c| (c, None)));
         }
@@ -126,12 +251,10 @@ fn build(o: &Options, text: &str) -> Key {
             i = j;
             continue;
         }
-        let lower = c.to_lowercase().next().unwrap_or(c);
-        let (base, extra) = special.unwrap_or((lower, 0));
-        let weight = if g == 3 { u64::from(c.to_digit(10).unwrap_or(c as u32)) } else { u64::from(base as u32) * 8 + extra };
+        let (g, weight) = weight_of(o, c, special);
         key.primary.push(g << 40 | weight);
         key.secondary.push(0);
-        key.tertiary.push(u8::from(c.is_uppercase()));
+        key.tertiary.push(tertiary_of(c));
         i += 1;
     }
     key
@@ -151,6 +274,9 @@ pub fn compare(config: &str, a: &str, b: &str) -> i32 {
     });
     if a == b {
         return 0;
+    }
+    if let Some(order) = fast(&o, a, b) {
+        return order;
     }
     let (ka, kb) = (build(&o, a), build(&o, b));
     let mut order = ka.primary.cmp(&kb.primary);
