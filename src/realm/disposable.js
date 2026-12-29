@@ -27,7 +27,7 @@
     if (!isObject(proto)) proto = SuppressedError.prototype;
     var made = new Error();
     Object.setPrototypeOf(made, proto);
-    if (message !== undefined) hide(made, 'message', String(message));
+    if (message !== undefined) hide(made, 'message', ''.concat(message));
     hide(made, 'error', error);
     hide(made, 'suppressed', suppressed);
     return made;
@@ -147,7 +147,22 @@
   };
   __liora_using_install(Stack);
 
-  class DisposableStack {
+  function constructorOver(Impl, name) {
+    var Shim = function () {};
+    var made = function () {
+      if (new.target === undefined) throw new TypeError('Constructor ' + name + ' requires \'new\'');
+      var proto = new.target.prototype;
+      Shim.prototype = isObject(proto) ? proto : Impl.prototype;
+      return Reflect.construct(Impl, [], Shim);
+    };
+    define(made, 'name', { value: name, writable: false, enumerable: false, configurable: true });
+    define(made, 'prototype', { value: Impl.prototype, writable: false, enumerable: false, configurable: false });
+    hide(Impl.prototype, 'constructor', made);
+    hide(globalThis, name, made);
+    return made;
+  }
+
+  class SyncStack {
     #list = [];
     #disposed = false;
 
@@ -179,7 +194,7 @@
     move() {
       var list = this.#list;
       if (this.#disposed) throw new ReferenceError('The stack is disposed');
-      var moved = new DisposableStack();
+      var moved = new SyncStack();
       moved.#list = list;
       this.#list = [];
       this.#disposed = true;
@@ -189,11 +204,11 @@
       return this.#disposed;
     }
   }
-  hide(DisposableStack.prototype, symbolDispose, DisposableStack.prototype.dispose);
-  define(DisposableStack.prototype, Symbol.toStringTag, { value: 'DisposableStack', writable: false, enumerable: false, configurable: true });
-  hide(globalThis, 'DisposableStack', DisposableStack);
+  hide(SyncStack.prototype, symbolDispose, SyncStack.prototype.dispose);
+  define(SyncStack.prototype, Symbol.toStringTag, { value: 'DisposableStack', writable: false, enumerable: false, configurable: true });
+  var DisposableStack = constructorOver(SyncStack, 'DisposableStack');
 
-  class AsyncDisposableStack {
+  class AsyncStack {
     #list = [];
     #disposed = false;
 
@@ -216,16 +231,21 @@
       if (typeof onDispose !== 'function') throw new TypeError('onDispose is not a function');
       addClosure(list, function () { return onDispose(); }, 1);
     }
-    async disposeAsync() {
-      var list = this.#list;
-      if (this.#disposed) return;
+    disposeAsync() {
+      var list;
+      try {
+        list = this.#list;
+      } catch (error) {
+        return NativePromise.reject(error);
+      }
+      if (this.#disposed) return NativePromise.resolve(undefined);
       this.#disposed = true;
-      await disposeAsync(list, false, undefined);
+      return disposeAsync(list, false, undefined);
     }
     move() {
       var list = this.#list;
       if (this.#disposed) throw new ReferenceError('The stack is disposed');
-      var moved = new AsyncDisposableStack();
+      var moved = new AsyncStack();
       moved.#list = list;
       this.#list = [];
       this.#disposed = true;
@@ -235,9 +255,9 @@
       return this.#disposed;
     }
   }
-  hide(AsyncDisposableStack.prototype, symbolAsyncDispose, AsyncDisposableStack.prototype.disposeAsync);
-  define(AsyncDisposableStack.prototype, Symbol.toStringTag, { value: 'AsyncDisposableStack', writable: false, enumerable: false, configurable: true });
-  hide(globalThis, 'AsyncDisposableStack', AsyncDisposableStack);
+  hide(AsyncStack.prototype, symbolAsyncDispose, AsyncStack.prototype.disposeAsync);
+  define(AsyncStack.prototype, Symbol.toStringTag, { value: 'AsyncDisposableStack', writable: false, enumerable: false, configurable: true });
+  var AsyncDisposableStack = constructorOver(AsyncStack, 'AsyncDisposableStack');
 
   var asyncIteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf(async function* () {}.prototype));
   hide(asyncIteratorPrototype, symbolAsyncDispose, {
@@ -251,7 +271,7 @@
             resolve(undefined);
             return;
           }
-          var result = call(method, self, undefined);
+          var result = call(method, self);
           call(promiseThen, call(promiseResolve, NativePromise, result), function () { resolve(undefined); }, reject);
         } catch (error) {
           reject(error);
