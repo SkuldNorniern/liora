@@ -67,3 +67,38 @@ pub fn bind_super(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
     let result = args.get(1).cloned().unwrap_or(Value::Undefined);
     Ok(ctx.heap.bind_super_result(&made, result))
 }
+
+/// `(parent)`: what `parent.prototype` is read from; `null` has an object with a `null` prototype.
+pub fn heritage_source(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let parent = args.first().cloned().unwrap_or(Value::Undefined);
+    if !matches!(parent, Value::Null) {
+        return Ok(parent);
+    }
+    let holder = ctx.heap.alloc_object();
+    ctx.heap.set_prop(holder, "prototype", Value::Null);
+    Ok(Value::Object(holder))
+}
+
+/// `(proto, ctor, parent, parent_proto)`: the chains a class with `extends` has.
+pub fn link(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let get = |at: usize| args.get(at).cloned().unwrap_or(Value::Undefined);
+    let (proto, ctor, parent, parent_proto) = (get(0), get(1), get(2), get(3));
+    if !matches!(parent_proto, Value::Null) && !native_call::is_object(&parent_proto) && !matches!(parent_proto, Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(_)) {
+        let error = super::error::type_error(&[Value::String("Class extends value does not have valid prototype property".into())], ctx.heap);
+        return Err(BuiltinError::Throw(error));
+    }
+    super::object::set_prototype_of(&[proto, parent_proto], ctx.heap);
+    if !matches!(parent, Value::Null) {
+        super::object::set_prototype_of(&[ctor, parent], ctx.heap);
+    }
+    Ok(Value::Undefined)
+}
+
+/// `(new_target)` at the start of a class constructor.
+pub fn require_new(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if !matches!(args.first(), Some(Value::Undefined) | None) {
+        return Ok(Value::Undefined);
+    }
+    let error = super::error::type_error(&[Value::String("Class constructor cannot be invoked without 'new'".into())], ctx.heap);
+    Err(BuiltinError::Throw(error))
+}

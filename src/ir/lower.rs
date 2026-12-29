@@ -5200,48 +5200,13 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     // Set up prototype chain if extends is present.
     // CallBuiltin(setPrototypeOf, 2) pops args: buf[1] = top (2nd arg), buf[0] = next (1st arg).
     if has_super {
-        // Object.setPrototypeOf(proto, super.prototype) — makes instances inherit from super
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: proto_slot,
-                span,
-            },
-        ); // arg0: proto
+        op(ctx, HirOp::LoadLocal { id: proto_slot, span });
+        op(ctx, HirOp::LoadLocal { id: ctor_slot, span });
         load_super(ctx, span);
-        op(
-            ctx,
-            HirOp::GetProp {
-                key: "prototype".to_string(),
-                span,
-            },
-        ); // arg1: super.prototype
-        op(
-            ctx,
-            HirOp::CallBuiltin {
-                builtin: b("Object", "setPrototypeOf"),
-                argc: 2,
-                span,
-            },
-        );
-        op(ctx, HirOp::Pop { span });
-        // Object.setPrototypeOf(ctor, super) — static members are inherited too
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: ctor_slot,
-                span,
-            },
-        );
         load_super(ctx, span);
-        op(
-            ctx,
-            HirOp::CallBuiltin {
-                builtin: b("Object", "setPrototypeOf"),
-                argc: 2,
-                span,
-            },
-        );
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "heritageSource"), argc: 1, span });
+        op(ctx, HirOp::GetProp { key: "prototype".to_string(), span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "link"), argc: 4, span });
         op(ctx, HirOp::Pop { span });
     }
     // Stack: [..., ctor_fn]
@@ -5739,6 +5704,11 @@ fn compile_function_expr_to_hir(
     if !fe.is_arrow && !ctx.locals.contains_key("arguments") && may_use_arguments(&fe.source, fe.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
+    }
+    if fe.class_ctor {
+        op(&mut ctx, HirOp::LoadNewTarget { span });
+        op(&mut ctx, HirOp::CallBuiltin { builtin: b("Class", "requireNew"), argc: 1, span });
+        op(&mut ctx, HirOp::Pop { span });
     }
     bind_this_for_arrows(&mut ctx, span, fe.contains_arrow);
     bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow);
