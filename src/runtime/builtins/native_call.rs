@@ -358,6 +358,9 @@ type ThenValue = Box<dyn FnOnce(Value, &mut Heap) -> NativeStep>;
 pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
     // Arrays, functions and dates convert through their (inherited) methods.
     let Value::Object(id) = value else { return is_object(value) };
+    if super::proxy::is_proxy_object(value, heap) {
+        return true;
+    }
     let default_to_string = super::resolve("Object", "toString");
     let default_value_of = super::resolve("Object", "valueOf");
     let is_default = |found: Value, default: Option<u16>| match found {
@@ -462,6 +465,9 @@ fn to_primitive_after(value: Value, hint: Hint, heap: &mut Heap, then: After) ->
     }
     if !is_object(&value) {
         return then.run(value, heap);
+    }
+    if let Some((callee, args)) = proxy_get(&value, "Symbol.toPrimitive", heap) {
+        return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: Box::new(Conversion { value, order: None, after: then, reading: Reading::Exotic(hint) }) };
     }
     if let Some(getter) = getter_of(&value, "Symbol.toPrimitive", heap) {
         let this_arg = value.clone();
@@ -672,6 +678,9 @@ fn ordinary_after(value: Value, order: &'static [&'static str], heap: &mut Heap,
     let Some((name, _)) = order.split_first() else {
         return NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot convert object to primitive value".to_string()))], heap));
     };
+    if let Some((callee, args)) = proxy_get(&value, name, heap) {
+        return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: Box::new(Conversion { value, order: Some(order), after: then, reading: Reading::Method }) };
+    }
     if let Some(getter) = getter_of(&value, name, heap) {
         let this_arg = value.clone();
         return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: Box::new(Conversion { value, order: Some(order), after: then, reading: Reading::Method }) };
