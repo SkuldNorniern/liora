@@ -791,6 +791,7 @@ fn compile_init_block(
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
+        mapped_params: Vec::new(),
         in_field_value: false,
         body_lexical: Vec::new(),
         block_functions: false,
@@ -1191,6 +1192,8 @@ struct LowerCtx<'a> {
     typeof_probe: bool,
     /// Direct eval code: its `this` and `new.target` are the caller's.
     eval_wrapper: bool,
+    /// Parameters linked to the `arguments` object that code outside may change: slot and index.
+    mapped_params: Vec<(u32, i64)>,
     /// Compiling the initializer of a class field.
     in_field_value: bool,
     /// What the function body itself declares with `let`, `const` and `class`.
@@ -3235,6 +3238,7 @@ fn compile_function(
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
+        mapped_params: Vec::new(),
         in_field_value: false,
         body_lexical: Vec::new(),
         block_functions: false,
@@ -3255,6 +3259,7 @@ fn compile_function(
     if f.name != "__liora_script__" && !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
+        ctx.mapped_params = mapped_params(&param_names, has_simple_parameter_list, function_is_strict, &f.source, f.span, &ctx);
     }
     // A declaration's name belongs to the enclosing scope: when that scope is
     // visible, capture it, so the name is the very object `new` was called on.
@@ -5814,6 +5819,7 @@ fn compile_function_expr_to_hir(
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
+        mapped_params: Vec::new(),
         in_field_value: false,
         body_lexical: Vec::new(),
         block_functions: false,
@@ -5834,6 +5840,7 @@ fn compile_function_expr_to_hir(
     if !fe.is_arrow && !ctx.locals.contains_key("arguments") && may_use_arguments(&fe.source, fe.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
+        ctx.mapped_params = mapped_params(&param_names, has_simple_parameter_list, function_is_strict, &fe.source, fe.span, &ctx);
     }
     if fe.class_ctor {
         op(&mut ctx, HirOp::LoadNewTarget { span });
@@ -6609,13 +6616,16 @@ fn compile_identifier_default(
             },
         );
     } else if let Some(&slot) = ctx.locals.get(&e.name) {
-        op(
-            ctx,
-            HirOp::LoadLocal {
-                id: slot,
-                span: e.span,
-            },
-        );
+        let mapped = ctx.mapped_params.iter().find(|(param, _)| *param == slot).map(|&(_, index)| index);
+        if !mapped.is_some_and(|index| load_mapped_param(slot, index, e.span, ctx)) {
+            op(
+                ctx,
+                HirOp::LoadLocal {
+                    id: slot,
+                    span: e.span,
+                },
+            );
+        }
         guard_read(&e.name, slot, e.span, ctx);
     } else if captures_outer(&e.name, ctx) {
         // An enclosing function's binding wins over the built-in names list.
@@ -10583,6 +10593,30 @@ fn declare_eval_env(has_eval: bool, span: Span, strict: bool, ctx: &mut LowerCtx
 
 const EVAL_ENV_NAME: &str = "%evalenv";
 const EVAL_ENV_PREFIX: &str = "__liora_env_scope_slot_";
+
+/// The parameters a read has to check against the `arguments` object.
+fn mapped_params(names: &[String], simple: bool, strict: bool, source: &Option<std::rc::Rc<str>>, span: Span, ctx: &LowerCtx<'_>) -> Vec<(u32, i64)> {
+    let escapes = source
+        .as_ref()
+        .and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize))
+        .is_some_and(crate::runtime::builtins::arguments_map::escapes);
+    if strict || !simple || !escapes {
+        return Vec::new();
+    }
+    names.iter().enumerate().rev().filter_map(|(index, name)| ctx.locals.get(name).map(|&slot| (slot, index as i64))).collect()
+}
+
+/// Loads parameter `slot` as `arguments` sees it, and keeps what was read.
+fn load_mapped_param(slot: u32, index: i64, span: Span, ctx: &mut LowerCtx<'_>) -> bool {
+    let Some(&object) = ctx.locals.get("arguments") else { return false };
+    op(ctx, HirOp::LoadLocal { id: object, span });
+    op(ctx, HirOp::LoadConst { value: HirConst::Int(index), span });
+    op(ctx, HirOp::LoadLocal { id: slot, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Arguments", "mappedGet"), argc: 3, span });
+    op(ctx, HirOp::Dup { span });
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+    true
+}
 
 fn may_use_arguments(source: &Option<std::rc::Rc<str>>, span: Span) -> bool {
     match source.as_ref().and_then(|text| text.get(span.start.byte_offset as usize..span.end.byte_offset as usize)) {

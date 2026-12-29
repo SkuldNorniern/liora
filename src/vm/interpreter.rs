@@ -525,7 +525,7 @@ fn sync_mapped_arguments_from_local(
             continue;
         }
         let argument_key = argument_index.to_string();
-        if heap.object_has_own_property(arguments_object_id, &argument_key) {
+        if heap.object_has_own_property(arguments_object_id, &argument_key) && crate::runtime::builtins::arguments_map::is_mapped(heap, arguments_object_id, argument_index) {
             heap.set_prop(arguments_object_id, &argument_key, local_value.clone());
         }
     }
@@ -556,6 +556,9 @@ fn sync_mapped_local_from_arguments(
     let Some(local_slot) = mapped_argument_slot(chunk, argument_index) else {
         return;
     };
+    if !crate::runtime::builtins::arguments_map::is_mapped(heap, arguments_object_id, argument_index) {
+        return;
+    }
     state.set_local_at(stack_base, num_locals, local_slot, value.clone(), heap);
 }
 

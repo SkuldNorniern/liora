@@ -148,6 +148,7 @@ impl Heap {
             // A strict function's `arguments.callee` throws on access.
             let thrower = Value::Builtin(b("Arguments", "throwTypeError"));
             self.define_js_accessor(id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
+            self.set_own_property_attrs(id, internal::ARGUMENTS_CALLEE_PROPERTY, 0);
         }
         id
     }

@@ -603,6 +603,9 @@ impl Heap {
     }
 
     pub fn delete_prop(&mut self, object_id: usize, key: &str) -> bool {
+        if key.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+            crate::runtime::builtins::arguments_map::note_delete(self, object_id, key);
+        }
         self.touch_prop_key(key);
         self.reshaped(object_id);
         let accessor = self.delete_js_accessor(object_id, key) | self.take_host_accessor(object_id, key).is_some();

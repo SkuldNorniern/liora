@@ -22,6 +22,7 @@ mod for_in;
 mod function_ctor;
 mod class_members;
 mod eval_env;
+pub mod arguments_map;
 mod function_name;
 pub mod private_names;
 pub(crate) mod function_proto;
@@ -830,6 +831,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Class", name: "link", entry: BuiltinEntry::Throwing(class_members::link) },
     BuiltinDef { category: "Class", name: "requireNew", entry: BuiltinEntry::Throwing(class_members::require_new) },
     BuiltinDef { category: "Class", name: "superOnce", entry: BuiltinEntry::Throwing(class_members::super_once) },
+    BuiltinDef { category: "Arguments", name: "mappedGet", entry: BuiltinEntry::Normal(arguments_map::mapped_get) },
     BuiltinDef { category: "Private", name: "newName", entry: BuiltinEntry::Throwing(private_names::new_name) },
     BuiltinDef { category: "Private", name: "check", entry: BuiltinEntry::Throwing(private_names::check) },
     BuiltinDef { category: "Private", name: "addField", entry: BuiltinEntry::Throwing(private_names::add_field) },
