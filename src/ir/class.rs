@@ -194,6 +194,25 @@ fn argument(call: &CallExpr, at: usize) -> Option<&Expression> {
 }
 
 /// `this` takes a private method, a field or a computed field, as the marker call says.
+/// A field's initializer runs with `new.target` undefined, for the arrows and direct evals in it too.
+fn in_field_value(ctx: &mut LowerCtx<'_>, span: Span, compile: impl FnOnce(&mut LowerCtx<'_>) -> Result<(), LowerError>) -> Result<(), LowerError> {
+    let shadowed = ctx.locals.contains_key(super::NEW_TARGET_NAME);
+    if shadowed {
+        let slot = alloc_slot(ctx);
+        op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+        ctx.locals.push_scope();
+        ctx.locals.bind_scoped(super::NEW_TARGET_NAME, slot);
+    }
+    let was = std::mem::replace(&mut ctx.in_field_value, true);
+    let result = compile(ctx);
+    ctx.in_field_value = was;
+    if shadowed {
+        ctx.locals.pop_scope();
+    }
+    result
+}
+
 pub(super) fn compile_marker(call: &CallExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     let span = call.span;
     let Expression::Identifier(callee) = call.callee.as_ref() else { return Ok(()) };
@@ -219,11 +238,11 @@ pub(super) fn compile_marker(call: &CallExpr, ctx: &mut LowerCtx<'_>) -> Result<
         "private" => {
             emit_this(ctx, span)?;
             compile_arg(0, ctx)?;
-            compile_arg(1, ctx)?;
+            in_field_value(ctx, span, |ctx| compile_arg(1, ctx))?;
             op(ctx, HirOp::CallBuiltin { builtin: b("Private", "addField"), argc: 3, span });
         }
         "field" => {
-            compile_arg(1, ctx)?;
+            in_field_value(ctx, span, |ctx| compile_arg(1, ctx))?;
             let key = match argument(call, 0) {
                 Some(Expression::Literal(LiteralExpr { value: LiteralValue::String(name), .. })) => name.clone(),
                 _ => String::new(),
@@ -235,7 +254,7 @@ pub(super) fn compile_marker(call: &CallExpr, ctx: &mut LowerCtx<'_>) -> Result<
         _ => {
             emit_this(ctx, span)?;
             compile_arg(0, ctx)?;
-            compile_arg(1, ctx)?;
+            in_field_value(ctx, span, |ctx| compile_arg(1, ctx))?;
             op(ctx, HirOp::DefineNext { span });
             op(ctx, HirOp::SetPropDyn { span });
         }

@@ -14,13 +14,14 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     let strict = std::mem::take(&mut ctx.heap.eval_strict) && direct;
     let in_global = std::mem::take(&mut ctx.heap.eval_in_global);
     let flags = if direct { std::mem::take(&mut ctx.heap.eval_flags) } else { 0 };
-    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags)
+    let lexical = if direct { std::mem::take(&mut ctx.heap.eval_lexical) } else { Vec::new() };
+    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags, &lexical)
 }
 
 /// `$262.evalScript`: the text runs as a script of the realm.
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let source = if args.len() >= 2 { &args[1..] } else { args };
-    run(source, ctx, Kind::Script, false, false, 0)
+    run(source, ctx, Kind::Script, false, false, 0, &[])
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,12 +103,12 @@ fn eval_env_of(ctx: &BuiltinContext, kind: Kind, strict: bool, global: bool, scr
     })
 }
 
-fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
+fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String]) -> Result<Value, super::BuiltinError> {
     let carrier = matches!(args.first(), Some(Value::String(s)) if s.has_lone());
-    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags))
+    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags, lexical))
 }
 
-fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8) -> Result<Value, super::BuiltinError> {
+fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String]) -> Result<Value, super::BuiltinError> {
     use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
     let global = !direct || in_global;
@@ -134,7 +135,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
     {
         return Err(throw_error(ctx, "SyntaxError", "Illegal return statement".to_string()));
     }
-    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0 };
+    let options = CheckOptions { allow_unknown_private_names: true, strict, allow_super: flags & EVAL_SUPER_PROPERTY != 0, no_new_target: !direct || flags & crate::ir::bytecode::EVAL_NEW_TARGET == 0 };
     if check_with(&script, options).is_err() {
         return Err(throw_error(ctx, "SyntaxError", "Invalid eval code".to_string()));
     }
@@ -163,6 +164,9 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         && let Statement::Block(block) = std::rc::Rc::make_mut(&mut main.body)
     {
         let declared = crate::realm::global_code::GlobalCode::rewrite(&mut block.body, false).declared;
+        if let Some(name) = declared.vars.iter().chain(&declared.functions).find(|name| lexical.contains(name)) {
+            return Err(throw_error(ctx, "SyntaxError", format!("Identifier '{name}' has already been declared")));
+        }
         let locals: crate::fast_hash::HashSet<String> = ctx.heap.eval_scope_bindings().into_iter().map(|(name, _)| name).collect();
         for name in declared.vars.iter().chain(&declared.functions).chain(&declared.annex_b) {
             if !locals.contains(name) && !ctx.heap.object_has_own_property(env, name) {
@@ -177,13 +181,6 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let body = Box::new(Statement::Block(inner));
         block.body = vec![Statement::With(crate::frontend::ast::WithStmt { id, span, object, body })];
     }
-    let declared_here: Vec<String> = match script.body.first() {
-        Some(Statement::FunctionDecl(main)) => match main.body.as_ref() {
-            Statement::Block(block) => block.body.iter().filter_map(|statement| if let Statement::FunctionDecl(function) = statement { Some(function.name.clone()) } else { None }).collect(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    };
     let funcs = match script_to_hir(&script) {
         Ok(f) => f,
         Err(_) => {
@@ -207,10 +204,13 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         .iter()
         .position(|function| function.name.as_deref() == Some("__init__"));
 
-    let global_object_id = ctx.heap.global_object();
     let eval_scope_bindings = ctx.heap.eval_scope_bindings();
     let mut saved_globals: Vec<(String, Value)> = Vec::with_capacity(eval_scope_bindings.len());
+    let mut absent: Vec<String> = Vec::new();
     for (name, value) in &eval_scope_bindings {
+        if !ctx.heap.has_lexical_binding(name) && !ctx.heap.object_has_own_property(ctx.heap.global_object(), name) {
+            absent.push(name.clone());
+        }
         saved_globals.push((name.clone(), scope_binding(ctx.heap, name)));
         set_scope_binding(ctx.heap, name, value.clone());
     }
@@ -244,13 +244,6 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
                     "name",
                     Value::String(JsStr::from(name.clone())),
                 );
-                if direct && !global && env.is_none() && declared_here.contains(name) {
-                    ctx.heap.set_prop(
-                        global_object_id,
-                        name,
-                        Value::DynamicFunction(dynamic_index),
-                    );
-                }
             }
         }
 
@@ -290,7 +283,12 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
     ctx.heap.set_eval_scope_bindings(updated_scope_bindings);
 
     for (name, value) in saved_globals {
-        set_scope_binding(ctx.heap, &name, value);
+        if absent.contains(&name) {
+            let global = ctx.heap.global_object();
+            ctx.heap.delete_prop(global, &name);
+        } else {
+            set_scope_binding(ctx.heap, &name, value);
+        }
     }
 
     run_result

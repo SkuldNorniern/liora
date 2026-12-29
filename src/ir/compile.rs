@@ -197,7 +197,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
     let mut code = Vec::new();
     let mut const_idx = 0;
     let mut positions: Vec<(u32, u32, u32)> = Vec::new();
-    let mut eval_scopes: Vec<(u32, u8, Vec<(String, String)>)> = Vec::new();
+    let mut eval_scopes: Vec<super::bytecode::EvalSite> = Vec::new();
     let mut callee_names: Vec<(u32, JsStr)> = Vec::new();
 
     for block in func.blocks.iter() {
@@ -351,8 +351,8 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 }
                 HirOp::LoadCallee { .. } => code.push(Opcode::LoadCallee as u8),
                 HirOp::DefineNext { .. } => code.push(Opcode::DefineNext as u8),
-                HirOp::EvalScope { aliases, flags, .. } => {
-                    eval_scopes.push((code.len() as u32, *flags, aliases.clone()));
+                HirOp::EvalScope { aliases, lexical, flags, .. } => {
+                    eval_scopes.push((code.len() as u32, *flags, aliases.clone(), lexical.clone()));
                 }
                 HirOp::CalleeName { text, .. } => {
                     callee_names.push((code.len() as u32, name(text)));

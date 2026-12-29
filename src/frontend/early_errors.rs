@@ -62,6 +62,8 @@ pub struct CheckOptions {
     pub strict: bool,
     /// Eval code inside a method may use `super.name`.
     pub allow_super: bool,
+    /// Eval code outside any function: `new.target` is a syntax error in it.
+    pub no_new_target: bool,
 }
 
 pub fn check(script: &Script) -> Result<(), Vec<EarlyError>> {
@@ -138,6 +140,7 @@ struct CheckContext {
     in_switch: bool,
     strict: bool,
     allow_super: bool,
+    no_new_target: bool,
     /// In a derived class constructor (or an arrow inside one).
     allow_super_call: bool,
     iter_labels: Vec<String>,
@@ -166,6 +169,7 @@ impl CheckContext {
             in_switch: false,
             strict,
             allow_super: false,
+            no_new_target: false,
             allow_super_call: false,
             iter_labels: Vec::new(),
             break_labels: Vec::new(),
@@ -427,6 +431,7 @@ fn check_class(
                             && !member.is_static
                             && matches!(&member.kind, ClassMemberKind::Method(_))
                             && matches!(&member.key, ClassMemberKey::Ident(k) if k == "constructor"),
+                        allow_new_target: true,
                     },
                     scope,
                     &class_ctx,
@@ -498,6 +503,7 @@ struct FunctionInfo<'a> {
     is_async: bool,
     allow_super: bool,
     allow_super_call: bool,
+    allow_new_target: bool,
 }
 
 fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext, errors: &mut Vec<EarlyError>) {
@@ -547,6 +553,7 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         strict,
         allow_super: if info.is_arrow { ctx.allow_super } else { info.allow_super },
         allow_super_call: if info.is_arrow { ctx.allow_super_call } else { info.allow_super_call },
+        no_new_target: ctx.no_new_target,
         iter_labels: Vec::new(),
         break_labels: Vec::new(),
         private_names: ctx.private_names.clone(),
@@ -555,7 +562,7 @@ fn check_function(info: FunctionInfo<'_>, scope: &mut Scope, ctx: &CheckContext,
         in_params: true,
         generator: if info.is_arrow { ctx.generator } else { info.is_generator },
         is_async: info.is_async || (info.is_arrow && ctx.is_async),
-        new_target: info.is_arrow && ctx.new_target || !info.is_arrow,
+        new_target: if info.is_arrow { ctx.new_target } else { info.allow_new_target },
         in_pattern: false,
     };
     scope.enter_function();
@@ -793,6 +800,7 @@ fn check_expression(
                 is_async: function.is_async,
                 allow_super: function.is_method,
                 allow_super_call: false,
+                allow_new_target: true,
             },
             scope,
             ctx,
@@ -813,6 +821,7 @@ fn check_expression(
                 is_async: arrow.is_async,
                 allow_super: false,
                 allow_super_call: false,
+                allow_new_target: true,
             },
             scope,
             ctx,
@@ -893,6 +902,7 @@ fn check_script(script: &Script, options: CheckOptions, errors: &mut Vec<EarlyEr
     let script_strict = options.strict || script_is_strict(script);
     let mut ctx = CheckContext::outermost(script_strict, options.allow_unknown_private_names);
     ctx.allow_super = options.allow_super;
+    ctx.no_new_target = options.no_new_target;
     for stmt in &script.body {
         check_statement(stmt, &mut scope, &ctx, errors);
     }
@@ -1070,6 +1080,7 @@ fn check_statement(
                     is_async: f.is_async,
                     allow_super: !ctx.in_function && ctx.allow_super,
                     allow_super_call: false,
+                    allow_new_target: ctx.in_function || !ctx.no_new_target,
                 },
                 scope,
                 ctx,

@@ -2624,11 +2624,13 @@ fn run_frames(
                             chunk
                                 .eval_scopes
                                 .iter()
-                                .find(|(pc, _, _)| *pc as usize == call_pc)
-                                .map(|(_, _, aliases)| aliases.as_slice())
+                                .find(|site| site.0 as usize == call_pc)
+                                .map(|site| site.2.as_slice())
                                 .unwrap_or(&[]),
                         );
-                    heap.eval_flags = chunk.eval_scopes.iter().find(|(pc, _, _)| *pc as usize == call_pc).map_or(0, |(_, flags, _)| *flags);
+                    let site = chunk.eval_scopes.iter().find(|site| site.0 as usize == call_pc);
+                    heap.eval_flags = site.map_or(0, |site| site.1);
+                    heap.eval_lexical = site.map(|site| site.3.clone()).unwrap_or_default();
                     heap.set_eval_scope_bindings(eval_scope_bindings);
                     heap.direct_eval = true;
                     heap.eval_strict = chunk.is_strict;

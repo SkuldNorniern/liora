@@ -303,6 +303,8 @@ pub enum HirOp {
     },
     EvalScope {
         aliases: Vec<(String, String)>,
+        /// Names of `let`, `const` and `class` bindings of the code around.
+        lexical: Vec<String>,
         /// What the code around a direct `eval` allows its code (`EVAL_*`).
         flags: u8,
         span: Span,

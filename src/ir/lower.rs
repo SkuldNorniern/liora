@@ -790,6 +790,9 @@ fn compile_init_block(
         derived_ctor: false,
         completion: None,
         typeof_probe: false,
+        eval_wrapper: false,
+        in_field_value: false,
+        body_lexical: Vec::new(),
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -842,6 +845,8 @@ struct Locals {
     scopes: Vec<HashMap<String, String>>,
     /// The bindings as inner functions see them, kept current by `refresh`.
     visible: VisibleSnapshot,
+    /// Slot names of `let`, `const` and `class` bindings: a `var` of direct eval code may not go over them.
+    lexical: HashSet<String>,
 }
 
 /// The bindings a nested function sees from one function: their names
@@ -1184,6 +1189,12 @@ struct LowerCtx<'a> {
     derived_ctor: bool,
     completion: Option<u32>,
     typeof_probe: bool,
+    /// Direct eval code: its `this` and `new.target` are the caller's.
+    eval_wrapper: bool,
+    /// Compiling the initializer of a class field.
+    in_field_value: bool,
+    /// What the function body itself declares with `let`, `const` and `class`.
+    body_lexical: Vec<String>,
     /// Function code: a function declared in a block belongs to the block.
     block_functions: bool,
     /// Set just before a block's statements are compiled: they are not a function's body.
@@ -1621,7 +1632,11 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     if (!ctx.is_arrow && !ctx.global_code) || ctx.arguments_parameter {
         flags |= EVAL_ARGUMENTS_BINDING;
     }
-    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, flags, span });
+    let mut lexical: Vec<String> = ctx.locals.scopes.iter().flat_map(|scope| scope.iter()).filter(|(_, scoped)| ctx.locals.lexical.contains(scoped.as_str())).map(|(source, _)| source.clone()).collect();
+    lexical.extend(ctx.body_lexical.iter().cloned());
+    lexical.sort();
+    lexical.dedup();
+    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, flags, span });
 }
 
 /// A fresh binding for each slot: closures made so far keep the old one.
@@ -1655,7 +1670,14 @@ fn compile_finally_body(body: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool
     Ok(exits)
 }
 
-const COMPLETION_WRAPPERS: [&str; 2] = ["__liora_script__", "__liora_eval__"];
+/// The function a realm wraps a script in, or the one the script's own code is.
+fn is_script_wrapper(f: &FunctionDeclStmt) -> bool {
+    f.name == "__liora_script__"
+        || matches!(f.body.as_ref(), Statement::Block(block) if matches!(block.body.first(), Some(Statement::FunctionDecl(inner)) if inner.name == "__liora_script__"))
+}
+
+const EVAL_WRAPPER: &str = "__liora_eval__";
+const COMPLETION_WRAPPERS: [&str; 2] = ["__liora_script__", EVAL_WRAPPER];
 
 fn compile_catch_body(body: &Statement, param: Option<&str>, slot: u32, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     reset_completion(body.span(), ctx);
@@ -1736,6 +1758,7 @@ fn throw_not_initialized(span: Span, ctx: &mut LowerCtx<'_>) {
 /// A lexical binding of the scope being entered: `uninitialized` until its declaration runs.
 fn note_lexical(name: &str, is_const: bool, ctx: &mut LowerCtx<'_>) {
     let slot_name = ctx.locals.resolve(name).to_string();
+    ctx.locals.lexical.insert(slot_name.clone());
     ctx.locals.flag(&slot_name, UNREADY | if is_const { CONSTANT } else { 0 });
 }
 
@@ -3211,6 +3234,9 @@ fn compile_function(
         derived_ctor: false,
         completion: None,
         typeof_probe: false,
+        eval_wrapper: false,
+        in_field_value: false,
+        body_lexical: Vec::new(),
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -3243,8 +3269,15 @@ fn compile_function(
             span,
         });
     }
-    bind_this_for_arrows(&mut ctx, span, f.contains_arrow);
-    bind_new_target_for_arrows(&mut ctx, span, f.contains_arrow);
+    if let Statement::Block(block) = f.body.as_ref() {
+        ctx.body_lexical = lexical_bindings_of(&block.body).into_iter().map(|(name, _)| name).collect();
+    }
+    if f.name == EVAL_WRAPPER {
+        bind_caller_this(&mut ctx, span);
+    } else {
+        bind_this_for_arrows(&mut ctx, span, f.contains_arrow || f.has_eval);
+        bind_new_target_for_arrows(&mut ctx, span, (f.contains_arrow || f.has_eval) && !is_script_wrapper(f));
+    }
     let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&f.body, &mut hoisted_var_names);
     ctx.global_code = f.name == "__liora_script__";
@@ -3693,10 +3726,16 @@ fn copy_block_function(declared: &FunctionDeclStmt, ctx: &mut LowerCtx<'_>) {
         op(ctx, HirOp::LoadLocal { id: inner, span });
         op(ctx, HirOp::StoreLocal { id: value, span });
         ctx.locals.insert(hidden.clone(), value);
-        let id = IdentifierExpr { id: NodeId(u32::MAX), span, name: declared.name.clone() };
-        let right = Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: hidden });
-        let assign = AssignExpr { id: NodeId(u32::MAX), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
+        let id = IdentifierExpr { id: NodeId(1 << 31), span, name: declared.name.clone() };
+        let right = Expression::Identifier(IdentifierExpr { id: NodeId(1 << 31), span, name: hidden });
+        let assign = AssignExpr { id: NodeId(1 << 31), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
+        let hidden_scopes: Vec<(usize, String)> = ctx.locals.scopes.iter_mut().enumerate().filter_map(|(index, scope)| scope.remove(&declared.name).map(|scoped| (index, scoped))).collect();
+        ctx.locals.refresh(&declared.name);
         let r = compile_identifier_assignment_with(&assign, &id, ctx);
+        for (index, scoped) in hidden_scopes {
+            ctx.locals.scopes[index].insert(declared.name.clone(), scoped);
+        }
+        ctx.locals.refresh(&declared.name);
         if r.is_ok() {
             op(ctx, HirOp::Pop { span });
         }
@@ -4993,7 +5032,7 @@ fn is_super_member(member: &MemberExpr) -> bool {
 
 /// Pushes `new.target` for `span`, as the expression `new.target` would.
 fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
-    if ctx.is_arrow && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
+    if (ctx.is_arrow || ctx.eval_wrapper) && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
         let name = IdentifierExpr { id: NodeId(u32::MAX), span, name: NEW_TARGET_NAME.to_string() };
         let _ = compile_identifier_default(&name, ctx);
     } else if ctx.is_arrow {
@@ -5774,6 +5813,9 @@ fn compile_function_expr_to_hir(
         derived_ctor: false,
         completion: None,
         typeof_probe: false,
+        eval_wrapper: false,
+        in_field_value: false,
+        body_lexical: Vec::new(),
         block_functions: false,
         in_block: false,
         annex_b: HashSet::default(),
@@ -5798,8 +5840,18 @@ fn compile_function_expr_to_hir(
         op(&mut ctx, HirOp::CallBuiltin { builtin: b("Class", "requireNew"), argc: 1, span });
         op(&mut ctx, HirOp::Pop { span });
     }
-    bind_this_for_arrows(&mut ctx, span, fe.contains_arrow);
-    bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow);
+    if let Statement::Block(block) = fe.body.as_ref() {
+        ctx.body_lexical = lexical_bindings_of(&block.body).into_iter().map(|(name, _)| name).collect();
+    }
+    bind_this_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
+    bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
+    if fe.is_arrow && fe.has_eval {
+        for name in [ARROW_THIS_NAME, NEW_TARGET_NAME] {
+            if ctx.outer_binding_names.contains(name) {
+                get_or_alloc_capture_slot(&mut ctx, name);
+            }
+        }
+    }
     let mut hoisted_var_names = NameList::default();
     collect_hoisted_var_names_from_statement(&fe.body, &mut hoisted_var_names);
     let body_after_parameters = !has_simple_parameter_list;
@@ -5956,6 +6008,17 @@ fn bind_new_target_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow
 }
 
 const NEW_TARGET_NAME: &str = "%newtarget";
+
+/// Direct eval code takes `this` and `new.target` from the variables the calling function keeps them in.
+fn bind_caller_this(ctx: &mut LowerCtx<'_>, span: Span) {
+    ctx.eval_wrapper = true;
+    for name in [ARROW_THIS_NAME, NEW_TARGET_NAME] {
+        compile_load_global_identifier(name, span, false, ctx);
+        let slot = alloc_slot(ctx);
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+        ctx.locals.insert(name.to_string(), slot);
+    }
+}
 /// Gives a non-arrow function a `%this` binding holding its `this`, so the
 /// arrow functions inside it see that same `this` (arrows have none of their own).
 fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool) {
@@ -7023,8 +7086,8 @@ fn store_identifier_from_slot_default(
     if with_applies(&id.name, ctx) {
         let hidden = format!("%stored{value_slot}");
         ctx.locals.insert(hidden.clone(), value_slot);
-        let right = Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: hidden });
-        let assign = AssignExpr { id: NodeId(u32::MAX), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
+        let right = Expression::Identifier(IdentifierExpr { id: NodeId(1 << 31), span, name: hidden });
+        let assign = AssignExpr { id: NodeId(1 << 31), span, left: Box::new(Expression::Identifier(id.clone())), right: Box::new(right) };
         compile_identifier_assignment_with(&assign, id, ctx)?;
         op(ctx, HirOp::Pop { span });
         return Ok(());
@@ -7820,6 +7883,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         },
         Expression::This(e) => {
             let lexical = ctx.derived_ctor
+                || ctx.eval_wrapper
                 || (ctx.is_arrow
                     && (ctx.locals.contains_key(ARROW_THIS_NAME)
                         || ctx.outer_binding_names.contains(ARROW_THIS_NAME)));
@@ -8922,7 +8986,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::NewTarget(new_target) => {
             // An arrow reads its enclosing function's `new.target` (bound as
             // `%newtarget` when that function has arrows); elsewhere it is the frame's.
-            if ctx.is_arrow && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
+            if (ctx.is_arrow || ctx.eval_wrapper || ctx.in_field_value) && (ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME)) {
                 let name = IdentifierExpr { id: new_target.id, span: new_target.span, name: NEW_TARGET_NAME.to_string() };
                 compile_identifier_default(&name, ctx)?;
             } else if ctx.is_arrow {
