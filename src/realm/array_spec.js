@@ -391,7 +391,8 @@
     return joined(toObject(this), separator, function (item) { return item === undefined || item === null ? '' : `${item}`; });
   };
   generic.toLocaleString = function () {
-    return joined(toObject(this), ',', function (item) { return item === undefined || item === null ? '' : `${item.toLocaleString()}`; });
+    var locales = arguments[0], options = arguments[1];
+    return joined(toObject(this), ',', function (item) { return item === undefined || item === null ? '' : `${item.toLocaleString(locales, options)}`; });
   };
 
   generic.from = function (items, mapper, thisArg) {
