@@ -959,7 +959,16 @@ fn interval(c: &Config, date: bool, first: (i128, i64), second: (i128, i64)) -> 
     for group in encoded.split(SEP) {
         let mut chars = group.chars();
         let source = chars.next()?.to_digit(10)? as u8;
-        let pattern = range_adjust(chars.as_str(), c);
+        let mut plain = c.clone();
+        if date && skeleton != "M" {
+            if plain.req.month == "2-digit" {
+                plain.req.month = "numeric".into();
+            }
+            if plain.req.day == "2-digit" {
+                plain.req.day = "numeric".into();
+            }
+        }
+        let pattern = range_adjust(chars.as_str(), &plain);
         let pattern = match style_date_pattern(c) {
             Some(style) if date => fit(&pattern, exact_date_widths(style), false),
             _ => pattern,
@@ -1054,6 +1063,120 @@ fn range_pattern(c: &Config, dsk: &str, tsk: &str) -> String {
     add_fraction(&range_adjust(&raw, c), c)
 }
 
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Diff {
+    Era,
+    Year,
+    Month,
+    Day,
+    AmPm,
+    Hour,
+    Minute,
+    Second,
+    Millisecond,
+}
+
+fn diff_level(diff: Diff) -> u8 {
+    match diff {
+        Diff::Era => 0,
+        Diff::Year => 10,
+        Diff::Month => 20,
+        Diff::Day => 30,
+        Diff::AmPm => 40,
+        Diff::Hour => 50,
+        Diff::Minute => 60,
+        Diff::Second => 70,
+        Diff::Millisecond => 80,
+    }
+}
+
+fn letter_level(letter: char) -> Option<u8> {
+    Some(match letter {
+        'G' | 'z' | 'O' | 'v' | 'V' | 'Z' | 'X' | 'x' => 0,
+        'y' | 'Y' | 'u' | 'U' | 'r' => 10,
+        'M' | 'L' | 'Q' | 'q' | 'w' => 20,
+        'd' | 'D' | 'F' | 'W' | 'E' | 'e' | 'c' => 30,
+        'a' | 'B' => 40,
+        'h' | 'H' | 'k' | 'K' => 50,
+        'm' => 60,
+        's' => 70,
+        'S' => 80,
+        _ => return None,
+    })
+}
+
+fn largest_diff(ma: &Moment, mb: &Moment, ca: &Calendrical, cb: &Calendrical) -> Option<Diff> {
+    if ca.era != cb.era {
+        Some(Diff::Era)
+    } else if ca.year != cb.year {
+        Some(Diff::Year)
+    } else if ca.month_code != cb.month_code {
+        Some(Diff::Month)
+    } else if ca.day != cb.day || ma.days != mb.days {
+        Some(Diff::Day)
+    } else if (ma.hour < 12) != (mb.hour < 12) {
+        Some(Diff::AmPm)
+    } else if ma.hour != mb.hour {
+        Some(Diff::Hour)
+    } else if ma.minute != mb.minute {
+        Some(Diff::Minute)
+    } else if ma.second != mb.second {
+        Some(Diff::Second)
+    } else if ma.millisecond != mb.millisecond {
+        Some(Diff::Millisecond)
+    } else {
+        None
+    }
+}
+
+fn ignored(pattern: &str, diff: Diff) -> bool {
+    let level = diff_level(diff);
+    !tokenize(pattern).iter().any(|token| matches!(token, Token::Field(f) if letter_level(f.letter).is_some_and(|l| l >= level)))
+}
+
+fn extend_date_skeleton(dsk: &str, diff: Diff) -> String {
+    let (has_y, has_m, has_d) = (dsk.contains('y'), dsk.contains('M'), dsk.contains('d'));
+    let (mut add_y, mut add_m, mut add_d) = (false, false, false);
+    match diff {
+        Diff::Day => add_d = !has_d,
+        Diff::Month => {
+            if !(has_y && has_m) {
+                add_m = !has_m;
+                add_d = !has_d;
+            }
+        }
+        Diff::Era | Diff::Year => {
+            if !has_y {
+                add_y = true;
+                add_m = !has_m;
+                add_d = !has_d;
+            }
+        }
+        _ => {}
+    }
+    let (era, rest) = match dsk.strip_prefix('G') {
+        Some(rest) => ("G", rest),
+        None => ("", dsk),
+    };
+    let weekday_at = rest.find('E').unwrap_or(rest.len());
+    let (fields, weekday) = rest.split_at(weekday_at);
+    let mut out = String::from(era);
+    if add_y {
+        out.push('y');
+    }
+    let year_end = fields.find('y').map_or(0, |i| i + 1);
+    out.push_str(&fields[..year_end]);
+    if add_m {
+        out.push('M');
+    }
+    out.push_str(&fields[year_end..]);
+    if add_d {
+        out.push('d');
+    }
+    out.push_str(weekday);
+    out
+}
+
 pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_offset: i64) -> Vec<Part> {
     let c = Config::parse(config);
     let p = pattern(&c);
@@ -1061,19 +1184,16 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
     let zone_b = Zone { id: &c.zone, offset_ms: second_offset };
     let (mut dsk, tsk) = skeletons(&c);
     let (ma, mb) = (moment(first, first_offset), moment(second, second_offset));
-    let same_date = ma.days == mb.days || {
-        let (x, y) = (calendar_fields(&c, &ma), calendar_fields(&c, &mb));
-        x.era == y.era && x.year == y.year && x.month_code == y.month_code && x.day == y.day
-    };
+    let (ca, cb) = (calendar_fields(&c, &ma), calendar_fields(&c, &mb));
     let mut a = render(&c, &p, first, first_offset, &zone_a);
-    let mut b = render(&c, &p, second, second_offset, &zone_b);
-    let same = a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.kind == y.kind && x.value == y.value);
-    if same && (same_date || !dsk.is_empty() || tsk.is_empty()) {
-        return a;
-    }
+    let diff = match largest_diff(&ma, &mb, &ca, &cb) {
+        Some(diff) if !ignored(&p, diff) => diff,
+        _ => return a,
+    };
+    let date_diff = diff <= Diff::Day;
     let one = (first, first_offset);
     let two = (second, second_offset);
-    if dsk.is_empty() && !same_date {
+    if dsk.is_empty() && date_diff {
         dsk = "yMd".to_string();
     } else if tsk.is_empty() {
         if let Some(parts) = interval(&c, true, one, two) {
@@ -1083,7 +1203,7 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
         if let Some(parts) = interval(&c, false, one, two) {
             return parts;
         }
-    } else if same_date {
+    } else if !date_diff {
         let mut time_only = c.clone();
         time_only.req = Request { hour: c.req.hour.clone(), minute: c.req.minute.clone(), second: c.req.second.clone(), day_period: c.req.day_period.clone(), zone_name: c.req.zone_name.clone(), time_style: c.req.time_style.clone(), fsd: c.req.fsd, ..Request::default() };
         if let Some(inner) = interval(&time_only, false, one, two) {
@@ -1096,7 +1216,10 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
                 return parts;
             }
         }
+    } else if c.req.date_style.is_empty() {
+        dsk = extend_date_skeleton(&dsk, diff);
     }
+    let mut b = render(&c, &p, second, second_offset, &zone_b);
     if !dsk.is_empty() && !tsk.is_empty() {
         let rp = range_pattern(&c, &dsk, &tsk);
         a = render(&c, &rp, first, first_offset, &zone_a);
