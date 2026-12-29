@@ -715,7 +715,7 @@
     return self;
   }
   define(Collator, 'prototype', { writable: false });
-  var lastCollator, lastCompare;
+  var lastCollator = {}, lastCompare;
   var collatorCompare = Object.getOwnPropertyDescriptor({
     get compare() {
       if (this === lastCollator) return lastCompare;
