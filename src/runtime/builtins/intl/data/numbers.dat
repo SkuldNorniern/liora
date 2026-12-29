@@ -34458,3 +34458,10 @@ tr	one:n = 1|
 uk	one:v = 0 and i % 10 = 1 and i % 100 != 11;few:v = 0 and i % 10 = 2..4 and i % 100 != 12..14;many:v = 0 and i % 10 = 0 or v = 0 and i % 10 = 5..9 or v = 0 and i % 100 = 11..14|few:n % 10 = 3 and n % 100 != 13
 vi	|one:n = 1
 zh	|
+@napprox
+de	≈
+fr	≃
+ja	約
+nb	ca.
+no	ca.
+ru	≈

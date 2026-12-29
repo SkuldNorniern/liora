@@ -230,6 +230,17 @@ fn operands(int: &str, frac: &str, exponent: u32) -> Operands {
     Operands::from_digits(int, frac, exponent)
 }
 
+fn unscaled_operands(digits: &Digits, exponent: i64) -> plural::Operands {
+    let shift = exponent.max(0) as usize;
+    let mut all = format!("{}{}", digits.int, digits.frac);
+    let point = digits.int.len() + shift;
+    if all.len() < point {
+        all.push_str(&"0".repeat(point - all.len()));
+    }
+    let (int, frac) = all.split_at(point);
+    operands(int, frac, exponent as u32)
+}
+
 fn pad_start(int: &str, width: usize) -> String {
     format!("{}{int}", "0".repeat(width.saturating_sub(int.len())))
 }
@@ -258,8 +269,8 @@ fn round_digits(cfg: &Config, d: &Dec, compact_scaled: bool) -> Digits {
         let mut r = d.clone();
         r.round(magnitude - max as i64 + 1, 1, cfg.mode);
         let (i, mut f) = r.plain();
-        let shown = if r.is_zero() { 1 } else { (r.magnitude() + 1).max(1) as usize };
-        let need = min.saturating_sub(shown);
+        let mag = if r.is_zero() { 0 } else { r.magnitude() };
+        let need = (min as i64 - mag - 1).max(0) as usize;
         while f.len() > need && f.ends_with('0') {
             f.pop();
         }
@@ -485,6 +496,7 @@ struct Body {
     number: Vec<Part>,
     zero: bool,
     category: &'static str,
+    ops: plural::Operands,
 }
 
 fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
@@ -518,7 +530,7 @@ fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
             }
             let e: String = exponent.abs().to_string().chars().map(|c| sym.digits[(c as u8 - b'0') as usize]).collect();
             number.push(part("exponentInteger", e));
-            Body { number, zero: digits.zero, category: category(cfg, &digits, 0) }
+            Body { number, zero: digits.zero, category: category(cfg, &digits, 0), ops: operands(&digits.int, &digits.frac, 0) }
         }
         Notation::Compact => {
             let mut k = if d.is_zero() { 0 } else { d.magnitude() };
@@ -531,7 +543,7 @@ fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
                         k += 1;
                         continue;
                     }
-                    return Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0) };
+                    return Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0), ops: operands(&digits.int, &digits.frac, 0) };
                 };
                 let zeros = pattern.chars().filter(|c| *c == '0').count() as i64;
                 let divisor = clamped - (zeros - 1);
@@ -556,21 +568,21 @@ fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
                 out.extend(text_parts(before, "compact"));
                 out.extend(number);
                 out.extend(text_parts(after, "compact"));
-                return Body { number: out, zero: digits.zero, category: cat };
+                return Body { number: out, zero: digits.zero, category: cat, ops: unscaled_operands(&digits, divisor) };
             }
         }
         Notation::Standard => {
             let digits = round_digits(cfg, &d, false);
-            Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0) }
+            Body { number: number_parts(cfg, sym, &digits), zero: digits.zero, category: category(cfg, &digits, 0), ops: operands(&digits.int, &digits.frac, 0) }
         }
     }
 }
 
-fn non_digit_boundary(parts: &[Part]) -> bool {
-    parts.iter().any(|p| !matches!(p.kind, "integer" | "group" | "decimal" | "fraction"))
+pub fn format_to_parts(cfg: &Config, value: &Value) -> Vec<Part> {
+    format_inner(cfg, value, None).0
 }
 
-pub fn format_to_parts(cfg: &Config, value: &Value) -> Vec<Part> {
+fn format_inner(cfg: &Config, value: &Value, force: Option<&'static str>) -> (Vec<Part>, &'static str) {
     let sym = symbols(cfg);
     let (negative, special, dec) = match value {
         Value::NaN => (false, Some(("nan", sym.nan.clone())), Dec::zero()),
@@ -578,9 +590,13 @@ pub fn format_to_parts(cfg: &Config, value: &Value) -> Vec<Part> {
         Value::Finite(d) => (d.negative, None, d.clone()),
     };
     let mut b = match &special {
-        Some((kind, text)) => Body { number: vec![part(kind, text.clone())], zero: false, category: "other" },
+        Some((kind, text)) => Body { number: vec![part(kind, text.clone())], zero: false, category: "other", ops: plural::Operands::default() },
         None => body(cfg, &sym, &dec),
     };
+    if let Some(category) = force {
+        b.category = category;
+    }
+    let category = b.category;
     let is_nan = matches!(value, Value::NaN);
     let sign = match cfg.sign.as_str() {
         "never" => None,
@@ -627,8 +643,7 @@ pub fn format_to_parts(cfg: &Config, value: &Value) -> Vec<Part> {
             expand(&template, &b.number, &sym, &currency, &mut out);
         }
     }
-    let _ = non_digit_boundary;
-    out
+    (out, category)
 }
 
 fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {
@@ -654,30 +669,117 @@ fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {
 
 pub fn select(cfg: &Config, value: &Value, ordinal: bool) -> &'static str {
     let Value::Finite(d) = value else { return "other" };
-    let digits = round_digits(cfg, d, false);
-    plural::select(&cfg.locale, ordinal, &operands(&digits.int, &digits.frac, 0))
+    let b = body(cfg, &symbols(cfg), d);
+    plural::select(&cfg.locale, ordinal, &b.ops)
+}
+
+fn is_numeric(kind: &str) -> bool {
+    matches!(kind, "integer" | "group" | "decimal" | "fraction" | "exponentSeparator" | "exponentMinusSign" | "exponentInteger" | "nan" | "infinity")
+}
+
+#[derive(Default)]
+struct Split {
+    outer_pre: Vec<Part>,
+    mid_pre: Vec<Part>,
+    core: Vec<Part>,
+    mid_suf: Vec<Part>,
+    outer_suf: Vec<Part>,
+}
+
+fn split_affixes(cfg: &Config, parts: Vec<Part>) -> Split {
+    let outer = |p: &Part| match p.kind {
+        "unit" => cfg.unit != "percent",
+        "currency" => cfg.currency_display == "name",
+        _ => false,
+    };
+    let first = parts.iter().position(|p| is_numeric(p.kind)).unwrap_or(parts.len());
+    let last = parts.iter().rposition(|p| is_numeric(p.kind)).map_or(first, |at| at + 1);
+    let mut split = Split::default();
+    let prefix = &parts[..first];
+    let pre_cut = prefix.iter().rposition(outer).map_or(0, |at| {
+        let mut end = at + 1;
+        while end < prefix.len() && prefix[end].kind == "literal" {
+            end += 1;
+        }
+        end
+    });
+    split.outer_pre = prefix[..pre_cut].to_vec();
+    split.mid_pre = prefix[pre_cut..].to_vec();
+    split.core = parts[first..last].to_vec();
+    let suffix = &parts[last..];
+    let suf_cut = suffix.iter().position(outer).map_or(suffix.len(), |at| {
+        let mut start = at;
+        while start > 0 && suffix[start - 1].kind == "literal" {
+            start -= 1;
+        }
+        start
+    });
+    split.mid_suf = suffix[..suf_cut].to_vec();
+    split.outer_suf = suffix[suf_cut..].to_vec();
+    split
+}
+
+fn tagged(parts: &[Part], source: u8) -> impl Iterator<Item = Part> + '_ {
+    parts.iter().cloned().map(move |mut p| {
+        p.source = source;
+        p
+    })
+}
+
+fn code_points(parts: &[Part]) -> usize {
+    parts.iter().map(|p| p.value.chars().count()).sum()
 }
 
 pub fn range_parts(cfg: &Config, from: &Value, to: &Value) -> Vec<Part> {
-    let mut start = format_to_parts(cfg, from);
-    let mut end = format_to_parts(cfg, to);
-    if start.iter().map(|p| &p.value).eq(end.iter().map(|p| &p.value)) {
-        let mut out = vec![part("approximatelySign", "~")];
-        out.append(&mut start);
-        return out;
+    let (mut end_parts, category) = format_inner(cfg, to, None);
+    let (mut start_parts, _) = format_inner(cfg, from, Some(category));
+    if start_parts.iter().map(|p| &p.value).eq(end_parts.iter().map(|p| &p.value)) {
+        let sign = NUMBERS.section("napprox").get(cfg.language()).unwrap_or("~");
+        let marks = start_parts.iter().take_while(|p| p.kind == "literal" && p.value.chars().all(is_mark)).count();
+        start_parts.insert(marks, part("approximatelySign", sign));
+        return start_parts;
     }
+    let s = split_affixes(cfg, start_parts);
+    let e = split_affixes(cfg, end_parts);
+    let collapse_outer = s.outer_pre == e.outer_pre && s.outer_suf == e.outer_suf;
+    let middle_size = code_points(&s.mid_pre) + code_points(&s.mid_suf);
+    let collapse_middle = collapse_outer && s.mid_pre == e.mid_pre && s.mid_suf == e.mid_suf && middle_size > 1;
+    let repeat = (!collapse_outer && code_points(&s.outer_pre) + code_points(&s.outer_suf) > 0)
+        || (!collapse_middle && middle_size > 0)
+        || s.core.iter().any(|p| p.kind.starts_with("exponent"));
     let separator = get("npat", &cfg.locale, "range").map_or("–", |t| t.trim_matches(N));
-    let spaced = non_digit_boundary(&start) || non_digit_boundary(&end);
-    let separator = if spaced && !separator.starts_with(' ') { format!(" {} ", separator.trim()) } else { separator.to_string() };
-    for p in &mut start {
-        p.source = 1;
+    let separator = if repeat && !separator.starts_with(' ') { format!(" {} ", separator.trim()) } else { separator.to_string() };
+    let mut out = Vec::new();
+    if collapse_outer {
+        out.extend(tagged(&s.outer_pre, 0));
     }
-    for p in &mut end {
-        p.source = 2;
+    if collapse_middle {
+        out.extend(tagged(&s.mid_pre, 0));
     }
-    let mut out = start;
-    out.push(part("literal", separator));
-    out.extend(end);
+    for (side, source) in [(&s, 1u8), (&e, 2u8)] {
+        if source == 2 {
+            out.push(part("literal", separator.clone()));
+        }
+        if !collapse_outer {
+            out.extend(tagged(&side.outer_pre, source));
+        }
+        if !collapse_middle {
+            out.extend(tagged(&side.mid_pre, source));
+        }
+        out.extend(tagged(&side.core, source));
+        if !collapse_middle {
+            out.extend(tagged(&side.mid_suf, source));
+        }
+        if !collapse_outer {
+            out.extend(tagged(&side.outer_suf, source));
+        }
+    }
+    if collapse_middle {
+        out.extend(tagged(&s.mid_suf, 0));
+    }
+    if collapse_outer {
+        out.extend(tagged(&s.outer_suf, 0));
+    }
     out
 }
 
