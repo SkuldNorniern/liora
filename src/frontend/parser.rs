@@ -527,7 +527,7 @@ impl Parser {
                     is_async: arrow.is_async,
                     inferred_name: true,
                     contains_arrow: false,
-                    has_eval: false,
+                    has_eval: arrow.has_eval,
                     is_arrow: true,
                     is_method: false,
                     source: arrow.source,
@@ -552,7 +552,7 @@ impl Parser {
             is_async: text.is_async,
             inferred_name: true,
             contains_arrow: parser.arrow_count > 0,
-            has_eval: false,
+            has_eval: parser.eval_calls > 0,
             is_arrow: false,
             is_method: true,
             source: Some(std::rc::Rc::clone(&parser.source)),
@@ -1947,6 +1947,7 @@ impl Parser {
                     body: ArrowBody::Block(std::rc::Rc::new(block)),
                     is_async: false,
                     name: None,
+                    has_eval: false,
                     source: Some(self.source.clone()),
                 };
                 let init = Expression::Call(crate::frontend::ast::CallExpr {
@@ -2312,6 +2313,7 @@ impl Parser {
         at_once: bool,
     ) -> Result<(Expression, Span), ParseError> {
         self.arrow_count += 1;
+        let evals_before = self.eval_calls;
         let body = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
@@ -2340,6 +2342,7 @@ impl Parser {
                 body,
                 is_async,
                 name: None,
+                has_eval: self.eval_calls != evals_before,
                 source: Some(self.source.clone()),
             }),
             span,

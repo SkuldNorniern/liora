@@ -141,7 +141,7 @@ impl CollectedFn<'_> {
                 is_arrow: true,
                 is_method: false,
                 contains_arrow: false,
-                has_eval: false,
+                has_eval: af.has_eval,
             }),
         }
     }
@@ -892,6 +892,16 @@ impl OuterNames {
         self.link.as_ref().map(|link| link.aliases.clone()).unwrap_or_default()
     }
 
+    fn all(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut current = self.link.as_deref();
+        while let Some(link) = current {
+            names.extend(link.names.iter().cloned());
+            current = link.parent.as_deref();
+        }
+        names
+    }
+
     /// The flags of the slot named `name` in the innermost function that has it.
     fn flags_of(&self, name: &str) -> u8 {
         let mut current = self.link.as_deref();
@@ -1494,6 +1504,15 @@ fn named_locals_from_map(locals: &HashMap<String, u32>) -> Vec<(String, u32)> {
 
 fn visible_outer_binding_names(ctx: &LowerCtx<'_>) -> OuterNames {
     ctx.outer_binding_names.extended(ctx.locals.visible.clone())
+}
+
+/// Code a direct `eval` runs may name anything the function sees.
+fn capture_for_eval(ctx: &mut LowerCtx<'_>) {
+    for name in ctx.outer_binding_names.all() {
+        if !name.starts_with('%') {
+            get_or_alloc_capture_slot(ctx, &name);
+        }
+    }
 }
 
 fn get_or_alloc_capture_slot(ctx: &mut LowerCtx<'_>, name: &str) -> Option<u32> {
@@ -3318,6 +3337,9 @@ fn compile_function(
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
     if !COMPLETION_WRAPPERS.contains(&f.name.as_str()) {
+        if f.has_eval {
+            capture_for_eval(&mut ctx);
+        }
         declare_eval_env(f.has_eval, span, function_is_strict, &mut ctx);
     }
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
@@ -5895,6 +5917,9 @@ fn compile_function_expr_to_hir(
         }
     }
     ctx.inherited_with_slot_count = ctx.with_object_slots.len();
+    if fe.has_eval {
+        capture_for_eval(&mut ctx);
+    }
     declare_eval_env(fe.has_eval, span, function_is_strict, &mut ctx);
     // A named function expression sees itself under its name, unless a
     // parameter or variable of that name shadows it.
@@ -6145,7 +6170,7 @@ fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Resul
         is_arrow: true,
         is_method: false,
         contains_arrow: false,
-        has_eval: false,
+        has_eval: af.has_eval,
     };
     compile_function_expr(&as_fe, ctx)
 }

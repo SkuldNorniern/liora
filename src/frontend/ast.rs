@@ -577,6 +577,7 @@ pub struct ArrowFunctionExpr {
     pub body: ArrowBody,
     pub is_async: bool,
     pub name: Option<String>,
+    pub has_eval: bool,
     /// The text of the source file this arrow came from (its spans index it).
     pub source: Option<std::rc::Rc<str>>,
 }

@@ -671,6 +671,22 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn an_arrow_with_direct_eval_sees_what_its_function_declared() {
+        assert_eq!(
+            Driver::run(
+                "function main() {
+  var seen = 0;
+  function make() { const hidden = 41; return () => eval('hidden + 1'); }
+  seen = make()();
+  return seen;
+}"
+            )
+            .ok(),
+            Some(42)
+        );
+    }
+
+    #[test]
     fn for_in_continue_from_a_finally_advances_the_loop() {
         assert_eq!(
             Driver::run(
