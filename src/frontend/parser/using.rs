@@ -113,19 +113,18 @@ pub fn dispose_module_body(body: Vec<Statement>, using: &[(u32, bool)], ids: &mu
     let mut inside = Vec::new();
     for statement in tail {
         let using_kind = kind(&statement);
-        let (declarations, constant) = match statement {
+        let declarations = match statement {
             Statement::FunctionDecl(_) => {
                 kept.push(statement);
                 continue;
             }
-            Statement::LetDecl(decl) if plain(&decl.declarations) => (decl.declarations, false),
-            Statement::ConstDecl(decl) if plain(&decl.declarations) => (decl.declarations, true),
+            Statement::LetDecl(decl) if plain(&decl.declarations) => decl.declarations,
+            Statement::ConstDecl(decl) if plain(&decl.declarations) => decl.declarations,
             other => {
                 inside.push(other);
                 continue;
             }
         };
-        let _ = constant;
         for declarator in declarations {
             let Binding::Ident(name) = &declarator.binding else { unreachable!("checked plain") };
             let name = name.clone();
