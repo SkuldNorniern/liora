@@ -412,7 +412,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "isArray",
-        entry: BuiltinEntry::Normal(array::is_array),
+        entry: BuiltinEntry::Throwing(array::is_array_checked),
     },
     BuiltinDef {
         category: "Array",

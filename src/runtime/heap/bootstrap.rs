@@ -920,6 +920,13 @@ impl Heap {
             self.set_own_property_attrs(symbol_id, name, 0);
         }
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
+        if let Some(array_proto) = self.array_prototype_id {
+            let unscopables = self.alloc_object_with_prototype(None);
+            for name in ["at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values"] {
+                self.set_prop(unscopables, name, Value::Bool(true));
+            }
+            self.define_own_data(array_proto, "Symbol.unscopables", Value::Object(unscopables), super::property_map::attr::CONFIGURABLE);
+        }
 
         let console_id = self.alloc_object();
         for method in ["log", "info", "debug", "warn", "error", "dir"] {

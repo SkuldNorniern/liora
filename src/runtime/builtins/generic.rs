@@ -214,7 +214,7 @@ fn index_positions(name: &str) -> &'static [usize] {
 
 /// The native methods that read or write the holes of an array wrongly.
 fn mishandles_holes(name: &str) -> bool {
-    matches!(name, "splice" | "copyWithin" | "slice" | "concat" | "flat" | "flatMap" | "toSpliced" | "find" | "findIndex" | "findLast" | "findLastIndex" | "sort" | "toSorted")
+    matches!(name, "splice" | "copyWithin" | "slice" | "concat" | "flat" | "flatMap" | "toSpliced" | "find" | "findIndex" | "findLast" | "findLastIndex" | "sort" | "toSorted" | "forEach" | "map" | "filter" | "some" | "every" | "reduce" | "reduceRight")
 }
 
 /// Whether the arguments the native method counts with are small whole numbers.
@@ -335,7 +335,8 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => {
             !heap.array_restricted(*id) && (!heap.array_has_holes(*id) || array_world_pristine(heap)) && super::array::joins_natively(heap, *id)
         }
-        (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null | Value::String(_)) => true,
+        (Kind::Array | Kind::ArrayRead, Value::String(_)) => !matches!(BUILTINS[index].name, "push" | "pop" | "shift" | "unshift" | "splice" | "reverse" | "sort" | "fill" | "copyWithin"),
+        (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null) => true,
         // Functions and numbers have properties like any object.
         (Kind::Array | Kind::ArrayRead, _) => false,
         (Kind::Object, _) => {

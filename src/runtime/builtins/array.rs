@@ -44,9 +44,27 @@ pub fn unshift(args: &[Value], heap: &mut Heap) -> Value {
 pub fn is_array(args: &[Value], heap: &mut Heap) -> Value {
     let mut value = args.first().cloned();
     while let Some(Value::Object(id)) = value {
+        if heap.array_prototype_value() == Value::Object(id) {
+            return Value::Bool(true);
+        }
         value = if heap.is_proxy_object(id) { heap.proxy_target_value(id) } else { None };
     }
     Value::Bool(matches!(value, Some(Value::Array(id)) if !heap.is_list(id)))
+}
+
+/// `Array.isArray`: a revoked proxy on the way is a TypeError.
+pub fn is_array_checked(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let mut value = args.first().cloned();
+    while let Some(Value::Object(id)) = value {
+        if ctx.heap.is_proxy_object(id) && matches!(ctx.heap.proxy_handler_value(id), Some(Value::Null)) {
+            return Err(super::BuiltinError::Throw(super::error::type_error(&[Value::String(crate::runtime::JsStr::from("Cannot perform 'IsArray' on a proxy that has been revoked".to_string()))], ctx.heap)));
+        }
+        if ctx.heap.array_prototype_value() == Value::Object(id) {
+            return Ok(Value::Bool(true));
+        }
+        value = if ctx.heap.is_proxy_object(id) { ctx.heap.proxy_target_value(id) } else { None };
+    }
+    Ok(Value::Bool(matches!(value, Some(Value::Array(id)) if !ctx.heap.is_list(id))))
 }
 
 pub fn at(args: &[Value], heap: &mut Heap) -> Value {
