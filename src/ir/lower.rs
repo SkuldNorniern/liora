@@ -3293,7 +3293,7 @@ fn compile_function(
         ctx.locals.insert(name.clone(), ctx.next_slot);
         ctx.next_slot += 1;
     }
-    if f.name != "__liora_script__" && !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
+    if !COMPLETION_WRAPPERS.contains(&f.name.as_str()) && !ctx.locals.contains_key("arguments") && may_use_arguments(&f.source, f.span) {
         ctx.locals.insert("arguments".to_string(), ctx.next_slot);
         ctx.next_slot += 1;
         ctx.mapped_params = mapped_params(&param_names, has_simple_parameter_list, function_is_strict, &f.source, f.span, &ctx);

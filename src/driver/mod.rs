@@ -642,6 +642,12 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn direct_eval_reads_arguments_of_its_function() {
+        let result = Driver::run("function main() { const f = function () { return eval('arguments[0]') + (() => eval('arguments[1]'))() + eval('(function () { return arguments.length; })(1, 1, 1)'); }; return f(10, 20); }").expect("run");
+        assert_eq!(result, 33);
+    }
+
+    #[test]
     fn direct_eval_var_may_not_cover_a_let_of_its_function() {
         assert_eq!(
             Driver::run(
