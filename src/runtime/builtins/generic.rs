@@ -324,7 +324,14 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         }
         (Kind::Array | Kind::ArrayRead, Value::Array(id)) if !matches!(BUILTINS[index].name, "join" | "toString") => {
             let name = BUILTINS[index].name;
-            is_plain_array(*id, heap) && counts_simply(name, args, heap.array_len(*id)) && !(mishandles_holes(name) && heap.array_has_holes(*id))
+            let sorts_objects = matches!(name, "sort" | "toSorted")
+                && args.get(1).is_none_or(|compare| *compare == Value::Undefined)
+                && heap.array_elements(*id).is_some_and(|elements| elements.iter().any(native_call::is_object));
+            name != "toLocaleString"
+                && !sorts_objects
+                && is_plain_array(*id, heap)
+                && counts_simply(name, args, heap.array_len(*id))
+                && !(mishandles_holes(name) && heap.array_has_holes(*id))
         }
         (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
             !heap.is_proxy_object(*id)
