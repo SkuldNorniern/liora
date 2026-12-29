@@ -2066,6 +2066,9 @@ fn run_frames(
                 let lhs = state.stack.pop().ok_or_else(underflow)?;
                 let step = to_primitive_with(lhs, Hint::Number, heap, vec![rhs, Value::Int(i32::from(op))], |held, left, heap| {
                     let [rhs, op] = <[Value; 2]>::try_from(held).unwrap_or_else(|_| unreachable!("an operator holds two values"));
+                    if matches!(left, Value::Symbol(_)) && !matches!(op.to_i32(), 0x14 | 0x19..=0x1b) {
+                        return NativeStep::Throw(create_native_error(heap, "TypeError", "Cannot convert a Symbol value to a number".to_string()));
+                    }
                     to_primitive_with(rhs, Hint::Number, heap, vec![left, op], |held, right, heap| {
                         let op = held[1].to_i32() as u8;
                         operate(op, &held[0], &right, heap, |left, right| primitive_binary(op, left, right))
