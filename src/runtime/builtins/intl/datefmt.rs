@@ -1,5 +1,5 @@
 //! `Intl.DateTimeFormat`: an instant to parts, from the pattern data of a language.
-use super::data::File;
+use super::data::{File, Section};
 use super::numfmt::{self, Part};
 use super::plural::NUMBERS;
 use crate::runtime::builtins::temporal::calendar::Calendar;
@@ -115,18 +115,43 @@ pub fn skeleton_pattern(locale: &str, cal: &str, skeleton: &str) -> Option<Strin
         .or_else(|| if cal != "gregory" && !locale.starts_with("en") { skeleton_pattern("en", cal, skeleton) } else { None })
 }
 
+fn has_era(cal: &str) -> bool {
+    !matches!(cal, "gregory" | "iso8601" | "chinese" | "dangi")
+}
+
+fn resolve(value: &'static str) -> &'static str {
+    match value.strip_prefix('=') {
+        Some(id) => DATES.section("pool").get(id).unwrap_or(""),
+        None => value,
+    }
+}
+
+fn level(dates: Section, tag: &str, cal: &str, key: &str) -> Option<&'static str> {
+    let find = |c: &str, k: &str| dates.get(&format!("{tag}/{c}/{k}")).map(resolve);
+    if let Some(v) = find(cal, key) {
+        return Some(v);
+    }
+    if cal == "gregory" {
+        return None;
+    }
+    if has_era(cal) {
+        if let Some(rest) = key.strip_prefix("s.").filter(|r| r.contains('y') && !r.contains('G')) {
+            let era = format!("s.G{rest}");
+            if let Some(v) = find(cal, &era).or_else(|| find("gregory", &era)) {
+                return Some(v);
+            }
+        }
+    }
+    find("gregory", key)
+}
+
 fn lookup(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
     let dates = DATES.section("dates");
     let parents = DATES.section("dparent");
     let mut tag = locale.to_string();
     for _ in 0..8 {
-        if let Some(v) = dates.get(&format!("{tag}/{cal}/{key}")) {
+        if let Some(v) = level(dates, &tag, cal, key) {
             return Some(v);
-        }
-        if cal != "gregory" {
-            if let Some(v) = dates.get(&format!("{tag}/gregory/{key}")) {
-                return Some(v);
-            }
         }
         tag = match parents.get(&tag) {
             Some(p) => p.to_string(),
