@@ -930,6 +930,17 @@ fn array_store_error(heap: &mut Heap, id: usize, key: &str, value: &Value, stric
     if let Some(thrown) = invalid_array_length(heap, key, value) {
         return Some(thrown);
     }
+    if strict && key == "length" {
+        let requested = match value {
+            Value::Int(length) if *length >= 0 => Some(*length as usize),
+            Value::Number(length) if length.fract() == 0.0 && *length >= 0.0 && *length <= u32::MAX as f64 => Some(*length as usize),
+            _ => None,
+        };
+        if requested.is_some_and(|requested| heap.array_truncation_blocked(id, requested)) {
+            heap.set_array_prop(id, key, value.clone());
+            return Some(create_native_error(heap, "TypeError", "Cannot delete property of array while setting length".to_string()));
+        }
+    }
     (strict && heap.array_write_refused(id, key)).then(|| create_native_error(heap, "TypeError", format!("Cannot assign to read only property '{key}' of object")))
 }
 

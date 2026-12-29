@@ -465,6 +465,11 @@ impl Heap {
             .unwrap_or(requested)
     }
 
+    /// Whether cutting `array_id` to `requested` elements leaves a non-configurable element behind.
+    pub(crate) fn array_truncation_blocked(&self, array_id: usize, requested: usize) -> bool {
+        requested < self.array_len(array_id) && self.array_truncation_floor(array_id, requested) > requested
+    }
+
     /// Whether a plain write to `key` must be refused: a read-only element or
     /// length, or a new element on a closed array.
     pub(crate) fn array_write_refused(&self, array_id: usize, key: &str) -> bool {
