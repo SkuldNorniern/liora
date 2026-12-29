@@ -1435,6 +1435,7 @@ fn dispatch_finally_exits(
                     let slot = finally_return_slot(ctx);
                     let block = ctx.current_block;
                     ctx.blocks[block].ops.push(HirOp::LoadLocal { id: slot, span });
+                    derived_return(span, ctx);
                     ctx.blocks[block].terminator = HirTerminator::Return { span };
                 }
             }
@@ -3440,7 +3441,10 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
             }
             if let Some(ref expr) = r.argument {
                 compile_expression(expr, ctx)?;
+            } else if ctx.derived_ctor {
+                op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: r.span });
             }
+            derived_return(r.span, ctx);
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
             return Ok(true);
         }
@@ -4922,7 +4926,7 @@ fn compile_super_call(
 ) -> Result<(), LowerError> {
     if args_has_spread(args) {
         let super_expr = Expression::Super(SuperExpr { id: NodeId(u32::MAX), span });
-        let this_expr = Expression::This(ThisExpr { id: NodeId(u32::MAX), span });
+        let this_expr = made_this(span);
         compile_call_with_spread(&super_expr, Some(&this_expr), args, None, ctx, span)?;
         hand_over_new_target(ctx, span);
         return bind_super_result(ctx, span);
@@ -4976,7 +4980,7 @@ fn compile_super_call(
             span,
         },
     );
-    op(ctx, HirOp::LoadThis { span });
+    compile_expression(&made_this(span), ctx)?;
     for arg in args {
         compile_call_arg(arg, ctx, span)?;
     }
@@ -5001,7 +5005,18 @@ fn hand_over_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
 
 /// `this` is what `super(...)` gave, and it gets the class's instance fields.
 fn bind_super_result(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
-    op(ctx, HirOp::BindSuperThis { span });
+    if let Some(slot) = this_slot(ctx) {
+        op(ctx, HirOp::LoadLocal { id: slot, span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superOnce"), argc: 1, span });
+        op(ctx, HirOp::Pop { span });
+    }
+    if ctx.is_arrow {
+        compile_expression(&made_this(span), ctx)?;
+        op(ctx, HirOp::Swap { span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "bindSuper"), argc: 2, span });
+    } else {
+        op(ctx, HirOp::BindSuperThis { span });
+    }
     refresh_arrow_this(ctx, span);
     if let Some(inits) = ctx.field_inits.clone() {
         for init in inits.iter() {
@@ -5767,7 +5782,11 @@ fn compile_function_expr_to_hir(
     ctx.async_generator = fe.is_async && fe.is_generator;
     ctx.static_home = static_home;
     ctx.function_body = true;
-    let _ = compile_statement(&fe.body, &mut ctx)?;
+    let ended = compile_statement(&fe.body, &mut ctx)?;
+    if ctx.derived_ctor && !ended {
+        op(&mut ctx, HirOp::LoadConst { value: HirConst::Undefined, span });
+        derived_return(span, &mut ctx);
+    }
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
     settle_declarations(&mut ctx.blocks, &ctx.needs_init);
     Ok(HirFunction {
@@ -5816,6 +5835,12 @@ const NO_PARENT_NAME: &str = "__super__none";
 
 const SUPER_NAME: &str = "__super__";
 const ARROW_THIS_NAME: &str = "%this";
+/// What a derived constructor made for `this` before `super()` returns: the parent builds on it.
+const MADE_THIS_NAME: &str = "%made";
+
+fn made_this(span: Span) -> Expression {
+    Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: MADE_THIS_NAME.to_string() })
+}
 /// A static field's initializer: `this` is the class, which lives in `ctor_slot`.
 /// The initializer is compiled like an arrow that reads `this` from that slot.
 fn compile_static_initializer(init: &Expression, ctor_slot: u32, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
@@ -5838,11 +5863,12 @@ fn compile_static_initializer(init: &Expression, ctor_slot: u32, ctx: &mut Lower
 /// After `super(...)` binds `this`, the `%this` binding that arrows read
 /// must hold the new `this` too.
 fn refresh_arrow_this(ctx: &mut LowerCtx<'_>, span: Span) {
-    if ctx.is_arrow {
-        return;
-    }
-    if let Some(&slot) = ctx.locals.get(ARROW_THIS_NAME) {
-        op(ctx, HirOp::LoadThis { span });
+    if let Some(slot) = this_slot(ctx) {
+        if ctx.is_arrow {
+            op(ctx, HirOp::Dup { span });
+        } else {
+            op(ctx, HirOp::LoadThis { span });
+        }
         op(ctx, HirOp::StoreLocal { id: slot, span });
     }
 }
@@ -5865,14 +5891,47 @@ const NEW_TARGET_NAME: &str = "%newtarget";
 /// Gives a non-arrow function a `%this` binding holding its `this`, so the
 /// arrow functions inside it see that same `this` (arrows have none of their own).
 fn bind_this_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow: bool) {
-    if ctx.is_arrow || !contains_arrow {
+    if ctx.is_arrow || !(contains_arrow || ctx.derived_ctor) {
         return;
     }
     let slot = ctx.next_slot;
     ctx.next_slot += 1;
     ctx.locals.insert(ARROW_THIS_NAME.to_string(), slot);
-    op(ctx, HirOp::LoadThis { span });
+    if ctx.derived_ctor {
+        let made = ctx.next_slot;
+        ctx.next_slot += 1;
+        ctx.locals.insert(MADE_THIS_NAME.to_string(), made);
+        op(ctx, HirOp::LoadThis { span });
+        op(ctx, HirOp::StoreLocal { id: made, span });
+        op(ctx, HirOp::LoadConst { value: HirConst::Uninit, span });
+        ctx.locals.flag(ARROW_THIS_NAME, UNREADY);
+        ctx.pinned.insert(ARROW_THIS_NAME.to_string());
+    } else {
+        op(ctx, HirOp::LoadThis { span });
+    }
     op(ctx, HirOp::StoreLocal { id: slot, span });
+}
+
+/// The variable that holds `this` where it is not the function's own: a derived constructor's, or an arrow's.
+fn this_slot(ctx: &mut LowerCtx<'_>) -> Option<u32> {
+    if let Some(&slot) = ctx.locals.get(ARROW_THIS_NAME) {
+        return Some(slot);
+    }
+    if ctx.is_arrow && ctx.outer_binding_names.contains(ARROW_THIS_NAME) {
+        return get_or_alloc_capture_slot(ctx, ARROW_THIS_NAME);
+    }
+    None
+}
+
+/// What a derived constructor gives back for the value on the stack.
+fn derived_return(span: Span, ctx: &mut LowerCtx<'_>) {
+    if !ctx.derived_ctor {
+        return;
+    }
+    if let Some(slot) = this_slot(ctx) {
+        op(ctx, HirOp::LoadLocal { id: slot, span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "derivedReturn"), argc: 2, span });
+    }
 }
 
 fn compile_arrow_inline(af: &ArrowFunctionExpr, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
@@ -7656,9 +7715,10 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
         },
         Expression::This(e) => {
-            let lexical = ctx.is_arrow
-                && (ctx.locals.contains_key(ARROW_THIS_NAME)
-                    || ctx.outer_binding_names.contains(ARROW_THIS_NAME));
+            let lexical = ctx.derived_ctor
+                || (ctx.is_arrow
+                    && (ctx.locals.contains_key(ARROW_THIS_NAME)
+                        || ctx.outer_binding_names.contains(ARROW_THIS_NAME)));
             if lexical {
                 let this_name = IdentifierExpr {
                     id: e.id,
