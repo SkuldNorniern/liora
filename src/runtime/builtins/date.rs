@@ -2,7 +2,8 @@ use crate::runtime::JsStr;
 use crate::runtime::{Heap, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::native_call::NativeStep;
+use super::native_call::{self, NativeStep};
+use super::{BuiltinContext, BuiltinError, BuiltinFn};
 use super::{number_to_value, to_number};
 
 const MS_PER_DAY: f64 = 86_400_000.0;
@@ -74,6 +75,39 @@ const MINUTES: usize = 4;
 const SECONDS: usize = 5;
 const MILLIS: usize = 6;
 const WEEKDAY: usize = 7;
+
+/// Runs a method of the Date prototype: the receiver must be a date, and the date's time value
+/// is read before the arguments at `positions` convert, so a conversion that changes the date
+/// does not change the result.
+pub(super) fn call(method: BuiltinFn, positions: &'static [usize], args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(id) = args.first().and_then(Value::as_date_id) else {
+        let message = Value::String(JsStr::from("this is not a Date object".to_string()));
+        return Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    };
+    let unusual = |value: &Value| native_call::is_object(value) || matches!(value, Value::Symbol(_) | Value::BigInt(_));
+    if !positions.iter().any(|&position| args.get(position).is_some_and(unusual)) {
+        return Ok(method(args, ctx.heap));
+    }
+    let mut held = args.to_vec();
+    held.push(Value::Number(ctx.heap.date_timestamp(id)));
+    let converted = native_call::with_numbers_at(&held, positions, false, restore_time, ctx.heap)?;
+    let Value::Array(list) = converted else { return Ok(Value::Undefined) };
+    let values: Vec<Value> = ctx.heap.array_elements(list).map(<[Value]>::to_vec).unwrap_or_default();
+    Ok(method(&values, ctx.heap))
+}
+
+/// Puts back the time value read before the arguments converted and returns the arguments.
+fn restore_time(args: &[Value], heap: &mut Heap) -> Value {
+    let Some((Value::Number(time), rest)) = args.split_last() else { return Value::Undefined };
+    if let Some(id) = rest.first().and_then(Value::as_date_id) {
+        heap.set_date_timestamp(id, *time);
+    }
+    let list = heap.alloc_array();
+    for value in rest {
+        heap.array_push(list, value.clone());
+    }
+    Value::Array(list)
+}
 
 pub fn create(args: &[Value], heap: &mut Heap) -> Value {
     let ms = if args.len() >= 2 {
