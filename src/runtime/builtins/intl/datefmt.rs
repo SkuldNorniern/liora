@@ -1279,17 +1279,35 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
     join(&c, a, b)
 }
 
+fn span(parts: &mut [Part], source: u8) {
+    let first = parts.iter().position(|p| p.kind != "literal");
+    let last = parts.iter().rposition(|p| p.kind != "literal");
+    for (i, part) in parts.iter_mut().enumerate() {
+        part.source = if first.is_some_and(|f| i >= f) && last.is_some_and(|l| i <= l) { source } else { 0 };
+    }
+}
+
+fn merge_literals(parts: Vec<Part>) -> Vec<Part> {
+    let mut out: Vec<Part> = Vec::new();
+    for part in parts {
+        if let Some(last) = out.last_mut() {
+            if last.kind == "literal" && part.kind == "literal" && last.source == part.source {
+                last.value.push_str(&part.value);
+                continue;
+            }
+        }
+        out.push(part);
+    }
+    out
+}
+
 fn join(c: &Config, mut a: Vec<Part>, mut b: Vec<Part>) -> Vec<Part> {
-    for part in &mut a {
-        part.source = 1;
-    }
-    for part in &mut b {
-        part.source = 2;
-    }
+    span(&mut a, 1);
+    span(&mut b, 2);
     let separator = get(&c.locale, "gregory", "rg").unwrap_or(" – ");
     a.push(Part { kind: "literal", value: separator.to_string(), source: 0 });
     a.extend(b);
-    a
+    merge_literals(a)
 }
 
 #[cfg(test)]
