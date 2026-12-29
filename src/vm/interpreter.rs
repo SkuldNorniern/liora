@@ -2326,6 +2326,13 @@ fn run_frames(
                     }
                     other => builtins::proxy::ordinary_delete(other, &key_str, heap),
                 };
+                if !result && chunk.is_strict {
+                    let thrown = create_native_error(heap, "TypeError", format!("Cannot delete property '{key_str}' of object"));
+                    if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 state.stack.push(Value::Bool(result));
             }
 
