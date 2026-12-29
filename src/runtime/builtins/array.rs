@@ -701,9 +701,7 @@ pub fn splice(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Array(id)) => *id,
         _ => return Value::Undefined,
     };
-    let elements = heap.array_elements(receiver).map(|e| e.to_vec());
-    let elements: Vec<Value> = elements.unwrap_or_default();
-    let len = elements.len() as i32;
+    let len = heap.array_elements(receiver).map_or(0, <[Value]>::len) as i32;
     let start = args
         .get(1)
         .map(super::to_number)
@@ -728,23 +726,11 @@ pub fn splice(args: &[Value], heap: &mut Heap) -> Value {
                 n.min((len - start as i32).max(0) as f64) as i32
             }
         })
-        .unwrap_or((len - start as i32).max(0))
+        .unwrap_or(if args.len() < 2 { 0 } else { (len - start as i32).max(0) })
         .max(0) as usize;
-    let _add_count = args.len().saturating_sub(3);
+    let removed = heap.array_replace(receiver, start..start + delete_count, args.get(3..).unwrap_or_default());
     let removed_id = heap.alloc_array();
-    for i in start..(start + delete_count).min(elements.len()) {
-        if let Some(v) = elements.get(i) {
-            heap.array_push(removed_id, v.clone());
-        }
-    }
-    let mut new_elements: Vec<Value> = elements[..start].to_vec();
-    for v in args.iter().skip(3) {
-        new_elements.push(v.clone());
-    }
-    if start + delete_count < elements.len() {
-        new_elements.extend(elements[start + delete_count..].iter().cloned());
-    }
-    heap.array_splice(receiver, new_elements);
+    heap.array_splice(removed_id, removed);
     Value::Array(removed_id)
 }
 

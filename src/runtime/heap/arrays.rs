@@ -534,6 +534,17 @@ impl Heap {
         }
     }
 
+    /// Puts `items` where `range` was, and returns what was there.
+    pub fn array_replace(&mut self, array_id: usize, range: std::ops::Range<usize>, items: &[Value]) -> Vec<Value> {
+        let Some(elements) = self.arrays.get_mut(array_id) else { return Vec::new() };
+        let removed = elements.splice(range, items.iter().cloned()).collect();
+        if elements.capacity() > 64 && elements.len() < elements.capacity() / 4 {
+            elements.shrink_to_fit();
+        }
+        self.array_holes.remove(&array_id);
+        removed
+    }
+
     pub fn array_has_property(&self, array_id: usize, key: &str) -> bool {
         if let Some(elements) = self.arrays.get(array_id) {
             if key == "length" {
@@ -717,6 +728,17 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use crate::runtime::{Heap, Value};
+
+    #[test]
+    fn replacing_elements_returns_them_and_gives_room_back() {
+        let mut heap = Heap::new();
+        let array = heap.alloc_array();
+        (0..1000).for_each(|n| heap.array_push(array, Value::Int(n)));
+        assert_eq!(heap.array_replace(array, 1..3, &[Value::Null]), [Value::Int(1), Value::Int(2)]);
+        assert_eq!(heap.array_elements(array).unwrap()[..3], [Value::Int(0), Value::Null, Value::Int(3)]);
+        assert_eq!(heap.array_replace(array, 2..999, &[]).len(), 997);
+        assert!(heap.arrays.get(array).unwrap().capacity() < 64);
+    }
 
     #[test]
     fn a_one_element_array_keeps_no_large_spare_room() {
