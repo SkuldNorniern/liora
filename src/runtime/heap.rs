@@ -114,6 +114,8 @@ pub struct Heap {
     /// Whether the out-of-memory RangeError was already thrown in this heap.
     pub(crate) oom_signalled: bool,
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// What `Atomics.wait` and `$262.agent` keep per heap; made when first needed.
+    pub(crate) agent: Option<Box<crate::runtime::builtins::agent::Local>>,
     objects: Vec<HeapObject>,
     /// Slots of objects given back by `release_object` since the last collection, handed out
     /// before the free ones.
@@ -310,6 +312,7 @@ impl Default for Heap {
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
             oom_signalled: false,
             interrupt: None,
+            agent: None,
             objects: Vec::new(),
             released: Vec::new(),
             host_functions: HashMap::default(),

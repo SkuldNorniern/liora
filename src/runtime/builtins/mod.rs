@@ -5,6 +5,7 @@
 use crate::runtime::JsStr;
 
 mod accessor_legacy;
+pub(crate) mod agent;
 mod array;
 mod array_callbacks;
 mod array_frozen;
@@ -2457,6 +2458,22 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "TypedKernel", name: "bufCopy", entry: BuiltinEntry::Throwing(typed_kernel::buf_copy) },
     BuiltinDef { category: "TypedKernel", name: "bufTransfer", entry: BuiltinEntry::Throwing(typed_kernel::buf_transfer) },
     BuiltinDef { category: "TypedKernel", name: "bufFreeze", entry: BuiltinEntry::Throwing(typed_kernel::buf_freeze) },
+    BuiltinDef { category: "TypedKernel", name: "atomicRmw", entry: BuiltinEntry::Throwing(agent::rmw) },
+    BuiltinDef { category: "TypedKernel", name: "atomicCompareExchange", entry: BuiltinEntry::Throwing(agent::compare_exchange) },
+    BuiltinDef { category: "TypedKernel", name: "atomicLoad", entry: BuiltinEntry::Throwing(agent::load) },
+    BuiltinDef { category: "TypedKernel", name: "atomicStore", entry: BuiltinEntry::Throwing(agent::store) },
+    BuiltinDef { category: "TypedKernel", name: "atomicWait", entry: BuiltinEntry::Throwing(agent::wait) },
+    BuiltinDef { category: "TypedKernel", name: "atomicNotify", entry: BuiltinEntry::Throwing(agent::notify) },
+    BuiltinDef { category: "TypedKernel", name: "atomicWaitAsync", entry: BuiltinEntry::Throwing(agent::wait_async) },
+    BuiltinDef { category: "$262", name: "agentStart", entry: BuiltinEntry::Throwing(agent::agent_start) },
+    BuiltinDef { category: "$262", name: "agentBroadcast", entry: BuiltinEntry::Throwing(agent::agent_broadcast) },
+    BuiltinDef { category: "$262", name: "agentGetReport", entry: BuiltinEntry::Throwing(agent::agent_get_report) },
+    BuiltinDef { category: "$262", name: "agentSleep", entry: BuiltinEntry::Throwing(agent::agent_sleep) },
+    BuiltinDef { category: "$262", name: "agentNow", entry: BuiltinEntry::Throwing(agent::agent_now) },
+    BuiltinDef { category: "$262", name: "agentReceive", entry: BuiltinEntry::Throwing(agent::agent_receive) },
+    BuiltinDef { category: "$262", name: "agentReport", entry: BuiltinEntry::Throwing(agent::agent_report) },
+    BuiltinDef { category: "$262", name: "agentLeaving", entry: BuiltinEntry::Throwing(agent::agent_leaving) },
+    BuiltinDef { category: "$262", name: "agentDeliver", entry: BuiltinEntry::Throwing(agent::agent_deliver) },
     BuiltinDef { category: "TypedKernel", name: "dvNew", entry: BuiltinEntry::Throwing(typed_kernel::dv_new) },
     BuiltinDef { category: "TypedKernel", name: "dvLength", entry: BuiltinEntry::Throwing(typed_kernel::dv_length) },
     BuiltinDef { category: "TypedKernel", name: "dvOffset", entry: BuiltinEntry::Throwing(typed_kernel::dv_offset) },

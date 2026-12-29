@@ -405,6 +405,7 @@ impl Heap {
         for id in intrinsic.chain(self.intrinsics.values().copied()).chain(holders).chain(lists).chain(buffers) {
             marks.push(&Value::Object(id));
         }
+        self.agent.iter().flat_map(|local| local.roots()).for_each(|value| marks.push(&value));
         self.template_strings.values().chain(self.roots.values()).chain(&self.running).for_each(|value| marks.push(value));
         self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
         if let Some(id) = self.global_lex.object {

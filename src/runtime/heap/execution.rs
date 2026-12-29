@@ -52,6 +52,9 @@ impl Heap {
     }
 
     pub fn next_job(&mut self) -> Option<Job> {
+        if self.agent.is_some() && self.has_async_waiters() {
+            self.pump_waiters(std::time::Duration::ZERO);
+        }
         self.jobs.pop_front()
     }
 

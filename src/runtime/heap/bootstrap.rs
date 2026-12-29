@@ -868,7 +868,7 @@ impl Heap {
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
         self.generic_builtins_id = Some(generic_id);
         let typed_id = self.alloc_object();
-        for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "taSearch", "taMap", "taFilter", "taSortBy", "taFill", "taReverse", "taJoin", "taFromList", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer"] {
+        for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "taSearch", "taMap", "taFilter", "taSortBy", "taFill", "taReverse", "taJoin", "taFromList", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer", "atomicRmw", "atomicCompareExchange", "atomicLoad", "atomicStore", "atomicWait", "atomicNotify", "atomicWaitAsync"] {
             self.set_prop(typed_id, name, Value::Builtin(b("TypedKernel", name)));
         }
         self.set_prop(global_id, "liora_typed", Value::Object(typed_id));
@@ -1539,6 +1539,8 @@ impl Heap {
             "detachArrayBuffer",
             Value::Builtin(b("$262", "detachArrayBuffer")),
         );
+        let agent = crate::runtime::builtins::agent::make_agent_object(self, true);
+        self.set_prop(dollar262_id, "agent", Value::Object(agent));
         self.set_prop(global_id, "$262", Value::Object(dollar262_id));
         self.set_prop(global_id, "global", Value::Object(global_id));
         self.set_prop(global_id, "timeout", Value::Builtin(b("Host", "timeout")));

@@ -1017,31 +1017,26 @@
   function atomicValue(kind, value) {
     return kind >= FIRST_BIGINT ? toBigInt(value) : toInteger(value);
   }
-  function wrapped(O, value) {
-    var scratch = t.taNew(t.taKind(O), undefined, 0, 1, undefined);
-    scratch[0] = value;
-    return scratch[0];
-  }
-  function readModifyWrite(operation) {
+  var atomicCodes = { add: 0, and: 1, exchange: 2, or: 3, sub: 4, xor: 5 };
+  function readModifyWrite(code) {
     return function (typedArray, index, value) {
       var length = integerArray(typedArray, false);
       if (immutable(t.taBuffer(typedArray))) throw new TypeError('typed array buffer is immutable');
       var i = atomicIndex(typedArray, length, index);
       var v = atomicValue(t.taKind(typedArray), value);
       recheck(typedArray, i);
-      var old = typedArray[i];
-      typedArray[i] = operation(old, v);
-      return old;
+      return t.atomicRmw(typedArray, i, code, v);
     };
   }
-  var atomicOperations = {
-    add: function (a, b) { return a + b; },
-    and: function (a, b) { return a & b; },
-    exchange: function (a, b) { return b; },
-    or: function (a, b) { return a | b; },
-    sub: function (a, b) { return a - b; },
-    xor: function (a, b) { return a ^ b; }
-  };
+  function waitable(isAsync, typedArray, index, value, timeout) {
+    var length = integerArray(typedArray, true);
+    if (t.bufKind(t.taBuffer(typedArray)) !== 1) throw new TypeError('Atomics.wait requires a shared typed array');
+    var i = atomicIndex(typedArray, length, index);
+    var v = atomicValue(t.taKind(typedArray), value);
+    var q = +timeout;
+    recheck(typedArray, i);
+    return isAsync ? t.atomicWaitAsync(typedArray, i, v, q) : t.atomicWait(typedArray, i, v, q);
+  }
   var atomicsMethods = {
     compareExchange(typedArray, index, expectedValue, replacementValue) {
       var length = integerArray(typedArray, false);
@@ -1050,9 +1045,7 @@
       var expected = atomicValue(kind, expectedValue), replacement = atomicValue(kind, replacementValue);
       recheck(typedArray, i);
       if (immutable(t.taBuffer(typedArray))) throw new TypeError('typed array buffer is immutable');
-      var old = typedArray[i];
-      if (old === wrapped(typedArray, expected)) typedArray[i] = replacement;
-      return old;
+      return t.atomicCompareExchange(typedArray, i, expected, replacement);
     },
     isLockFree(size) {
       var n = toInteger(size);
@@ -1062,7 +1055,7 @@
       var length = integerArray(typedArray, false);
       var i = atomicIndex(typedArray, length, index);
       recheck(typedArray, i);
-      return typedArray[i];
+      return t.atomicLoad(typedArray, i);
     },
     store(typedArray, index, value) {
       var length = integerArray(typedArray, false);
@@ -1070,23 +1063,20 @@
       var i = atomicIndex(typedArray, length, index);
       var v = atomicValue(t.taKind(typedArray), value);
       recheck(typedArray, i);
-      typedArray[i] = v;
+      t.atomicStore(typedArray, i, v);
       return v;
     },
     notify(typedArray, index, count) {
       var length = integerArray(typedArray, true);
-      atomicIndex(typedArray, length, index);
-      if (count !== undefined) max(toInteger(count), 0);
-      return 0;
+      var i = atomicIndex(typedArray, length, index);
+      var c = count === undefined ? Infinity : max(toInteger(count), 0);
+      return t.atomicNotify(typedArray, i, c);
     },
     wait(typedArray, index, value, timeout) {
-      var length = integerArray(typedArray, true);
-      if (t.bufKind(t.taBuffer(typedArray)) !== 1) throw new TypeError('Atomics.wait requires a shared typed array');
-      var i = atomicIndex(typedArray, length, index);
-      var v = atomicValue(t.taKind(typedArray), value);
-      var q = +timeout;
-      recheck(typedArray, i);
-      return typedArray[i] !== wrapped(typedArray, v) ? 'not-equal' : 'timed-out';
+      return waitable(false, typedArray, index, value, timeout);
+    },
+    waitAsync(typedArray, index, value, timeout) {
+      return waitable(true, typedArray, index, value, timeout);
     },
     pause() {
       var n = arguments[0];
@@ -1094,8 +1084,8 @@
     }
   };
   var AtomicsObject = Atomics;
-  ownKeys(atomicOperations).forEach(function (name) {
-    var fn = readModifyWrite(atomicOperations[name]);
+  ownKeys(atomicCodes).forEach(function (name) {
+    var fn = readModifyWrite(atomicCodes[name]);
     var named = { [name](typedArray, index, value) { return fn(typedArray, index, value); } }[name];
     define(AtomicsObject, name, named);
   });

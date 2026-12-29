@@ -277,6 +277,17 @@ impl crate::host::HostHooks for CaptureHost {
     }
 }
 
+/// Waits for the promises of `Atomics.waitAsync` that are the test's to settle, until it says it is done.
+fn settle_waiters(realm: &mut crate::realm::Realm, host: &CaptureHost, cancel: &AtomicBool) -> Result<(), crate::driver::DriverError> {
+    const SLICE: Duration = Duration::from_millis(20);
+    let done = |host: &CaptureHost| host.lines.borrow().iter().any(|line| line.starts_with("Test262:AsyncTest"));
+    while realm.heap_mut().has_async_waiters() && !done(host) && !cancel.load(Ordering::Relaxed) {
+        realm.heap_mut().pump_waiters(SLICE);
+        realm.perform_microtask_checkpoint(host)?;
+    }
+    Ok(())
+}
+
 fn async_outcome(lines: &[String]) -> Result<(), String> {
     for line in lines {
         if line.starts_with("Test262:AsyncTestComplete") {
@@ -301,6 +312,7 @@ fn run_one(
     is_async: bool,
     module: Option<&Path>,
     test_path: &Path,
+    can_block: bool,
 ) -> RunOutcome {
     let is_module = module.is_some();
     let module = module.map(Path::to_path_buf);
@@ -315,6 +327,7 @@ fn run_one(
             let mut realm = crate::realm::Realm::new();
             if test262_mode {
                 realm.enable_test262();
+                realm.heap_mut().set_can_block(can_block);
             }
             realm.set_interrupt_flag(Some(Arc::clone(&cancel_clone)));
             let result = scripts
@@ -324,6 +337,9 @@ fn run_one(
                 .and_then(|()| match &module {
                     Some(entry) => modules::run_module(&mut realm, &host, &host.imports, entry),
                     None => modules::pump_imports(&mut realm, &host, &host.imports, &test_path),
+                })
+                .and_then(|()| {
+                    if is_async { settle_waiters(&mut realm, &host, &cancel_clone).map_err(Failure::runtime) } else { Ok(()) }
                 })
                 .map(|()| 0i64);
             let lines = host.lines.take();
@@ -423,6 +439,7 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
         };
     }
 
+    let can_block = !meta.as_ref().is_some_and(|m| m.flags.iter().any(|f| f == "CanBlockIsFalse"));
     let is_module = meta.as_ref().is_some_and(|m| m.flags.iter().any(|f| f == "module"));
     let absolute = std::fs::canonicalize(&full_path).unwrap_or_else(|_| full_path.clone());
     let raw = has_raw_flag(meta.as_ref());
@@ -451,6 +468,7 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
             is_async,
             is_module.then_some(absolute.as_path()),
             &absolute,
+            can_block,
         ),
     };
 
@@ -465,6 +483,7 @@ pub fn run_test(test_path: &Path, test262_root: Option<&Path>) -> TestResult {
                 is_async,
                 None,
                 &absolute,
+                can_block,
             ),
         };
         if !matches!(strict_outcome, RunOutcome::Pass) {
