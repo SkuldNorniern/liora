@@ -774,6 +774,12 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
         }
         return NativeStep::Done((items.finish)(heap, items.state));
     }
+    if matches!(iterable, Value::Object(_))
+        && let Some(getter) = getter_of(&iterable, "Symbol.iterator", heap)
+    {
+        let items = Iteration { stage: Stage::Accessor, iterator: iterable.clone(), result: Value::Undefined, items };
+        return NativeStep::Repeat { callee: getter, this_arg: iterable, args: Vec::new(), then: Box::new(items) };
+    }
     let method = match &iterable {
         Value::Object(id) => super::generic::proxy_iterate(&iterable, heap).unwrap_or_else(|| heap.get_prop(*id, "Symbol.iterator")),
         Value::Generator(_) => {
@@ -796,6 +802,8 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
 
 
 enum Stage {
+    /// Waiting for the getter of `Symbol.iterator`.
+    Accessor,
     /// Waiting for `[Symbol.iterator]()`.
     Method,
     /// Waiting for `next()`.
@@ -889,6 +897,15 @@ impl Turns for Iteration {
     fn turn(mut self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
         match std::mem::replace(&mut self.stage, Stage::Next) {
             Stage::Method => self.begin(result, heap),
+            Stage::Accessor => {
+                if !super::is_callable_value(&result, heap) {
+                    let error = super::error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], heap);
+                    return self.fail(error, heap);
+                }
+                self.stage = Stage::Method;
+                let this_arg = self.iterator.clone();
+                NativeStep::Repeat { callee: result, this_arg, args: Vec::new(), then: self }
+            }
             Stage::Next => {
                 if !matches!(result, Value::Object(_)) {
                     let error = super::error::type_error(&[Value::String(JsStr::from("iterator result is not an object".to_string()))], heap);

@@ -10727,6 +10727,15 @@ mod tests {
     }
 
     #[test]
+    fn spread_propagates_throw_of_iterator_getter() {
+        let result = crate::driver::Driver::run(
+            "function main() { var iter = {}; Object.defineProperty(iter, Symbol.iterator, { get() { throw new RangeError('x'); } }); var n = 0; try { [...iter]; } catch (e) { if (e instanceof RangeError) n += 1; } try { Math.max(...iter); } catch (e) { if (e instanceof RangeError) n += 2; } return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 3);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {
