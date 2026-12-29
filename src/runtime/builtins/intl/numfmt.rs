@@ -600,6 +600,10 @@ fn body(cfg: &Config, sym: &Symbols, dec: &Dec) -> Body {
                 }
                 let cat = category(cfg, &digits, divisor as u32);
                 let chosen = compact_pattern(cfg, clamped, cat).unwrap_or(pattern);
+                let bare = cfg.long_compact && clamped == 3 && digits.int == "1" && digits.frac.is_empty() && matches!(cfg.locale.split('-').next(), Some("fr" | "it"));
+                if bare {
+                    return Body { number: text_parts("mille", "compact"), zero: false, category: cat, ops: unscaled_operands(&digits, divisor) };
+                }
                 let number = number_parts(cfg, sym, &digits);
                 let mut out = Vec::new();
                 let (before, after) = match chosen.find('0') {
@@ -709,7 +713,8 @@ fn apply_spacing(template: &str, symbol: &str, number: &[Part]) -> String {
                 out.push('\u{a0}');
                 continue;
             }
-            if i > 0 && chars[i - 1] == N && symbol.chars().next().is_some_and(|f| !is_symbol_char(f)) {
+            let ends_with_digit = number.last().is_some_and(|p| matches!(p.kind, "integer" | "fraction" | "exponentInteger"));
+            if i > 0 && chars[i - 1] == N && ends_with_digit && symbol.chars().next().is_some_and(|f| !is_symbol_char(f)) {
                 out.push('\u{a0}');
             }
         }
