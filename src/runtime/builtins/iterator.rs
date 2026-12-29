@@ -754,6 +754,24 @@ mod tests {
     }
 
     #[test]
+    fn spread_and_destructuring_call_patched_next() {
+        let (printed, _) = run("const proto = Object.getPrototypeOf([][Symbol.iterator]()); const next = proto.next; let n = 0; proto.next = function () { n++; return next.call(this); }; const c = [1, 2, 3]; const d = [...c]; const e = Array.from(c); const [x, y] = c; proto.next = next; return n;");
+        assert_eq!(printed, "10");
+    }
+
+    #[test]
+    fn spread_reads_holes_through_prototype() {
+        let (printed, _) = run("Array.prototype[1] = 'P'; const h = [0, , 2]; const out = [...h].join() + Array.from(h).join(); delete Array.prototype[1]; return out;");
+        assert_eq!(printed, "0,P,20,P,2");
+    }
+
+    #[test]
+    fn strict_length_store_throws_and_keeps_element() {
+        let (printed, _) = run("'use strict'; const a = [1, 2, 3]; Object.defineProperty(a, 1, { value: 2, configurable: false }); try { a.length = 0; } catch (e) { return e.constructor.name + a.length; } return 'none';");
+        assert_eq!(printed, "TypeError2");
+    }
+
+    #[test]
     fn what_script_may_hold_stays_on_the_heap() {
         loops("const it = [i].values(); for (const v of it) s += 1; if (it.next().done) s += 1;", "800", true);
         loops("const proto = Object.getPrototypeOf([][Symbol.iterator]()); const next = proto.next; let seen; proto.next = function () { seen = this; return next.call(this); }; for (const v of [1]) s += 1; proto.next = next; s += typeof seen.next === 'function';", "800", true);
