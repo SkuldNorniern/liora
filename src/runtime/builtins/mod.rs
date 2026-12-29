@@ -7,6 +7,7 @@ use crate::runtime::JsStr;
 mod accessor_legacy;
 mod array;
 mod array_callbacks;
+mod array_frozen;
 mod array_generic;
 mod array_lazy;
 mod boolean;
@@ -391,12 +392,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "push",
-        entry: BuiltinEntry::Throwing(array::push_checked),
+        entry: BuiltinEntry::Normal(array::push),
     },
     BuiltinDef {
         category: "Array",
         name: "pop",
-        entry: BuiltinEntry::Throwing(array::pop_checked),
+        entry: BuiltinEntry::Normal(array::pop),
     },
     BuiltinDef {
         category: "Array",
@@ -426,12 +427,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Array",
         name: "shift",
-        entry: BuiltinEntry::Throwing(array::shift_checked),
+        entry: BuiltinEntry::Normal(array::shift),
     },
     BuiltinDef {
         category: "Array",
         name: "unshift",
-        entry: BuiltinEntry::Throwing(array::unshift_checked),
+        entry: BuiltinEntry::Normal(array::unshift),
     },
     BuiltinDef {
         category: "Array",
@@ -3130,6 +3131,9 @@ fn dispatch_unchecked(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Resu
         generic::Route::Native(args) => args,
         generic::Route::Generic(call) => return Err(call),
     };
+    if let Some(refused) = array_frozen::refusal(idx, args, ctx) {
+        return Err(refused);
+    }
     if let Some(result) = array_generic::call(idx, args, ctx) {
         return result;
     }

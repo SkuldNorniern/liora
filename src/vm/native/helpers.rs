@@ -285,6 +285,9 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
         let Value::Builtin(mut id) = *at.add(1) else { return 0 };
         if id == builtins::ARRAY_PUSH_BUILTIN_ID && count == 1 {
             let Value::Array(array) = *at else { return 0 };
+            if heap.array_restricted(array) {
+                return 0;
+            }
             heap.array_push(array, at.add(2).read());
             grew(context);
             at.write(Value::Int(heap.array_len(array) as i32));

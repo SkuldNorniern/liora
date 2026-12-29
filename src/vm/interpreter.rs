@@ -2742,6 +2742,7 @@ fn run_frames(
                     if argc == 1
                         && builtin_id == builtins::ARRAY_PUSH_BUILTIN_ID
                         && let Value::Array(array) = state.stack[at]
+                        && !heap.array_restricted(array)
                     {
                         let value = state.stack.pop().ok_or_else(underflow)?;
                         state.stack.truncate(at);
