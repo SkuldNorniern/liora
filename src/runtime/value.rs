@@ -233,8 +233,31 @@ mod tests {
 /// one closest to `n`, ties going to the even one (ECMAScript Number::toString).
 fn shortest_digits(n: f64) -> (String, i32) {
     let shortest = format!("{n:e}");
-    let (mantissa, _) = shortest.split_once('e').unwrap_or((&shortest, "0"));
+    let (mantissa, exponent) = shortest.split_once('e').unwrap_or((&shortest, "0"));
     let k = mantissa.chars().filter(char::is_ascii_digit).count();
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let fraction = exact_fraction_digits(n);
+    if fraction == 0 || fraction as i64 + i64::from(exponent) != k as i64 {
+        return (mantissa.chars().filter(char::is_ascii_digit).collect(), exponent);
+    }
+    shortest_digits_by_rounding(n, k)
+}
+
+/// How many digits after the point the exact decimal expansion of a finite non-negative value has.
+pub(crate) fn exact_fraction_digits(abs: f64) -> usize {
+    let bits = abs.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    if fraction == 0 && biased == 0 {
+        return 0;
+    }
+    let (mantissa, exponent) = if biased == 0 { (fraction, -1074) } else { (fraction | (1u64 << 52), biased - 1075) };
+    let lowest = exponent + mantissa.trailing_zeros() as i32;
+    (-lowest).clamp(0, 1100) as usize
+}
+
+/// The `k` digits nearest `n` taken from its exact expansion, a tie going to the even one.
+fn shortest_digits_by_rounding(n: f64, k: usize) -> (String, i32) {
     // Enough digits to be exact for any decision that matters here.
     let wide = format!("{n:.80e}");
     let (mantissa, exponent) = wide.split_once('e').unwrap_or((&wide, "0"));
@@ -281,6 +304,9 @@ pub fn number_to_js_string(n: f64) -> String {
     if n.is_infinite() {
         return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
     }
+    if n.fract() == 0.0 && n.abs() < 9007199254740992.0 {
+        return (n as i64).to_string();
+    }
     let sign = if n < 0.0 { "-" } else { "" };
     // `{:e}` gives the shortest round-trip digits: `d.ddde±x`.
     let (digits, exponent) = shortest_digits(n.abs());
@@ -307,6 +333,32 @@ pub fn number_to_js_string(n: f64) -> String {
 #[cfg(test)]
 mod number_string_tests {
     use super::number_to_js_string as js;
+
+    #[test]
+    fn shortest_digits_agree_with_rounding_exact_expansion() {
+        let mut state = 0x9E3779B97F4A7C15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for round in 0..400_000 {
+            let n = match round % 4 {
+                0 => f64::from_bits(next() & 0x7fff_ffff_ffff_ffff),
+                1 => (next() % 100_000_000) as f64 / 10f64.powi((next() % 12) as i32),
+                2 => (next() % 1_000_000) as f64 / 1024.0,
+                _ => (next() % 10_000_000_000) as f64 * 0.001,
+            };
+            if !n.is_finite() || n == 0.0 {
+                continue;
+            }
+            let shortest = format!("{n:e}");
+            let (mantissa, _) = shortest.split_once('e').unwrap();
+            let k = mantissa.chars().filter(char::is_ascii_digit).count();
+            assert_eq!(super::shortest_digits(n), super::shortest_digits_by_rounding(n, k), "{n:e}");
+        }
+    }
 
     #[test]
     fn numbers_print_as_javascript_does() {
