@@ -592,11 +592,12 @@
       return speciesCreate(O, [buffer, beginByteOffset, max(endIndex - beginIndex, 0)]);
     },
     toLocaleString() {
+      var locales = arguments[0], options = arguments[1];
       var length = validate(this), out = '';
       for (var k = 0; k < length; k++) {
         if (k > 0) out += ',';
         var element = this[k];
-        if (element !== undefined && element !== null) out += String(element.toLocaleString());
+        if (element !== undefined && element !== null) out += String(element.toLocaleString(locales, options));
       }
       return out;
     },

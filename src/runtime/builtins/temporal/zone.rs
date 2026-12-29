@@ -333,6 +333,16 @@ impl TimeZone {
     }
 
     /// `timeZoneId`: the identifier as it was given, in the case the database spells it.
+    pub fn primary_id(&self) -> String {
+        match self {
+            TimeZone::Offset(_) => self.id(),
+            TimeZone::Named(index) => {
+                let primary = with_entry(*index, |entry| entry.primary);
+                with_entry(primary, |entry| entry.id.clone())
+            }
+        }
+    }
+
     pub fn id(&self) -> String {
         match self {
             TimeZone::Offset(minutes) => super::format::offset_text(minutes * MINUTE_NS, true),

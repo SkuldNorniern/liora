@@ -628,7 +628,10 @@ fn zone_text(c: &Config, letters: &str, zone: &Zone) -> String {
 }
 
 fn zone_name(c: &Config, letters: &str, zone: &Zone) -> Option<String> {
-    let entry = get("und", "gregory", &format!("zm.{}", zone.id))?;
+    let entry = get("und", "gregory", &format!("zm.{}", zone.id)).or_else(|| {
+        let primary = crate::runtime::builtins::temporal::zone::parse_identifier(zone.id).ok()?.primary_id();
+        get("und", "gregory", &format!("zm.{primary}"))
+    })?;
     let (group, standard) = entry.split_once(':')?;
     let names = list(&c.locale, "gregory", &format!("zn.{group}"));
     let daylight = zone.offset_ms / 60_000 > standard.parse::<i64>().ok()?;

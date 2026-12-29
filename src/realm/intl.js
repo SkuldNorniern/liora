@@ -158,6 +158,15 @@
       return kept;
     },
   }.supportedLocalesOf;
+  var supportedKnown = {
+    supportedLocalesOf(locales) {
+      var list = localeList(locales);
+      getOption(options(arguments[1]), 'localeMatcher', ['lookup', 'best fit'], 'best fit');
+      var kept = [];
+      for (var i = 0; i < list.length; i++) if (languageKnown(splitExtension(list[i]).base)) append(kept, list[i]);
+      return kept;
+    },
+  }.supportedLocalesOf;
   function resolveData(locales) {
     var list = localeList(locales);
     for (var i = 0; i < list.length; i++) {
@@ -385,7 +394,7 @@
   function isDateTimeFormat(o) { return apply(hasInstance, DateTimeFormat, [o]); }
 
   function unicodeKeys(ext) {
-    var out = Object.create(null), tokens = ext.split('-'), i = 0;
+    var out = Object.create(null), tokens = ext.split('-x-')[0].split('-'), i = 0;
     while (i < tokens.length && tokens[i] !== 'u') i++;
     if (i === tokens.length) return out;
     for (i++; i < tokens.length && tokens[i].length > 2; i++);
@@ -652,73 +661,71 @@
     return plain(renderParts(s, record, record.ms));
   };
 
-  // ---- collation, plurals, relative time, lists --------------------------
-  function withoutCollation(locale) {
-    var at = locale.indexOf('-x-');
-    var head = at < 0 ? locale : locale.slice(0, at), tail = at < 0 ? '' : locale.slice(at);
-    var cut = head.replace(/-co(-[a-z0-9]{3,8})+/, '');
-    if (cut !== head) cut = cut.replace(/-u(?=$|-[a-z0-9](-|$))/, '');
-    return cut + tail;
-  }
-  function collationOf(o, locales) {
-    var listed = N.values('collation').split(',');
-    var option = o.collation;
-    if (option !== undefined) {
-      option = String(option);
-      if (!typeRule.test(option)) throw new RangeError('Invalid collation : ' + option);
-      option = option.toLowerCase();
-      if (listed.indexOf(option) >= 0) return option;
+  // ---- plurals, relative time, lists -------------------------------------
+  // ---- collation -----------------------------------------------------------
+  var collSlots = new WeakMap();
+  function isCollator(o) { return apply(hasInstance, Collator, [o]); }
+  function Collator() {
+    var self = new.target === undefined || !isCollator(this) ? Object.create(Collator.prototype) : this;
+    var requested = localeList(arguments[0]);
+    var o = options(arguments[1]);
+    var usage = getOption(o, 'usage', ['sort', 'search'], 'sort');
+    matcherOption(o);
+    var collationOption = o.collation;
+    if (collationOption !== undefined) {
+      collationOption = String(collationOption);
+      if (!typeRule.test(collationOption)) throw new RangeError('Invalid collation : ' + collationOption);
+      collationOption = collationOption.toLowerCase();
     }
-    var keyed = /-u(?:-[a-z0-9]{2,8})*?-co-([a-z0-9]{3,8})/.exec(resolveLocale(locales).replace(/-x-.*$/, ''));
-    return keyed && listed.indexOf(keyed[1]) >= 0 ? keyed[1] : 'default';
+    var numericOption = o.numeric;
+    if (numericOption !== undefined) numericOption = Boolean(numericOption);
+    var caseFirstOption = getOption(o, 'caseFirst', ['upper', 'lower', 'false'], undefined);
+    var found = resolveNumbering(requested, undefined);
+    var keys = unicodeKeys(found.ext);
+    var lang = language(found.data);
+    var listed = ['eor'];
+    if (lang === 'de') append(listed, 'phonebk');
+    if (lang === 'es') append(listed, 'trad');
+    if (lang === 'zh') { append(listed, 'pinyin'); append(listed, 'stroke'); append(listed, 'zhuyin'); append(listed, 'unihan'); }
+    var collation = 'default', kept = '';
+    if (keys.co !== undefined && keys.co !== 'standard' && keys.co !== 'search' && has(listed, keys.co)) { collation = keys.co; kept += '-co-' + keys.co; }
+    if (collationOption !== undefined && collationOption !== 'standard' && collationOption !== 'search' && has(listed, collationOption) && collationOption !== collation) { collation = collationOption; kept = kept.replace(/-co-[a-z0-9]+/, ''); }
+    var numeric = false, numericKept = '';
+    if (keys.kn !== undefined && (keys.kn === '' || keys.kn === 'true' || keys.kn === 'false')) { numeric = keys.kn !== 'false'; numericKept = keys.kn === 'false' ? '-kn-false' : '-kn'; }
+    if (numericOption !== undefined && numericOption !== numeric) { numeric = numericOption; numericKept = ''; }
+    var caseFirst = 'false', caseKept = '';
+    if (keys.kf !== undefined && has(['upper', 'lower', 'false'], keys.kf)) { caseFirst = keys.kf; caseKept = '-kf-' + keys.kf; }
+    if (caseFirstOption !== undefined && caseFirstOption !== caseFirst) { caseFirst = caseFirstOption; caseKept = ''; }
+    var sensitivity = getOption(o, 'sensitivity', ['base', 'accent', 'case', 'variant'], 'variant');
+    var punctuation = o.ignorePunctuation;
+    punctuation = punctuation === undefined ? language(found.data) === 'th' : Boolean(punctuation);
+    var r = Object.create(null);
+    r.locale = found.data + (kept + caseKept + numericKept !== '' ? '-u' + kept + caseKept + numericKept : '');
+    r.usage = usage; r.sensitivity = sensitivity; r.ignorePunctuation = punctuation; r.collation = collation; r.numeric = numeric; r.caseFirst = caseFirst;
+    var cfg = 'loc=' + found.data + ';sens=' + sensitivity + ';ip=' + punctuation + ';num=' + numeric + ';cf=' + caseFirst + ';co=' + (usage === 'search' && lang === 'de' ? 'phonebk' : collation);
+    apply(wmSet, collSlots, [self, { r: r, cfg: cfg, bound: undefined }]);
+    return self;
   }
-  function Collator(locales, opts) {
-    if (!(this instanceof Collator)) return new Collator(locales, opts);
-    var o = options(opts);
-    this._r = {
-      locale: withoutCollation(resolveLocale(locales)), usage: getOption(o, 'usage', ['sort', 'search'], 'sort'),
-      sensitivity: getOption(o, 'sensitivity', ['base', 'accent', 'case', 'variant'], 'variant'),
-      ignorePunctuation: getOption(o, 'ignorePunctuation', true, false), collation: collationOf(o, locales),
-      numeric: getOption(o, 'numeric', true, false), caseFirst: getOption(o, 'caseFirst', ['upper', 'lower', 'false'], 'false'),
-    };
-  }
-  function strip(text) { return typeof text.normalize === 'function' ? text.normalize('NFD').replace(/[̀-ͯ]/g, '') : text; }
-  function compareStrings(r, a, b) {
-    a = String(a); b = String(b);
-    if (r.ignorePunctuation) { a = a.replace(/[^\w\s]/g, ''); b = b.replace(/[^\w\s]/g, ''); }
-    var ka = a, kb = b;
-    if (r.sensitivity === 'base' || r.sensitivity === 'accent') { ka = ka.toLowerCase(); kb = kb.toLowerCase(); }
-    if (r.sensitivity === 'base' || r.sensitivity === 'case') { ka = strip(ka); kb = strip(kb); }
-    var primaryA = strip(ka.toLowerCase()), primaryB = strip(kb.toLowerCase());
-    var result = r.numeric ? naturalCompare(primaryA, primaryB) : (primaryA < primaryB ? -1 : primaryA > primaryB ? 1 : 0);
-    if (result !== 0) return result;
-    if (ka === kb) return 0;
-    var lowerFirst = r.caseFirst !== 'upper';
-    for (var i = 0; i < Math.min(ka.length, kb.length); i++) {
-      var x = ka.charAt(i), y = kb.charAt(i);
-      if (x !== y) {
-        if (x.toLowerCase() === y.toLowerCase()) return (x === x.toLowerCase()) === lowerFirst ? -1 : 1;
-        return x < y ? -1 : 1;
-      }
-    }
-    return ka.length < kb.length ? -1 : 1;
-  }
-  function naturalCompare(a, b) {
-    var re = /(\d+|\D+)/g;
-    var pa = a.match(re) || [], pb = b.match(re) || [];
-    for (var i = 0; i < Math.min(pa.length, pb.length); i++) {
-      var x = pa[i], y = pb[i];
-      if (/^\d/.test(x) && /^\d/.test(y)) { var d = Number(x) - Number(y); if (d) return d < 0 ? -1 : 1; }
-      else if (x !== y) return x < y ? -1 : 1;
-    }
-    return pa.length === pb.length ? 0 : pa.length < pb.length ? -1 : 1;
-  }
-  define(Collator.prototype, 'compare', {
-    get: function () { var r = this._r; return function (a, b) { return compareStrings(r, a, b); }; },
-    configurable: true,
+  define(Collator, 'prototype', { writable: false });
+  var collatorCompare = Object.getOwnPropertyDescriptor({
+    get compare() {
+      var s = slotOf(collSlots, this, 'Collator');
+      if (s.bound === undefined) s.bound = (x, y) => N.coll(s.cfg, `${x}`, `${y}`);
+      return s.bound;
+    },
+  }, 'compare').get;
+  define(Collator.prototype, 'compare', { get: collatorCompare, configurable: true });
+  defineMethods(Collator.prototype, {
+    resolvedOptions() { return copy(slotOf(collSlots, this, 'Collator').r); },
   });
-  hidden(Collator.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(Collator, 'supportedLocalesOf', supportedAnyOf);
+  hidden(Collator, 'supportedLocalesOf', supportedLocalesOf);
+  var defaultCollator;
+  hidden(String.prototype, 'localeCompare', { localeCompare(that) {
+    if (this === undefined || this === null) throw new TypeError('String.prototype.localeCompare called on null or undefined');
+    var s = `${this}`, t = `${that}`;
+    var collator = arguments[1] === undefined && arguments[2] === undefined ? (defaultCollator || (defaultCollator = new Collator())) : new Collator(arguments[1], arguments[2]);
+    return collator.compare(s, t);
+  } }.localeCompare);
 
   function PluralRules() {
     if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
@@ -775,8 +782,12 @@
     if ((typeof value === 'object' && value !== null) || typeof value === 'function') return value;
     throw new TypeError('Options must be an object');
   }
+  function instance(self, ctor) {
+    var proto = Object.getPrototypeOf(self);
+    return proto !== null && proto !== ctor.prototype && Object.getPrototypeOf(proto) === null ? Object.create(ctor.prototype) : self;
+  }
   function construct(self, ctor, what, data) {
-    if (!apply(hasInstance, ctor, [self])) self = Object.create(ctor.prototype);
+    self = instance(self, ctor);
     data.what = what;
     apply(wmSet, slots, [self, data]);
     return self;
@@ -892,7 +903,7 @@
     var o = optionsObject(arguments[1]);
     matcherOption(o);
     var found = resolveNumbering(requested, numberingOption(o));
-    var r = Object.assign(Object.create(null), { locale: found.locale, numberingSystem: found.numberingSystem });
+    var r = Object.assign(Object.create(null), { locale: resolveKnown(requested, found.data) + found.locale.slice(found.data.length), numberingSystem: found.numberingSystem });
     var base = getOption(o, 'style', ['long', 'short', 'narrow', 'digital'], 'short');
     r.style = base;
     var previous = '', units = [];
@@ -972,7 +983,7 @@
     },
     resolvedOptions() { return copy(slotFor(this, 'DurationFormat').r); },
   });
-  hidden(DurationFormat, 'supportedLocalesOf', supportedLocalesOf);
+  hidden(DurationFormat, 'supportedLocalesOf', supportedKnown);
 
   // ---- locales, segments, names -------------------------------------------
   var typeSyntax = /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/i;
@@ -1044,57 +1055,144 @@
   }
   define(Locale.prototype, Symbol.toStringTag, { value: 'Intl.Locale', configurable: true });
 
-  function Segmenter(locales, opts) {
-    if (!(this instanceof Segmenter)) throw new TypeError("Constructor Intl.Segmenter requires 'new'");
-    var o = options(opts);
-    this._r = { locale: resolveLocale(locales), granularity: getOption(o, 'granularity', ['grapheme', 'word', 'sentence'], 'grapheme') };
+  // ---- segments and names --------------------------------------------------
+  var segSlots = new WeakMap();
+  function languageKnown(tag) { var l = language(tag); return l !== 'zxx' && l !== 'und' && N.dname('en', 'language', l, 'long', '') !== undefined; }
+  function resolveKnown(requested, otherwise) {
+    for (var i = 0; i < requested.length; i++) if (languageKnown(splitExtension(requested[i]).base)) return splitExtension(requested[i]).base;
+    return otherwise === undefined ? defaultLocale : otherwise;
   }
-  function segments(r, input) {
-    var out = [];
-    var re = r.granularity === 'word' ? /[\p{L}\p{N}_']+|\s+|[^\p{L}\p{N}_'\s]/gu : r.granularity === 'sentence' ? /[^.!?]+[.!?]*\s*/g : /\P{M}\p{M}*|[\s\S]/gu;
-    var m;
-    while ((m = re.exec(input)) !== null) {
-      if (m[0] === '') { re.lastIndex++; continue; }
-      var seg = { segment: m[0], index: m.index, input: input };
-      if (r.granularity === 'word') seg.isWordLike = /[\p{L}\p{N}]/u.test(m[0]);
-      out.push(seg);
-    }
+  function Segmenter() {
+    if (new.target === undefined) throw new TypeError("Constructor Intl.Segmenter requires 'new'");
+    var self = instance(this, Segmenter);
+    var requested = localeList(arguments[0]);
+    var o = optionsObject(arguments[1]);
+    matcherOption(o);
+    var r = Object.create(null);
+    r.locale = resolveKnown(requested);
+    r.granularity = getOption(o, 'granularity', ['grapheme', 'word', 'sentence'], 'grapheme');
+    apply(wmSet, segSlots, [self, r]);
+    return self;
+  }
+  define(Segmenter, 'prototype', { writable: false });
+  var iteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+  var segmentsSlots = new WeakMap(), segmentIterSlots = new WeakMap();
+  var segmentsPrototype = {}, segmentIteratorPrototype = Object.create(iteratorPrototype);
+  function segmentData(state, i) {
+    var cuts = state.cuts, out = {};
+    put(out, 'segment', state.input.slice(cuts[i][0], cuts[i][1]));
+    put(out, 'index', cuts[i][0]);
+    put(out, 'input', state.input);
+    if (state.granularity === 'word') put(out, 'isWordLike', cuts[i][2]);
     return out;
   }
-  hidden(Segmenter.prototype, 'segment', function (input) {
-    input = String(input);
-    var list = segments(this._r, input);
-    var result = {
-      containing: function (index) {
-        index = Number(index) || 0;
-        for (var i = 0; i < list.length; i++) if (index >= list[i].index && index < list[i].index + list[i].segment.length) return list[i];
-        return undefined;
-      },
-    };
-    result[Symbol.iterator] = function () { return list[Symbol.iterator](); };
-    return result;
+  function parseCuts(granularity, input) {
+    var list = N.seg(granularity, input), cuts = [];
+    if (list === undefined || list === '') return cuts;
+    var parts = list.split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var f = parts[i].split(':');
+      append(cuts, [+f[0], +f[1], f[2] === '1']);
+    }
+    return cuts;
+  }
+  defineMethods(Segmenter.prototype, {
+    segment(string) {
+      var r = slotOf(segSlots, this, 'Segmenter');
+      var input = `${string}`;
+      var out = Object.create(segmentsPrototype);
+      apply(wmSet, segmentsSlots, [out, { input: input, granularity: r.granularity, cuts: parseCuts(r.granularity, input) }]);
+      return out;
+    },
+    resolvedOptions() { return copy(slotOf(segSlots, this, 'Segmenter')); },
   });
-  hidden(Segmenter.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(Segmenter, 'supportedLocalesOf', supportedAnyOf);
+  defineMethods(segmentsPrototype, {
+    containing(index) {
+      var state = slotOf(segmentsSlots, this, 'Segments');
+      var n = Math.trunc(+index);
+      if (n !== n) n = 0;
+      if (n < 0 || n >= state.input.length) return undefined;
+      for (var i = 0; i < state.cuts.length; i++) if (n >= state.cuts[i][0] && n < state.cuts[i][1]) return segmentData(state, i);
+      return undefined;
+    },
+  });
+  hidden(segmentsPrototype, Symbol.iterator, { [Symbol.iterator]() {
+    var state = slotOf(segmentsSlots, this, 'Segments');
+    var it = Object.create(segmentIteratorPrototype);
+    apply(wmSet, segmentIterSlots, [it, { state: state, at: 0 }]);
+    return it;
+  } }[Symbol.iterator]);
+  defineMethods(segmentIteratorPrototype, {
+    next() {
+      var it = slotOf(segmentIterSlots, this, 'Segment Iterator');
+      var result = {};
+      if (it.at >= it.state.cuts.length) { put(result, 'value', undefined); put(result, 'done', true); return result; }
+      put(result, 'value', segmentData(it.state, it.at++));
+      put(result, 'done', false);
+      return result;
+    },
+  });
+  define(segmentIteratorPrototype, Symbol.toStringTag, { value: 'Segmenter String Iterator', configurable: true });
+  hidden(Segmenter, 'supportedLocalesOf', supportedKnown);
 
-  var languageNames = { en: 'English', ko: 'Korean', ja: 'Japanese', zh: 'Chinese', de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', it: 'Italian', ru: 'Russian', ar: 'Arabic', hi: 'Hindi' };
-  var regionNames = { US: 'United States', KR: 'South Korea', JP: 'Japan', CN: 'China', DE: 'Germany', FR: 'France', ES: 'Spain', BR: 'Brazil', IT: 'Italy', RU: 'Russia', IN: 'India', GB: 'United Kingdom', CA: 'Canada', AU: 'Australia', MX: 'Mexico', EG: 'Egypt' };
-  function DisplayNames(locales, opts) {
-    if (!(this instanceof DisplayNames)) throw new TypeError("Constructor Intl.DisplayNames requires 'new'");
-    var o = options(opts);
+  var nameSlots = new WeakMap();
+  function DisplayNames() {
+    if (new.target === undefined) throw new TypeError("Constructor Intl.DisplayNames requires 'new'");
+    var self = instance(this, DisplayNames);
+    var requested = localeList(arguments[0]);
+    var o = optionsObject(arguments[1]);
+    matcherOption(o);
+    var r = Object.create(null);
+    r.locale = resolveKnown(requested);
+    r.style = getOption(o, 'style', ['narrow', 'short', 'long'], 'long');
     var type = getOption(o, 'type', ['language', 'region', 'script', 'currency', 'calendar', 'dateTimeField'], undefined);
     if (type === undefined) throw new TypeError('Required option type is missing');
-    this._r = { locale: resolveLocale(locales), style: getOption(o, 'style', ['narrow', 'short', 'long'], 'long'), type: type, fallback: getOption(o, 'fallback', ['code', 'none'], 'code') };
+    r.type = type;
+    r.fallback = getOption(o, 'fallback', ['code', 'none'], 'code');
+    var display = getOption(o, 'languageDisplay', ['dialect', 'standard'], 'dialect');
+    if (type === 'language') r.languageDisplay = display;
+    apply(wmSet, nameSlots, [self, r]);
+    return self;
   }
-  hidden(DisplayNames.prototype, 'of', function (code) {
-    code = String(code);
-    var r = this._r;
-    var table = r.type === 'language' ? languageNames : r.type === 'region' ? regionNames : {};
-    var found = table[r.type === 'region' ? code.toUpperCase() : code.toLowerCase()];
-    return found !== undefined ? found : r.fallback === 'code' ? code : undefined;
+  define(DisplayNames, 'prototype', { writable: false });
+  define(DisplayNames, 'length', { value: 2, configurable: true });
+  var languageRule = /^(?:[a-z]{2,3}|[a-z]{5,8})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*$/i;
+  var fieldNames = ['era', 'year', 'quarter', 'month', 'weekOfYear', 'weekday', 'day', 'dayPeriod', 'hour', 'minute', 'second', 'timeZoneName'];
+  function codeFor(type, code) {
+    if (type === 'language') {
+      if (!languageRule.test(code)) throw new RangeError('Invalid language code : ' + code);
+      return canonical(code);
+    }
+    if (type === 'region') {
+      if (!/^(?:[a-z]{2}|[0-9]{3})$/i.test(code)) throw new RangeError('Invalid region code : ' + code);
+      return code.toUpperCase();
+    }
+    if (type === 'script') {
+      if (!/^[a-z]{4}$/i.test(code)) throw new RangeError('Invalid script code : ' + code);
+      return code.charAt(0).toUpperCase() + code.slice(1).toLowerCase();
+    }
+    if (type === 'currency') {
+      if (!/^[a-z]{3}$/i.test(code)) throw new RangeError('Invalid currency code : ' + code);
+      return code.toUpperCase();
+    }
+    if (type === 'calendar') {
+      if (!typeRule.test(code)) throw new RangeError('Invalid calendar code : ' + code);
+      return code.toLowerCase();
+    }
+    if (!has(fieldNames, code)) throw new RangeError('Invalid dateTimeField code : ' + code);
+    return code;
+  }
+  defineMethods(DisplayNames.prototype, {
+    of(code) {
+      var r = slotOf(nameSlots, this, 'DisplayNames');
+      code = codeFor(r.type, `${code}`);
+      var found = N.dname(r.locale, r.type, code, r.style, r.languageDisplay === undefined ? '' : r.languageDisplay);
+      if (found !== undefined) return found;
+      return r.fallback === 'code' ? code : undefined;
+    },
+    resolvedOptions() { return copy(slotOf(nameSlots, this, 'DisplayNames')); },
   });
-  hidden(DisplayNames.prototype, 'resolvedOptions', function () { return Object.assign({}, this._r); });
-  hidden(DisplayNames, 'supportedLocalesOf', supportedAnyOf);
+  hidden(DisplayNames, 'supportedLocalesOf', supportedKnown);
 
   // ---- the Intl object -----------------------------------------------------
   var Intl = {};
@@ -1109,7 +1207,16 @@
       key = `${key}`;
       var list = N.values(key);
       if (list === undefined) throw new RangeError('Invalid key : ' + key);
-      return list.split(',');
+      var out = list.split(',');
+      if (key === 'timeZone') {
+        for (var h = 1; h <= 14; h++) {
+          if (h <= 12) append(out, 'Etc/GMT+' + h);
+          append(out, 'Etc/GMT-' + h);
+        }
+        append(out, 'UTC');
+        out.sort();
+      }
+      return out;
     },
   }.supportedValuesOf);
   define(Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
@@ -1150,5 +1257,16 @@
     return formatter(makeNumber, 'number', locales, opts).format(bigintValue.call(this));
   } }.toLocaleString);
   define(BigInt.prototype.toLocaleString, 'length', { value: 0, configurable: true });
+  function caseMethod(name, upper, builtin) {
+    hidden(String.prototype, name, { [name](locales) {
+      if (this === undefined || this === null) throw new TypeError('String.prototype.' + name + ' called on null or undefined');
+      var text = `${this}`;
+      var list = localeList(locales);
+      var special = list.length === 0 ? undefined : N.lcase(language(list[0]), text, upper ? 'upper' : 'lower');
+      return special !== undefined ? special : builtin.call(text);
+    } }[name]);
+  }
+  caseMethod('toLocaleLowerCase', false, String.prototype.toLowerCase);
+  caseMethod('toLocaleUpperCase', true, String.prototype.toUpperCase);
   hidden(globalThis, 'Intl', Intl);
 })();
