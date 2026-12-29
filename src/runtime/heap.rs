@@ -99,6 +99,11 @@ pub struct Heap {
     pub(crate) species_baseline: std::cell::Cell<Option<[u64; 3]>>,
     /// The epochs of the keys a RegExp method reads, when `RegExp.prototype` was last found untouched.
     pub(crate) regexp_baseline: std::cell::Cell<Option<[u64; 19]>>,
+    /// The epochs of the keys an `Array` method reads from the shared prototypes, when they were
+    /// last found as the specification has them.
+    pub(crate) array_baseline: std::cell::Cell<Option<[u64; 5]>>,
+    /// Counts the stores of keys that start with a digit.
+    pub(crate) index_key_epoch: u64,
     /// Property reads cached by the interpreter. Entries are checked against the epochs
     /// above, so one cache serves every interpreter entry on this heap.
     pub(crate) shapes: std::cell::RefCell<crate::runtime::heap::shapes::ShapeCache>,
@@ -293,6 +298,8 @@ impl Default for Heap {
             prop_epoch_all: 0,
             species_baseline: std::cell::Cell::new(None),
             regexp_baseline: std::cell::Cell::new(None),
+            array_baseline: std::cell::Cell::new(None),
+            index_key_epoch: 0,
             shapes: std::cell::RefCell::new(crate::runtime::heap::shapes::ShapeCache::new()),
             chain_epoch: 0,
             getprop_cache: std::cell::RefCell::new(crate::vm::props::GetPropCache::new()),
@@ -403,6 +410,14 @@ impl Default for Heap {
 }
 
 impl Heap {
+    pub(crate) fn array_prototype_id(&self) -> Option<usize> {
+        self.array_prototype_id
+    }
+
+    pub(crate) fn object_prototype_id(&self) -> Option<usize> {
+        self.object_prototype_id
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -410,6 +425,9 @@ impl Heap {
     /// Records a write to property `key` for the property cache.
     #[inline]
     pub(crate) fn touch_prop_key(&mut self, key: &str) {
+        if key.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+            self.index_key_epoch += 1;
+        }
         let bucket = prop_epoch_bucket(prop_key_hash(key));
         self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
     }

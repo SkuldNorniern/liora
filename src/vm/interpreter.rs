@@ -3774,6 +3774,16 @@ fn run_frames(
                     )? {
                         return Ok(completion);
                     }
+                } else if let Some(holder) = inherited_accessor_holder(heap, &obj, &key_str)
+                    && let Some(getter) = heap.accessor_getter(holder, &key_str)
+                {
+                    if matches!(getter, Value::Undefined) {
+                        state.stack.push(Value::Undefined);
+                    } else if let Some(completion) = invoke_accessor(
+                        program, heap, &mut state, &chunk, trace_pc, getter, obj.clone(), Vec::new(), false,
+                    )? {
+                        return Ok(completion);
+                    }
                 } else {
                     ensure_prototype_for_read(&obj, &key_str, program, heap);
                     // Few distinct names are worth caching; long or numeric ones rarely repeat.

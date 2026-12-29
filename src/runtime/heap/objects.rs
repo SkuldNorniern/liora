@@ -574,6 +574,13 @@ impl Heap {
         false
     }
 
+    /// Whether the object has an own property whose key is an array index.
+    pub(crate) fn object_has_index_key(&self, object_id: usize) -> bool {
+        let digit = |key: &str| key.as_bytes().first().is_some_and(u8::is_ascii_digit);
+        self.objects.get(object_id).is_some_and(|object| object.props.iter().any(|(key, _)| digit(key)))
+            || self.js_accessors.get(&object_id).is_some_and(|keys| keys.keys().any(|key| digit(key)))
+    }
+
     /// False when no accessor named `key` was ever defined on any object.
     #[inline]
     pub(crate) fn may_have_accessor_named(&self, key: &str) -> bool {

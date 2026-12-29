@@ -152,7 +152,12 @@ impl Heap {
         if !self.array_attrs.is_empty() && self.array_has_accessors(*id) {
             return None;
         }
-        self.arrays.get(*id)?.get(usize::try_from(*index).ok()?).cloned()
+        let index = usize::try_from(*index).ok()?;
+        let value = self.arrays.get(*id)?.get(index)?;
+        if matches!(value, Value::Undefined) && self.array_has_holes(*id) && self.array_is_hole(*id, index) {
+            return None;
+        }
+        Some(value.clone())
     }
 
     /// Replaces an array element in place. Returns whether it did; a hole is left
@@ -247,7 +252,7 @@ impl Heap {
     }
 
     pub(crate) fn array_has_holes(&self, array_id: usize) -> bool {
-        !self.array_holes.is_empty() && self.array_holes.contains_key(&array_id)
+        !self.array_holes.is_empty() && self.array_holes.get(&array_id).is_some_and(|holes| !holes.is_empty())
     }
 
     /// Marks one index of an array as a hole.
@@ -284,7 +289,7 @@ impl Heap {
                 return Value::Int(elements.len() as i32);
             }
             if let Ok(index) = key.parse::<usize>() {
-                if index < elements.len() {
+                if index < elements.len() && !(matches!(elements[index], Value::Undefined) && self.array_is_hole(array_id, index)) {
                     return elements[index].clone();
                 }
                 if let Some(properties) = self.array_props.get(&array_id)
@@ -353,7 +358,12 @@ impl Heap {
             return;
         }
         if key == "length" {
-            if let Value::Int(length_value) = value
+            let length_value = match value {
+                Value::Int(length) => Some(i64::from(length)),
+                Value::Number(length) if length.fract() == 0.0 && length >= 0.0 && length <= MAX_ARRAY_LENGTH as f64 => Some(length as i64),
+                _ => None,
+            };
+            if let Some(length_value) = length_value
                 && length_value >= 0
             {
                 let requested = (length_value as usize).min(MAX_ARRAY_LENGTH);
@@ -379,7 +389,9 @@ impl Heap {
         let old_length = elements.len();
         if index >= old_length {
             elements.resize(index + 1, Value::Undefined);
-            self.array_holes.entry(array_id).or_default().insert_range(old_length, index);
+            if index > old_length {
+                self.array_holes.entry(array_id).or_default().insert_range(old_length, index);
+            }
         }
         if let Some(elements) = self.arrays.get_mut(array_id) {
             elements[index] = value;
@@ -568,14 +580,18 @@ impl Heap {
             }
             if let Ok(index) = key.parse::<usize>()
                 && index < elements.len()
+                && !self.array_is_hole(array_id, index)
             {
-                return !self.array_is_hole(array_id, index);
+                return true;
             }
             if let Some(properties) = self.array_props.get(&array_id)
                 && properties.contains_key(key)
             {
                 return true;
             }
+        }
+        if let Some(proto) = self.exotic_prototype(&Value::Array(array_id)) {
+            return self.object_has_property(proto, key);
         }
         if let Some(array_prototype_id) = self.array_prototype_id {
             return self.object_has_property(array_prototype_id, key);
@@ -653,11 +669,12 @@ impl Heap {
         if self.array_has_accessors(array_id) {
             self.forget_array_accessor(array_id, index);
         }
-        let entry = self.array_attrs_mut(array_id);
         if attrs == default {
-            entry.elements.remove(&index);
+            if let Some(entry) = self.array_attrs.get_mut(&array_id) {
+                entry.elements.remove(&index);
+            }
         } else {
-            entry.elements.insert(index, attrs);
+            self.array_attrs_mut(array_id).elements.insert(index, attrs);
         }
     }
 
