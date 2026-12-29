@@ -308,6 +308,8 @@ pub enum HirOp {
         lexical: Vec<String>,
         /// Names the function takes from the code around it: a `var` of eval code makes its own.
         foreign: Vec<String>,
+        /// Names the code around may read but not assign.
+        fixed: Vec<String>,
         /// What the code around a direct `eval` allows its code (`EVAL_*`).
         flags: u8,
         span: Span,

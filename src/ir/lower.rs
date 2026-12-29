@@ -1,7 +1,7 @@
 use crate::diagnostics::Span;
 use crate::frontend::ast::*;
 use crate::ir::annex_b;
-use crate::ir::bindings::{CONSTANT, Flags, UNREADY};
+use crate::ir::bindings::{CONSTANT, FIXED, Flags, UNREADY};
 use crate::ir::hir::*;
 use crate::runtime::builtins;
 use crate::fast_hash::{HashMap, HashSet};
@@ -1019,6 +1019,10 @@ impl Locals {
         self.visible.flags.is_constant(self.resolve(name))
     }
 
+    fn is_fixed(&self, name: &str) -> bool {
+        self.visible.flags.is_fixed(self.resolve(name))
+    }
+
     fn flag(&mut self, slot_name: &str, bits: u8) {
         self.visible.flags.set(slot_name, bits);
     }
@@ -1705,7 +1709,8 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
     let mut foreign: Vec<String> = ctx.captured_names.iter().map(|name| name.split('@').next().unwrap_or(name).to_string()).collect();
     foreign.sort();
     foreign.dedup();
-    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, foreign, flags, span });
+    let fixed: Vec<String> = foreign.iter().chain(ctx.self_name.as_ref().map(|(name, _)| name)).filter(|name| ctx.locals.is_fixed(name)).cloned().collect();
+    ctx.blocks[ctx.current_block].ops.push(HirOp::EvalScope { aliases, lexical, foreign, fixed, flags, span });
 }
 
 /// A fresh binding for each slot: closures made so far keep the old one.
@@ -1852,10 +1857,10 @@ fn guard_read(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
 }
 
 /// Before a store to `name`, which is in `slot`, other than the one that declares it.
-fn guard_write(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+fn guard_write(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) -> bool {
     if ctx.pending_params.iter().any(|param| param == name) {
         throw_not_initialized(span, ctx);
-        return;
+        return false;
     }
     if ctx.locals.is_unready(name) {
         ctx.needs_init.insert(slot);
@@ -1866,6 +1871,13 @@ fn guard_write(name: &str, slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
     if ctx.locals.is_constant(name) {
         throw_assignment_to_constant(span, ctx);
     }
+    if ctx.locals.is_fixed(name) {
+        if !ctx.strict {
+            return true;
+        }
+        throw_assignment_to_constant(span, ctx);
+    }
+    false
 }
 
 /// A function that sees `captured` was made: it may run before the declarations of those that are not initialized.
@@ -1881,7 +1893,7 @@ fn note_closure(captured: &[String], ctx: &mut LowerCtx<'_>) {
 
 /// Whether a read or write of `name` needs more than the plain slot.
 fn is_guarded(name: &str, ctx: &LowerCtx<'_>) -> bool {
-    ctx.locals.is_unready(name) || ctx.locals.is_constant(name)
+    ctx.locals.is_unready(name) || ctx.locals.is_constant(name) || ctx.locals.is_fixed(name)
 }
 
 /// Settles the declarations: those nothing can see before they ran become plain stores or nothing.
@@ -1933,8 +1945,8 @@ fn store_name_from_slot(
         return Ok(());
     }
     let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
-    if matches!(mode, BindingStoreMode::AssignExisting) {
-        guard_write(name, target_slot, span, ctx);
+    if matches!(mode, BindingStoreMode::AssignExisting) && guard_write(name, target_slot, span, ctx) {
+        return Ok(());
     }
     store_binding_value(target_slot, value_slot, default_init, span, ctx)
 }
@@ -2207,8 +2219,8 @@ fn compile_binding_from_slot(
         Binding::Ident(name) if self_name_store(name, mode, span, ctx) => {}
         Binding::Ident(name) => {
             let target_slot = resolve_binding_slot(name, mode, missing_message, span, ctx)?;
-            if matches!(mode, BindingStoreMode::AssignExisting) {
-                guard_write(name, target_slot, span, ctx);
+            if matches!(mode, BindingStoreMode::AssignExisting) && guard_write(name, target_slot, span, ctx) {
+                return Ok(());
             }
             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
                 id: source_slot,
@@ -5967,6 +5979,8 @@ fn compile_function_expr_to_hir(
         ctx.next_slot += 1;
         ctx.locals.insert(name.clone(), slot);
         ctx.self_name = Some((name.clone(), slot));
+        let slot_name = ctx.locals.resolve(name).to_string();
+        ctx.locals.flag(&slot_name, FIXED);
         ctx.blocks[ctx.current_block].ops.push(HirOp::LoadCallee { span });
         ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
     }
@@ -6109,13 +6123,16 @@ const FIELD_VALUE_NAME: &str = "%fieldvalue";
 
 thread_local! {
     static EVAL_HOME: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static EVAL_FIXED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Lowers direct eval code whose caller's `super` means what `flags` (`EVAL_*`) say.
-pub fn script_to_hir_in(script: &Script, flags: u8) -> Result<Vec<HirFunction>, LowerError> {
+pub fn script_to_hir_in(script: &Script, flags: u8, fixed: &[String]) -> Result<Vec<HirFunction>, LowerError> {
     EVAL_HOME.with(|home| home.set(flags));
+    EVAL_FIXED.with(|names| *names.borrow_mut() = fixed.to_vec());
     let lowered = script_to_hir(script);
     EVAL_HOME.with(|home| home.set(0));
+    EVAL_FIXED.with(|names| names.borrow_mut().clear());
     lowered
 }
 
@@ -7229,14 +7246,16 @@ fn store_identifier_from_slot_default(
         return Ok(());
     }
     if let Some(&slot) = ctx.locals.get(&id.name) {
-        guard_write(&id.name, slot, span, ctx);
-        op(ctx, HirOp::LoadLocal { id: value_slot, span });
-        op(ctx, HirOp::StoreLocal { id: slot, span });
-    } else if captures_outer(&id.name, ctx) {
-        if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
-            guard_write(&id.name, slot, span, ctx);
+        if !guard_write(&id.name, slot, span, ctx) {
             op(ctx, HirOp::LoadLocal { id: value_slot, span });
             op(ctx, HirOp::StoreLocal { id: slot, span });
+        }
+    } else if captures_outer(&id.name, ctx) {
+        if let Some(slot) = get_or_alloc_capture_slot(ctx, &id.name) {
+            if !guard_write(&id.name, slot, span, ctx) {
+                op(ctx, HirOp::LoadLocal { id: value_slot, span });
+                op(ctx, HirOp::StoreLocal { id: slot, span });
+            }
             return Ok(());
         }
         store_global_from_slot(id, value_slot, span, ctx);
@@ -7253,9 +7272,10 @@ fn store_identifier_from_slot_without_capture_alloc(
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if let Some(&slot) = ctx.locals.get(&id.name) {
-        guard_write(&id.name, slot, span, ctx);
-        op(ctx, HirOp::LoadLocal { id: value_slot, span });
-        op(ctx, HirOp::StoreLocal { id: slot, span });
+        if !guard_write(&id.name, slot, span, ctx) {
+            op(ctx, HirOp::LoadLocal { id: value_slot, span });
+            op(ctx, HirOp::StoreLocal { id: slot, span });
+        }
         return Ok(());
     }
     store_global_from_slot(id, value_slot, span, ctx);
@@ -7265,6 +7285,12 @@ fn store_identifier_from_slot_without_capture_alloc(
 /// Assigns to a name no scope of the code declares: the global record's binding, else a property of
 /// the global object, which sloppy code creates and strict code needs to find.
 fn store_global_from_slot(id: &IdentifierExpr, value_slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
+    if ctx.eval_wrapper && EVAL_FIXED.with(|names| names.borrow().contains(&id.name)) {
+        if ctx.strict {
+            throw_assignment_to_constant(span, ctx);
+        }
+        return;
+    }
     op(ctx, HirOp::LoadLocal { id: value_slot, span });
     if crate::realm::global_code::initializes_lexical(id.id) {
         op(ctx, HirOp::InitGlobal { key: id.name.clone(), span });
@@ -10768,6 +10794,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 11);
+    }
+
+    #[test]
+    fn function_expression_name_is_fixed_for_closures_and_eval() {
+        let result = crate::driver::Driver::run(
+            "function main() { var n = 0; var a = function B() { (() => { B = 1; })(); return B === a; }; if (a()) n += 1; var b = function B() { eval('B = 1'); B++; return B === b; }; if (b()) n += 2; var c = function B() { 'use strict'; try { (() => { B = 1; })(); } catch (e) { return e instanceof TypeError; } return false; }; if (c()) n += 4; var d = function B() { 'use strict'; try { eval('B = 1'); } catch (e) { return e instanceof TypeError; } return false; }; if (d()) n += 8; var e = function B() { 'use strict'; try { B++; } catch (x) { return x instanceof TypeError; } return false; }; if (e()) n += 16; return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 31);
     }
 
     #[test]

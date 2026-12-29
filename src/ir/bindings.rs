@@ -6,12 +6,15 @@ use std::rc::Rc;
 
 pub const UNREADY: u8 = 1;
 pub const CONSTANT: u8 = 2;
+/// The name of a function expression in its own body: assignment is ignored, or throws in strict code.
+pub const FIXED: u8 = 4;
 
 /// Slot names, shared with the functions made from where they were noted.
 #[derive(Clone, Default)]
 pub struct Flags {
     unready: Rc<HashSet<String>>,
     constants: Rc<HashSet<String>>,
+    fixed: Rc<HashSet<String>>,
 }
 
 impl Flags {
@@ -30,6 +33,9 @@ impl Flags {
         if bits & CONSTANT != 0 {
             Rc::make_mut(&mut self.constants).insert(name.to_string());
         }
+        if bits & FIXED != 0 {
+            Rc::make_mut(&mut self.fixed).insert(name.to_string());
+        }
     }
 
     pub fn clear_unready(&mut self, name: &str) {
@@ -39,7 +45,7 @@ impl Flags {
     }
 
     pub fn bits(&self, name: &str) -> u8 {
-        u8::from(self.unready.contains(name)) * UNREADY | u8::from(self.constants.contains(name)) * CONSTANT
+        u8::from(self.unready.contains(name)) * UNREADY | u8::from(self.constants.contains(name)) * CONSTANT | u8::from(self.fixed.contains(name)) * FIXED
     }
 
     pub fn is_unready(&self, name: &str) -> bool {
@@ -48,6 +54,10 @@ impl Flags {
 
     pub fn is_constant(&self, name: &str) -> bool {
         self.constants.contains(name)
+    }
+
+    pub fn is_fixed(&self, name: &str) -> bool {
+        self.fixed.contains(name)
     }
 }
 

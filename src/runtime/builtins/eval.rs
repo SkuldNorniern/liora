@@ -16,13 +16,14 @@ pub fn eval(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::Bu
     let flags = if direct { std::mem::take(&mut ctx.heap.eval_flags) } else { 0 };
     let lexical = if direct { std::mem::take(&mut ctx.heap.eval_lexical) } else { Vec::new() };
     let foreign = if direct { std::mem::take(&mut ctx.heap.eval_foreign) } else { Vec::new() };
-    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags, &lexical, &foreign)
+    let fixed = if direct { std::mem::take(&mut ctx.heap.eval_fixed) } else { Vec::new() };
+    run(args, ctx, if direct { Kind::Direct } else { Kind::Indirect }, strict, direct && in_global, flags, &lexical, &foreign, &fixed)
 }
 
 /// `$262.evalScript`: the text runs as a script of the realm.
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
     let source = if args.len() >= 2 { &args[1..] } else { args };
-    run(source, ctx, Kind::Script, false, false, 0, &[], &[])
+    run(source, ctx, Kind::Script, false, false, 0, &[], &[], &[])
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -104,12 +105,12 @@ fn eval_env_of(ctx: &BuiltinContext, kind: Kind, strict: bool, global: bool, scr
     })
 }
 
-fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String]) -> Result<Value, super::BuiltinError> {
+fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String], fixed: &[String]) -> Result<Value, super::BuiltinError> {
     let carrier = matches!(args.first(), Some(Value::String(s)) if s.has_lone());
-    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags, lexical, foreign))
+    crate::runtime::js_str::lone::with_carrier_source(carrier, || run_source(args, ctx, kind, strict, in_global, flags, lexical, foreign, fixed))
 }
 
-fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String]) -> Result<Value, super::BuiltinError> {
+fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String], fixed: &[String]) -> Result<Value, super::BuiltinError> {
     use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
     let global = !direct || in_global;
@@ -192,7 +193,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let body = Box::new(Statement::Block(inner));
         block.body = vec![Statement::With(crate::frontend::ast::WithStmt { id, span, object, body })];
     }
-    let funcs = match crate::ir::lower::script_to_hir_in(&script, flags) {
+    let funcs = match crate::ir::lower::script_to_hir_in(&script, flags, fixed) {
         Ok(f) => f,
         Err(_) => {
             return Err(super::BuiltinError::Throw(Value::String(
