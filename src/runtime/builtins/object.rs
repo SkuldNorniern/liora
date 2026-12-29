@@ -484,6 +484,7 @@ pub(crate) fn prototype_change_allowed(target: &Value, proto: Option<usize>, hea
 pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     let proto = match args.get(1) {
         Some(Value::Null) => None,
+        Some(value @ (Value::Builtin(_) | Value::BoundBuiltin(..))) => function_prototype_value(heap).as_object_id().or_else(|| heap.chain_object(value)),
         Some(value) => match heap.chain_object(value) {
             Some(id) => Some(id),
             None => return Value::Bool(false),

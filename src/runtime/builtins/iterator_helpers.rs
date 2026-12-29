@@ -18,6 +18,7 @@ const FILTER: i32 = 1;
 const TAKE: i32 = 2;
 const DROP: i32 = 3;
 const FLAT_MAP: i32 = 4;
+const CONCAT: i32 = 5;
 
 const STARTED: i32 = 0;
 const SUSPENDED: i32 = 1;
@@ -131,6 +132,7 @@ fn make_helper(heap: &mut Heap, kind: i32, iterator: Value, next: Value, callbac
     heap.set_prop(id, "__ih_remaining", Value::Number(remaining));
     heap.set_prop(id, "__ih_inner", Value::Undefined);
     heap.set_prop(id, "__ih_inner_next", Value::Undefined);
+    heap.set_prop(id, "__ih_index", Value::Int(0));
     Value::Object(id)
 }
 
@@ -313,7 +315,7 @@ pub fn helper_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
     let outer = slot(heap, h, "__ih_iter");
     let inner = slot(heap, h, "__ih_inner");
     let mut open = vec![Value::Object(h), outer];
-    if slot_int(heap, h, "__ih_kind") == FLAT_MAP && !matches!(inner, Value::Undefined) {
+    if matches!(slot_int(heap, h, "__ih_kind"), FLAT_MAP | CONCAT) && !matches!(inner, Value::Undefined) {
         open.push(inner);
     }
     let step = close_all(open, heap);
@@ -326,6 +328,9 @@ fn close_all(mut open: Vec<Value>, heap: &mut Heap) -> NativeStep {
     let Some(iterator) = (open.len() > 1).then(|| open.pop()).flatten() else {
         return settled(&open, heap, |heap| NativeStep::Done(iter_result(heap, Value::Undefined, true)));
     };
+    if matches!(iterator, Value::Undefined) {
+        return close_all(open, heap);
+    }
     let mut state = open;
     state.push(iterator.clone());
     native_call::get_with(iterator, "return", heap, state, closing_method, raised)
@@ -359,6 +364,7 @@ fn step(h: usize, heap: &mut Heap) -> NativeStep {
         FILTER => pull(h, heap, FILTER_VALUE),
         TAKE => take_step(h, heap),
         DROP => drop_step(h, heap),
+        CONCAT => concat_step(h, heap),
         _ => flat_map_step(h, heap),
     }
 }
@@ -397,7 +403,7 @@ fn pull_from(h: usize, iterator: Value, next: Value, after: i32, inner: bool, he
                 return settled(&state, heap, |heap| {
                     if matches!(hold(&state, 2), Value::Bool(true)) {
                         heap.set_prop(h, "__ih_inner", Value::Undefined);
-                        return flat_map_step(h, heap);
+                        return if slot_int(heap, h, "__ih_kind") == CONCAT { concat_step(h, heap) } else { flat_map_step(h, heap) };
                     }
                     complete(h, heap);
                     NativeStep::Done(iter_result(heap, Value::Undefined, true))
@@ -442,6 +448,9 @@ fn close_and_throw(h: usize, iterator: Value, thrown: Value, heap: &mut Heap) ->
 /// `IteratorClose` of `iterator` after a throw, which is what comes out whatever `return` does.
 /// `state` is `[helper, thrown]`.
 fn close_throwing(state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeStep {
+    if matches!(iterator, Value::Undefined) {
+        return rethrown(state, Value::Undefined, heap);
+    }
     native_call::get_with(iterator.clone(), "return", heap, {
         let mut state = state;
         state.push(iterator);
@@ -838,4 +847,84 @@ pub fn every(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinE
 
 pub fn find(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     consumer(args, ctx, "find", Op::Find)
+}
+
+/// `Iterator.concat(...items)`: every item must be an object with a `Symbol.iterator` method,
+/// which is read now and called when the iteration gets to it.
+pub fn concat(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let items = ctx.heap.alloc_array();
+    ctx.heap.array_push_values(items, args);
+    let list = ctx.heap.alloc_array();
+    let step = concat_item(vec![Value::Array(list), Value::Array(items), Value::Int(0)], ctx.heap);
+    run(step, ctx.heap)
+}
+
+fn concat_item(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
+    let (Value::Array(items), Value::Int(at)) = (hold(&state, 1), hold(&state, 2)) else {
+        return throw_type_error(heap, "Iterator.concat state lost");
+    };
+    let Some(item) = heap.array_elements(items).and_then(|all| all.get(at as usize)).cloned() else {
+        let Value::Array(list) = hold(&state, 0) else { return throw_type_error(heap, "Iterator.concat state lost") };
+        let helper = make_helper(heap, CONCAT, Value::Undefined, Value::Undefined, Value::Undefined, 0.0);
+        if let Value::Object(h) = helper {
+            heap.set_prop(h, "__ih_list", Value::Array(list));
+        }
+        return NativeStep::Done(helper);
+    };
+    if !is_object(&item) {
+        return throw_type_error(heap, "Iterator.concat requires objects");
+    }
+    let mut held = state;
+    held.push(item.clone());
+    native_call::get_with(item, "Symbol.iterator", heap, held, |mut state, method, heap| {
+        let item = state.pop().unwrap_or(Value::Undefined);
+        if !is_callable_value(&method, heap) {
+            return throw_type_error(heap, "Iterator.concat item is not iterable");
+        }
+        if let Value::Array(list) = hold(&state, 0) {
+            heap.array_push_values(list, &[item, method]);
+        }
+        if let Value::Int(at) = hold(&state, 2) {
+            state[2] = Value::Int(at + 1);
+        }
+        concat_item(state, heap)
+    }, |_, thrown, _| NativeStep::Throw(thrown))
+}
+
+/// Opens the next item's iterator when the one before it ran out.
+fn concat_step(h: usize, heap: &mut Heap) -> NativeStep {
+    let inner = slot(heap, h, "__ih_inner");
+    if !matches!(inner, Value::Undefined) {
+        let inner_next = slot(heap, h, "__ih_inner_next");
+        return pull_from(h, inner, inner_next, YIELD, true, heap);
+    }
+    let (Value::Array(list), at) = (slot(heap, h, "__ih_list"), slot_int(heap, h, "__ih_index") as usize) else {
+        complete(h, heap);
+        return NativeStep::Done(iter_result(heap, Value::Undefined, true));
+    };
+    let Some(pair) = heap.array_elements(list).and_then(|all| all.get(at * 2..at * 2 + 2)).map(<[Value]>::to_vec) else {
+        complete(h, heap);
+        return NativeStep::Done(iter_result(heap, Value::Undefined, true));
+    };
+    heap.set_prop(h, "__ih_index", Value::Int(at as i32 + 1));
+    NativeStep::try_with(pair[1].clone(), pair[0].clone(), Vec::new(), vec![Value::Object(h)], |state, iterator, heap| {
+        let h = helper_in(&state);
+        if !is_object(&iterator) {
+            complete(h, heap);
+            return settled(&state, heap, |heap| throw_type_error(heap, "Iterator.concat iterator is not an object"));
+        }
+        native_call::get_with(iterator.clone(), "next", heap, vec![Value::Object(h), iterator], |state, next, heap| {
+            let h = helper_in(&state);
+            settled(&state, heap, |heap| {
+                heap.set_prop(h, "__ih_inner", hold(&state, 1));
+                heap.set_prop(h, "__ih_inner_next", next);
+                concat_step(h, heap)
+            })
+        }, concat_failed)
+    }, concat_failed)
+}
+
+fn concat_failed(state: Vec<Value>, thrown: Value, heap: &mut Heap) -> NativeStep {
+    complete(helper_in(&state), heap);
+    settled(&state, heap, |_| NativeStep::Throw(thrown))
 }

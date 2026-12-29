@@ -1126,6 +1126,7 @@ impl Heap {
         let iterator_id = self.alloc_object();
         self.set_prop(iterator_id, "__call__", Value::Builtin(b("Iterator", "constructor")));
         self.set_prop(iterator_id, "from", Value::Builtin(b("Iterator", "from")));
+        self.set_prop(iterator_id, "concat", Value::Builtin(b("Iterator", "concat")));
         self.set_prop(iterator_id, "name", Value::String(JsStr::from("Iterator".to_string())));
         self.define_own_data(iterator_id, "length", Value::Int(0), super::property_map::attr::CONFIGURABLE);
         let iterator_proto_id = self.alloc_object();

@@ -2888,6 +2888,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Iterator",
+        name: "concat",
+        entry: BuiltinEntry::Throwing(iterator_helpers::concat),
+    },
+    BuiltinDef {
+        category: "Iterator",
         name: "helperReturn",
         entry: BuiltinEntry::Throwing(iterator_helpers::helper_return),
     },
@@ -3051,7 +3056,7 @@ pub fn length(id: u16) -> i32 {
         ("Global", _) => 1,
         ("BigInt", "asIntN" | "asUintN") => 2,
         ("BigInt", _) => 0,
-        ("Iterator", "toArray" | "constructor" | "prototypeIterator" | "prototypeDispose"
+        ("Iterator", "toArray" | "constructor" | "concat" | "prototypeIterator" | "prototypeDispose"
             | "prototypeToStringTagGet" | "prototypeConstructorGet" | "arrayNext" | "stringNext" | "mapNext" | "setNext" | "regExpStringNext") => 0,
         ("Iterator", _) => 1,
         ("Reflect", "set" | "apply" | "defineProperty") => 3,
