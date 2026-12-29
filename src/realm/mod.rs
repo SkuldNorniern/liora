@@ -2462,6 +2462,11 @@ console.log('slow');", &[]),
     }
 
     #[test]
+    fn private_names_belong_to_their_class_in_templates_and_over_scripts() {
+        assert_eq!(run(&[include_str!("tests/private_scopes.js")]), ["1:2,1:3,1:4", "later field true inner field", "SyntaxError"]);
+    }
+
+    #[test]
     fn subclasses_of_builtins_fill_and_construct_through_their_own_methods() {
         assert_eq!(run(&[include_str!("tests/subclass_fill.js")]), [
             "2 string x,y",

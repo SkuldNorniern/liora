@@ -423,9 +423,11 @@ pub struct Parser {
     /// The expression about to be read may be a pattern: its literals keep their shorthand initializers.
     cover_ok: bool,
     /// The classes being read, innermost last: an id and the private names that class declares.
-    private_scopes: Vec<(u32, Vec<String>)>,
-    classes_read: u32,
+    private_scopes: Vec<(u64, Vec<String>)>,
 }
+
+/// Numbers classes with private names over all scripts: one object can hold `#x` of several.
+static CLASSES_READ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Shorter function bodies are kept: what stands for them would not be smaller.
 const LATER_MIN: u32 = 60;
@@ -498,7 +500,6 @@ impl Parser {
             cover_init: None,
             cover_ok: false,
             private_scopes: Vec::new(),
-            classes_read: 0,
         }
     }
 
@@ -1835,9 +1836,9 @@ impl Parser {
 
     fn parse_class_body(&mut self) -> Result<ClassBody, ParseError> {
         let no_in = std::mem::replace(&mut self.no_in, false);
-        self.classes_read += 1;
         let declared = self.declared_private_names();
-        self.private_scopes.push((self.classes_read, declared));
+        let class = if declared.is_empty() { 0 } else { CLASSES_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+        self.private_scopes.push((class, declared));
         let parsed = self.parse_class_body_inner();
         self.private_scopes.pop();
         self.no_in = no_in;
@@ -2345,7 +2346,10 @@ impl Parser {
         inner.async_depth = self.async_depth;
         inner.module_floor = self.module_floor;
         inner.arrow_count = self.arrow_count;
-        let expr = inner.parse_expression()?;
+        inner.private_scopes = std::mem::take(&mut self.private_scopes);
+        let parsed = inner.parse_expression();
+        self.private_scopes = std::mem::take(&mut inner.private_scopes);
+        let expr = parsed?;
         if inner.current().is_some_and(|t| t.token_type != TokenType::Eof) {
             return Err(ParseError { code: ErrorCode::ParseUnexpectedToken, message: "unexpected token in a template substitution".to_string(), span: None });
         }
