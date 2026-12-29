@@ -54,6 +54,9 @@ pub enum Job {
     /// Adopt a thenable's state: call `then` on it with `promise`'s
     /// resolving functions.
     ResolveThenable { promise: usize, thenable: Value, then: Value },
+    /// Read the `then` of a value with the getter or proxy trap found when it was resolved, and
+    /// go on from what it gives.
+    ReadThen { promise: usize, thenable: Value, callee: Value, args: Vec<Value> },
     /// A callback the host queued (`queueMicrotask`).
     Callback { callback: Value },
 }

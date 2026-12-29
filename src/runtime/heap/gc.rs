@@ -421,6 +421,14 @@ impl Heap {
                     marks.push(thenable);
                     marks.push(then);
                 }
+                Job::ReadThen { promise, thenable, callee, args } => {
+                    marks.push(&Value::Promise(*promise));
+                    marks.push(thenable);
+                    marks.push(callee);
+                    for arg in args {
+                        marks.push(arg);
+                    }
+                }
                 Job::Callback { callback } => marks.push(callback),
             }
         }
