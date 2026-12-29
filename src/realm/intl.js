@@ -555,6 +555,21 @@
   }
   function formattable(date) { return date === undefined ? Date.now() : typeof date === 'object' && date !== null && natives.info(date) !== undefined ? date : Number(date); }
   function dateText(s, date) { return plain(renderTo(s, date)); }
+  function patternWidths(pattern) {
+    var seen = Object.create(null), re = /'(?:[^']|'')*'|([A-Za-z])\1*/g, m;
+    while ((m = re.exec(pattern)) !== null) if (m[1] !== undefined) {
+      var letter = m[1] === 'L' ? 'M' : m[1] === 'c' ? 'E' : m[1] === 'H' || m[1] === 'K' || m[1] === 'k' ? 'h' : m[1];
+      if (seen[letter] === undefined || m[0].length > seen[letter]) seen[letter] = m[0].length;
+    }
+    return seen;
+  }
+  function resolvedWidth(name, requested, widths) {
+    var letter = { year: 'y', month: 'M', day: 'd', hour: 'h', minute: 'm', second: 's' }[name];
+    var n = letter === undefined ? undefined : widths[letter];
+    if (n === undefined) return requested;
+    if (name === 'month') return ['numeric', '2-digit', 'short', 'long', 'narrow'][Math.min(n, 5) - 1];
+    return n >= 2 ? '2-digit' : 'numeric';
+  }
   function DateTimeFormat() {
     var legacy = new.target === undefined && this !== undefined && this !== null && isDateTimeFormat(this) ? this : undefined;
     var self = new.target === undefined || !isDateTimeFormat(this) ? Object.create(DateTimeFormat.prototype) : this;
@@ -620,7 +635,8 @@
       put(out, 'timeZone', r.timeZone);
       if (s.hourShown) { put(out, 'hourCycle', s.cycle); put(out, 'hour12', s.cycle === 'h11' || s.cycle === 'h12'); }
       var names = allFields.concat(['dateStyle', 'timeStyle']);
-      for (var i = 0; i < names.length; i++) if (r[names[i]] !== undefined) put(out, names[i], r[names[i]]);
+      var widths = s.styled ? undefined : patternWidths(N.dtp(configOf(s, { f: undefined, kind: 'general' })));
+      for (var i = 0; i < names.length; i++) if (r[names[i]] !== undefined) put(out, names[i], widths === undefined ? r[names[i]] : resolvedWidth(names[i], r[names[i]], widths));
       return out;
     },
   });

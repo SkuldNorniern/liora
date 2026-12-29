@@ -11,7 +11,7 @@ const SEP: char = '\u{1f}';
 const MS_PER_DAY: i64 = 86_400_000;
 
 fn get_exact(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
-    get(locale, cal, key)
+    lookup(locale, cal, key)
 }
 
 pub fn get(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
@@ -77,8 +77,26 @@ fn predicted(locale: &str, cal: &str, skeleton: &str) -> Option<String> {
     None
 }
 
+fn collapse(skeleton: &str) -> String {
+    let mut out = String::new();
+    for ch in skeleton.chars() {
+        if matches!(ch, 'h' | 'H' | 'm' | 's') && out.ends_with(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 pub fn skeleton_pattern(locale: &str, cal: &str, skeleton: &str) -> Option<String> {
-    get(locale, cal, &format!("s.{skeleton}")).map(str::to_string).or_else(|| predicted(locale, cal, skeleton))
+    lookup(locale, cal, &format!("s.{skeleton}"))
+        .map(str::to_string)
+        .or_else(|| predicted(locale, cal, skeleton))
+        .or_else(|| {
+            let short = collapse(skeleton);
+            (short != skeleton).then(|| skeleton_pattern(locale, cal, &short)).flatten()
+        })
+        .or_else(|| if cal != "gregory" && !locale.starts_with("en") { skeleton_pattern("en", cal, skeleton) } else { None })
 }
 
 fn lookup(locale: &str, cal: &str, key: &str) -> Option<&'static str> {
@@ -180,9 +198,9 @@ fn tz_letters(name: &str) -> &'static str {
     }
 }
 
-fn date_skeleton(r: &Request) -> String {
+fn date_skeleton(r: &Request, calendar: &str) -> String {
     let mut s = String::new();
-    if !r.era.is_empty() {
+    if !r.era.is_empty() && !matches!(calendar, "chinese" | "dangi") {
         s.push('G');
     }
     if !r.year.is_empty() {
@@ -207,20 +225,32 @@ fn date_skeleton(r: &Request) -> String {
 
 fn time_skeleton(r: &Request, hour_cycle: &str, with_zone: bool) -> String {
     let mut s = String::new();
+    let period_applies = r.hour.is_empty() || twelve(hour_cycle);
     match r.day_period.as_str() {
+        _ if !period_applies => {}
         "" => {}
         "long" => s.push_str("BBBB"),
         "narrow" => s.push_str("BBBBB"),
         _ => s.push('B'),
     }
     if !r.hour.is_empty() {
-        s.push(if twelve(hour_cycle) || !r.day_period.is_empty() { 'h' } else { 'H' });
+        let letter = if twelve(hour_cycle) { 'h' } else { 'H' };
+        s.push(letter);
+        if r.hour == "2-digit" {
+            s.push(letter);
+        }
     }
     if !r.minute.is_empty() {
         s.push('m');
+        if r.minute == "2-digit" {
+            s.push('m');
+        }
     }
     if !r.second.is_empty() {
         s.push('s');
+        if r.second == "2-digit" {
+            s.push('s');
+        }
     }
     if with_zone {
         s.push_str(tz_letters(&r.zone_name));
@@ -441,7 +471,7 @@ pub fn pattern(c: &Config) -> String {
             (None, None) => String::new(),
         }
     } else {
-        let dsk = date_skeleton(r);
+        let dsk = date_skeleton(r, &c.calendar);
         let weekday_only = dsk == "E" || dsk == "EEEE";
         let with_time = !r.hour.is_empty() || !r.minute.is_empty() || !r.second.is_empty() || !r.day_period.is_empty() || !r.zone_name.is_empty();
         let tsk = time_skeleton(r, &c.hour_cycle, true);
@@ -588,9 +618,27 @@ fn zone_text(c: &Config, letters: &str, zone: &Zone) -> String {
             let names = list(&c.locale, "gregory", "tzg");
             names.get(usize::from(letters.len() == 4)).copied().unwrap_or("GMT").to_string()
         }
-        "z" | "v" => offset_text(c, false, zone.offset_ms),
-        _ => offset_text(c, true, zone.offset_ms),
+        _ => {
+            if let Some(name) = zone_name(c, letters, zone) {
+                return name;
+            }
+            offset_text(c, matches!(letters, "zzzz" | "vvvv"), zone.offset_ms)
+        }
     }
+}
+
+fn zone_name(c: &Config, letters: &str, zone: &Zone) -> Option<String> {
+    let entry = get("und", "gregory", &format!("zm.{}", zone.id))?;
+    let (group, standard) = entry.split_once(':')?;
+    let names = list(&c.locale, "gregory", &format!("zn.{group}"));
+    let daylight = zone.offset_ms / 60_000 > standard.parse::<i64>().ok()?;
+    let at = usize::from(daylight) * 4 + match letters {
+        "z" => 0,
+        "zzzz" => 1,
+        "v" => 2,
+        _ => 3,
+    };
+    names.get(at).filter(|n| !n.is_empty()).map(|n| n.to_string())
 }
 
 pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) -> Vec<Part> {
@@ -605,9 +653,8 @@ pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) 
         }
     };
     let mut out: Vec<Part> = Vec::new();
-    let plain_space = c.nu != "latn";
     let mut push = |kind: &'static str, value: String| {
-        let value = if kind == "literal" && plain_space { value.replace('\u{202f}', " ") } else { value };
+        let value = if kind == "literal" { value.replace('\u{202f}', " ") } else { value };
         if kind == "literal" {
             if let Some(last) = out.last_mut() {
                 if last.kind == "literal" {
@@ -720,23 +767,59 @@ pub fn format(config: &str, ms: i128, offset_ms: i64) -> Vec<Part> {
     render(&c, &p, ms, offset_ms, &zone)
 }
 
+fn skeleton_of(pattern: &str) -> String {
+    let (mut g, mut y, mut d, mut z) = (false, false, false, false);
+    let (mut h, mut m, mut sec) = (String::new(), String::new(), String::new());
+    let (mut month, mut week) = ("", "");
+    for token in tokenize(pattern) {
+        let Token::Field(Field { letter, count }) = token else { continue };
+        let doubled = |c: char| if count >= 2 { format!("{c}{c}") } else { c.to_string() };
+        match letter {
+            'G' => g = true,
+            'y' | 'r' | 'U' => y = true,
+            'M' | 'L' => {
+                month = match count {
+                    1 | 2 => "M",
+                    3 => "MMM",
+                    _ => "MMMM",
+                }
+            }
+            'd' => d = true,
+            'E' | 'c' => week = if count >= 4 { "EEEE" } else { "E" },
+            'h' | 'K' => h = doubled('h'),
+            'H' | 'k' => h = doubled('H'),
+            'm' => m = doubled('m'),
+            's' => sec = doubled('s'),
+            'z' | 'v' | 'O' => z = true,
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    if g {
+        out.push('G');
+    }
+    if y {
+        out.push('y');
+    }
+    out.push_str(month);
+    if d {
+        out.push('d');
+    }
+    out.push_str(week);
+    out.push_str(&h);
+    out.push_str(&m);
+    out.push_str(&sec);
+    if z {
+        out.push('z');
+    }
+    out
+}
+
 fn style_skeletons(c: &Config) -> (String, String) {
     let r = &c.req;
-    let date = match r.date_style.as_str() {
-        "full" => "yMMMMEEEEd",
-        "long" => "yMMMMd",
-        "medium" => "yMMMd",
-        "short" => "yMd",
-        _ => "",
-    };
-    let hour = if twelve(&c.hour_cycle) { 'h' } else { 'H' };
-    let time = match r.time_style.as_str() {
-        "short" => format!("{hour}m"),
-        "medium" => format!("{hour}ms"),
-        "long" | "full" => format!("{hour}msz"),
-        _ => String::new(),
-    };
-    (date.to_string(), time)
+    let date = if r.date_style.is_empty() { String::new() } else { get(&c.locale, &c.calendar, &format!("ds.{}", r.date_style)).map(skeleton_of).unwrap_or_default() };
+    let time = if r.time_style.is_empty() { String::new() } else { get(&c.locale, &c.calendar, &format!("ts.{}{}", r.time_style, style_hour(c))).map(skeleton_of).unwrap_or_default() };
+    (date, time)
 }
 
 fn skeletons(c: &Config) -> (String, String) {
@@ -745,7 +828,7 @@ fn skeletons(c: &Config) -> (String, String) {
     }
     let r = &c.req;
     let time = if r.hour.is_empty() && r.minute.is_empty() && r.second.is_empty() && r.day_period.is_empty() && r.zone_name.is_empty() { String::new() } else { time_skeleton(r, &c.hour_cycle, true) };
-    (date_skeleton(r), time)
+    (date_skeleton(r, &c.calendar), time)
 }
 
 fn interval(c: &Config, date: bool, first: (i128, i64), second: (i128, i64)) -> Option<Vec<Part>> {
@@ -775,7 +858,7 @@ fn interval(c: &Config, date: bool, first: (i128, i64), second: (i128, i64)) -> 
     } else {
         return None;
     };
-    let encoded = get(&c.locale, "gregory", &format!("i.{skeleton}.{field}"))?;
+    let encoded = get(&c.locale, "gregory", &format!("i.{skeleton}.{field}")).or_else(|| get(&c.locale, "gregory", &format!("i.{}.{field}", collapse(&skeleton))))?;
     let mut out: Vec<Part> = Vec::new();
     for group in encoded.split(SEP) {
         let mut chars = group.chars();
@@ -834,6 +917,12 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
                 parts.extend(a[end + 1..].iter().cloned());
                 return parts;
             }
+        }
+    }
+    if tsk.is_empty() && !dsk.is_empty() && !c.req.date_style.is_empty() {
+        if let Some(styled) = skeleton_pattern(&c.locale, &c.calendar, &dsk) {
+            a = render(&c, &styled, first, first_offset, &zone_a);
+            b = render(&c, &styled, second, second_offset, &zone_b);
         }
     }
     for part in &mut a {
