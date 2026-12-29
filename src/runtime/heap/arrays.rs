@@ -310,7 +310,7 @@ impl Heap {
 
     fn array_iterator_next_is_builtin(&self) -> bool {
         let Some(iterator_proto) = self.iterator_prototype(crate::runtime::builtins::iterator::IteratorKind::Array) else { return false };
-        let Some(builtin) = crate::runtime::builtins::resolve("Array Iterator", "arrayNext") else { return false };
+        let Some(builtin) = crate::runtime::builtins::resolve("Iterator", "arrayNext") else { return false };
         matches!(self.get_prop(iterator_proto, "next"), Value::Builtin(found) if found == builtin)
     }
 

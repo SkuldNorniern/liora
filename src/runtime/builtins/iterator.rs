@@ -754,6 +754,11 @@ mod tests {
     }
 
     #[test]
+    fn spread_of_untouched_array_makes_no_iterator() {
+        loops("const [x, y] = [i, 1]; const d = [...[i, 1, 2]]; s += d.length + x + y;", "81400", false);
+    }
+
+    #[test]
     fn spread_and_destructuring_call_patched_next() {
         let (printed, _) = run("const proto = Object.getPrototypeOf([][Symbol.iterator]()); const next = proto.next; let n = 0; proto.next = function () { n++; return next.call(this); }; const c = [1, 2, 3]; const d = [...c]; const e = Array.from(c); const [x, y] = c; proto.next = next; return n;");
         assert_eq!(printed, "10");
