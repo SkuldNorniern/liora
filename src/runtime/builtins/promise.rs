@@ -67,7 +67,7 @@ pub fn resolve_fn(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bui
     let packed = unpack(ctx.heap, args.first());
     let Some(promise) = spend(ctx.heap, &packed) else { return Ok(Value::Undefined) };
     let value = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if value != Value::Promise(promise) {
+    if native_call::is_object(&value) && value != Value::Promise(promise) {
         let read = native_call::proxy_get(&value, "then", ctx.heap).or_else(|| native_call::getter_of(&value, "then", ctx.heap).map(|getter| (getter, Vec::new())));
         if let Some((callee, call_args)) = read {
             let this_arg = if call_args.is_empty() { value.clone() } else { Value::Undefined };
