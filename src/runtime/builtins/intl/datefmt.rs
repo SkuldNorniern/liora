@@ -505,13 +505,17 @@ fn glue(c: &Config, key: &str, date: &str, time: &str) -> String {
 }
 
 pub fn pattern(c: &Config) -> String {
+    pattern_with(c, None)
+}
+
+fn pattern_with(c: &Config, glue_key: Option<&str>) -> String {
     let r = &c.req;
     let cal = c.calendar.as_str();
     let raw = if !r.date_style.is_empty() || !r.time_style.is_empty() {
         let date = (!r.date_style.is_empty()).then(|| get(&c.locale, cal, &format!("ds.{}", r.date_style)).unwrap_or("y-MM-dd").to_string());
         let time = (!r.time_style.is_empty()).then(|| get(&c.locale, cal, &format!("ts.{}{}", r.time_style, style_hour(c))).unwrap_or("HH:mm:ss").to_string());
         match (date, time) {
-            (Some(d), Some(t)) => glue(c, &format!("gs.{}", r.date_style), &d, &t),
+            (Some(d), Some(t)) => glue(c, &glue_key.map_or_else(|| format!("gs.{}", r.date_style), str::to_string), &d, &t),
             (Some(d), None) => d,
             (None, Some(t)) => t,
             (None, None) => String::new(),
@@ -550,7 +554,7 @@ pub fn pattern(c: &Config) -> String {
             let date = skeleton_pattern(&c.locale, cal, &dsk).unwrap_or_else(|| "y-MM-dd".to_string());
             let time = if tz_only { tsk } else { time_pattern(&tsk) };
             let class = glue_class(r);
-            glue(c, &format!("g.{class}"), &date, &time)
+            glue(c, &glue_key.map_or_else(|| format!("g.{class}"), str::to_string), &date, &time)
         }
     };
     add_fraction(&adjust(&raw, c), c)
@@ -1229,17 +1233,30 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
             return parts;
         }
     } else if !date_diff {
+        let medium = pattern_with(&c, Some("g.medium"));
+        let base = render(&c, &medium, first, first_offset, &zone_a);
         let mut time_only = c.clone();
         time_only.req = Request { hour: c.req.hour.clone(), minute: c.req.minute.clone(), second: c.req.second.clone(), day_period: c.req.day_period.clone(), zone_name: c.req.zone_name.clone(), time_style: c.req.time_style.clone(), fsd: c.req.fsd, ..Request::default() };
-        if let Some(inner) = interval(&time_only, false, one, two) {
-            let start = a.iter().position(|x| is_time(x.kind));
-            let end = a.iter().rposition(|x| is_time(x.kind));
-            if let (Some(start), Some(end)) = (start, end) {
-                let mut parts: Vec<Part> = a[..start].to_vec();
-                parts.extend(inner);
-                parts.extend(a[end + 1..].iter().cloned());
-                return parts;
-            }
+        let start = base.iter().position(|x| is_time(x.kind));
+        let end = base.iter().rposition(|x| is_time(x.kind));
+        if let (Some(start), Some(end)) = (start, end) {
+            let inner = interval(&time_only, false, one, two).unwrap_or_else(|| {
+                let later = render(&c, &medium, second, second_offset, &zone_b);
+                let mut parts: Vec<Part> = base[start..=end].iter().cloned().map(|mut x| {
+                    x.source = 1;
+                    x
+                }).collect();
+                parts.push(Part { kind: "literal", value: get(&c.locale, "gregory", "rg").unwrap_or(" – ").to_string(), source: 0 });
+                parts.extend(later[start..=end].iter().cloned().map(|mut x| {
+                    x.source = 2;
+                    x
+                }));
+                parts
+            });
+            let mut parts: Vec<Part> = base[..start].to_vec();
+            parts.extend(inner);
+            parts.extend(base[end + 1..].iter().cloned());
+            return parts;
         }
     } else if c.req.date_style.is_empty() {
         dsk = extend_date_skeleton(&dsk, diff);
@@ -1259,17 +1276,17 @@ pub fn range(config: &str, first: i128, first_offset: i64, second: i128, second_
             b = render(&c, &styled, second, second_offset, &zone_b);
         }
     }
-    join(&c, a, b, if tsk.is_empty() && c.req.month != "narrow" && (dsk.chars().any(|ch| matches!(ch, 'y' | 'd')) || dsk.contains("MMM")) { "rf" } else { "rg" })
+    join(&c, a, b)
 }
 
-fn join(c: &Config, mut a: Vec<Part>, mut b: Vec<Part>, key: &str) -> Vec<Part> {
+fn join(c: &Config, mut a: Vec<Part>, mut b: Vec<Part>) -> Vec<Part> {
     for part in &mut a {
         part.source = 1;
     }
     for part in &mut b {
         part.source = 2;
     }
-    let separator = get(&c.locale, "gregory", key).unwrap_or(" – ");
+    let separator = get(&c.locale, "gregory", "rg").unwrap_or(" – ");
     a.push(Part { kind: "literal", value: separator.to_string(), source: 0 });
     a.extend(b);
     a
