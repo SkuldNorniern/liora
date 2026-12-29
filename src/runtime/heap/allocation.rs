@@ -128,7 +128,8 @@ impl Heap {
         let kind = args.len() * 2 + usize::from(callee.is_some());
         let mut values = Vec::with_capacity(args.len() + 4);
         values.extend_from_slice(args);
-        values.extend([Value::Int(args.len() as i32), Value::Bool(true), Value::Builtin(array_values_id())]);
+        let unmapped = if args.len() >= 30 { 0 } else { ((1i32 << 30) - 1) & !((1i32 << args.len()) - 1) };
+        values.extend([Value::Int(args.len() as i32), Value::Int(unmapped), Value::Builtin(array_values_id())]);
         values.extend(callee);
         let props = match self.arguments_keys.get(kind) {
             Some(Some(known)) => known.with_values(values),
