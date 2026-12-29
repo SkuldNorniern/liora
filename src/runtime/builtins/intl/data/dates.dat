@@ -198,6 +198,12 @@ ar-JO/iso8601/mf.a	=00a
 ar-JO/iso8601/ms.a	=00a
 ar-JO/persian/mf.a	=08t
 ar-JO/persian/ms.a	=08t
+ar-KM/gregory/i.HHmmss.h	-
+ar-KM/gregory/i.HHmmss.m	-
+ar-KM/gregory/i.HHmmssz.h	-
+ar-KM/gregory/i.HHmmssz.m	-
+ar-KM/gregory/i.Hms.h	-
+ar-KM/gregory/i.Hms.m	-
 ar-KM/gregory/i.Hmsz.h	=0qa
 ar-KM/gregory/i.Hmsz.m	=0qa
 ar-KM/gregory/s.Hmms	=006
@@ -7395,13 +7401,20 @@ en-AE/gregory/i.GyMdE.y	=0xy
 en-AE/gregory/i.GyMdEEEE.M	=0xz
 en-AE/gregory/i.GyMdEEEE.d	=0xz
 en-AE/gregory/i.GyMdEEEE.y	=0xz
+en-AE/gregory/i.H.h	-
+en-AE/gregory/i.HHmm.h	-
+en-AE/gregory/i.HHmm.m	-
 en-AE/gregory/i.HHmmz.h	=09t
 en-AE/gregory/i.HHmmz.m	=09t
+en-AE/gregory/i.Hm.h	-
+en-AE/gregory/i.Hm.m	-
 en-AE/gregory/i.Hmz.h	=09t
 en-AE/gregory/i.Hmz.m	=09t
 en-AE/gregory/i.MMMMd.d	=0y0
 en-AE/gregory/i.MMMd.d	=0y1
+en-AE/gregory/i.d.d	-
 en-AE/gregory/i.h.h	=16f
+en-AE/gregory/i.y.y	-
 en-AE/gregory/i.yMMMMd.d	=2gm
 en-AE/gregory/i.yMMMd.d	=2gn
 en-AE/gregory/mf.a	=0y2
@@ -7653,6 +7666,9 @@ en-AU/gregory/i.GyMdEEEE.G	=2gp
 en-AU/gregory/i.GyMdEEEE.M	=0d2
 en-AU/gregory/i.GyMdEEEE.d	=0d2
 en-AU/gregory/i.GyMdEEEE.y	=0d2
+en-AU/gregory/i.MMMMdE.M	-
+en-AU/gregory/i.MMMMdEEEE.M	-
+en-AU/gregory/i.MMMdEEEE.M	-
 en-AU/gregory/i.Md.M	=0an
 en-AU/gregory/i.Md.d	=0an
 en-AU/gregory/i.yMMMMdE.y	=0nd
@@ -8434,6 +8450,12 @@ en-BZ/ethiopic/s.yMMMMdE	=04k
 en-BZ/ethiopic/s.yMMMd	=01c
 en-BZ/ethiopic/s.yMMMdE	=04k
 en-BZ/gregory/ds.medium	=2h8
+en-BZ/gregory/i.GyMMMMd.G	-
+en-BZ/gregory/i.GyMMMMdE.G	-
+en-BZ/gregory/i.GyMMMMdEEEE.G	-
+en-BZ/gregory/i.GyMMMd.G	-
+en-BZ/gregory/i.GyMMMdE.G	-
+en-BZ/gregory/i.GyMMMdEEEE.G	-
 en-BZ/gregory/s.GyMMMd	=000
 en-BZ/gregory/s.GyMMMdE	=00i
 en-BZ/hebrew/ds.medium	=00p
@@ -9264,6 +9286,8 @@ en-FI/gregory/i.HHmmss.h	=2i0
 en-FI/gregory/i.HHmmss.m	=2i0
 en-FI/gregory/i.HHmmssz.h	=2i1
 en-FI/gregory/i.HHmmssz.m	=2i1
+en-FI/gregory/i.Hmsz.h	-
+en-FI/gregory/i.Hmsz.m	-
 en-FI/gregory/s.EHm	=2i2
 en-FI/gregory/s.EHms	=2i3
 en-FI/gregory/s.Hm	H.mm
@@ -9321,7 +9345,21 @@ en-GB/gregory/i.GyMMMdEEEE.y	=0um
 en-GB/gregory/i.GyMdE.G	=0yi
 en-GB/gregory/i.GyMdEEEE.G	=0yj
 en-GB/gregory/i.MMMMd.d	=0y0
+en-GB/gregory/i.MMMMdE.M	-
+en-GB/gregory/i.MMMMdE.d	-
+en-GB/gregory/i.MMMMdEEEE.M	-
+en-GB/gregory/i.MMMMdEEEE.d	-
 en-GB/gregory/i.MMMd.d	=0y1
+en-GB/gregory/i.MMMdE.M	-
+en-GB/gregory/i.MMMdE.d	-
+en-GB/gregory/i.MMMdEEEE.M	-
+en-GB/gregory/i.MMMdEEEE.d	-
+en-GB/gregory/i.MdE.M	-
+en-GB/gregory/i.MdE.d	-
+en-GB/gregory/i.MdEEEE.M	-
+en-GB/gregory/i.MdEEEE.d	-
+en-GB/gregory/i.d.d	-
+en-GB/gregory/i.y.y	-
 en-GB/gregory/i.yMMMMd.d	=2gm
 en-GB/gregory/i.yMMMMdE.d	1E, d MMMM0 – 2E, d MMMM0 y
 en-GB/gregory/i.yMMMMdEEEE.M	=0rv
@@ -9516,6 +9554,14 @@ en-HK/ethiopic/s.yMMMdE	=00y
 en-HK/ethiopic/s.yMd	=003
 en-HK/ethiopic/s.yMdE	=00r
 en-HK/gregory/ds.short	d/M/y
+en-HK/gregory/i.MMMMdE.M	-
+en-HK/gregory/i.MMMMdE.d	-
+en-HK/gregory/i.MMMMdEEEE.M	-
+en-HK/gregory/i.MMMMdEEEE.d	-
+en-HK/gregory/i.MMMdE.M	-
+en-HK/gregory/i.MMMdE.d	-
+en-HK/gregory/i.MMMdEEEE.M	-
+en-HK/gregory/i.MMMdEEEE.d	-
 en-HK/gregory/i.Md.M	=0uu
 en-HK/gregory/i.Md.d	=0uu
 en-HK/gregory/i.Md.y	=0d4
@@ -9609,6 +9655,9 @@ en-ID/gregory/i.hhmmz.m	=09o
 en-ID/gregory/i.hm.a	=0yy
 en-ID/gregory/i.hm.h	=09n
 en-ID/gregory/i.hm.m	=09n
+en-ID/gregory/i.hmsz.a	-
+en-ID/gregory/i.hmsz.h	-
+en-ID/gregory/i.hmsz.m	-
 en-ID/gregory/i.hmz.a	=0z0
 en-ID/gregory/i.hmz.h	=09o
 en-ID/gregory/i.hmz.m	=09o
@@ -9742,6 +9791,8 @@ en-IL/gregory/i.HHmmss.h	=0h3
 en-IL/gregory/i.HHmmss.m	=0h3
 en-IL/gregory/i.HHmmssz.h	=0h4
 en-IL/gregory/i.HHmmssz.m	=0h4
+en-IL/gregory/i.Hmsz.h	-
+en-IL/gregory/i.Hmsz.m	-
 en-IL/gregory/s.EH	E, H
 en-IL/gregory/s.EHm	=15z
 en-IL/gregory/s.EHms	=160
@@ -10290,6 +10341,8 @@ en-JP/gregory/i.HHmmssz.h	=0h4
 en-JP/gregory/i.HHmmssz.m	=0h4
 en-JP/gregory/i.Hm.h	=0zc
 en-JP/gregory/i.Hm.m	=0zc
+en-JP/gregory/i.Hmsz.h	-
+en-JP/gregory/i.Hmsz.m	-
 en-JP/gregory/i.Md.y	=2jk
 en-JP/gregory/i.MdE.y	1E, y/MM/dd0 – 2E, y/MM/dd
 en-JP/gregory/i.MdEEEE.y	1EEEE, y/MM/dd0 – 2EEEE, y/MM/dd
@@ -10702,9 +10755,13 @@ en-NZ/ethioaa/s.yMd	=02p
 en-NZ/ethiopic/ds.medium	=02p
 en-NZ/ethiopic/ds.short	=02p
 en-NZ/ethiopic/s.yMd	=02p
+en-NZ/gregory/i.MMMMdE.M	-
 en-NZ/gregory/i.MMMMdE.d	=1vd
+en-NZ/gregory/i.MMMMdEEEE.M	-
 en-NZ/gregory/i.MMMMdEEEE.d	1EEEE, d0 – 2EEEE, d0 MMMM
+en-NZ/gregory/i.MMMdE.M	-
 en-NZ/gregory/i.MMMdE.d	=1ve
+en-NZ/gregory/i.MMMdEEEE.M	-
 en-NZ/gregory/i.MMMdEEEE.d	1EEEE, d0 – 2EEEE, d0 MMM
 en-NZ/gregory/i.Md.M	=0o3
 en-NZ/gregory/i.Md.d	=0o3
@@ -11188,6 +11245,12 @@ en-ZA/gregory/i.GyMMMMEEEE.G	=09p
 en-ZA/gregory/i.GyMMMMEEEE.M	=09p
 en-ZA/gregory/i.GyMMMMEEEE.d	=09p
 en-ZA/gregory/i.GyMMMMEEEE.y	=09p
+en-ZA/gregory/i.GyMMMMd.G	1dd MMMM y G0 – 2d MMMM y G
+en-ZA/gregory/i.GyMMMMdE.G	1E, dd MMMM y G0 – 2E, d MMMM y G
+en-ZA/gregory/i.GyMMMMdEEEE.G	1EEEE, dd MMMM y G0 – 2EEEE, d MMMM y G
+en-ZA/gregory/i.GyMMMd.G	1dd MMM y G0 – 2d MMM y G
+en-ZA/gregory/i.GyMMMdE.G	1E, dd MMM y G0 – 2E, d MMM y G
+en-ZA/gregory/i.GyMMMdEEEE.G	1EEEE, dd MMM y G0 – 2EEEE, d MMM y G
 en-ZA/gregory/i.GyMd.G	=0lt
 en-ZA/gregory/i.GyMdE.G	=0yi
 en-ZA/gregory/i.GyMdEEEE.G	=0yj
@@ -12997,6 +13060,7 @@ es-419/gregory/i.Md.y	=0v2
 es-419/gregory/i.MdE.y	=0lx
 es-419/gregory/i.MdEEEE.y	=0ly
 es-419/gregory/i.d.M	=177
+es-419/gregory/i.d.d	-
 es-419/gregory/i.d.y	=0v2
 es-419/gregory/i.dE.M	=0ar
 es-419/gregory/i.dE.d	=0ar
@@ -13004,6 +13068,7 @@ es-419/gregory/i.dE.y	=0ar
 es-419/gregory/i.dEEEE.M	=0as
 es-419/gregory/i.dEEEE.d	=0as
 es-419/gregory/i.dEEEE.y	=0as
+es-419/gregory/i.y.y	-
 es-419/gregory/i.yE.M	=07q
 es-419/gregory/i.yE.d	=07q
 es-419/gregory/i.yE.y	=07q
@@ -13462,6 +13527,7 @@ es-AR/gregory/i.MdEEEE.M	=1cr
 es-AR/gregory/i.MdEEEE.d	=1cr
 es-AR/gregory/i.MdEEEE.y	=0ca
 es-AR/gregory/i.d.M	=0an
+es-AR/gregory/i.d.d	1d0–2d
 es-AR/gregory/i.d.y	=06w
 es-AR/gregory/i.dE.M	=1wv
 es-AR/gregory/i.dE.d	=1wv
@@ -13485,6 +13551,7 @@ es-AR/gregory/i.hms.m	=0zr
 es-AR/gregory/i.hmsz.a	=0zs
 es-AR/gregory/i.hmsz.h	=0zs
 es-AR/gregory/i.hmsz.m	=0zs
+es-AR/gregory/i.y.y	1y0–2y
 es-AR/gregory/i.yE.M	=1wx
 es-AR/gregory/i.yE.d	=1wx
 es-AR/gregory/i.yE.y	=1wx
@@ -13715,6 +13782,8 @@ es-CL/gregory/i.GMdEEEE.G	=1fd
 es-CL/gregory/i.GMdEEEE.M	=1fd
 es-CL/gregory/i.GMdEEEE.d	=1fd
 es-CL/gregory/i.GMdEEEE.y	=1fd
+es-CL/gregory/i.Gy.G	-
+es-CL/gregory/i.GyMMM.G	-
 es-CL/gregory/i.H.h	=0wm
 es-CL/gregory/i.HHmm.h	=07n
 es-CL/gregory/i.HHmm.m	=07n
@@ -13724,9 +13793,16 @@ es-CL/gregory/i.Hm.h	=07n
 es-CL/gregory/i.Hm.m	=07n
 es-CL/gregory/i.Hmz.h	=07o
 es-CL/gregory/i.Hmz.m	=07o
+es-CL/gregory/i.MMMMd.M	-
+es-CL/gregory/i.MMMMdE.M	-
+es-CL/gregory/i.MMMMdE.d	-
+es-CL/gregory/i.MMMMdEEEE.M	-
+es-CL/gregory/i.MMMMdEEEE.d	-
 es-CL/gregory/i.MMMd.d	=1vx
 es-CL/gregory/i.MMMdE.y	=0zt
 es-CL/gregory/i.MMMdEEEE.y	=0zu
+es-CL/gregory/i.Md.M	-
+es-CL/gregory/i.Md.d	-
 es-CL/gregory/i.Md.y	=0v4
 es-CL/gregory/i.MdE.M	=1fe
 es-CL/gregory/i.MdE.d	=1fe
@@ -13736,6 +13812,8 @@ es-CL/gregory/i.MdEEEE.d	=1ff
 es-CL/gregory/i.MdEEEE.y	=0ly
 es-CL/gregory/i.d.M	=1fg
 es-CL/gregory/i.d.y	=0v4
+es-CL/gregory/i.yM.M	-
+es-CL/gregory/i.yM.y	-
 es-CL/gregory/i.yME.M	=1xb
 es-CL/gregory/i.yME.d	=1xb
 es-CL/gregory/i.yME.y	=1xb
@@ -13744,13 +13822,23 @@ es-CL/gregory/i.yMEEEE.d	=1xc
 es-CL/gregory/i.yMEEEE.y	=1xc
 es-CL/gregory/i.yMMMM.M	=2l7
 es-CL/gregory/i.yMMMM.y	=2l8
+es-CL/gregory/i.yMMMMd.y	-
+es-CL/gregory/i.yMMMMdE.y	-
+es-CL/gregory/i.yMMMMdEEEE.y	-
 es-CL/gregory/i.yMMMdE.M	=1xd
 es-CL/gregory/i.yMMMdE.d	=1xe
 es-CL/gregory/i.yMMMdE.y	=0zt
 es-CL/gregory/i.yMMMdEEEE.M	=1xf
 es-CL/gregory/i.yMMMdEEEE.d	=1xg
 es-CL/gregory/i.yMMMdEEEE.y	=0zu
+es-CL/gregory/i.yMd.M	-
+es-CL/gregory/i.yMd.d	-
+es-CL/gregory/i.yMd.y	-
+es-CL/gregory/i.yMdE.M	-
+es-CL/gregory/i.yMdE.d	-
 es-CL/gregory/i.yMdE.y	=0lx
+es-CL/gregory/i.yMdEEEE.M	-
+es-CL/gregory/i.yMdEEEE.d	-
 es-CL/gregory/i.yMdEEEE.y	=0ly
 es-CL/gregory/rf	=063
 es-CL/gregory/s.GMMM	=0v5
@@ -14488,6 +14576,7 @@ es-GT/gregory/i.MdEEEE.M	=1g0
 es-GT/gregory/i.MdEEEE.d	=1g0
 es-GT/gregory/i.MdEEEE.y	=0sc
 es-GT/gregory/i.d.M	=0o3
+es-GT/gregory/i.d.d	1d0–2d
 es-GT/gregory/i.d.y	=0i4
 es-GT/gregory/i.hhmm.h	=01p
 es-GT/gregory/i.hhmm.m	=01p
@@ -14664,11 +14753,136 @@ es-MX/ethiopic/s.yMMMdE	=00i
 es-MX/ethiopic/s.yMMMdEEEE	=00m
 es-MX/ethiopic/s.yMdE	=00k
 es-MX/gregory/ds.short	=0ng
+es-MX/gregory/i.E.M	-
+es-MX/gregory/i.E.d	-
+es-MX/gregory/i.E.y	-
+es-MX/gregory/i.EEEE.M	-
+es-MX/gregory/i.EEEE.d	-
+es-MX/gregory/i.EEEE.y	-
+es-MX/gregory/i.GE.G	-
+es-MX/gregory/i.GE.M	-
+es-MX/gregory/i.GE.d	-
+es-MX/gregory/i.GE.y	-
+es-MX/gregory/i.GEEEE.G	-
+es-MX/gregory/i.GEEEE.M	-
+es-MX/gregory/i.GEEEE.d	-
+es-MX/gregory/i.GEEEE.y	-
+es-MX/gregory/i.GM.G	-
+es-MX/gregory/i.GM.M	-
+es-MX/gregory/i.GM.y	-
+es-MX/gregory/i.GME.G	-
+es-MX/gregory/i.GME.M	-
+es-MX/gregory/i.GME.y	-
+es-MX/gregory/i.GMEEEE.G	-
+es-MX/gregory/i.GMEEEE.M	-
+es-MX/gregory/i.GMEEEE.y	-
+es-MX/gregory/i.GMMM.G	-
+es-MX/gregory/i.GMMM.M	-
+es-MX/gregory/i.GMMM.y	-
+es-MX/gregory/i.GMMME.G	-
+es-MX/gregory/i.GMMME.M	-
+es-MX/gregory/i.GMMME.y	-
+es-MX/gregory/i.GMMMEEEE.G	-
+es-MX/gregory/i.GMMMEEEE.M	-
+es-MX/gregory/i.GMMMEEEE.y	-
+es-MX/gregory/i.GMMMM.G	-
+es-MX/gregory/i.GMMMM.M	-
+es-MX/gregory/i.GMMMM.y	-
+es-MX/gregory/i.GMMMME.G	-
+es-MX/gregory/i.GMMMME.M	-
+es-MX/gregory/i.GMMMME.d	-
+es-MX/gregory/i.GMMMME.y	-
+es-MX/gregory/i.GMMMMEEEE.G	-
+es-MX/gregory/i.GMMMMEEEE.M	-
+es-MX/gregory/i.GMMMMEEEE.y	-
+es-MX/gregory/i.GMMMMd.G	-
+es-MX/gregory/i.GMMMMd.M	-
+es-MX/gregory/i.GMMMMd.d	-
+es-MX/gregory/i.GMMMMd.y	-
+es-MX/gregory/i.GMMMMdE.G	-
+es-MX/gregory/i.GMMMMdE.M	-
+es-MX/gregory/i.GMMMMdE.d	-
+es-MX/gregory/i.GMMMMdE.y	-
+es-MX/gregory/i.GMMMMdEEEE.G	-
+es-MX/gregory/i.GMMMMdEEEE.M	-
+es-MX/gregory/i.GMMMMdEEEE.d	-
+es-MX/gregory/i.GMMMMdEEEE.y	-
+es-MX/gregory/i.GMMMd.G	-
+es-MX/gregory/i.GMMMd.M	-
+es-MX/gregory/i.GMMMd.d	-
+es-MX/gregory/i.GMMMd.y	-
+es-MX/gregory/i.GMMMdE.G	-
+es-MX/gregory/i.GMMMdE.M	-
+es-MX/gregory/i.GMMMdE.d	-
+es-MX/gregory/i.GMMMdE.y	-
+es-MX/gregory/i.GMMMdEEEE.G	-
+es-MX/gregory/i.GMMMdEEEE.M	-
+es-MX/gregory/i.GMMMdEEEE.d	-
+es-MX/gregory/i.GMMMdEEEE.y	-
+es-MX/gregory/i.GMd.G	-
+es-MX/gregory/i.GMd.M	-
+es-MX/gregory/i.GMd.d	-
+es-MX/gregory/i.GMd.y	-
+es-MX/gregory/i.GMdE.G	-
+es-MX/gregory/i.GMdE.M	-
+es-MX/gregory/i.GMdE.d	-
+es-MX/gregory/i.GMdE.y	-
+es-MX/gregory/i.GMdEEEE.G	-
+es-MX/gregory/i.GMdEEEE.M	-
+es-MX/gregory/i.GMdEEEE.d	-
+es-MX/gregory/i.GMdEEEE.y	-
+es-MX/gregory/i.Gd.G	-
+es-MX/gregory/i.Gd.M	-
+es-MX/gregory/i.Gd.d	-
+es-MX/gregory/i.Gd.y	-
+es-MX/gregory/i.GdE.G	-
+es-MX/gregory/i.GdE.M	-
+es-MX/gregory/i.GdE.d	-
+es-MX/gregory/i.GdE.y	-
+es-MX/gregory/i.GdEEEE.G	-
+es-MX/gregory/i.GdEEEE.M	-
+es-MX/gregory/i.GdEEEE.d	-
+es-MX/gregory/i.GdEEEE.y	-
+es-MX/gregory/i.Gy.G	-
+es-MX/gregory/i.GyE.G	-
+es-MX/gregory/i.GyE.M	-
+es-MX/gregory/i.GyE.d	-
+es-MX/gregory/i.GyE.y	-
+es-MX/gregory/i.GyEEEE.G	-
+es-MX/gregory/i.GyEEEE.M	-
+es-MX/gregory/i.GyEEEE.d	-
+es-MX/gregory/i.GyEEEE.y	-
+es-MX/gregory/i.GyME.G	-
+es-MX/gregory/i.GyME.M	-
+es-MX/gregory/i.GyME.d	-
+es-MX/gregory/i.GyME.y	-
+es-MX/gregory/i.GyMEEEE.G	-
+es-MX/gregory/i.GyMEEEE.M	-
+es-MX/gregory/i.GyMEEEE.d	-
+es-MX/gregory/i.GyMEEEE.y	-
 es-MX/gregory/i.GyMMM.G	1MMM' de 'y G0 – 2MMM' de 'y G
 es-MX/gregory/i.GyMMM.M	1MMM0–2MMM0' de 'y G
 es-MX/gregory/i.GyMMM.y	1MMM' de 'y0 – 2MMM' de 'y0 G
+es-MX/gregory/i.GyMMME.G	-
+es-MX/gregory/i.GyMMME.M	-
+es-MX/gregory/i.GyMMME.d	-
+es-MX/gregory/i.GyMMME.y	-
+es-MX/gregory/i.GyMMMEEEE.G	-
+es-MX/gregory/i.GyMMMEEEE.M	-
+es-MX/gregory/i.GyMMMEEEE.d	-
+es-MX/gregory/i.GyMMMEEEE.y	-
+es-MX/gregory/i.GyMMMM.G	-
 es-MX/gregory/i.GyMMMM.M	1MMMM0–2MMMM0' de 'y G
 es-MX/gregory/i.GyMMMM.y	1MMMM' de 'y0 – 2MMMM' de 'y0 G
+es-MX/gregory/i.GyMMMME.G	-
+es-MX/gregory/i.GyMMMME.M	-
+es-MX/gregory/i.GyMMMME.d	-
+es-MX/gregory/i.GyMMMME.y	-
+es-MX/gregory/i.GyMMMMEEEE.G	-
+es-MX/gregory/i.GyMMMMEEEE.M	-
+es-MX/gregory/i.GyMMMMEEEE.d	-
+es-MX/gregory/i.GyMMMMEEEE.y	-
+es-MX/gregory/i.GyMMMMd.G	-
 es-MX/gregory/i.GyMMMMd.M	1d' de 'MMMM0 – 2d' de 'MMMM0' de 'y G
 es-MX/gregory/i.GyMMMMd.d	1d0–2d0' de 'MMMM' de 'y G
 es-MX/gregory/i.GyMMMMd.y	1d' de 'MMMM' de 'y0 – 2d' de 'MMMM' de 'y0 G
@@ -14692,17 +14906,67 @@ es-MX/gregory/i.GyMMMdEEEE.G	1EEEE dd' de 'MMM' de 'y G0 – 2EEEE d' de '
 es-MX/gregory/i.GyMMMdEEEE.M	=2lu
 es-MX/gregory/i.GyMMMdEEEE.d	=2lu
 es-MX/gregory/i.GyMMMdEEEE.y	1EEEE d' de 'MMM' de 'y0 – 2EEEE d' de 'MMM' de 'y0 G
+es-MX/gregory/i.Gyd.G	-
+es-MX/gregory/i.Gyd.M	-
+es-MX/gregory/i.Gyd.d	-
+es-MX/gregory/i.Gyd.y	-
+es-MX/gregory/i.GydE.G	-
+es-MX/gregory/i.GydE.M	-
+es-MX/gregory/i.GydE.d	-
+es-MX/gregory/i.GydE.y	-
+es-MX/gregory/i.GydEEEE.G	-
+es-MX/gregory/i.GydEEEE.M	-
+es-MX/gregory/i.GydEEEE.d	-
+es-MX/gregory/i.GydEEEE.y	-
 es-MX/gregory/i.H.h	=08g
 es-MX/gregory/i.HHmm.h	=01f
 es-MX/gregory/i.HHmm.m	=01f
+es-MX/gregory/i.HHmmss.h	-
+es-MX/gregory/i.HHmmss.m	-
+es-MX/gregory/i.HHmmssz.h	-
+es-MX/gregory/i.HHmmssz.m	-
 es-MX/gregory/i.HHmmz.h	=01a
 es-MX/gregory/i.HHmmz.m	=01a
 es-MX/gregory/i.Hm.h	=01f
 es-MX/gregory/i.Hm.m	=01f
+es-MX/gregory/i.Hms.h	-
+es-MX/gregory/i.Hms.m	-
+es-MX/gregory/i.Hmsz.h	-
+es-MX/gregory/i.Hmsz.m	-
 es-MX/gregory/i.Hmz.h	=01a
 es-MX/gregory/i.Hmz.m	=01a
+es-MX/gregory/i.M.M	-
+es-MX/gregory/i.M.y	-
+es-MX/gregory/i.ME.M	-
+es-MX/gregory/i.ME.d	-
+es-MX/gregory/i.ME.y	-
+es-MX/gregory/i.MEEEE.M	-
+es-MX/gregory/i.MEEEE.d	-
+es-MX/gregory/i.MEEEE.y	-
+es-MX/gregory/i.MMM.M	-
+es-MX/gregory/i.MMM.y	-
+es-MX/gregory/i.MMME.M	-
+es-MX/gregory/i.MMME.d	-
+es-MX/gregory/i.MMME.y	-
+es-MX/gregory/i.MMMEEEE.M	-
+es-MX/gregory/i.MMMEEEE.d	-
+es-MX/gregory/i.MMMEEEE.y	-
+es-MX/gregory/i.MMMM.M	-
+es-MX/gregory/i.MMMM.y	-
+es-MX/gregory/i.MMMMEEEE.M	-
+es-MX/gregory/i.MMMMEEEE.d	-
+es-MX/gregory/i.MMMMEEEE.y	-
+es-MX/gregory/i.MMMMd.M	-
+es-MX/gregory/i.MMMMdE.M	-
+es-MX/gregory/i.MMMMdE.d	-
+es-MX/gregory/i.MMMMdEEEE.M	-
+es-MX/gregory/i.MMMMdEEEE.d	-
 es-MX/gregory/i.MMMd.d	=2lv
+es-MX/gregory/i.MMMdE.M	-
+es-MX/gregory/i.MMMdE.d	-
 es-MX/gregory/i.MMMdE.y	=2lw
+es-MX/gregory/i.MMMdEEEE.M	-
+es-MX/gregory/i.MMMdEEEE.d	-
 es-MX/gregory/i.MMMdEEEE.y	=2lx
 es-MX/gregory/i.Md.y	=0d4
 es-MX/gregory/i.MdE.M	=17b
@@ -14710,12 +14974,47 @@ es-MX/gregory/i.MdE.y	=0cg
 es-MX/gregory/i.MdEEEE.M	=17c
 es-MX/gregory/i.MdEEEE.y	=0ch
 es-MX/gregory/i.d.M	=0uu
+es-MX/gregory/i.d.d	1d0–2d
 es-MX/gregory/i.d.y	=0d4
+es-MX/gregory/i.dE.M	-
+es-MX/gregory/i.dE.d	-
+es-MX/gregory/i.dE.y	-
+es-MX/gregory/i.dEEEE.M	-
+es-MX/gregory/i.dEEEE.d	-
+es-MX/gregory/i.dEEEE.y	-
 es-MX/gregory/i.hhmm.h	=01p
 es-MX/gregory/i.hhmm.m	=01p
 es-MX/gregory/i.hm.h	=01p
 es-MX/gregory/i.hm.m	=01p
+es-MX/gregory/i.y.y	1y0–2y
+es-MX/gregory/i.yE.M	-
+es-MX/gregory/i.yE.d	-
+es-MX/gregory/i.yE.y	-
+es-MX/gregory/i.yEEEE.M	-
+es-MX/gregory/i.yEEEE.d	-
+es-MX/gregory/i.yEEEE.y	-
+es-MX/gregory/i.yME.M	-
+es-MX/gregory/i.yME.d	-
+es-MX/gregory/i.yME.y	-
+es-MX/gregory/i.yMEEEE.M	-
+es-MX/gregory/i.yMEEEE.d	-
+es-MX/gregory/i.yMEEEE.y	-
 es-MX/gregory/i.yMMM.M	=2ly
+es-MX/gregory/i.yMMME.M	-
+es-MX/gregory/i.yMMME.d	-
+es-MX/gregory/i.yMMME.y	-
+es-MX/gregory/i.yMMMEEEE.M	-
+es-MX/gregory/i.yMMMEEEE.d	-
+es-MX/gregory/i.yMMMEEEE.y	-
+es-MX/gregory/i.yMMMME.M	-
+es-MX/gregory/i.yMMMME.d	-
+es-MX/gregory/i.yMMMME.y	-
+es-MX/gregory/i.yMMMMEEEE.M	-
+es-MX/gregory/i.yMMMMEEEE.d	-
+es-MX/gregory/i.yMMMMEEEE.y	-
+es-MX/gregory/i.yMMMMd.y	-
+es-MX/gregory/i.yMMMMdE.y	-
+es-MX/gregory/i.yMMMMdEEEE.y	-
 es-MX/gregory/i.yMMMd.M	=2lz
 es-MX/gregory/i.yMMMd.d	=2m0
 es-MX/gregory/i.yMMMdE.M	=2m1
@@ -14724,6 +15023,21 @@ es-MX/gregory/i.yMMMdE.y	=2lw
 es-MX/gregory/i.yMMMdEEEE.M	=2m2
 es-MX/gregory/i.yMMMdEEEE.d	=2m2
 es-MX/gregory/i.yMMMdEEEE.y	=2lx
+es-MX/gregory/i.yMdE.M	-
+es-MX/gregory/i.yMdE.d	-
+es-MX/gregory/i.yMdE.y	-
+es-MX/gregory/i.yMdEEEE.M	-
+es-MX/gregory/i.yMdEEEE.d	-
+es-MX/gregory/i.yMdEEEE.y	-
+es-MX/gregory/i.yd.M	-
+es-MX/gregory/i.yd.d	-
+es-MX/gregory/i.yd.y	-
+es-MX/gregory/i.ydE.M	-
+es-MX/gregory/i.ydE.d	-
+es-MX/gregory/i.ydE.y	-
+es-MX/gregory/i.ydEEEE.M	-
+es-MX/gregory/i.ydEEEE.d	-
+es-MX/gregory/i.ydEEEE.y	-
 es-MX/gregory/mf.a	=2m3
 es-MX/gregory/ms.a	=2m3
 es-MX/gregory/rf	=063
@@ -15132,6 +15446,7 @@ es-PY/gregory/i.MdE.d	=17b
 es-PY/gregory/i.MdEEEE.M	=17c
 es-PY/gregory/i.MdEEEE.d	=17c
 es-PY/gregory/i.d.M	1d/M0' al '2d/M
+es-PY/gregory/i.d.d	1d0–2d
 es-PY/gregory/i.d.y	=2m7
 es-PY/gregory/i.h.a	=2lc
 es-PY/gregory/i.h.h	=2ld
@@ -15141,6 +15456,7 @@ es-PY/gregory/i.hhmm.m	=0sa
 es-PY/gregory/i.hm.a	=1fw
 es-PY/gregory/i.hm.h	=0sa
 es-PY/gregory/i.hm.m	=0sa
+es-PY/gregory/i.y.y	1y0–2y
 es-PY/gregory/i.yM.M	=0ys
 es-PY/gregory/i.yM.y	=0ys
 es-PY/gregory/i.yMMM.M	1MMM0' a '2MMM0 y
@@ -15218,8 +15534,13 @@ es-US/gregory/i.GyMEEEE.G	=1g5
 es-US/gregory/i.GyMEEEE.M	=1g5
 es-US/gregory/i.GyMEEEE.d	=1g5
 es-US/gregory/i.GyMEEEE.y	=1g5
+es-US/gregory/i.H.h	-
+es-US/gregory/i.HHmm.h	-
+es-US/gregory/i.HHmm.m	-
 es-US/gregory/i.HHmmz.h	=01a
 es-US/gregory/i.HHmmz.m	=01a
+es-US/gregory/i.Hm.h	-
+es-US/gregory/i.Hm.m	-
 es-US/gregory/i.Hmz.h	=01a
 es-US/gregory/i.Hmz.m	=01a
 es-US/gregory/i.MMMd.d	=2lv
@@ -16459,48 +16780,126 @@ fa-AF/gregory/i.E.y	=1yw
 fa-AF/gregory/i.EEEE.M	=1yx
 fa-AF/gregory/i.EEEE.d	=1yx
 fa-AF/gregory/i.EEEE.y	=1yx
+fa-AF/gregory/i.GE.G	1E G0 تا 2E G
 fa-AF/gregory/i.GE.M	=17f
 fa-AF/gregory/i.GE.d	=17f
 fa-AF/gregory/i.GE.y	=17f
+fa-AF/gregory/i.GEEEE.G	1EEEE G0 تا 2EEEE G
 fa-AF/gregory/i.GEEEE.M	=1yy
 fa-AF/gregory/i.GEEEE.d	=1yy
 fa-AF/gregory/i.GEEEE.y	=1yy
+fa-AF/gregory/i.GM.G	1G (ماه: M0) تا 2G (ماه: M0)
+fa-AF/gregory/i.GM.M	1G (ماه: M0) تا 2G (ماه: M0)
 fa-AF/gregory/i.GM.y	=1yz
+fa-AF/gregory/i.GME.G	1G (ماه: M0) تا 2G (ماه: M0)
+fa-AF/gregory/i.GME.M	1G (ماه: M0) تا 2G (ماه: M0)
 fa-AF/gregory/i.GME.y	=1yz
+fa-AF/gregory/i.GMEEEE.G	1G (ماه: M0) تا 2G (ماه: M0)
+fa-AF/gregory/i.GMEEEE.M	1G (ماه: M0) تا 2G (ماه: M0)
 fa-AF/gregory/i.GMEEEE.y	=1yz
+fa-AF/gregory/i.GMMM.G	1G (ماه: MMM0) تا 2G (ماه: MMMM0)
+fa-AF/gregory/i.GMMM.M	1G (ماه: MMMM0) تا 2G (ماه: MMM0)
 fa-AF/gregory/i.GMMM.y	=1z0
+fa-AF/gregory/i.GMMME.G	1G (ماه: MMM0) تا 2G (ماه: MMMM0)
+fa-AF/gregory/i.GMMME.M	1G (ماه: MMMM0) تا 2G (ماه: MMM0)
 fa-AF/gregory/i.GMMME.y	=1z0
+fa-AF/gregory/i.GMMMEEEE.G	1G (ماه: MMM0) تا 2G (ماه: MMMM0)
+fa-AF/gregory/i.GMMMEEEE.M	1G (ماه: MMMM0) تا 2G (ماه: MMM0)
 fa-AF/gregory/i.GMMMEEEE.y	=1z0
+fa-AF/gregory/i.GMMMM.G	1G (ماه: MMMM0) تا 2G (ماه: MMMM0)
+fa-AF/gregory/i.GMMMM.M	1G (ماه: MMMM0) تا 2G (ماه: MMMM0)
 fa-AF/gregory/i.GMMMM.y	=2n5
+fa-AF/gregory/i.GMMMME.G	1E G0 تا 2E G
+fa-AF/gregory/i.GMMMME.M	1E G0 تا 2E G
 fa-AF/gregory/i.GMMMME.d	=17f
 fa-AF/gregory/i.GMMMME.y	=17f
+fa-AF/gregory/i.GMMMMEEEE.G	1G (ماه: MMMM0) تا 2G (ماه: MMMM0)
+fa-AF/gregory/i.GMMMMEEEE.M	1G (ماه: MMMM0) تا 2G (ماه: MMMM0)
 fa-AF/gregory/i.GMMMMEEEE.y	=2n5
+fa-AF/gregory/i.GMMMMd.G	1G MMMM dd0 تا 2G MMMM d
+fa-AF/gregory/i.GMMMMd.M	1G MMMM d0 تا 2G MMMM d
+fa-AF/gregory/i.GMMMMd.d	1G MMMM d0 تا 2G MMMM d
 fa-AF/gregory/i.GMMMMd.y	1G MMMM d0 تا 2G MMMM d
+fa-AF/gregory/i.GMMMMdE.G	1G E dd MMMM0 تا 2G E d MMMM
+fa-AF/gregory/i.GMMMMdE.M	1G E d MMMM0 تا 2G E d MMMM
+fa-AF/gregory/i.GMMMMdE.d	1G E d MMMM0 تا 2G E d MMMM
 fa-AF/gregory/i.GMMMMdE.y	1G E d MMMM0 تا 2G E d MMMM
+fa-AF/gregory/i.GMMMMdEEEE.G	1G EEEE dd MMMM0 تا 2G EEEE d MMMM
+fa-AF/gregory/i.GMMMMdEEEE.M	1G EEEE d MMMM0 تا 2G EEEE d MMMM
+fa-AF/gregory/i.GMMMMdEEEE.d	1G EEEE d MMMM0 تا 2G EEEE d MMMM
 fa-AF/gregory/i.GMMMMdEEEE.y	1G EEEE d MMMM0 تا 2G EEEE d MMMM
+fa-AF/gregory/i.GMMMd.G	1G MMM dd0 تا 2G MMM d
+fa-AF/gregory/i.GMMMd.M	1G MMM d0 تا 2G MMM d
+fa-AF/gregory/i.GMMMd.d	1G MMM d0 تا 2G MMM d
 fa-AF/gregory/i.GMMMd.y	1G MMM d0 تا 2G MMM d
+fa-AF/gregory/i.GMMMdE.G	1G E, MMM dd0 تا 2G E, MMM d
+fa-AF/gregory/i.GMMMdE.M	1G E, MMM d0 تا 2G E, MMM d
+fa-AF/gregory/i.GMMMdE.d	1G E, MMM d0 تا 2G E, MMM d
 fa-AF/gregory/i.GMMMdE.y	1G E, MMM d0 تا 2G E, MMM d
+fa-AF/gregory/i.GMMMdEEEE.G	1G EEEE, MMM dd0 تا 2G EEEE, MMM d
+fa-AF/gregory/i.GMMMdEEEE.M	1G EEEE, MMM d0 تا 2G EEEE, MMM d
+fa-AF/gregory/i.GMMMdEEEE.d	1G EEEE, MMM d0 تا 2G EEEE, MMM d
 fa-AF/gregory/i.GMMMdEEEE.y	1G EEEE, MMM d0 تا 2G EEEE, MMM d
+fa-AF/gregory/i.GMd.G	1G M/dd0 تا 2G M/d
+fa-AF/gregory/i.GMd.M	1G M/d0 تا 2G M/d
+fa-AF/gregory/i.GMd.d	1G M/d0 تا 2G M/d
 fa-AF/gregory/i.GMd.y	1G M/d0 تا 2G M/d
+fa-AF/gregory/i.GMdE.G	1G E, M/dd0 تا 2G E, M/d
+fa-AF/gregory/i.GMdE.M	1G E, M/d0 تا 2G E, M/d
+fa-AF/gregory/i.GMdE.d	1G E, M/d0 تا 2G E, M/d
 fa-AF/gregory/i.GMdE.y	1G E, M/d0 تا 2G E, M/d
+fa-AF/gregory/i.GMdEEEE.G	1G EEEE, M/dd0 تا 2G EEEE, M/d
+fa-AF/gregory/i.GMdEEEE.M	1G EEEE, M/d0 تا 2G EEEE, M/d
+fa-AF/gregory/i.GMdEEEE.d	1G EEEE, M/d0 تا 2G EEEE, M/d
 fa-AF/gregory/i.GMdEEEE.y	1G EEEE, M/d0 تا 2G EEEE, M/d
+fa-AF/gregory/i.Gd.G	1G (روز: dd0) تا 2G (روز: d0)
 fa-AF/gregory/i.Gd.M	=2n6
+fa-AF/gregory/i.Gd.d	1G (روز: d0) تا 2G (روز: d0)
 fa-AF/gregory/i.Gd.y	=2n6
+fa-AF/gregory/i.GdE.G	1G dd E0 تا 2G d E
 fa-AF/gregory/i.GdE.M	=2n7
+fa-AF/gregory/i.GdE.d	1G d E0 تا 2G d E
 fa-AF/gregory/i.GdE.y	=2n7
+fa-AF/gregory/i.GdEEEE.G	1G dd EEEE0 تا 2G d EEEE
 fa-AF/gregory/i.GdEEEE.M	=2n8
+fa-AF/gregory/i.GdEEEE.d	1G d EEEE0 تا 2G d EEEE
 fa-AF/gregory/i.GdEEEE.y	=2n8
+fa-AF/gregory/i.Gy.G	1y G0 تا 2y G
+fa-AF/gregory/i.GyE.G	1E y G0 تا 2E y G
 fa-AF/gregory/i.GyE.M	=2n9
 fa-AF/gregory/i.GyE.d	=2n9
+fa-AF/gregory/i.GyE.y	1E y G0 تا 2E y G
+fa-AF/gregory/i.GyEEEE.G	1EEEE y G0 تا 2EEEE y G
 fa-AF/gregory/i.GyEEEE.M	=2na
 fa-AF/gregory/i.GyEEEE.d	=2na
+fa-AF/gregory/i.GyEEEE.y	1EEEE y G0 تا 2EEEE y G
+fa-AF/gregory/i.GyME.G	1E y/M G0 تا 2E y/M G
+fa-AF/gregory/i.GyME.M	1E y/M G0 تا 2E y/M G
 fa-AF/gregory/i.GyME.d	1E y/M G0 تا 2E y/M G
+fa-AF/gregory/i.GyME.y	1E y/M G0 تا 2E y/M G
+fa-AF/gregory/i.GyMEEEE.G	1EEEE y/M G0 تا 2EEEE y/M G
+fa-AF/gregory/i.GyMEEEE.M	1EEEE y/M G0 تا 2EEEE y/M G
 fa-AF/gregory/i.GyMEEEE.d	1EEEE y/M G0 تا 2EEEE y/M G
+fa-AF/gregory/i.GyMEEEE.y	1EEEE y/M G0 تا 2EEEE y/M G
+fa-AF/gregory/i.GyMMM.G	1MMM y G0 تا 2MMM y G
+fa-AF/gregory/i.GyMMME.G	1E MMM y G0 تا 2E MMM y G
+fa-AF/gregory/i.GyMMME.M	1E MMM y G0 تا 2E MMM y G
 fa-AF/gregory/i.GyMMME.d	1E MMM y G0 تا 2E MMM y G
+fa-AF/gregory/i.GyMMME.y	1E MMM y G0 تا 2E MMM y G
+fa-AF/gregory/i.GyMMMEEEE.G	1EEEE MMM y G0 تا 2EEEE MMM y G
+fa-AF/gregory/i.GyMMMEEEE.M	1EEEE MMM y G0 تا 2EEEE MMM y G
 fa-AF/gregory/i.GyMMMEEEE.d	1EEEE MMM y G0 تا 2EEEE MMM y G
+fa-AF/gregory/i.GyMMMEEEE.y	1EEEE MMM y G0 تا 2EEEE MMM y G
+fa-AF/gregory/i.GyMMMM.G	1MMMM y G0 تا 2MMMM y G
 fa-AF/gregory/i.GyMMMM.y	1MMMM y0 تا 2MMMM y0 G
+fa-AF/gregory/i.GyMMMME.G	1E MMMM y G0 تا 2E MMMM y G
+fa-AF/gregory/i.GyMMMME.M	1E MMMM y G0 تا 2E MMMM y G
 fa-AF/gregory/i.GyMMMME.d	1E MMMM y G0 تا 2E MMMM y G
+fa-AF/gregory/i.GyMMMME.y	1E MMMM y G0 تا 2E MMMM y G
+fa-AF/gregory/i.GyMMMMEEEE.G	1EEEE MMMM y G0 تا 2EEEE MMMM y G
+fa-AF/gregory/i.GyMMMMEEEE.M	1EEEE MMMM y G0 تا 2EEEE MMMM y G
 fa-AF/gregory/i.GyMMMMEEEE.d	1EEEE MMMM y G0 تا 2EEEE MMMM y G
+fa-AF/gregory/i.GyMMMMEEEE.y	1EEEE MMMM y G0 تا 2EEEE MMMM y G
 fa-AF/gregory/i.GyMMMMd.G	1dd MMMM y G0 تا 2d MMMM y G
 fa-AF/gregory/i.GyMMMMd.d	1d0 تا 2d0 MMMM y G
 fa-AF/gregory/i.GyMMMMd.y	1d MMMM y0 تا 2d MMMM y0 G
@@ -16518,31 +16917,54 @@ fa-AF/gregory/i.GyMMMdE.d	=2nd
 fa-AF/gregory/i.GyMMMdEEEE.G	1EEEE dd MMM y G0 تا 2EEEE d MMM y G
 fa-AF/gregory/i.GyMMMdEEEE.M	=2ne
 fa-AF/gregory/i.GyMMMdEEEE.d	=2ne
+fa-AF/gregory/i.Gyd.G	1y G (روز: dd0) تا 2y G (روز: d0)
 fa-AF/gregory/i.Gyd.M	1y G (روز: d0) تا 2y G (روز: d0)
+fa-AF/gregory/i.Gyd.d	1y G (روز: d0) تا 2y G (روز: d0)
+fa-AF/gregory/i.Gyd.y	1y G (روز: d0) تا 2y G (روز: d0)
+fa-AF/gregory/i.GydE.G	1y G (روز: dd E0) تا 2y G (روز: d E0)
 fa-AF/gregory/i.GydE.M	1y G (روز: d E0) تا 2y G (روز: d E0)
+fa-AF/gregory/i.GydE.d	1y G (روز: d E0) تا 2y G (روز: d E0)
+fa-AF/gregory/i.GydE.y	1y G (روز: d E0) تا 2y G (روز: d E0)
+fa-AF/gregory/i.GydEEEE.G	1y G (روز: dd EEEE0) تا 2y G (روز: d EEEE0)
 fa-AF/gregory/i.GydEEEE.M	1y G (روز: d EEEE0) تا 2y G (روز: d EEEE0)
+fa-AF/gregory/i.GydEEEE.d	1y G (روز: d EEEE0) تا 2y G (روز: d EEEE0)
+fa-AF/gregory/i.GydEEEE.y	1y G (روز: d EEEE0) تا 2y G (روز: d EEEE0)
 fa-AF/gregory/i.H.h	1H0 تا 2H
 fa-AF/gregory/i.Hm.h	=1gb
 fa-AF/gregory/i.Hm.m	=1gb
 fa-AF/gregory/i.Hms.h	=1gc
 fa-AF/gregory/i.Hms.m	=1gc
+fa-AF/gregory/i.Hmsz.h	1H:mm:ss (z0) تا 2H:mm:ss (z0)
+fa-AF/gregory/i.Hmsz.m	1H:mm:ss (z0) تا 2H:mm:ss (z0)
+fa-AF/gregory/i.M.M	1M0 تا 2M
 fa-AF/gregory/i.M.y	1M0 تا 2M
+fa-AF/gregory/i.ME.M	1E M0 تا 2E M
 fa-AF/gregory/i.ME.d	=2nf
 fa-AF/gregory/i.ME.y	=2nf
+fa-AF/gregory/i.MEEEE.M	1EEEE M0 تا 2EEEE M
 fa-AF/gregory/i.MEEEE.d	=2ng
 fa-AF/gregory/i.MEEEE.y	=2ng
+fa-AF/gregory/i.MMM.M	1MMMM0 تا 2MMM
 fa-AF/gregory/i.MMM.y	1MMMM0 تا 2MMM
+fa-AF/gregory/i.MMME.M	1E MMMM0 تا 2E MMM
 fa-AF/gregory/i.MMME.d	=1gd
 fa-AF/gregory/i.MMME.y	1E MMMM0 تا 2E MMM
+fa-AF/gregory/i.MMMEEEE.M	1EEEE MMMM0 تا 2EEEE MMM
 fa-AF/gregory/i.MMMEEEE.d	=1z1
 fa-AF/gregory/i.MMMEEEE.y	1EEEE MMMM0 تا 2EEEE MMM
+fa-AF/gregory/i.MMMM.M	1MMMM0 تا 2MMMM
 fa-AF/gregory/i.MMMM.y	1MMMM0 تا 2MMMM
+fa-AF/gregory/i.MMMMEEEE.M	1EEEE MMMM0 تا 2EEEE MMMM
 fa-AF/gregory/i.MMMMEEEE.d	=1z1
 fa-AF/gregory/i.MMMMEEEE.y	=1z1
 fa-AF/gregory/i.MMMMd.M	1d MMMM0 تا 2d MMMM
 fa-AF/gregory/i.MMMMd.d	=2nh
 fa-AF/gregory/i.MMMMd.y	1d MMMM y0 تا 2d MMMM y
+fa-AF/gregory/i.MMMMdE.M	1E d MMMM0 تا 2E d MMMM
+fa-AF/gregory/i.MMMMdE.d	1E d MMMM0 تا 2E d MMMM
 fa-AF/gregory/i.MMMMdE.y	=2ni
+fa-AF/gregory/i.MMMMdEEEE.M	1EEEE d MMMM0 تا 2EEEE d MMMM
+fa-AF/gregory/i.MMMMdEEEE.d	1EEEE d MMMM0 تا 2EEEE d MMMM
 fa-AF/gregory/i.MMMMdEEEE.y	=2nj
 fa-AF/gregory/i.MMMd.M	1d MMMM0 تا 2d MMM
 fa-AF/gregory/i.MMMd.d	=2nh
@@ -16553,30 +16975,63 @@ fa-AF/gregory/i.MMMdE.y	=2nl
 fa-AF/gregory/i.MMMdEEEE.M	1EEEE d MMMM0 تا 2EEEE d MMM
 fa-AF/gregory/i.MMMdEEEE.d	=2nj
 fa-AF/gregory/i.MMMdEEEE.y	1EEEE d MMM y0 تا 2EEEE d MMM y
+fa-AF/gregory/i.Md.M	1M/d0 تا 2M/d
+fa-AF/gregory/i.Md.d	1M/d0 تا 2M/d
 fa-AF/gregory/i.MdE.M	=2nm
 fa-AF/gregory/i.MdE.d	=2nm
 fa-AF/gregory/i.MdEEEE.M	=2nn
 fa-AF/gregory/i.MdEEEE.d	=2nn
+fa-AF/gregory/i.d.d	1d0 تا 2d
 fa-AF/gregory/i.dE.M	=2no
+fa-AF/gregory/i.dE.d	1d E0 تا 2d E
 fa-AF/gregory/i.dE.y	=2no
 fa-AF/gregory/i.dEEEE.M	=2np
+fa-AF/gregory/i.dEEEE.d	1d EEEE0 تا 2d EEEE
 fa-AF/gregory/i.dEEEE.y	=2np
+fa-AF/gregory/i.h.a	1h a0 تا 2h a
+fa-AF/gregory/i.hm.a	1h:mm a0 تا 2h:mm a
+fa-AF/gregory/i.hms.a	1h:mm:ss a0 تا 2h:mm:ss a
+fa-AF/gregory/i.hms.h	1h:mm:ss a0 تا 2h:mm:ss a
+fa-AF/gregory/i.hms.m	1h:mm:ss a0 تا 2h:mm:ss a
+fa-AF/gregory/i.hmsz.a	1h:mm:ss a z0 تا 2h:mm:ss a z
+fa-AF/gregory/i.hmsz.h	1h:mm:ss a z0 تا 2h:mm:ss a z
+fa-AF/gregory/i.hmsz.m	1h:mm:ss a z0 تا 2h:mm:ss a z
+fa-AF/gregory/i.y.y	1y0 تا 2y
 fa-AF/gregory/i.yE.M	=2nq
 fa-AF/gregory/i.yE.d	=2nq
+fa-AF/gregory/i.yE.y	1E y0 تا 2E y
 fa-AF/gregory/i.yEEEE.M	=2nr
 fa-AF/gregory/i.yEEEE.d	=2nr
+fa-AF/gregory/i.yEEEE.y	1EEEE y0 تا 2EEEE y
 fa-AF/gregory/i.yM.M	=2ns
 fa-AF/gregory/i.yM.y	=2ns
+fa-AF/gregory/i.yME.M	1E M/y0 تا 2E M/y
 fa-AF/gregory/i.yME.d	1E M/y0 تا 2E M/y
+fa-AF/gregory/i.yME.y	1E M/y0 تا 2E M/y
+fa-AF/gregory/i.yMEEEE.M	1EEEE M/y0 تا 2EEEE M/y
 fa-AF/gregory/i.yMEEEE.d	1EEEE M/y0 تا 2EEEE M/y
+fa-AF/gregory/i.yMEEEE.y	1EEEE M/y0 تا 2EEEE M/y
+fa-AF/gregory/i.yMMM.y	1MMM y0 تا 2MMM y
+fa-AF/gregory/i.yMMME.M	1E MMM y0 تا 2E MMM y
 fa-AF/gregory/i.yMMME.d	1E MMM y0 تا 2E MMM y
+fa-AF/gregory/i.yMMME.y	1E MMM y0 تا 2E MMM y
+fa-AF/gregory/i.yMMMEEEE.M	1EEEE MMM y0 تا 2EEEE MMM y
 fa-AF/gregory/i.yMMMEEEE.d	1EEEE MMM y0 تا 2EEEE MMM y
+fa-AF/gregory/i.yMMMEEEE.y	1EEEE MMM y0 تا 2EEEE MMM y
 fa-AF/gregory/i.yMMMM.M	1MMMM0 تا 2MMMM0 y
+fa-AF/gregory/i.yMMMM.y	1MMMM y0 تا 2MMMM y
+fa-AF/gregory/i.yMMMME.M	1E MMMM y0 تا 2E MMMM y
 fa-AF/gregory/i.yMMMME.d	1E MMMM y0 تا 2E MMMM y
+fa-AF/gregory/i.yMMMME.y	1E MMMM y0 تا 2E MMMM y
+fa-AF/gregory/i.yMMMMEEEE.M	1EEEE MMMM y0 تا 2EEEE MMMM y
 fa-AF/gregory/i.yMMMMEEEE.d	1EEEE MMMM y0 تا 2EEEE MMMM y
+fa-AF/gregory/i.yMMMMEEEE.y	1EEEE MMMM y0 تا 2EEEE MMMM y
 fa-AF/gregory/i.yMMMMd.d	1d0 تا 2d0 MMMM y
+fa-AF/gregory/i.yMMMMd.y	1d MMMM y0 تا 2d MMMM y
 fa-AF/gregory/i.yMMMMdE.d	=2nt
+fa-AF/gregory/i.yMMMMdE.y	1E d MMMM y0 تا 2E d MMMM y
 fa-AF/gregory/i.yMMMMdEEEE.d	=2nu
+fa-AF/gregory/i.yMMMMdEEEE.y	1EEEE d MMMM y0 تا 2EEEE d MMMM y
 fa-AF/gregory/i.yMMMd.M	1d0 MMMM تا 2d0 MMM y
 fa-AF/gregory/i.yMMMd.y	=2nk
 fa-AF/gregory/i.yMMMdE.M	=2nv
@@ -16584,6 +17039,7 @@ fa-AF/gregory/i.yMMMdE.d	=2nv
 fa-AF/gregory/i.yMMMdE.y	=2nl
 fa-AF/gregory/i.yMMMdEEEE.M	=2nw
 fa-AF/gregory/i.yMMMdEEEE.d	=2nw
+fa-AF/gregory/i.yMMMdEEEE.y	1EEEE d MMM y0 تا 2EEEE d MMM y
 fa-AF/gregory/i.yMd.M	=17g
 fa-AF/gregory/i.yMd.d	=17g
 fa-AF/gregory/i.yMd.y	=17g
@@ -16594,8 +17050,14 @@ fa-AF/gregory/i.yMdEEEE.M	=1gf
 fa-AF/gregory/i.yMdEEEE.d	=1gf
 fa-AF/gregory/i.yMdEEEE.y	=1gf
 fa-AF/gregory/i.yd.M	1y (روز: d0) تا 2y (روز: d0)
+fa-AF/gregory/i.yd.d	1y (روز: d0) تا 2y (روز: d0)
+fa-AF/gregory/i.yd.y	1y (روز: d0) تا 2y (روز: d0)
 fa-AF/gregory/i.ydE.M	1y d E0 تا 2y d E
+fa-AF/gregory/i.ydE.d	1y d E0 تا 2y d E
+fa-AF/gregory/i.ydE.y	1y d E0 تا 2y d E
 fa-AF/gregory/i.ydEEEE.M	1y d EEEE0 تا 2y d EEEE
+fa-AF/gregory/i.ydEEEE.d	1y d EEEE0 تا 2y d EEEE
+fa-AF/gregory/i.ydEEEE.y	1y d EEEE0 تا 2y d EEEE
 fa-AF/gregory/mf.a	=2nx
 fa-AF/gregory/mf.n	=2ny
 fa-AF/gregory/mf.w	=17e
@@ -19070,6 +19532,8 @@ fr-BE/ethiopic/s.yM	=012
 fr-BE/ethiopic/s.yME	=013
 fr-BE/ethiopic/s.yMdE	=04a
 fr-BE/gregory/ds.short	=1fh
+fr-BE/gregory/i.Hmsz.h	-
+fr-BE/gregory/i.Hmsz.m	-
 fr-BE/gregory/s.HmmssO	H' h 'mm' min 'ss' s 'O
 fr-BE/gregory/s.HmmssOOOO	H' h 'mm' min 'ss' s 'OOOO
 fr-BE/gregory/s.Hmmssz	=2q1
@@ -19170,9 +19634,11 @@ fr-CA/gregory/a	=0np
 fr-CA/gregory/b.a	0:du mat.720:midi780:après-midi1080:du soir
 fr-CA/gregory/b.n	0:mat.720:midi780:après-midi1080:du soir
 fr-CA/gregory/ds.short	=00n
+fr-CA/gregory/i.G.G	-
 fr-CA/gregory/i.G.M	=10m
 fr-CA/gregory/i.G.d	=10m
 fr-CA/gregory/i.G.y	=10m
+fr-CA/gregory/i.Gy.G	-
 fr-CA/gregory/i.GyM.M	=2q4
 fr-CA/gregory/i.GyM.y	=2q4
 fr-CA/gregory/i.GyMMM.M	=0hh
@@ -19181,12 +19647,15 @@ fr-CA/gregory/i.GyMMMMdE.d	=10n
 fr-CA/gregory/i.GyMMMMdEEEE.d	=0e0
 fr-CA/gregory/i.GyMMMdE.d	=10o
 fr-CA/gregory/i.GyMMMdEEEE.d	=0e1
+fr-CA/gregory/i.GyMd.G	-
 fr-CA/gregory/i.GyMd.M	=10m
 fr-CA/gregory/i.GyMd.d	=10m
 fr-CA/gregory/i.GyMd.y	=10m
+fr-CA/gregory/i.GyMdE.G	-
 fr-CA/gregory/i.GyMdE.M	=1zr
 fr-CA/gregory/i.GyMdE.d	=1zr
 fr-CA/gregory/i.GyMdE.y	=1zr
+fr-CA/gregory/i.GyMdEEEE.G	-
 fr-CA/gregory/i.GyMdEEEE.M	=1zs
 fr-CA/gregory/i.GyMdEEEE.d	=1zs
 fr-CA/gregory/i.GyMdEEEE.y	=1zs
@@ -19202,12 +19671,18 @@ fr-CA/gregory/i.Hmsz.m	=2q5
 fr-CA/gregory/i.Hmz.h	=1h5
 fr-CA/gregory/i.Hmz.m	=1h5
 fr-CA/gregory/i.MMMMd.d	=0y0
+fr-CA/gregory/i.MMMMdE.d	-
+fr-CA/gregory/i.MMMMdEEEE.d	-
 fr-CA/gregory/i.MMMd.d	=0y1
+fr-CA/gregory/i.MMMdE.d	-
+fr-CA/gregory/i.MMMdEEEE.d	-
 fr-CA/gregory/i.Md.y	=0ok
 fr-CA/gregory/i.MdE.y	1E y-MM-dd0 – 2E y-MM-dd
 fr-CA/gregory/i.MdEEEE.y	1EEEE y-MM-dd0 – 2EEEE y-MM-dd
 fr-CA/gregory/i.d.M	=17p
+fr-CA/gregory/i.d.d	-
 fr-CA/gregory/i.d.y	=0ok
+fr-CA/gregory/i.h.a	-
 fr-CA/gregory/i.h.h	1h0' h – '2h0' h 'a
 fr-CA/gregory/i.hhmm.a	=2q6
 fr-CA/gregory/i.hhmm.h	=1h6
@@ -19224,9 +19699,16 @@ fr-CA/gregory/i.hhmmz.m	=1h7
 fr-CA/gregory/i.hm.a	=2q6
 fr-CA/gregory/i.hm.h	=1h6
 fr-CA/gregory/i.hm.m	=1h6
+fr-CA/gregory/i.hms.a	-
+fr-CA/gregory/i.hms.h	-
+fr-CA/gregory/i.hms.m	-
+fr-CA/gregory/i.hmsz.a	-
+fr-CA/gregory/i.hmsz.h	-
+fr-CA/gregory/i.hmsz.m	-
 fr-CA/gregory/i.hmz.a	=2q7
 fr-CA/gregory/i.hmz.h	=1h7
 fr-CA/gregory/i.hmz.m	=1h7
+fr-CA/gregory/i.y.y	-
 fr-CA/gregory/i.yMMM.M	=15j
 fr-CA/gregory/i.yMMMMdE.d	1E d MMMM0 – 2E d MMMM0 y
 fr-CA/gregory/i.yMMMMdEEEE.d	=2i4
@@ -19685,6 +20167,8 @@ fr-CM/ethiopic/s.yM	=012
 fr-CM/ethiopic/s.yME	=013
 fr-CM/ethiopic/s.yMdE	=04a
 fr-CM/gregory/a	
+fr-CM/gregory/i.h.a	-
+fr-CM/gregory/i.h.h	-
 fr-CM/gregory/i.hhmm.a	=1zw
 fr-CM/gregory/i.hhmm.h	=1zw
 fr-CM/gregory/i.hhmm.m	=1zw
@@ -19697,6 +20181,15 @@ fr-CM/gregory/i.hhmmssz.m	=1zy
 fr-CM/gregory/i.hhmmz.a	=10r
 fr-CM/gregory/i.hhmmz.h	=10r
 fr-CM/gregory/i.hhmmz.m	=10r
+fr-CM/gregory/i.hm.a	-
+fr-CM/gregory/i.hm.h	-
+fr-CM/gregory/i.hm.m	-
+fr-CM/gregory/i.hms.a	-
+fr-CM/gregory/i.hms.h	-
+fr-CM/gregory/i.hms.m	-
+fr-CM/gregory/i.hmsz.a	-
+fr-CM/gregory/i.hmsz.h	-
+fr-CM/gregory/i.hmsz.m	-
 fr-CM/gregory/i.hmz.a	=10r
 fr-CM/gregory/i.hmz.h	=10r
 fr-CM/gregory/i.hmz.m	=10r
@@ -19777,6 +20270,8 @@ fr-DJ/ethiopic/s.yM	=012
 fr-DJ/ethiopic/s.yME	=013
 fr-DJ/ethiopic/s.yMdE	=04a
 fr-DJ/gregory/hc	h12
+fr-DJ/gregory/i.Hmsz.h	-
+fr-DJ/gregory/i.Hmsz.m	-
 fr-DJ/gregory/s.Hmm	HH:mm
 fr-DJ/gregory/s.Hmmss	=006
 fr-DJ/gregory/s.HmmssO	=05d
@@ -28886,6 +29381,8 @@ ja/roc/s.yd	=0ey
 ja/roc/s.ydE	=0kz
 ja/roc/s.ydEEEE	=0mi
 ko-CN/gregory/hc	h23
+ko-CN/gregory/i.HHmmssz.h	-
+ko-CN/gregory/i.HHmmssz.m	-
 ko-CN/gregory/i.Hmsz.h	=2y8
 ko-CN/gregory/i.Hmsz.m	=2y8
 ko-CN/gregory/i.hhmmssz.a	=22b
@@ -36285,6 +36782,8 @@ pt-AO/gregory/i.GyMdEEEE.d	=0d2
 pt-AO/gregory/i.GyMdEEEE.y	=0d2
 pt-AO/gregory/i.H.h	=08g
 pt-AO/gregory/i.MMMMd.d	=2md
+pt-AO/gregory/i.MMMMdE.y	-
+pt-AO/gregory/i.MMMMdEEEE.y	-
 pt-AO/gregory/i.MMMd.M	=0an
 pt-AO/gregory/i.MMMd.d	=0an
 pt-AO/gregory/i.MMMd.y	=06w
@@ -36300,7 +36799,10 @@ pt-AO/gregory/i.MdEEEE.y	=0tf
 pt-AO/gregory/i.d.d	=096
 pt-AO/gregory/i.h.h	=06x
 pt-AO/gregory/i.y.y	=06q
+pt-AO/gregory/i.yMMM.M	-
 pt-AO/gregory/i.yMMMMd.d	=2mf
+pt-AO/gregory/i.yMMMMdE.M	-
+pt-AO/gregory/i.yMMMMdE.d	-
 pt-AO/gregory/i.yMMMd.M	=06w
 pt-AO/gregory/i.yMMMd.d	=06w
 pt-AO/gregory/i.yMMMd.y	=06w
@@ -36636,6 +37138,8 @@ pt-MO/coptic/s.yMdE	=01i
 pt-MO/ethioaa/s.yMdE	=01i
 pt-MO/ethiopic/s.yMdE	=01i
 pt-MO/gregory/hc	h12
+pt-MO/gregory/i.Hmsz.h	-
+pt-MO/gregory/i.Hmsz.m	-
 pt-MO/gregory/s.Hmm	HH:mm
 pt-MO/gregory/s.Hmmss	=006
 pt-MO/gregory/s.HmmssO	=05d
@@ -41071,9 +41575,11 @@ sv-AX/ethiopic/s.GyMd	=026
 sv-AX/ethiopic/s.yMd	=026
 sv-AX/gregory/ds.medium	d.M.y
 sv-AX/gregory/ds.short	d.M.y
+sv-AX/gregory/i.G.G	-
 sv-AX/gregory/i.G.M	=0d7
 sv-AX/gregory/i.G.d	=0d7
 sv-AX/gregory/i.G.y	=0d7
+sv-AX/gregory/i.GyMd.G	-
 sv-AX/gregory/i.GyMd.M	=0d7
 sv-AX/gregory/i.GyMd.d	=0d7
 sv-AX/gregory/i.GyMd.y	=0d7
@@ -41197,9 +41703,11 @@ sv-FI/ethiopic/s.yME	=050
 sv-FI/ethiopic/s.yMd	=026
 sv-FI/ethiopic/s.yMdE	=02w
 sv-FI/gregory/ds.medium	=00p
+sv-FI/gregory/i.GyMdE.G	-
 sv-FI/gregory/i.GyMdE.M	=260
 sv-FI/gregory/i.GyMdE.d	=260
 sv-FI/gregory/i.GyMdE.y	=260
+sv-FI/gregory/i.GyMdEEEE.G	-
 sv-FI/gregory/i.GyMdEEEE.M	=261
 sv-FI/gregory/i.GyMdEEEE.d	=261
 sv-FI/gregory/i.GyMdEEEE.y	=261
@@ -41212,6 +41720,8 @@ sv-FI/gregory/i.HHmmz.m	=09l
 sv-FI/gregory/i.Hm.h	=1gy
 sv-FI/gregory/i.Hms.h	=10f
 sv-FI/gregory/i.Hms.m	=10f
+sv-FI/gregory/i.Hmsz.h	-
+sv-FI/gregory/i.Hmsz.m	-
 sv-FI/gregory/i.Hmz.h	=09l
 sv-FI/gregory/i.Hmz.m	=09l
 sv-FI/gregory/i.Md.d	1d0–2d0.M
@@ -41244,8 +41754,15 @@ sv-FI/gregory/i.hmsz.m	=0id
 sv-FI/gregory/i.hmz.a	=1bm
 sv-FI/gregory/i.hmz.h	=09o
 sv-FI/gregory/i.hmz.m	=09o
+sv-FI/gregory/i.yM.M	-
 sv-FI/gregory/i.yMd.M	1d.M0–2d.M0.y
 sv-FI/gregory/i.yMd.d	1d0–2d0.M.y
+sv-FI/gregory/i.yMdE.M	-
+sv-FI/gregory/i.yMdE.d	-
+sv-FI/gregory/i.yMdE.y	-
+sv-FI/gregory/i.yMdEEEE.M	-
+sv-FI/gregory/i.yMdEEEE.d	-
+sv-FI/gregory/i.yMdEEEE.y	-
 sv-FI/gregory/s.BBBBBhm	=0dm
 sv-FI/gregory/s.BBBBBhms	=0dn
 sv-FI/gregory/s.BBBBhm	h.mm BBBB
@@ -43225,6 +43742,8 @@ tr-CY/coptic/s.yMd	=0go
 tr-CY/ethioaa/s.yMd	=0go
 tr-CY/ethiopic/s.yMd	=0go
 tr-CY/gregory/hc	h12
+tr-CY/gregory/i.Hmsz.h	-
+tr-CY/gregory/i.Hmsz.m	-
 tr-CY/gregory/i.hhmmss.a	=01g
 tr-CY/gregory/i.hhmmss.h	=01g
 tr-CY/gregory/i.hhmmss.m	=01g
@@ -47093,7 +47612,11 @@ zh-HK/gregory/i.MMMdEEEE.M	=1nm
 zh-HK/gregory/i.MMMdEEEE.d	=1nm
 zh-HK/gregory/i.MMMdEEEE.y	=0jz
 zh-HK/gregory/i.Md.y	=0mo
+zh-HK/gregory/i.MdE.M	-
+zh-HK/gregory/i.MdE.d	-
 zh-HK/gregory/i.MdE.y	=0pi
+zh-HK/gregory/i.MdEEEE.M	-
+zh-HK/gregory/i.MdEEEE.d	-
 zh-HK/gregory/i.MdEEEE.y	=0jz
 zh-HK/gregory/i.d.M	=19t
 zh-HK/gregory/i.d.d	=27s
@@ -47128,6 +47651,8 @@ zh-HK/gregory/i.yE.y	=27v
 zh-HK/gregory/i.yEEEE.M	=27w
 zh-HK/gregory/i.yEEEE.d	=27w
 zh-HK/gregory/i.yEEEE.y	=27w
+zh-HK/gregory/i.yM.M	-
+zh-HK/gregory/i.yM.y	-
 zh-HK/gregory/i.yME.M	=098
 zh-HK/gregory/i.yME.d	=098
 zh-HK/gregory/i.yME.y	=098
@@ -47168,6 +47693,8 @@ zh-HK/gregory/i.yMMMdE.y	=0pi
 zh-HK/gregory/i.yMMMdEEEE.M	=0jz
 zh-HK/gregory/i.yMMMdEEEE.d	=0jz
 zh-HK/gregory/i.yMMMdEEEE.y	=0jz
+zh-HK/gregory/i.yMdE.M	-
+zh-HK/gregory/i.yMdE.d	-
 zh-HK/gregory/i.yMdEEEE.M	=0jz
 zh-HK/gregory/i.yMdEEEE.d	=0jz
 zh-HK/gregory/i.yMdEEEE.y	=0jz
@@ -47758,6 +48285,7 @@ zh-Hans-HK/gregory/i.dE.y	=28o
 zh-Hans-HK/gregory/i.dEEEE.M	=28p
 zh-Hans-HK/gregory/i.dEEEE.d	=28p
 zh-Hans-HK/gregory/i.dEEEE.y	=28p
+zh-Hans-HK/gregory/i.h.a	-
 zh-Hans-HK/gregory/i.h.h	0a1h0至2h0时
 zh-Hans-HK/gregory/i.hhmmss.a	=14w
 zh-Hans-HK/gregory/i.hhmmss.h	=14w
@@ -47765,6 +48293,7 @@ zh-Hans-HK/gregory/i.hhmmss.m	=14w
 zh-Hans-HK/gregory/i.hhmmssz.a	=14x
 zh-Hans-HK/gregory/i.hhmmssz.h	=14x
 zh-Hans-HK/gregory/i.hhmmssz.m	=14x
+zh-Hans-HK/gregory/i.hm.a	-
 zh-Hans-HK/gregory/i.hms.a	=14w
 zh-Hans-HK/gregory/i.hms.h	=14w
 zh-Hans-HK/gregory/i.hms.m	=14w
@@ -47783,18 +48312,23 @@ zh-Hans-HK/gregory/i.yME.y	=0po
 zh-Hans-HK/gregory/i.yMEEEE.M	=0pp
 zh-Hans-HK/gregory/i.yMEEEE.d	=0pp
 zh-Hans-HK/gregory/i.yMEEEE.y	=0pp
+zh-Hans-HK/gregory/i.yMMM.M	-
 zh-Hans-HK/gregory/i.yMMME.M	=0po
 zh-Hans-HK/gregory/i.yMMME.d	=0po
 zh-Hans-HK/gregory/i.yMMME.y	=0po
 zh-Hans-HK/gregory/i.yMMMEEEE.M	=0pp
 zh-Hans-HK/gregory/i.yMMMEEEE.d	=0pp
 zh-Hans-HK/gregory/i.yMMMEEEE.y	=0pp
+zh-Hans-HK/gregory/i.yMMMM.M	-
 zh-Hans-HK/gregory/i.yMMMME.M	=0po
 zh-Hans-HK/gregory/i.yMMMME.d	=0po
 zh-Hans-HK/gregory/i.yMMMME.y	=0po
 zh-Hans-HK/gregory/i.yMMMMEEEE.M	=0pp
 zh-Hans-HK/gregory/i.yMMMMEEEE.d	=0pp
 zh-Hans-HK/gregory/i.yMMMMEEEE.y	=0pp
+zh-Hans-HK/gregory/i.yMd.M	-
+zh-Hans-HK/gregory/i.yMd.d	-
+zh-Hans-HK/gregory/i.yMd.y	-
 zh-Hans-HK/gregory/i.yd.M	=28s
 zh-Hans-HK/gregory/i.yd.d	=28s
 zh-Hans-HK/gregory/i.yd.y	=28s
@@ -48013,6 +48547,11 @@ zh-Hans-MO/ethiopic/s.yMEEEE	=0aa
 zh-Hans-MO/ethiopic/s.yMd	=01u
 zh-Hans-MO/ethiopic/s.yMdE	=0k3
 zh-Hans-MO/ethiopic/s.yMdEEEE	=0k4
+zh-Hans-MO/gregory/i.G.G	-
+zh-Hans-MO/gregory/i.Gy.G	-
+zh-Hans-MO/gregory/i.GyMd.G	-
+zh-Hans-MO/gregory/i.GyMdE.G	-
+zh-Hans-MO/gregory/i.GyMdEEEE.G	-
 zh-Hans-MO/gregory/i.MMMMd.M	=0fm
 zh-Hans-MO/gregory/i.MMMMd.d	=0fm
 zh-Hans-MO/gregory/i.MMMMdE.M	=0k5
@@ -48033,25 +48572,32 @@ zh-Hans-MO/gregory/i.MdEEEE.M	=0k6
 zh-Hans-MO/gregory/i.MdEEEE.d	=0k6
 zh-Hans-MO/gregory/i.d.M	=0fm
 zh-Hans-MO/gregory/i.d.d	=27s
+zh-Hans-MO/gregory/i.h.a	1ah0时至2ah0时
 zh-Hans-MO/gregory/i.h.h	=3fw
+zh-Hans-MO/gregory/i.hm.a	1ah:mm0至2ah:mm
 zh-Hans-MO/gregory/i.yME.M	=0pq
 zh-Hans-MO/gregory/i.yME.d	=0pq
 zh-Hans-MO/gregory/i.yME.y	=0pq
 zh-Hans-MO/gregory/i.yMEEEE.M	=0pr
 zh-Hans-MO/gregory/i.yMEEEE.d	=0pr
 zh-Hans-MO/gregory/i.yMEEEE.y	=0pr
+zh-Hans-MO/gregory/i.yMMM.M	1y年M0月至2y年M0月
 zh-Hans-MO/gregory/i.yMMME.M	=0pq
 zh-Hans-MO/gregory/i.yMMME.d	=0pq
 zh-Hans-MO/gregory/i.yMMME.y	=0pq
 zh-Hans-MO/gregory/i.yMMMEEEE.M	=0pr
 zh-Hans-MO/gregory/i.yMMMEEEE.d	=0pr
 zh-Hans-MO/gregory/i.yMMMEEEE.y	=0pr
+zh-Hans-MO/gregory/i.yMMMM.M	1y年M0月至2y年M0月
 zh-Hans-MO/gregory/i.yMMMME.M	=0pq
 zh-Hans-MO/gregory/i.yMMMME.d	=0pq
 zh-Hans-MO/gregory/i.yMMMME.y	=0pq
 zh-Hans-MO/gregory/i.yMMMMEEEE.M	=0pr
 zh-Hans-MO/gregory/i.yMMMMEEEE.d	=0pr
 zh-Hans-MO/gregory/i.yMMMMEEEE.y	=0pr
+zh-Hans-MO/gregory/i.yMd.M	1d/M/y0至2d/M/y
+zh-Hans-MO/gregory/i.yMd.d	1d/M/y0至2d/M/y
+zh-Hans-MO/gregory/i.yMd.y	1d/M/y0至2d/M/y
 zh-Hans-MO/gregory/rf	 – 
 zh-Hans-MO/gregory/s.Hmm	HH:mm
 zh-Hans-MO/gregory/s.yM	y/M
@@ -48148,6 +48694,8 @@ zh-Hans-MO/roc/s.yM	=045
 zh-Hans-MO/roc/s.yME	=046
 zh-Hans-MO/roc/s.yMd	=00w
 zh-Hans-MO/roc/s.yMdE	=08q
+zh-Hans-MY/gregory/i.Hmsz.h	-
+zh-Hans-MY/gregory/i.Hmsz.m	-
 zh-Hans-MY/gregory/i.hhmmssz.a	=28w
 zh-Hans-MY/gregory/i.hhmmssz.h	=28w
 zh-Hans-MY/gregory/i.hhmmssz.m	=28w
@@ -48363,6 +48911,7 @@ zh-Hant/gregory/i.GMdEEEE.G	=297
 zh-Hant/gregory/i.GMdEEEE.M	=0pw
 zh-Hant/gregory/i.GMdEEEE.d	=0pw
 zh-Hant/gregory/i.GMdEEEE.y	=0pw
+zh-Hant/gregory/i.M.M	-
 zh-Hant/gregory/i.M.y	=19u
 zh-Hant/gregory/i.MMMMd.M	=19v
 zh-Hant/gregory/i.MMMMd.d	=19v
@@ -48383,9 +48932,14 @@ zh-Hant/gregory/i.MMMdEEEE.M	=0cq
 zh-Hant/gregory/i.MMMdEEEE.d	=0cq
 zh-Hant/gregory/i.MMMdEEEE.y	=0b8
 zh-Hant/gregory/i.Md.y	=0mr
+zh-Hant/gregory/i.MdE.M	1M/dE0至2M/dE
+zh-Hant/gregory/i.MdE.d	1M/dE0至2M/dE
 zh-Hant/gregory/i.MdE.y	=0cr
+zh-Hant/gregory/i.MdEEEE.M	1M/dEEEE0至2M/dEEEE
+zh-Hant/gregory/i.MdEEEE.d	1M/dEEEE0至2M/dEEEE
 zh-Hant/gregory/i.MdEEEE.y	=0b8
 zh-Hant/gregory/i.d.M	=19v
+zh-Hant/gregory/i.d.d	-
 zh-Hant/gregory/i.d.y	=0mr
 zh-Hant/gregory/i.yME.M	=0px
 zh-Hant/gregory/i.yME.d	=0px
@@ -48427,6 +48981,8 @@ zh-Hant/gregory/i.yMMMdE.y	=0cr
 zh-Hant/gregory/i.yMMMdEEEE.M	=0b8
 zh-Hant/gregory/i.yMMMdEEEE.d	=0b8
 zh-Hant/gregory/i.yMMMdEEEE.y	=0b8
+zh-Hant/gregory/i.yMdE.M	1y/M/dE0至2y/M/dE
+zh-Hant/gregory/i.yMdE.d	1y/M/dE0至2y/M/dE
 zh-Hant/gregory/i.yMdE.y	=0cr
 zh-Hant/gregory/i.yMdEEEE.M	=0b8
 zh-Hant/gregory/i.yMdEEEE.d	=0b8
