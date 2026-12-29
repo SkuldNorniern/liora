@@ -905,6 +905,14 @@ fn invalid_array_length(heap: &mut Heap, key: &str, value: &Value) -> Option<Val
     invalid.then(|| create_native_error(heap, "RangeError", "Invalid array length".to_string()))
 }
 
+/// What a store to an array element or `length` throws: a bad length, or in strict code a refused write.
+fn array_store_error(heap: &mut Heap, id: usize, key: &str, value: &Value, strict: bool) -> Option<Value> {
+    if let Some(thrown) = invalid_array_length(heap, key, value) {
+        return Some(thrown);
+    }
+    (strict && heap.array_write_refused(id, key)).then(|| create_native_error(heap, "TypeError", format!("Cannot assign to read only property '{key}' of object")))
+}
+
 /// The record's reading of a global: its value, or what to throw; `None` when it has no such binding.
 #[inline(never)]
 fn lexical_global(heap: &Heap, name: &JsStr) -> Option<Result<Value, String>> {
@@ -3659,7 +3667,7 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
-                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                            if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
                                 }
@@ -3870,7 +3878,7 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
-                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                            if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
                                 }
@@ -4089,7 +4097,7 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
-                            if let Some(thrown) = invalid_array_length(heap, &key_str, &value) {
+                            if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
                                 }

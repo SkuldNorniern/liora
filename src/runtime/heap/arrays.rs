@@ -178,6 +178,11 @@ impl Heap {
         self.array_elements(array_id)
     }
 
+    #[inline(always)]
+    pub(crate) fn array_restricted(&self, array_id: usize) -> bool {
+        !self.array_attrs.is_empty() && self.array_attrs.contains_key(&array_id)
+    }
+
     pub(crate) fn array_attrs_is_empty(&self) -> bool {
         self.array_attrs.is_empty()
     }
@@ -341,7 +346,7 @@ impl Heap {
 
     pub fn set_array_prop(&mut self, array_id: usize, key: &str, value: Value) {
         self.touch_prop_key(key);
-        if !self.array_attrs.is_empty() && self.array_write_refused(array_id, key) {
+        if self.array_write_refused(array_id, key) {
             return;
         }
         if !self.arrays.get(array_id).is_some() {
@@ -417,17 +422,28 @@ impl Heap {
 
     /// Whether a plain write to `key` must be refused: a read-only element or
     /// length, or a new element on a closed array.
-    fn array_write_refused(&self, array_id: usize, key: &str) -> bool {
-        let Some(attrs) = self.array_attrs.get(&array_id) else { return false };
-        if key == "length" {
-            return !attrs.length_writable;
+    pub(crate) fn array_write_refused(&self, array_id: usize, key: &str) -> bool {
+        use super::property_map::attr::WRITABLE;
+        if self.array_attrs.is_empty() && self.array_props.is_empty() {
+            return false;
         }
-        let Ok(index) = key.parse::<usize>() else { return false };
+        let attrs = self.array_attrs.get(&array_id);
+        let extensible = attrs.is_none_or(|attrs| attrs.extensible);
+        if key == "length" {
+            return attrs.is_some_and(|attrs| !attrs.length_writable);
+        }
+        let Ok(index) = key.parse::<usize>() else {
+            return match self.array_named_attrs(array_id, key) {
+                Some(flags) => flags & WRITABLE == 0,
+                None => !extensible,
+            };
+        };
+        let Some(attrs) = attrs else { return false };
         let present = self.arrays.get(array_id).is_some_and(|elements| index < elements.len()) && !self.array_is_hole(array_id, index);
         if present {
-            attrs.accessors.contains_key(&index) || attrs.elements.get(&index).is_some_and(|flags| flags & super::property_map::attr::WRITABLE == 0)
+            attrs.accessors.contains_key(&index) || attrs.elements.get(&index).is_some_and(|flags| flags & WRITABLE == 0)
         } else {
-            !attrs.extensible
+            !attrs.extensible || (index >= self.array_len(array_id) && !attrs.length_writable)
         }
     }
 
