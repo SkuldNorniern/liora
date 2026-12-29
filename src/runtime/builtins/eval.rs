@@ -4,7 +4,7 @@ use super::BuiltinContext;
 use crate::frontend::Parser;
 use crate::frontend::early_errors::{CheckOptions, check_with};
 use crate::frontend::ast::Statement;
-use crate::ir::{ConstEntry, hir_to_bytecode, script_to_hir};
+use crate::ir::{ConstEntry, hir_to_bytecode};
 use crate::runtime::Value;
 use crate::vm::{Completion, NestedCode, Program, interpret_program_with_heap};
 use crate::fast_hash::HashMap;
@@ -190,7 +190,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         let body = Box::new(Statement::Block(inner));
         block.body = vec![Statement::With(crate::frontend::ast::WithStmt { id, span, object, body })];
     }
-    let funcs = match script_to_hir(&script) {
+    let funcs = match crate::ir::lower::script_to_hir_in(&script, flags) {
         Ok(f) => f,
         Err(_) => {
             return Err(super::BuiltinError::Throw(Value::String(

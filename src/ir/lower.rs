@@ -1623,10 +1623,19 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
             aliases.push((source.clone(), scoped.clone()));
         }
     }
-    use super::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_NEW_TARGET, EVAL_SUPER_PROPERTY};
+    use super::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_HOME_OBJECT, EVAL_IN_PARAMS, EVAL_NEW_TARGET, EVAL_NO_PARENT, EVAL_STATIC_HOME, EVAL_SUPER_PROPERTY};
     let mut flags = 0;
     if ctx.super_name != SUPER_NAME {
         flags |= EVAL_SUPER_PROPERTY;
+        if ctx.super_name.starts_with(HOME_OBJECT_PREFIX) {
+            flags |= EVAL_HOME_OBJECT;
+        }
+        if ctx.super_name == NO_PARENT_NAME {
+            flags |= EVAL_NO_PARENT;
+        }
+        if ctx.static_home {
+            flags |= EVAL_STATIC_HOME;
+        }
     }
     let sees_new_target = if ctx.is_arrow { ctx.locals.contains_key(NEW_TARGET_NAME) || ctx.outer_binding_names.contains(NEW_TARGET_NAME) } else { !ctx.global_code };
     if sees_new_target {
@@ -3286,6 +3295,7 @@ fn compile_function(
     }
     if f.name == EVAL_WRAPPER {
         bind_caller_this(&mut ctx, span);
+        bind_caller_super(&mut ctx, span);
     } else {
         bind_this_for_arrows(&mut ctx, span, f.contains_arrow || f.has_eval);
         bind_new_target_for_arrows(&mut ctx, span, (f.contains_arrow || f.has_eval) && !is_script_wrapper(f));
@@ -5855,6 +5865,12 @@ fn compile_function_expr_to_hir(
     if let Statement::Block(block) = fe.body.as_ref() {
         ctx.body_lexical = lexical_bindings_of(&block.body).into_iter().map(|(name, _)| name).collect();
     }
+    if fe.has_eval && ctx.super_name != SUPER_NAME && ctx.super_name != NO_PARENT_NAME {
+        load_super(&mut ctx, span);
+        let slot = alloc_slot(&mut ctx);
+        op(&mut ctx, HirOp::StoreLocal { id: slot, span });
+        ctx.locals.insert(SUPER_HOME_NAME.to_string(), slot);
+    }
     bind_this_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
     bind_new_target_for_arrows(&mut ctx, span, fe.contains_arrow || fe.has_eval);
     if fe.is_arrow && fe.has_eval {
@@ -6020,6 +6036,41 @@ fn bind_new_target_for_arrows(ctx: &mut LowerCtx<'_>, span: Span, contains_arrow
 }
 
 const NEW_TARGET_NAME: &str = "%newtarget";
+
+thread_local! {
+    static EVAL_HOME: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Lowers direct eval code whose caller's `super` means what `flags` (`EVAL_*`) say.
+pub fn script_to_hir_in(script: &Script, flags: u8) -> Result<Vec<HirFunction>, LowerError> {
+    EVAL_HOME.with(|home| home.set(flags));
+    let lowered = script_to_hir(script);
+    EVAL_HOME.with(|home| home.set(0));
+    lowered
+}
+
+/// Direct eval code finds the home of `super` where the calling method keeps it.
+fn bind_caller_super(ctx: &mut LowerCtx<'_>, span: Span) {
+    use super::bytecode::{EVAL_HOME_OBJECT, EVAL_NO_PARENT, EVAL_STATIC_HOME, EVAL_SUPER_PROPERTY};
+    let flags = EVAL_HOME.with(std::cell::Cell::get);
+    if flags & EVAL_SUPER_PROPERTY == 0 {
+        return;
+    }
+    ctx.static_home = flags & EVAL_STATIC_HOME != 0;
+    if flags & EVAL_NO_PARENT != 0 {
+        ctx.super_name = NO_PARENT_NAME.to_string();
+        return;
+    }
+    let name = if flags & EVAL_HOME_OBJECT != 0 { format!("{HOME_OBJECT_PREFIX}eval") } else { format!("{SUPER_NAME}_eval") };
+    compile_load_global_identifier(SUPER_HOME_NAME, span, false, ctx);
+    let slot = alloc_slot(ctx);
+    op(ctx, HirOp::StoreLocal { id: slot, span });
+    ctx.locals.insert(name.clone(), slot);
+    ctx.super_name = name;
+}
+
+/// Where a method that holds a direct eval keeps its home for the eval code.
+const SUPER_HOME_NAME: &str = "%super";
 
 /// Direct eval code takes `this` and `new.target` from the variables the calling function keeps them in.
 fn bind_caller_this(ctx: &mut LowerCtx<'_>, span: Span) {

@@ -62,6 +62,10 @@ pub type EvalSite = (u32, u8, Vec<(String, String)>, Vec<String>);
 pub const EVAL_SUPER_PROPERTY: u8 = 1;
 pub const EVAL_NEW_TARGET: u8 = 2;
 pub const EVAL_IN_PARAMS: u8 = 4;
+/// With `EVAL_SUPER_PROPERTY`: what `super` means to the code around.
+pub const EVAL_HOME_OBJECT: u8 = 16;
+pub const EVAL_STATIC_HOME: u8 = 32;
+pub const EVAL_NO_PARENT: u8 = 64;
 /// The function has an `arguments` binding of its own: its object, or a parameter of that name.
 pub const EVAL_ARGUMENTS_BINDING: u8 = 8;
 
