@@ -356,7 +356,12 @@ fn adjust(pattern: &str, c: &Config) -> String {
                     'y' if r.year == "2-digit" && n == 1 => n = 2,
                     'M' | 'L' => match r.month.as_str() {
                         "2-digit" if n == 1 => n = 2,
-                        "narrow" => n = 5,
+                        "narrow" => {
+                            n = 5;
+                            if r.day.is_empty() && r.year.is_empty() && r.weekday.is_empty() {
+                                l = 'L';
+                            }
+                        }
                         _ => {}
                     },
                     'd' if r.day == "2-digit" && n == 1 => n = 2,
@@ -552,6 +557,16 @@ pub struct Calendrical {
 }
 
 pub fn calendrical(cal: &str, days: i64) -> Calendrical {
+    if cal == "buddhist" && days < -141_427 {
+        let c = days + 2_440_588 + 32_082;
+        let d = (4 * c + 3).div_euclid(1461);
+        let e = c - (1461 * d).div_euclid(4);
+        let m = (5 * e + 2).div_euclid(153);
+        let day = e - (153 * m + 2).div_euclid(5) + 1;
+        let month = m + 3 - 12 * m.div_euclid(10);
+        let year = d - 4800 + m.div_euclid(10) + 543;
+        return Calendrical { year, era: Some("be"), era_year: year, month_code: format!("M{month:02}"), month, day };
+    }
     let date = from_epoch_days(days);
     if let Ok(calendar) = Calendar::canonical(cal) {
         if (Date::from_days(days)).is_ok() {
@@ -599,13 +614,14 @@ fn offset_text(c: &Config, long: bool, offset_ms: i64) -> String {
     let chars: Vec<char> = sample.chars().collect();
     let Some(start) = chars.iter().position(|c| c.is_ascii_digit()) else { return sample.to_string() };
     let mut end = start;
-    while end < chars.len() && (chars[end].is_ascii_digit() || (chars[end] == ':' && chars.get(end + 1).is_some_and(|d| d.is_ascii_digit()))) {
+    while end < chars.len() && (chars[end].is_ascii_digit() || (matches!(chars[end], ':' | '.') && chars.get(end + 1).is_some_and(|d| d.is_ascii_digit()))) {
         end += 1;
     }
+    let colon = chars[start..end].iter().find(|c| matches!(c, ':' | '.')).copied().unwrap_or(':');
     let number = if long {
-        format!("{:02}:{:02}", h, m)
+        format!("{:02}{colon}{:02}", h, m)
     } else if m != 0 {
-        format!("{h}:{:02}", m)
+        format!("{h}{colon}{:02}", m)
     } else {
         h.to_string()
     };

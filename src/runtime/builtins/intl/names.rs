@@ -20,10 +20,10 @@ fn dialect_name(locale: &str, code: &str) -> Option<&'static str> {
     let section = NAMES.section("names");
     let mut tag = locale.to_string();
     for _ in 0..6 {
-        if let Some(v) = section.get(&format!("{tag}/dialect.{code}")) {
+        if let Some(v) = section.get(&format!("{tag}/D.{code}")) {
             return Some(v);
         }
-        if section.get(&format!("{tag}/language.en.l")).is_some() {
+        if section.get(&format!("{tag}/L.en")).is_some() {
             return None;
         }
         tag = NUMBERS.section("nparent").get(&tag)?.to_string();
@@ -33,12 +33,20 @@ fn dialect_name(locale: &str, code: &str) -> Option<&'static str> {
 
 fn name(locale: &str, kind: &str, code: &str, style: &str) -> Option<String> {
     let initial = &style[..1];
+    let kind = match kind {
+        "language" => 'L',
+        "region" => 'R',
+        "script" => 'S',
+        "currency" => 'C',
+        "calendar" => 'K',
+        _ => 'F',
+    };
     if initial != "l" {
         if let Some(v) = lookup(locale, &format!("{kind}.{code}.{initial}")) {
             return Some(v.to_string());
         }
     }
-    lookup(locale, &format!("{kind}.{code}.l")).map(str::to_string)
+    lookup(locale, &format!("{kind}.{code}")).map(str::to_string)
 }
 
 fn language(locale: &str, code: &str, style: &str, dialect: bool) -> Option<String> {
@@ -64,8 +72,8 @@ fn language(locale: &str, code: &str, style: &str, dialect: bool) -> Option<Stri
     if qualifiers.is_empty() {
         return Some(base);
     }
-    let pattern = lookup(locale, "pattern.p").unwrap_or(" ({0})");
-    let separator = lookup(locale, "pattern.s").unwrap_or(", ");
+    let pattern = lookup(locale, "P.p").unwrap_or(" ({0})");
+    let separator = lookup(locale, "P.s").unwrap_or(", ");
     Some(format!("{base}{}", pattern.replace("{0}", &qualifiers.join(separator))))
 }
 
