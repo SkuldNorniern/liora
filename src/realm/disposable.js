@@ -138,9 +138,38 @@
       disposeSync(stack.list, stack.threw, stack.error);
     },
     closeAsync: function (stack) {
-      var list = stack.list;
+      var list = stack.list, awaiting = 0, direct = true;
       for (var i = 0; i < list.length; i++) {
-        if (list[i].hint === 1) return disposeAsync(list, stack.threw, stack.error);
+        var resource = list[i];
+        if (resource.hint !== 1) direct = false;
+        else if (resource.method !== undefined) {
+          awaiting++;
+          if (!resource.fallback) direct = false;
+        }
+      }
+      if (awaiting === 0 && list.length === 0) {
+        Stack.close(stack);
+        return;
+      }
+      if (direct && awaiting <= 1) {
+        var threw = stack.threw, error = stack.error;
+        for (var j = list.length - 1; j >= 0; j--) {
+          if (list[j].method === undefined) continue;
+          try {
+            apply(list[j].method, list[j].value, []);
+          } catch (thrown) {
+            if (threw) error = new SuppressedError(thrown, error);
+            else {
+              threw = true;
+              error = thrown;
+            }
+          }
+        }
+        list.length = 0;
+        return threw ? NativePromise.reject(error) : NativePromise.resolve();
+      }
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].hint === 1) return disposeAsync(list, stack.threw, stack.error);
       }
       Stack.close(stack);
     }
