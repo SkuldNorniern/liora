@@ -961,7 +961,7 @@ mod tests {
         let old = store.memory_buffer(mem);
         assert_eq!(call(&mut store, &mut heap, instance, "grow", &[Val::I32(2)]), Outcome::Done(vec![Val::I32(1)]));
         assert!(heap.array_buffer_bytes(old).map_or(true, |b| b.is_empty()), "old buffer detached");
-        assert_eq!(heap.array_buffer_bytes(store.memory_buffer(mem)).map(<[u8]>::len), Some(3 * PAGE_SIZE));
+        assert_eq!(heap.array_buffer_bytes(store.memory_buffer(mem)).map(|bytes| bytes.len()), Some(3 * PAGE_SIZE));
     }
 
     #[test]
