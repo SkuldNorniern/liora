@@ -5,9 +5,7 @@
 //! script, so the methods run as continuations of [`NativeStep`].
 use crate::runtime::JsStr;
 
-use std::collections::VecDeque;
-
-use super::native_call::{NativeStep, Turns};
+use super::native_call::{self, NativeStep, Turns};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, to_number};
 use crate::runtime::{Heap, Value};
 use crate::vm::props::resolve_get_prop;
@@ -47,28 +45,101 @@ fn is_object(value: &Value) -> bool {
     )
 }
 
-fn get_set_record(other: &Value, heap: &mut Heap) -> Result<SetRecord, Value> {
-    if !is_object(other) {
-        return Err(thrown(heap, "TypeError", "Set operation argument must be an object"));
+const UNION: i32 = 0;
+const INTERSECTION: i32 = 1;
+const DIFFERENCE: i32 = 2;
+const SYMMETRIC_DIFFERENCE: i32 = 3;
+const IS_SUBSET_OF: i32 = 4;
+const IS_SUPERSET_OF: i32 = 5;
+const IS_DISJOINT_FROM: i32 = 6;
+
+/// GetSetRecord, step by step because `size`, `has` and `keys` may be getters and `size` may be
+/// an object. The state is `[this, other, size, has, keys, method]`.
+fn with_record(method: i32, this: usize, other: Value, heap: &mut Heap) -> NativeStep {
+    if !is_object(&other) {
+        return throw_step(heap, "Set operation argument must be an object");
     }
-    let raw_size = resolve_get_prop(other, "size", None, heap);
-    let number = to_number(&raw_size);
+    let state = vec![Value::Set(this), other.clone(), Value::Undefined, Value::Undefined, Value::Undefined, Value::Int(method)];
+    native_call::get_with(other, "size", heap, state, size_read, rethrow)
+}
+
+fn rethrow(_: Vec<Value>, thrown: Value, _: &mut Heap) -> NativeStep {
+    NativeStep::Throw(thrown)
+}
+
+fn size_read(state: Vec<Value>, raw: Value, heap: &mut Heap) -> NativeStep {
+    match (is_object(&raw), super::resolve("Type", "Number")) {
+        (true, Some(number)) => NativeStep::try_with(Value::Builtin(number), Value::Undefined, vec![raw], state, size_converted, rethrow),
+        _ => size_converted(state, raw, heap),
+    }
+}
+
+fn size_converted(mut state: Vec<Value>, raw: Value, heap: &mut Heap) -> NativeStep {
+    let number = to_number(&raw);
     if number.is_nan() {
-        return Err(thrown(heap, "TypeError", "Set operation size is not a number"));
+        return throw_step(heap, "Set operation size is not a number");
     }
     let size = number.trunc();
     if size < 0.0 {
-        return Err(thrown(heap, "RangeError", "Set operation size must not be negative"));
+        return NativeStep::Throw(thrown(heap, "RangeError", "Set operation size must not be negative"));
     }
-    let has = resolve_get_prop(other, "has", None, heap);
-    if !is_callable_value(&has, heap) {
-        return Err(thrown(heap, "TypeError", "Set operation has is not a function"));
+    state[2] = Value::Number(size);
+    let other = state[1].clone();
+    native_call::get_with(other, "has", heap, state, |state, has, heap| {
+        if !is_callable_value(&has, heap) {
+            return throw_step(heap, "Set operation has is not a function");
+        }
+        let mut state = state;
+        state[3] = has;
+        let other = state[1].clone();
+        native_call::get_with(other, "keys", heap, state, |mut state, keys, heap| {
+            if !is_callable_value(&keys, heap) {
+                return throw_step(heap, "Set operation keys is not a function");
+            }
+            state[4] = keys;
+            record_ready(state, heap)
+        }, rethrow)
+    }, rethrow)
+}
+
+fn record_ready(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
+    let (Value::Set(this), Value::Number(size), Value::Int(method)) = (state[0].clone(), state[2].clone(), state[5].clone()) else {
+        return throw_step(heap, "Set operation state lost");
+    };
+    let record = SetRecord { object: state[1].clone(), size, has: state[3].clone(), keys: state[4].clone() };
+    let own = heap.set_size(this) as f64;
+    match method {
+        UNION => {
+            let result = copy_of(this, heap);
+            SetWalk::new(Mode::Add, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+        }
+        INTERSECTION => {
+            let result = heap.alloc_set();
+            if own <= record.size {
+                SetWalk::new(Mode::KeepIfIn, this, result, &record, Value::Set(result)).over_snapshot(heap)
+            } else {
+                SetWalk::new(Mode::KeepIfThis, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+            }
+        }
+        DIFFERENCE => {
+            let result = copy_of(this, heap);
+            if own <= record.size {
+                SetWalk::new(Mode::RemoveIfIn, this, result, &record, Value::Set(result)).over_snapshot(heap)
+            } else {
+                SetWalk::new(Mode::Remove, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+            }
+        }
+        SYMMETRIC_DIFFERENCE => {
+            let result = copy_of(this, heap);
+            SetWalk::new(Mode::Toggle, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
+        }
+        IS_SUBSET_OF if own > record.size => NativeStep::Done(Value::Bool(false)),
+        IS_SUBSET_OF => SetWalk::new(Mode::SubsetHas, this, this, &record, Value::Bool(true)).over_snapshot(heap),
+        IS_SUPERSET_OF if own < record.size => NativeStep::Done(Value::Bool(false)),
+        IS_SUPERSET_OF => SetWalk::new(Mode::SupersetHas, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone()),
+        _ if own <= record.size => SetWalk::new(Mode::DisjointHas, this, this, &record, Value::Bool(true)).over_snapshot(heap),
+        _ => SetWalk::new(Mode::DisjointThis, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone()),
     }
-    let keys = resolve_get_prop(other, "keys", None, heap);
-    if !is_callable_value(&keys, heap) {
-        return Err(thrown(heap, "TypeError", "Set operation keys is not a function"));
-    }
-    Ok(SetRecord { object: other.clone(), size, has, keys })
 }
 
 fn normalize(value: Value) -> Value {
@@ -111,8 +182,14 @@ enum Mode {
 enum Stage {
     /// Waiting for `keys()`.
     Keys,
+    /// Waiting for the getter of `next`.
+    NextMethod,
     /// Waiting for `next()`.
     Next,
+    /// Waiting for the `done` of the result.
+    DoneRead,
+    /// Waiting for the `value` of the result.
+    ValueRead,
     /// Waiting for `other.has(value)`.
     Has,
     /// Waiting for `return()`; the answer is `false`.
@@ -130,7 +207,8 @@ struct SetWalk {
     has: Value,
     /// What the method answers once the elements are gone.
     end: Value,
-    queue: VecDeque<Value>,
+    /// Where the live walk over this set's own elements goes on next.
+    position: Option<usize>,
     iterating: bool,
     iterator: Value,
     next: Value,
@@ -147,7 +225,7 @@ impl SetWalk {
             object: record.object.clone(),
             has: record.has.clone(),
             end,
-            queue: VecDeque::new(),
+            position: None,
             iterating: false,
             iterator: Value::Undefined,
             next: Value::Undefined,
@@ -155,9 +233,9 @@ impl SetWalk {
         })
     }
 
-    /// Walks this set's elements as they are now.
+    /// Walks this set's own elements, those added and deleted on the way included.
     fn over_snapshot(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
-        self.queue = heap.set_values(self.this).into();
+        self.position = Some(0);
         self.step(heap)
     }
 
@@ -173,9 +251,29 @@ impl SetWalk {
             self.stage = Stage::Next;
             return NativeStep::Repeat { callee: self.next.clone(), this_arg: self.iterator.clone(), args: Vec::new(), then: self };
         }
-        match self.queue.pop_front() {
+        let next = self.position.and_then(|from| heap.set_table(self.this).and_then(|table| table.next_from(from)).map(|(at, key, _)| (at, key.clone())));
+        match next {
             None => NativeStep::Done(self.end),
-            Some(value) => self.element(value, heap),
+            Some((at, value)) => {
+                self.position = Some(at + 1);
+                self.element(value, heap)
+            }
+        }
+    }
+
+    /// `Get(current, key)`, which may be a getter or a proxy trap, continuing at `stage`.
+    fn read(mut self: Box<Self>, key: &str, stage: Stage, heap: &mut Heap) -> NativeStep {
+        let result = self.current.clone();
+        self.stage = stage;
+        if let Some((callee, args)) = native_call::proxy_get(&result, key, heap) {
+            return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: self };
+        }
+        match native_call::getter_of(&result, key, heap) {
+            Some(getter) => NativeStep::Repeat { callee: getter, this_arg: result, args: Vec::new(), then: self },
+            None => {
+                let value = resolve_get_prop(&result, key, None, heap);
+                self.turn(value, heap)
+            }
         }
     }
 
@@ -239,24 +337,43 @@ impl Turns for SetWalk {
                 if !is_object(&result) {
                     return throw_step(heap, "keys() must return an object");
                 }
-                let next = resolve_get_prop(&result, "next", None, heap);
-                if !is_callable_value(&next, heap) {
+                self.iterator = result.clone();
+                self.stage = Stage::NextMethod;
+                if let Some((callee, args)) = native_call::proxy_get(&result, "next", heap) {
+                    return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: self };
+                }
+                match native_call::getter_of(&result, "next", heap) {
+                    Some(getter) => NativeStep::Repeat { callee: getter, this_arg: result, args: Vec::new(), then: self },
+                    None => {
+                        let next = resolve_get_prop(&result, "next", None, heap);
+                        self.turn(next, heap)
+                    }
+                }
+            }
+            Stage::NextMethod => {
+                if !is_callable_value(&result, heap) {
                     return throw_step(heap, "iterator.next is not a function");
                 }
-                self.iterator = result;
-                self.next = next;
+                self.next = result;
                 self.iterating = true;
                 self.step(heap)
             }
             Stage::Next => {
-                let Value::Object(result_id) = result else {
+                if !is_object(&result) {
                     return throw_step(heap, "iterator result is not an object");
-                };
-                if is_truthy(&heap.get_prop(result_id, "done")) {
+                }
+                self.current = result;
+                self.read("done", Stage::DoneRead, heap)
+            }
+            Stage::DoneRead => {
+                if is_truthy(&result) {
                     return NativeStep::Done(self.end);
                 }
-                let value = normalize(heap.get_prop(result_id, "value"));
-                self.element(value, heap)
+                self.read("value", Stage::ValueRead, heap)
+            }
+            Stage::ValueRead => {
+                self.current = Value::Undefined;
+                self.element(normalize(result), heap)
             }
             Stage::Has => {
                 let in_other = is_truthy(&result);
@@ -280,8 +397,11 @@ impl Turns for SetWalk {
 
     fn held(&self, out: &mut Vec<Value>) -> bool {
         out.extend([Value::Set(self.this), Value::Set(self.result), self.object.clone(), self.has.clone(), self.end.clone(), self.iterator.clone(), self.next.clone(), self.current.clone()]);
-        out.extend(self.queue.iter().cloned());
         true
+    }
+
+    fn walks(&self, out: &mut Vec<Value>) {
+        out.push(Value::Set(self.this));
     }
 }
 
@@ -306,12 +426,6 @@ fn receiver(args: &[Value], heap: &mut Heap, method: &str) -> Result<usize, Buil
     }
 }
 
-fn other_record(args: &[Value], heap: &mut Heap) -> Result<SetRecord, BuiltinError> {
-    let other = args.get(1).cloned().unwrap_or(Value::Undefined);
-    get_set_record(&other, heap).map_err(BuiltinError::Throw)
-}
-
-
 fn copy_of(this: usize, heap: &mut Heap) -> usize {
     let result = heap.alloc_set();
     for value in heap.set_values(this) {
@@ -320,73 +434,37 @@ fn copy_of(this: usize, heap: &mut Heap) -> usize {
     result
 }
 
+fn run_method(method: i32, name: &str, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let this = receiver(args, ctx.heap, name)?;
+    let other = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let step = with_record(method, this, other, ctx.heap);
+    native_call::run(step, ctx.heap)
+}
+
 pub fn union(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "union")?;
-    let record = other_record(args, ctx.heap)?;
-    let result = copy_of(this, ctx.heap);
-    let step = SetWalk::new(Mode::Add, this, result, &record, Value::Set(result)).over_keys(record.keys.clone());
-    super::native_call::run(step, ctx.heap)
+    run_method(UNION, "union", args, ctx)
 }
 
 pub fn intersection(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "intersection")?;
-    let record = other_record(args, ctx.heap)?;
-    let result = ctx.heap.alloc_set();
-    let step = if ctx.heap.set_size(this) as f64 <= record.size {
-        SetWalk::new(Mode::KeepIfIn, this, result, &record, Value::Set(result)).over_snapshot(ctx.heap)
-    } else {
-        SetWalk::new(Mode::KeepIfThis, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
-    };
-    super::native_call::run(step, ctx.heap)
+    run_method(INTERSECTION, "intersection", args, ctx)
 }
 
 pub fn difference(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "difference")?;
-    let record = other_record(args, ctx.heap)?;
-    let result = copy_of(this, ctx.heap);
-    let step = if ctx.heap.set_size(this) as f64 <= record.size {
-        SetWalk::new(Mode::RemoveIfIn, this, result, &record, Value::Set(result)).over_snapshot(ctx.heap)
-    } else {
-        SetWalk::new(Mode::Remove, this, result, &record, Value::Set(result)).over_keys(record.keys.clone())
-    };
-    super::native_call::run(step, ctx.heap)
+    run_method(DIFFERENCE, "difference", args, ctx)
 }
 
 pub fn symmetric_difference(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "symmetricDifference")?;
-    let record = other_record(args, ctx.heap)?;
-    let result = copy_of(this, ctx.heap);
-    let step = SetWalk::new(Mode::Toggle, this, result, &record, Value::Set(result)).over_keys(record.keys.clone());
-    super::native_call::run(step, ctx.heap)
+    run_method(SYMMETRIC_DIFFERENCE, "symmetricDifference", args, ctx)
 }
 
 pub fn is_subset_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "isSubsetOf")?;
-    let record = other_record(args, ctx.heap)?;
-    if ctx.heap.set_size(this) as f64 > record.size {
-        return Ok(Value::Bool(false));
-    }
-    let step = SetWalk::new(Mode::SubsetHas, this, this, &record, Value::Bool(true)).over_snapshot(ctx.heap);
-    super::native_call::run(step, ctx.heap)
+    run_method(IS_SUBSET_OF, "isSubsetOf", args, ctx)
 }
 
 pub fn is_superset_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "isSupersetOf")?;
-    let record = other_record(args, ctx.heap)?;
-    if (ctx.heap.set_size(this) as f64) < record.size {
-        return Ok(Value::Bool(false));
-    }
-    let step = SetWalk::new(Mode::SupersetHas, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone());
-    super::native_call::run(step, ctx.heap)
+    run_method(IS_SUPERSET_OF, "isSupersetOf", args, ctx)
 }
 
 pub fn is_disjoint_from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let this = receiver(args, ctx.heap, "isDisjointFrom")?;
-    let record = other_record(args, ctx.heap)?;
-    let step = if ctx.heap.set_size(this) as f64 <= record.size {
-        SetWalk::new(Mode::DisjointHas, this, this, &record, Value::Bool(true)).over_snapshot(ctx.heap)
-    } else {
-        SetWalk::new(Mode::DisjointThis, this, this, &record, Value::Bool(true)).over_keys(record.keys.clone())
-    };
-    super::native_call::run(step, ctx.heap)
+    run_method(IS_DISJOINT_FROM, "isDisjointFrom", args, ctx)
 }
