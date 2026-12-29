@@ -737,7 +737,7 @@ pub fn render(c: &Config, pattern: &str, ms: i128, offset_ms: i64, zone: &Zone) 
                     }
                     'd' => {
                         let text = pad(cal.day, count);
-                        let han = c.locale.starts_with("ja") && matches!(c.calendar.as_str(), "chinese" | "dangi") && c.req.date_style == "full";
+                        let han = c.locale.starts_with("ja") && matches!(c.calendar.as_str(), "chinese" | "dangi") && matches!(c.req.date_style.as_str(), "full" | "long");
                         push("day", if han { text.chars().map(|ch| ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'][ch.to_digit(10).unwrap_or(0) as usize]).collect() } else { localize(text) });
                     }
                     'E' | 'c' => {
