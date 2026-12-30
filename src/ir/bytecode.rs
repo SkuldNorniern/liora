@@ -39,6 +39,8 @@ pub struct BytecodeChunk {
     pub callee_names: Box<[(u32, JsStr)]>,
     /// Strict mode code: failed assignments and deletions throw.
     pub is_strict: bool,
+    /// Its `arguments` object is unmapped: strict code or parameters that are not simple.
+    pub unmapped_arguments: bool,
     /// Byte range of the function in its source text, for `toString`.
     pub source_span: Option<FunctionSource>,
     /// The function's `name` when it is not the one its own text shows.

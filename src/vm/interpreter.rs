@@ -368,7 +368,7 @@ impl<'a> RunState<'a> {
             if heap.has_realms() {
                 heap.enter_realm(heap.function_realm(&callee));
             }
-            let shape = (chunk.rest_param_index, chunk.arguments_slot, chunk.param_slots, chunk.is_strict);
+            let shape = (chunk.rest_param_index, chunk.arguments_slot, chunk.param_slots, chunk.unmapped_arguments);
             self.collect_arguments(heap, at, num_locals, &callee, shape);
         } else {
             self.stack.truncate(first + (chunk.param_slots as usize).min(num_locals));

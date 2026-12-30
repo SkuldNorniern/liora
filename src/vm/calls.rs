@@ -121,7 +121,7 @@ pub(crate) fn setup_callee_locals(
     if let Some(arguments_slot) = chunk.arguments_slot.map(|slot| slot as usize)
         && arguments_slot < locals.len()
     {
-        let arguments_object_id = heap.alloc_arguments_object(args, callee, chunk.is_strict);
+        let arguments_object_id = heap.alloc_arguments_object(args, callee, chunk.unmapped_arguments);
         locals[arguments_slot] = Value::Object(arguments_object_id);
     }
     locals
