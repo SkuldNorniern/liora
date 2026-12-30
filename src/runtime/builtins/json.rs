@@ -258,18 +258,32 @@ fn property_list(heap: &Heap, array_id: usize) -> Vec<String> {
 struct Serializing {
     stack: Vec<Ser>,
     filter: Rc<Filter>,
-    /// Set after a getter: the property it read, to be serialized next.
-    resume: Option<(Value, String)>,
+    resume: Resume,
+}
+
+enum Resume {
+    Value,
+    Member(Value, String),
+    ToJson,
 }
 
 impl super::native_call::Turns for Serializing {
     fn turn(self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
         let Serializing { mut stack, filter, resume } = *self;
         match resume {
-            Some((holder, key)) => stack.push(Ser::Prop { holder, key, value: result, stage: 0 }),
-            None => {
+            Resume::Member(holder, key) => stack.push(Ser::Prop { holder, key, value: result, stage: 0 }),
+            Resume::Value => {
                 if let Some(Ser::Prop { value, .. }) = stack.last_mut() {
                     *value = result;
+                }
+            }
+            Resume::ToJson => {
+                if is_callable_value(&result, heap)
+                    && let Some(Ser::Prop { key, value, .. }) = stack.last()
+                {
+                    let this_arg = value.clone();
+                    let args = vec![Value::String(JsStr::from_carrier(key))];
+                    return NativeStep::Repeat { callee: result, this_arg, args, then: Box::new(Serializing { stack, filter, resume: Resume::Value }) };
                 }
             }
         }
@@ -284,7 +298,9 @@ impl super::native_call::Turns for Serializing {
             }
         }
         out.extend(self.filter.replacer.iter().cloned());
-        out.extend(self.resume.iter().map(|(holder, _)| holder.clone()));
+        if let Resume::Member(holder, _) = &self.resume {
+            out.push(holder.clone());
+        }
         true
     }
 }
@@ -315,8 +331,12 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                             callee,
                             this_arg,
                             args,
-                            then: Box::new(Serializing { stack, filter, resume: None }),
+                            then: Box::new(Serializing { stack, filter, resume: Resume::Value }),
                         };
+                    }
+                    if let Some(getter) = to_json_getter(heap, value) {
+                        let this_arg = value.clone();
+                        return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: Box::new(Serializing { stack, filter, resume: Resume::ToJson }) };
                     }
                     let to_json = to_json_method(heap, value);
                     if is_callable_value(&to_json, heap) {
@@ -326,7 +346,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                             callee: to_json,
                             this_arg,
                             args,
-                            then: Box::new(Serializing { stack, filter, resume: None }),
+                            then: Box::new(Serializing { stack, filter, resume: Resume::Value }),
                         };
                     }
                 }
@@ -339,7 +359,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                             callee: replacer,
                             this_arg,
                             args,
-                            then: Box::new(Serializing { stack, filter, resume: None }),
+                            then: Box::new(Serializing { stack, filter, resume: Resume::Value }),
                         };
                     }
                 }
@@ -350,7 +370,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                         && matches!(primitive, Value::Number(_) | Value::Int(_) | Value::String(_))
                     {
                         let hint = if matches!(primitive, Value::String(_)) { native_call::Hint::String } else { native_call::Hint::Number };
-                        return native_call::to_primitive_then(value, hint, heap, Box::new(Serializing { stack, filter, resume: None }));
+                        return native_call::to_primitive_then(value, hint, heap, Box::new(Serializing { stack, filter, resume: Resume::Value }));
                     }
                     stack.pop();
                     match normalize(heap, value, &stack, &filter) {
@@ -396,7 +416,7 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                             callee: getter,
                             this_arg,
                             args: Vec::new(),
-                            then: Box::new(Serializing { stack, filter, resume: Some((holder, resume_key)) }),
+                            then: Box::new(Serializing { stack, filter, resume: Resume::Member(holder, resume_key) }),
                         };
                     }
                     let child = holder_get(heap, source, &key);
@@ -514,6 +534,19 @@ fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> N
     })
 }
 
+/// The getter of an accessor `toJSON` a value inherits.
+fn to_json_getter(heap: &Heap, value: &Value) -> Option<Value> {
+    let start = match value {
+        Value::Object(id) => *id,
+        Value::BigInt(_) | Value::Array(_) => match heap.intrinsic(if matches!(value, Value::BigInt(_)) { "BigInt" } else { "Array" }) {
+            Value::Object(ctor) => heap.get_prop(ctor, "prototype").as_object_id()?,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    heap.accessor_getter(start, "toJSON").filter(|getter| !matches!(getter, Value::Undefined))
+}
+
 /// The `toJSON` method a value inherits, if it has one.
 fn to_json_method(heap: &Heap, value: &Value) -> Value {
     match value {
@@ -560,6 +593,17 @@ function main() {
   try { JSON.stringify(list); } catch (e) { if (!(e instanceof TypeError)) throw e; }
   var nested = Object.defineProperty([], '1', { get() { count++; return 7; }, enumerable: true });
   return count === 1 && JSON.stringify({ key: nested }) === '{"key":[null,7]}' && count === 2 ? 1 : 0;
+}"#;
+        assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
+    }
+
+    #[test]
+    fn json_stringify_calls_to_json_getters() {
+        let source = r#"
+function main() {
+  var holder = Object.defineProperty({}, 'toJSON', { get() { return () => 5; } });
+  Object.defineProperty(BigInt.prototype, 'toJSON', { get() { 'use strict'; return () => typeof this; } });
+  return JSON.stringify({ a: holder, b: 1n }) === '{"a":5,"b":"bigint"}' ? 1 : 0;
 }"#;
         assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
     }
