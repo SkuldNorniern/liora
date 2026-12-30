@@ -230,6 +230,25 @@ impl Heap {
         self.exotic_prototype(value).or(self.array_prototype_id)
     }
 
+    pub(crate) fn built_in_prototype(&self, value: &Value) -> Option<usize> {
+        let name = match value {
+            Value::Date(_) => "Date",
+            Value::Promise(_) => "Promise",
+            Value::Map(_) if self.is_weak_collection(value) => "WeakMap",
+            Value::Set(_) if self.is_weak_collection(value) => "WeakSet",
+            Value::Map(_) => "Map",
+            Value::Set(_) => "Set",
+            _ => return None,
+        };
+        match self.intrinsic(name) {
+            Value::Object(ctor) => match self.get_prop(ctor, "prototype") {
+                Value::Object(proto) => Some(proto),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The prototype a primitive reads and writes through.
     pub(crate) fn primitive_prototype(&self, value: &Value) -> Option<usize> {
         let wrapper = match value {

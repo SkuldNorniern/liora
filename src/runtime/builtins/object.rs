@@ -483,6 +483,11 @@ pub fn prevent_extensions(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => heap.prevent_extensions(*id),
         Some(Value::Array(id)) => heap.array_prevent_extensions(*id),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, None, heap),
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => {
+            if let Some(holder) = heap.exotic_object_mut(value) {
+                heap.prevent_extensions(holder);
+            }
+        }
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -493,6 +498,11 @@ pub fn seal(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => heap.seal_object(*id, false),
         Some(Value::Array(id)) => heap.array_seal(*id, false),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, Some(false), heap),
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => {
+            if let Some(holder) = heap.exotic_object_mut(value) {
+                heap.seal_object(holder, false);
+            }
+        }
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -890,6 +900,11 @@ pub fn freeze(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => heap.seal_object(*id, true),
         Some(Value::Array(id)) => heap.array_seal(*id, true),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => close_function(function, Some(true), heap),
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => {
+            if let Some(holder) = heap.exotic_object_mut(value) {
+                heap.seal_object(holder, true);
+            }
+        }
         _ => {}
     }
     args.first().cloned().unwrap_or(Value::Undefined)
@@ -902,7 +917,8 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Array(id)) => heap.array_extensible(*id),
         Some(Value::Builtin(id)) => !super::is_thrower(*id),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => heap.function_object(matches!(function, Value::DynamicFunction(_)), function_index(function)).is_none_or(|holder| heap.is_extensible(holder)),
-        Some(Value::Map(_) | Value::Set(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
+        Some(Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => heap.exotic_object(value).is_none_or(|holder| heap.is_extensible(holder)),
         _ => false,
     })
 }
@@ -913,7 +929,7 @@ pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => !typed_array_with_elements(args.first(), heap) && heap.is_sealed_object(*id, true),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, true),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, true, heap),
-        Some(Value::Map(_) | Value::Set(_)) => false,
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => heap.exotic_object(value).is_some_and(|holder| heap.is_sealed_object(holder, true)),
         _ => true,
     })
 }
@@ -935,7 +951,7 @@ pub fn is_sealed(args: &[Value], heap: &mut Heap) -> Value {
         Some(Value::Object(id)) => !typed_array_with_elements(args.first(), heap) && heap.is_sealed_object(*id, false),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, false),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, false, heap),
-        Some(Value::Map(_) | Value::Set(_)) => false,
+        Some(value @ (Value::Date(_) | Value::Promise(_) | Value::Map(_) | Value::Set(_))) => heap.exotic_object(value).is_some_and(|holder| heap.is_sealed_object(holder, false)),
         _ => true,
     })
 }
