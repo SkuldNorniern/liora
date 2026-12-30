@@ -341,6 +341,20 @@ mod tests {
     use crate::runtime::{Heap, Value};
 
     #[test]
+    fn symbol_wrappers_convert_by_their_to_primitive_and_raw_needs_a_template() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const tried = run => { try { run(); return 'fine'; } catch (e) { return e.name; } };
+                const wrapper = Object(Symbol('s')), first = [tried(() => Number(wrapper)), tried(() => String(wrapper)), tried(() => String.raw())];
+                delete Symbol.prototype[Symbol.toPrimitive];
+                Symbol.prototype.valueOf = () => 7;
+                return first.join() + ',' + Number(wrapper);
+            }",
+        );
+        assert_eq!(result.unwrap(), "TypeError,TypeError,TypeError,7");
+    }
+
+    #[test]
     fn starts_with_basic() {
         let mut heap = Heap::new();
         assert_eq!(
@@ -472,6 +486,13 @@ mod tests {
 /// wraps the text.
 pub fn string_convert(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = args.first().cloned();
+    if let Some(Value::Object(id)) = &value
+        && matches!(ctx.heap.wrapped_primitive(*id), Some(Value::Symbol(_)))
+        && matches!(ctx.heap.get_prop(*id, "Symbol.toPrimitive"), Value::Builtin(_))
+    {
+        let message = Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()));
+        return Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    }
     let wrapper = if ctx.heap.constructing_builtin { ctx.heap.constructing_receiver } else { None };
     match value {
         Some(value) if super::native_call::needs_to_primitive(&value, ctx.heap) => {
@@ -659,7 +680,10 @@ pub fn symbol_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
 
 /// `String.raw` of the strings of a tagged template; any other template runs `generic.js`.
 pub fn raw_throwing(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let Some(Value::Array(strings)) = args.first() else { return Ok(Value::String(JsStr::default())) };
+    let Some(Value::Array(strings)) = args.first() else {
+        let message = Value::String(JsStr::from("Cannot convert undefined or null to object".to_string()));
+        return Err(BuiltinError::Throw(super::error::type_error(&[message], ctx.heap)));
+    };
     let raw = ctx.heap.get_array_prop(*strings, "raw");
     Ok(compose_raw(&raw, args.get(1..).unwrap_or_default(), ctx.heap))
 }

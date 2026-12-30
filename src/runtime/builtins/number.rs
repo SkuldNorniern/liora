@@ -13,6 +13,12 @@ fn number_arg_as_f64(value: Option<&Value>) -> Option<f64> {
 
 /// `Number(value)`: objects convert first, which may run script, and a symbol throws.
 pub fn number_converting(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    if let Some(Value::Object(id)) = args.first()
+        && matches!(ctx.heap.wrapped_primitive(*id), Some(Value::Symbol(_)))
+        && matches!(ctx.heap.get_prop(*id, "Symbol.toPrimitive"), Value::Builtin(_))
+    {
+        return Err(throw_error("Cannot convert a Symbol value to a number", ctx, true));
+    }
     let converted = super::native_call::with_primitives_if_needed(args, super::native_call::Hint::Number, number, ctx.heap);
     if matches!(args.first(), Some(Value::Symbol(_))) {
         return Err(throw_error("Cannot convert a Symbol value to a number", ctx, true));
