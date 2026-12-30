@@ -996,4 +996,16 @@ mod tests {
         let made = run("let s = 0; [1].forEach(() => { for (let i = 0; i < 400000; i++) { const k = [i]; k.push({ i }); s += k.length; } }); return s;").1;
         assert!(made < 200_000, "{made}");
     }
+
+    #[test]
+    fn subtracting_comparators_sort_like_any_other() {
+        let (printed, _) = crate::realm::probe::run(
+            "const by = [(a, b) => a - b, (a, b) => b - a, (a, b) => a.n - b.n], slow = by.map(f => (a, b) => (0, f(a, b)));
+            const numbers = [5, , 1.5, undefined, -3, 5, Infinity, 0], rows = [3, 1, 2, 1, 3].map((n, i) => ({ n, i })); let reads = 0;
+            const same = (list, i) => JSON.stringify(list.slice().sort(by[i])) === JSON.stringify(list.slice().sort(slow[i]));
+            const out = [same(numbers, 0), same(numbers, 1), same(rows, 2), same(['10', '9'], 0)];
+            [{ get n() { reads++; return 1; } }, { n: 0 }].sort(by[2]); return [...out, reads > 0].join();",
+        );
+        assert_eq!(printed, "true,true,true,true,true");
+    }
 }

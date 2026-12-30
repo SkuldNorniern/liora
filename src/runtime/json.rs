@@ -601,4 +601,16 @@ mod tests {
             .expect("some");
         assert_eq!(s, "42");
     }
+
+    #[test]
+    fn plain_data_is_written_as_the_full_walk_writes_it() {
+        let (printed, _) = crate::realm::probe::run(
+            "const o = { b: [1, undefined, , 'q\\n'], a: { x: -0, y: NaN }, 1: true, u: undefined, [Symbol()]: 1 }, same = (k, v) => v;
+            const out = [JSON.stringify(o) === JSON.stringify(o, same), JSON.stringify(o)];
+            const loop = {}; loop.me = [loop]; try { JSON.stringify(loop); } catch (e) { out.push(e.name); }
+            out.push(JSON.stringify([{ toJSON: () => 1 }, new Date(0), Object(Symbol()), { get g() { return 2; } }]));
+            out.push(Object.keys(JSON.parse('{\"b\":1,\"2\":1,\"__proto__\":1,\"b\":3}')).join()); return out.join('|');",
+        );
+        assert_eq!(printed, r#"true|{"1":true,"b":[1,null,null,"q\n"],"a":{"x":0,"y":null}}|TypeError|[1,"1970-01-01T00:00:00.000Z",{},{"g":2}]|2,b,__proto__"#);
+    }
 }

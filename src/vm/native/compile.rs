@@ -2239,6 +2239,53 @@ mod tests {
     }
 
     #[test]
+    fn private_fields_in_compiled_code_stay_with_their_class() {
+        let (printed, _) = crate::realm::probe::run(
+            "const make = () => class { #n = 1; get(o) { return o.#n; } set(o, v) { return o.#n = v; } };
+            const A = make(), B = make(), a = new A(), b = new B(), out = [];
+            for (let i = 0; i < 900; i++) { a.set(a, i); a.get(a); b.get(b); }
+            for (const f of [() => a.get(b), () => b.set(a, 1), () => a.get(a), () => b.get(b)]) { try { out.push(f()); } catch (e) { out.push(e.name); } }
+            Object.freeze(a); a.set(a, 'kept'); out.push(a.get(a));
+            return out.join();",
+        );
+        assert_eq!(printed, "TypeError,TypeError,899,1,kept");
+    }
+
+    #[test]
+    fn computed_text_keys_in_compiled_code_respect_the_object() {
+        let (printed, _) = crate::realm::probe::run(
+            "const write = (o, k, v) => { o[k] = v; return o[k]; }, out = [];
+            for (let i = 0; i < 900; i++) write({}, 'k' + i % 9, i);
+            const frozen = Object.freeze({ a: 1 }), child = Object.create(frozen), log = [];
+            const seen = new Proxy({}, { set(t, k, v) { log.push(k); t[k] = v; return true; } });
+            out.push(write(frozen, 'a', 2), write(child, 'a', 3), write(seen, 'p', 4), write({}, 'q', 5));
+            const guarded = { get g() { return 'got'; } };
+            out.push(write(guarded, 'g', 6), log.join(), write([1, 2], 'length', 1), write({ b: 1 }, 'b', 7));
+            return out.join();",
+        );
+        assert_eq!(printed, "1,1,4,5,got,p,1,7");
+    }
+
+    #[test]
+    fn loops_step_generators_as_their_next_would() {
+        let (printed, _) = crate::realm::probe::run(
+            "const out = [], square = x => x * x;
+            function* count(n) { for (let i = 0; i < n; i++) yield i; }
+            function* calls(n) { try { for (let i = 0; i < n; i++) yield square(i); } finally { out.push('end'); } }
+            function* inner(n) { yield* count(n); const last = yield* (function* () { return 5; })(); yield last; }
+            function* throws() { yield 1; throw new Error('stop'); }
+            const sum = it => { let s = 0; for (const v of it) s += v; return s; };
+            out.push(sum(count(900)), sum(calls(900)), sum(inner(900)));
+            let n = 0; for (const v of calls(1e9)) if (++n > 900) break;
+            try { for (const v of throws()) n++; } catch (e) { out.push(e.message, n); }
+            const own = count(3); own.next = () => ({ done: true }); out.push(sum(own));
+            const half = count(5); half.next(); out.push(sum(half), JSON.stringify(half.next()));
+            return out.join();",
+        );
+        assert_eq!(printed, "end,404550,242595150,404555,end,stop,902,0,10,{\"done\":true}");
+    }
+
+    #[test]
     fn elements_in_compiled_code_follow_holes_kinds_and_buffers() {
         let (printed, _) = crate::realm::probe::run(
             "const out = [], read = (a, i) => a[i], write = (a, i, v) => { a[i] = v; }, size = a => a.length;
