@@ -179,7 +179,7 @@ fn value_to_prop_key_impl(v: &Value, heap: Option<&crate::runtime::Heap>) -> Str
     match v {
         Value::String(s) => s.carrier().into_owned(),
         Value::Int(n) => n.to_string(),
-        Value::Number(n) => n.to_string(),
+        Value::Number(n) => crate::runtime::value::number_to_js_string(*n),
         Value::Bool(b) => b.to_string(),
         Value::BigInt(s) => s.to_string(),
         Value::Null => "null".to_string(),
@@ -692,6 +692,13 @@ pub(crate) fn type_name(value: &Value, heap: &Heap) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_name_properties_as_text_of_the_number() {
+        assert_eq!(value_to_prop_key(&Value::Number(-0.0)), "0");
+        assert_eq!(value_to_prop_key(&Value::Number(1e21)), "1e+21");
+        assert_eq!(value_to_prop_key(&Value::Number(1e-7)), "1e-7");
+    }
 
     #[test]
     fn a_bigint_compares_with_numbers_and_strings_by_value() {
