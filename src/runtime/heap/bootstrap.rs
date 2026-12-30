@@ -999,8 +999,8 @@ impl Heap {
         self.set_prop(func_id, "__call__", Value::Builtin(b("Global", "Function")));
         // Function.prototype is itself a function: its `name` is "" and its `length` is 0,
         // both read-only and configurable (so feature checks see them as own properties).
-        self.set_prop(func_proto_id, "name", Value::String(JsStr::from(String::new())));
         self.set_prop(func_proto_id, "length", Value::Int(0));
+        self.set_prop(func_proto_id, "name", Value::String(JsStr::from(String::new())));
         self.set_own_property_attrs(func_proto_id, "name", super::property_map::attr::CONFIGURABLE);
         self.set_own_property_attrs(func_proto_id, "length", super::property_map::attr::CONFIGURABLE);
         self.set_prop(func_proto_id, "constructor", Value::Object(func_id));
@@ -1122,6 +1122,7 @@ impl Heap {
         let proxy_id = self.alloc_object();
         self.set_prop(proxy_id, "__call__", Value::Builtin(b("Proxy", "create")));
         self.set_prop(proxy_id, "revocable", Value::Builtin(b("Proxy", "revocable")));
+        self.define_own_data(proxy_id, "length", Value::Int(2), super::property_map::attr::CONFIGURABLE);
         self.define_own_data(global_id, "Proxy", Value::Object(proxy_id), super::property_map::attr::HIDDEN);
 
         let bigint_id = self.alloc_object();
@@ -1234,6 +1235,9 @@ impl Heap {
             "Proxy",
             "Symbol",
             "Iterator",
+            "BigInt",
+            "WeakRef",
+            "FinalizationRegistry",
         ] {
             if let Value::Object(ctor_id) = self.get_prop(global_id, constructor_name) {
                 self.set_prototype(ctor_id, Some(func_proto_id));
@@ -1337,6 +1341,22 @@ impl Heap {
             .collect();
         for (id, call) in missing {
             self.define_own_data(id, "length", Value::Int(builtins::length(call)), super::property_map::attr::CONFIGURABLE);
+        }
+    }
+
+    /// `length` and `name` come first among the own keys of a built-in constructor.
+    pub(super) fn order_constructor_keys(&mut self) {
+        let global = self.global_object_id;
+        let constructors: Vec<usize> = match self.objects.get(global) {
+            Some(object) => object.props.values().filter_map(|value| value.as_object_id()).collect(),
+            None => Vec::new(),
+        };
+        for id in constructors {
+            if self.object_has_own_property(id, "__call__")
+                && let Some(object) = self.objects.get_mut(id)
+            {
+                object.props.promote(&["length", "name"]);
+            }
         }
     }
 

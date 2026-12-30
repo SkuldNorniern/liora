@@ -417,6 +417,29 @@ impl PropertyMap {
         }
     }
 
+    /// Moves the keys that exist to the front, in the order given.
+    pub fn promote(&mut self, keys: &[&str]) {
+        let mut front: Vec<usize> = Vec::new();
+        for key in keys {
+            if let Some(i) = self.position(key) {
+                front.push(i);
+            }
+        }
+        if front.is_empty() {
+            return;
+        }
+        let total = self.values.len();
+        let order: Vec<usize> = front.iter().copied().chain((0..total).filter(|i| !front.contains(i))).collect();
+        let entries: Vec<Entry> = order.iter().map(|&i| self.entry(i).clone()).collect();
+        let mut values: Vec<Value> = order.iter().map(|&i| self.values[i].clone()).collect();
+        std::mem::swap(&mut self.values, &mut values);
+        let mut own = OwnKeys::default();
+        for entry in entries {
+            own.push(entry);
+        }
+        self.keys = Keys::Own(Box::new(own));
+    }
+
     pub fn attrs(&self, key: &str) -> Option<u8> {
         self.position(key).map(|i| self.entry(i).attrs)
     }
