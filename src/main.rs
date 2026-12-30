@@ -1,5 +1,8 @@
 use std::env;
 
+#[global_allocator]
+static MEMORY: liora::memory::SmallBlocks = liora::memory::SmallBlocks;
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     // Nested source needs more stack than the first thread has.

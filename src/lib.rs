@@ -7,6 +7,7 @@ pub mod frontend;
 pub mod host;
 pub mod ir;
 pub mod realm;
+pub mod memory;
 pub mod runtime;
 pub mod serve;
 pub mod test262;
