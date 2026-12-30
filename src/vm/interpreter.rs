@@ -1597,8 +1597,9 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
         if frame.pc == 0 {
             chunk.native.warm();
         }
-        if chunk.native.is_due() {
-            chunk.native.compile(chunk, program, heap);
+        if chunk.native.is_due() || chunk.native.is_wrong() {
+            let locals = state.stack.get(frame.stack_base..frame.stack_base + chunk.num_locals as usize);
+            chunk.native.compile(chunk, program, heap, locals.unwrap_or_default());
         }
         let Some(code) = chunk.native.code() else { return end };
         let Some(depth) = code.depth_at(frame.pc) else { return end };

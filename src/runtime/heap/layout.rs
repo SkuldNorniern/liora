@@ -122,14 +122,15 @@ pub(crate) struct CallSite {
     /// The number of a function of `program`, or one no function has.
     pub function: usize,
     pub program: usize,
-    pub entry: usize,
+    /// Where the entry of its newest code is.
+    pub door: usize,
     /// Nothing else gets the address `chunk` while this is here.
     pub known: std::rc::Weak<crate::ir::bytecode::BytecodeChunk>,
 }
 
 impl Default for CallSite {
     fn default() -> Self {
-        Self { chunk: 0, function: usize::MAX, program: 0, entry: 0, known: std::rc::Weak::new() }
+        Self { chunk: 0, function: usize::MAX, program: 0, door: 0, known: std::rc::Weak::new() }
     }
 }
 

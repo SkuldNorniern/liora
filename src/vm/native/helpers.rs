@@ -5,7 +5,8 @@ use super::super::ops::{
     add_values, div_values, gt_values, gte_values, is_nullish, is_truthy, loose_eq, lt_values, lte_values, mod_values,
     mul_values, strict_eq, sub_values,
 };
-use super::{Asked, Code, Context, Stop, Stopped};
+use super::compile::Note;
+use super::{Asked, Code, Context, Stop, Stopped, Wrong};
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::{GeneratorState, GeneratorStatus};
 use crate::runtime::builtins;
@@ -593,7 +594,7 @@ unsafe fn note_call(context: *mut Context, callee: &Value, code: &Code, site: &m
             }
             _ => return,
         }
-        site.entry = code.address();
+        site.door = code.door.as_ptr() as usize;
     }
 }
 
@@ -628,6 +629,18 @@ pub(super) unsafe extern "C" fn note_stop(context: *mut Context, at: *mut Value,
 /// What sloppy code reads as its `this`, in place of nothing.
 pub(super) unsafe extern "C" fn global_this(context: *mut Context, place: *mut Value) -> i64 {
     unsafe { place.write(Value::Object((*(*context).heap).global_object())) };
+    1
+}
+
+pub(super) unsafe extern "C" fn note_wrong(wrong: *const Wrong, kind: i64, at: i64) -> i64 {
+    let at = at as usize;
+    unsafe {
+        (*wrong).note(match kind {
+            0 => Note::Local(at),
+            1 => Note::Int,
+            _ => Note::Number(at),
+        });
+    }
     1
 }
 

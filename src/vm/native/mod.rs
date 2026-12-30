@@ -10,11 +10,14 @@
 mod compile;
 mod emit;
 mod helpers;
+mod loops;
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use lamina::runtime::ExecutableMemory;
 
+use compile::Note;
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::objects::Form;
@@ -140,6 +143,61 @@ pub(super) struct Code {
     pub plain_construct: bool,
     /// The chunk's constants as values; the code has their addresses.
     _constants: Box<[Value]>,
+    wrong: Box<Wrong>,
+    /// Has the entry of the newest code.
+    door: Rc<Cell<usize>>,
+}
+
+/// The guesses of older code that were wrong.
+#[derive(Default)]
+pub(super) struct Wrong {
+    levels: Box<[Cell<u8>]>,
+    /// Reads give doubles unless something says otherwise.
+    doubles: Cell<bool>,
+    /// Reads that give no numbers, or all of them.
+    strange: RefCell<Option<Vec<usize>>>,
+    any: Cell<bool>,
+}
+
+impl Wrong {
+    fn new(chunk: &BytecodeChunk) -> Self {
+        let doubles = chunk.constants.iter().any(|constant| matches!(constant, ConstEntry::Float(_)));
+        Self { doubles: Cell::new(doubles), levels: vec![Cell::new(0); chunk.num_locals as usize].into(), strange: RefCell::new(Some(Vec::new())), ..Self::default() }
+    }
+
+    /// What code after this one, the `tries`th, knows.
+    fn next(&self, tries: usize) -> Self {
+        let levels = if tries < MOST_TRIES { self.levels.clone() } else { vec![Cell::new(u8::MAX); self.levels.len()].into() };
+        let strange = if tries < MOST_TRIES / 2 { self.strange.borrow().clone() } else { None };
+        Self { levels, doubles: self.doubles.clone(), strange: RefCell::new(strange), any: Cell::new(false) }
+    }
+
+    fn levels(&self) -> Vec<u8> {
+        self.levels.iter().map(Cell::get).collect()
+    }
+
+    fn wants_doubles(&self) -> bool {
+        self.doubles.get()
+    }
+
+    fn is_strange(&self, pc: usize) -> bool {
+        self.strange.borrow().as_ref().is_none_or(|strange| strange.contains(&pc))
+    }
+
+    fn note(&self, note: Note) {
+        if self.any.replace(true) {
+            return;
+        }
+        match note {
+            Note::Local(slot) => self.levels[slot].set(self.levels[slot].get().saturating_add(1)),
+            Note::Int => self.doubles.set(true),
+            Note::Number(pc) => {
+                if let Some(strange) = &mut *self.strange.borrow_mut() {
+                    strange.push(pc);
+                }
+            }
+        }
+    }
 }
 
 /// The `new.target` of a call.
@@ -174,10 +232,6 @@ impl Code {
         unsafe { (self.entry)(context, at.add(2), -1 - count as i64) }
     }
 
-    pub fn address(&self) -> usize {
-        self.entry as usize
-    }
-
     /// The operands on the stack at `pc`, when the code can be entered there.
     #[inline(always)]
     pub fn depth_at(&self, pc: usize) -> Option<usize> {
@@ -200,11 +254,17 @@ impl Code {
     }
 }
 
+/// After this many compiles, no more guesses.
+const MOST_TRIES: usize = 12;
+
 /// A function's machine code, or how far it is from having any.
 #[derive(Default)]
 pub struct Native {
     heat: Cell<u32>,
-    code: OnceCell<Option<Box<Code>>>,
+    tried: Cell<bool>,
+    code: Cell<Option<std::ptr::NonNull<Code>>>,
+    /// Older code may still be running.
+    kept: RefCell<Vec<Box<Code>>>,
 }
 
 impl Clone for Native {
@@ -229,12 +289,13 @@ impl Native {
     /// Hot, and compiling it was not tried yet.
     #[inline(always)]
     pub(super) fn is_due(&self) -> bool {
-        self.code.get().is_none() && self.heat.get() >= hot()
+        !self.tried.get() && self.heat.get() >= hot()
     }
 
     #[inline(always)]
     pub(super) fn code(&self) -> Option<&Code> {
-        self.code.get()?.as_deref()
+        // SAFETY: it is in `kept`, which only grows.
+        self.code.get().map(|code| unsafe { &*code.as_ptr() })
     }
 
     /// Whether the interpreter should hand over at `pc`.
@@ -243,19 +304,32 @@ impl Native {
         self.code().is_some_and(|code| code.depth_at(pc).is_some())
     }
 
+    #[inline(always)]
+    pub(super) fn is_wrong(&self) -> bool {
+        self.code().is_some_and(|code| code.wrong.any.get())
+    }
+
     #[cold]
-    pub(super) fn compile(&self, chunk: &BytecodeChunk, program: &Program, heap: &Heap) {
-        self.code.get_or_init(|| {
-            let captured = |constant: &ConstEntry| match constant {
-                ConstEntry::Function(index) => program.chunks.captured_names(*index),
-                ConstEntry::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|chunk| chunk.captured_names.clone()),
-                ConstEntry::Code(code) => Some(code.captured_names.clone()),
-                _ => None,
-            };
-            let code = compile::compile(chunk, &captured).map(Box::new);
-            log(|| format!("{} {} bytes -> {}", chunk.declared_name().unwrap_or_default(), chunk.code.len(), if code.is_some() { "ok" } else { "no" }));
-            code
-        });
+    pub(super) fn compile(&self, chunk: &BytecodeChunk, program: &Program, heap: &Heap, values: &[Value]) {
+        self.tried.set(true);
+        let captured = |constant: &ConstEntry| match constant {
+            ConstEntry::Function(index) => program.chunks.captured_names(*index),
+            ConstEntry::DynamicFunction(index) => heap.dynamic_chunks.get(*index).map(|chunk| chunk.captured_names.clone()),
+            ConstEntry::Code(code) => Some(code.captured_names.clone()),
+            _ => None,
+        };
+        let mut kept = self.kept.borrow_mut();
+        let began = std::time::Instant::now();
+        let wrong = kept.last().map_or_else(|| Wrong::new(chunk), |code| code.wrong.next(kept.len()));
+        let code = compile::compile(chunk, &captured, values, Box::new(wrong));
+        log(|| format!("{} {} bytes in {:?} -> {}", chunk.declared_name().unwrap_or_default(), chunk.code.len(), began.elapsed(), if code.is_some() { "ok" } else { "no" }));
+        let Some(mut code) = code.map(Box::new) else { return };
+        if let Some(older) = kept.last() {
+            code.door = Rc::clone(&older.door);
+        }
+        code.door.set(code.entry as usize);
+        kept.push(code);
+        self.code.set(kept.last().map(|code| std::ptr::NonNull::from(&**code)));
     }
 }
 

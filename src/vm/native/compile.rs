@@ -11,7 +11,8 @@ use lamina::runtime::RasRuntime;
 use lamina::target::Target;
 
 use super::emit::{Emit, F64, I8, I16, I32, I64, Int, Label};
-use super::{Code, Stop, helpers};
+use super::loops::{Class, Loops};
+use super::{Code, Stop, Wrong, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::captures::Captures;
@@ -58,6 +59,8 @@ const BOOL: Kinds = 1 << tag::BOOL;
 const STRING: Kinds = 1 << tag::STRING;
 /// Not to be copied or forgotten without the runtime.
 const COUNTED: Kinds = ANY & !((1 << tag::STRING) - 1);
+
+const PLAIN: Kinds = ANY & !COUNTED;
 
 const CONTEXT: u32 = 0;
 const LOCALS: u32 = 1;
@@ -119,6 +122,8 @@ struct State {
     kinds: Vec<Kinds>,
     /// Locals whose value is also a constant or in a register.
     known: Vec<Option<Operand>>,
+    /// Known locals with an old uncounted value in memory.
+    unsaved: Vec<bool>,
     /// `this` was seen to be an object.
     this_checked: bool,
 }
@@ -153,12 +158,22 @@ impl Direct {
 struct Exit {
     label: Label,
     pc: usize,
-    stack: Vec<Operand>,
-    kinds: Vec<Kinds>,
+    state: State,
+    wrong: Option<Note>,
+}
+
+/// A guess that was wrong.
+#[derive(Clone, Copy)]
+pub(super) enum Note {
+    Local(usize),
+    /// A read gave no integer.
+    Int,
+    /// The read at this place gave no number.
+    Number(usize),
 }
 
 /// An instruction's length, and how many operands it takes and gives.
-fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
+pub(super) fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
     let byte = |at: usize| code.get(at).map(|byte| *byte as usize);
     Some(match byte(pc)? {
         0x01 | 0x03 => (2, 0, 1),
@@ -212,7 +227,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
 }
 
 /// Where a jump at `pc` goes when taken.
-fn target(code: &[u8], pc: usize) -> Option<usize> {
+pub(super) fn target(code: &[u8], pc: usize) -> Option<usize> {
     let (offset, from) = match code[pc] {
         0x30..=0x32 => (i32::from(i16::from_le_bytes(code.get(pc + 1..pc + 3)?.try_into().ok()?)), pc + 3),
         0x64..=0x66 => (i32::from_le_bytes(code.get(pc + 1..pc + 5)?.try_into().ok()?), pc + 5),
@@ -222,7 +237,7 @@ fn target(code: &[u8], pc: usize) -> Option<usize> {
 }
 
 /// The unsigned operand of `size` bytes at `at`.
-fn operand(code: &[u8], at: usize, size: usize) -> usize {
+pub(super) fn operand(code: &[u8], at: usize, size: usize) -> usize {
     (0..size).fold(0, |value, index| value | usize::from(code[at + index]) << (8 * index))
 }
 
@@ -328,6 +343,10 @@ struct Compiler<'a> {
     /// What is known where a block begins, from the jumps there so far.
     waiting: HashMap<usize, State>,
     exits: Vec<Exit>,
+    loops: Loops,
+    wrong: &'a Wrong,
+    /// Entries that load registers first.
+    stubs: HashMap<usize, Label>,
     sites: super::Sites,
     pc: usize,
     /// The way out of the running instruction as it started.
@@ -343,7 +362,12 @@ struct Compiler<'a> {
     doubles_taken: Vec<bool>,
 }
 
-pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> Option<Box<[crate::runtime::JsStr]>>) -> Option<Code> {
+pub(super) fn compile(
+    chunk: &BytecodeChunk,
+    captured: &dyn Fn(&ConstEntry) -> Option<Box<[crate::runtime::JsStr]>>,
+    values: &[Value],
+    wrong: Box<Wrong>,
+) -> Option<Code> {
     let locals = chunk.num_locals as usize;
     if chunk.code.is_empty()
         || chunk.code.len() > LONGEST
@@ -375,6 +399,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         })
         .collect();
     let max_depth = layout.max_depth;
+    let loops = Loops::find(chunk, &layout.depth, &shared, values, &wrong.levels());
     let direct = Direct::of(chunk, &layout);
     let is_direct = direct.is_some();
     let reads_target = direct.as_ref().is_some_and(|direct| direct.reads_target);
@@ -388,12 +413,15 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         constants: &constants,
         layout,
         emit,
-        state: State { stack: Vec::new(), kinds: Vec::new(), known: Vec::new(), this_checked: false },
+        state: State { stack: Vec::new(), kinds: Vec::new(), known: Vec::new(), unsaved: Vec::new(), this_checked: false },
         locals,
         shared,
         labels: HashMap::new(),
         waiting: HashMap::new(),
         exits: Vec::new(),
+        loops,
+        wrong: &wrong,
+        stubs: HashMap::new(),
         sites: super::Sites::default(),
         pc: 0,
         way_out: None,
@@ -437,6 +465,8 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         plain_call: plain && !chunk.class_constructor,
         plain_construct: plain && !chunk.no_construct && !chunk.derived_constructor,
         _constants: constants,
+        wrong,
+        door: std::rc::Rc::default(),
     })
 }
 
@@ -446,7 +476,32 @@ fn local_at(slot: usize) -> i16 {
 
 impl Compiler<'_> {
     fn unknown(&self, depth: usize) -> State {
-        State { stack: vec![Operand::Home(ANY); depth], kinds: vec![ANY; self.locals], known: vec![None; self.locals], this_checked: false }
+        State {
+            stack: vec![Operand::Home(ANY); depth],
+            kinds: vec![ANY; self.locals],
+            known: vec![None; self.locals],
+            unsaved: vec![false; self.locals],
+            this_checked: false,
+        }
+    }
+
+    fn stub_at(&mut self, pc: usize) -> Label {
+        if self.loops.carried(pc).is_empty() && self.loops.spent(pc).is_empty() {
+            return self.label_at(pc);
+        }
+        if let Some(label) = self.stubs.get(&pc) {
+            return *label;
+        }
+        let label = self.emit.label();
+        self.stubs.insert(pc, label);
+        label
+    }
+
+    fn register_of(&self, slot: usize) -> Option<Operand> {
+        self.loops.homes[slot].map(|(at, class)| match class {
+            Class::Int => Operand::Whole { register: FIRST_FREE + at, bits: 31 },
+            Class::Real => Operand::Real(FIRST_FREE + at),
+        })
     }
 
     fn label_at(&mut self, pc: usize) -> Label {
@@ -491,13 +546,19 @@ impl Compiler<'_> {
             };
             if self.is_entry(pc) {
                 if running {
-                    self.settle_all();
-                    let label = self.label_at(pc);
-                    self.emit.jump(label);
+                    self.go(pc);
                 }
                 let label = self.label_at(pc);
                 self.emit.start(label);
                 self.state = self.unknown(depth as usize);
+                let unsaved = running || self.layout.jumped_to[pc];
+                for slot in self.loops.carried(pc) {
+                    self.carry(slot);
+                    self.state.unsaved[slot] = unsaved;
+                }
+                for slot in self.loops.spent(pc) {
+                    self.state.kinds[slot] = PLAIN;
+                }
             } else if self.layout.jumped_to[pc] || !running {
                 if running {
                     self.go(pc);
@@ -515,15 +576,36 @@ impl Compiler<'_> {
         if running {
             // Off the end of the code: the interpreter knows what that means.
             self.settle_all();
+            self.save();
             self.stop(Stop::Interpret, pc, self.state.stack.len());
+        }
+        let mut stubs: Vec<(usize, Label)> = self.stubs.iter().map(|(pc, label)| (*pc, *label)).collect();
+        stubs.sort_unstable_by_key(|(pc, _)| *pc);
+        for (pc, stub) in stubs {
+            self.emit.start(stub);
+            self.state = self.unknown(self.layout.depth[pc]? as usize);
+            self.take_registers();
+            self.meet(pc, pc);
+            let label = self.label_at(pc);
+            self.emit.jump(label);
         }
         for exit in std::mem::take(&mut self.exits) {
             self.emit.start(exit.label);
-            self.state.stack = exit.stack;
-            self.state.kinds = exit.kinds;
+            self.state = exit.state;
             self.take_registers();
             for depth in 0..self.state.stack.len() {
                 self.settle(self.state.stack[depth], depth);
+            }
+            self.save();
+            if let Some(note) = exit.wrong {
+                let done = self.int();
+                let (kind, at) = match note {
+                    Note::Local(slot) => (0, slot),
+                    Note::Int => (1, 0),
+                    Note::Number(pc) => (2, pc),
+                };
+                let wrong = self.wrong as *const Wrong as i64;
+                self.emit.call(helpers::note_wrong as *const () as usize, &[Int::Is(wrong), Int::Is(kind), Int::Is(at as i64)], done);
             }
             self.stop(Stop::Interpret, exit.pc, self.state.stack.len());
         }
@@ -533,7 +615,7 @@ impl Compiler<'_> {
     /// Jumps to the entry whose pc was asked for.
     fn enter_among(&mut self, entries: &[usize]) {
         if let [only] = entries {
-            let label = self.label_at(*only);
+            let label = self.stub_at(*only);
             self.emit.jump(label);
             return;
         }
@@ -626,7 +708,7 @@ impl Compiler<'_> {
             self.emit.jump(begun);
             self.emit.start(begun);
         }
-        let begin = self.label_at(0);
+        let begin = self.stub_at(0);
         if direct.reads_this && !self.chunk.is_strict {
             let none = self.emit.label();
             let tag = self.tag_of(THIS, 0);
@@ -698,6 +780,8 @@ impl Compiler<'_> {
     fn take_registers(&mut self) {
         self.ints_taken.clear();
         self.doubles_taken.clear();
+        self.ints_taken.resize(self.loops.ints as usize, true);
+        self.doubles_taken.resize(self.loops.doubles as usize, true);
         let mut taken = |list: &mut Vec<bool>, register: u32| {
             let at = (register - FIRST_FREE) as usize;
             if list.len() <= at {
@@ -940,6 +1024,244 @@ impl Compiler<'_> {
         self.state.stack.push(operand);
     }
 
+    // ---- Locals in registers ----
+
+    fn carry(&mut self, slot: usize) {
+        let register = self.register_of(slot);
+        self.state.known[slot] = register;
+        self.state.kinds[slot] = if matches!(register, Some(Operand::Real(_))) { DOUBLE } else { INT };
+    }
+
+    fn save(&mut self) {
+        for slot in 0..self.locals {
+            self.save_one(slot);
+        }
+    }
+
+    fn save_one(&mut self, slot: usize) {
+        if std::mem::take(&mut self.state.unsaved[slot])
+            && let Some(value) = self.state.known[slot]
+        {
+            self.store(value, LOCALS, local_at(slot));
+        }
+    }
+
+    /// Puts locals where `to` has them, or stops at `resume`. Operands must be settled.
+    fn meet(&mut self, to: usize, resume: usize) {
+        let carried = self.loops.carried(to);
+        let mut moves: Vec<(usize, Operand)> = Vec::new();
+        for &slot in &carried {
+            let Some(home) = self.register_of(slot) else { continue };
+            let value = self.state.known[slot].unwrap_or(Operand::Local(slot));
+            if value == home {
+                continue;
+            }
+            let wrong = self.emit.label();
+            self.exits.push(Exit { label: wrong, pc: resume, state: self.state.clone(), wrong: Some(Note::Local(slot)) });
+            let is_reserved = |register: u32, count: u32| register < FIRST_FREE + count;
+            let from = match home {
+                Operand::Real(_) => {
+                    let mut from = self.real(value, 0, wrong);
+                    if is_reserved(from, self.loops.doubles) {
+                        let copy = self.double();
+                        self.emit.copy_double(copy, from);
+                        from = copy;
+                    }
+                    Operand::Real(from)
+                }
+                _ => match self.small(value, wrong) {
+                    Int::Is(value) => Operand::Int(value as i32),
+                    Int::Reg(mut from) => {
+                        if is_reserved(from, self.loops.ints) {
+                            let copy = self.int();
+                            self.emit.copy(copy, Int::Reg(from));
+                            from = copy;
+                        }
+                        Operand::Whole { register: from, bits: 31 }
+                    }
+                },
+            };
+            moves.push((slot, from));
+        }
+        for slot in 0..self.locals {
+            if carried.binary_search(&slot).is_ok() {
+                continue;
+            }
+            if self.loops.is_live(to, slot) {
+                self.save_one(slot);
+            } else if std::mem::take(&mut self.state.unsaved[slot]) {
+                self.state.kinds[slot] = PLAIN;
+            }
+            self.state.known[slot] = None;
+        }
+        for slot in self.loops.spent(to) {
+            if self.state.kinds[slot] & COUNTED != 0 {
+                self.clear(slot);
+            }
+        }
+        for (slot, from) in moves {
+            match (self.register_of(slot), from) {
+                (Some(Operand::Real(to)), Operand::Real(from)) => self.emit.copy_double(to, from),
+                (Some(Operand::Whole { register, .. }), Operand::Int(value)) => self.emit.copy(register, Int::Is(i64::from(value))),
+                (Some(Operand::Whole { register, .. }), Operand::Whole { register: from, .. }) => self.emit.copy(register, Int::Reg(from)),
+                _ => {}
+            }
+        }
+        for slot in carried {
+            self.carry(slot);
+        }
+    }
+
+    fn clear(&mut self, slot: usize) {
+        let (counted, done) = (self.emit.label(), self.emit.label());
+        let tag = self.tag_of(LOCALS, local_at(slot));
+        let large = self.int();
+        self.emit.compare(IntCmpOp::SGe, large, Int::Reg(tag), Int::Is(tag::STRING));
+        self.emit.branch(large, counted, done);
+        self.emit.start(counted);
+        let place = self.address(LOCALS, local_at(slot));
+        self.emit.call(helpers::drop_value as *const () as usize, &[place], large);
+        self.emit.store(Int::Is(tag::UNDEFINED), LOCALS, local_at(slot));
+        self.emit.jump(done);
+        self.emit.start(done);
+        self.state.kinds[slot] = PLAIN;
+    }
+
+    /// The operand as an i32, or goes to `otherwise`.
+    fn small(&mut self, operand: Operand, otherwise: Label) -> Int {
+        match operand {
+            Operand::Whole { register, bits: 32.. } => {
+                let (low, same) = (self.int(), self.int());
+                self.emit.wrap_int(low, Int::Reg(register));
+                self.emit.compare(IntCmpOp::Eq, same, Int::Reg(low), Int::Reg(register));
+                self.need(same, otherwise);
+                Int::Reg(low)
+            }
+            _ => self.whole_or(operand, 0, otherwise),
+        }
+    }
+
+    /// The carried local that gets the value on top, straight or through a temporary.
+    fn stored_next(&self, mut next: usize) -> Option<(usize, Class)> {
+        let code = &self.chunk.code;
+        let local = |at: usize, short: u8, long: u8| match *code.get(at)? {
+            op if op == short => Some((operand(code, at + 1, 1), at + 2)),
+            op if op == long => Some((operand(code, at + 1, 2), at + 3)),
+            _ => None,
+        };
+        for _ in 0..2 {
+            let (slot, after) = local(next, 0x04, 0x09).filter(|_| !self.layout.jumped_to[next])?;
+            if let Some((_, class)) = *self.loops.homes.get(slot)?
+                && self.loops.is_carried(self.pc, slot)
+            {
+                return Some((slot, class));
+            }
+            let (again, stored) = local(after, 0x03, 0x08).filter(|_| !self.layout.jumped_to[after])?;
+            if again != slot {
+                return None;
+            }
+            next = stored;
+        }
+        None
+    }
+
+    // ---- Reads into registers ----
+
+    /// The kind of number the value that comes on top before `next` is used as.
+    fn wanted(&self, next: usize) -> Option<Class> {
+        if self.wrong.is_strange(self.pc) {
+            return None;
+        }
+        let neutral = if self.wrong.wants_doubles() { Class::Real } else { Class::Int };
+        let code = &self.chunk.code;
+        let mut other = self.state.stack.last().map_or(0, |operand| self.kinds(*operand));
+        let (mut pc, mut above) = (next, 0);
+        for _ in 0..24 {
+            if pc >= code.len() || self.layout.jumped_to[pc] || self.is_entry(pc) || always_stops(self.chunk, pc) {
+                return None;
+            }
+            let (length, takes, gives) = shape(code, pc)?;
+            if takes > above {
+                let numeric = other != 0 && other & !NUMERIC == 0;
+                let class = if other == DOUBLE { Class::Real } else { neutral };
+                return match code[pc] {
+                    0x13 => Some(Class::Real),
+                    0x10..=0x12 | 0x15 => match self.stored_next(pc + 1) {
+                        Some((_, stored)) if code[pc] == 0x10 => Some(stored),
+                        _ => (code[pc] != 0x10 || numeric).then_some(class),
+                    },
+                    0x14 | 0x19..=0x1b => numeric.then_some(class),
+                    0x1e | 0x1f | 0x23..=0x27 | 0x69..=0x6b | 0x6d | 0x6e => Some(neutral),
+                    0x54 if above == 0 && neutral == Class::Int => Some(neutral),
+                    0x04 | 0x09 => self.stored_next(pc).map(|(_, class)| class),
+                    _ => None,
+                };
+            }
+            other = match code[pc] {
+                op @ (0x01 | 0x0f) => match self.chunk.constants.get(operand(code, pc + 1, if op == 0x01 { 1 } else { 2 })) {
+                    Some(ConstEntry::Int(value)) if i32::try_from(*value).is_ok() => INT,
+                    Some(ConstEntry::Int(_) | ConstEntry::Float(_)) => DOUBLE,
+                    _ => 0,
+                },
+                op @ (0x03 | 0x08) => {
+                    let slot = operand(code, pc + 1, if op == 0x03 { 1 } else { 2 });
+                    if self.shared.get(slot) == Some(&false) { self.state.kinds[slot] } else { 0 }
+                }
+                0x11 | 0x12 | 0x13 | 0x15 => NUMERIC,
+                _ => 0,
+            };
+            above = above - takes + gives;
+            pc += length;
+        }
+        None
+    }
+
+    fn number_for(&mut self, class: Class) -> Operand {
+        match class {
+            Class::Int => Operand::Whole { register: self.int(), bits: 31 },
+            Class::Real => Operand::Real(self.double()),
+        }
+    }
+
+    /// Reads the number at a place into a register, or goes to `otherwise`.
+    fn read_number(&mut self, from: (u32, i16), number: Operand, otherwise: Label) {
+        let (tag, is) = (self.tag_of(from.0, from.1), self.int());
+        match number {
+            Operand::Real(register) => {
+                let (double, not, whole, done) = (self.emit.label(), self.emit.label(), self.emit.label(), self.emit.label());
+                self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::NUMBER));
+                self.emit.branch(is, double, not);
+                self.emit.start(double);
+                self.emit.load_double(register, from.0, from.1 + 8);
+                self.emit.jump(done);
+                self.emit.start(not);
+                self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::INT));
+                self.emit.branch(is, whole, otherwise);
+                self.emit.start(whole);
+                self.emit.load(I32, is, from.0, from.1 + 4);
+                self.emit.int_to_double(register, Int::Reg(is));
+                self.emit.jump(done);
+                self.emit.start(done);
+            }
+            Operand::Whole { register, .. } => {
+                self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::INT));
+                self.need(is, otherwise);
+                self.emit.load(I32, register, from.0, from.1 + 4);
+            }
+            _ => {}
+        }
+    }
+
+    /// Moves what a helper read, on top, into `number`; the interpreter goes on at `next` when it cannot.
+    fn read_after(&mut self, next: usize, number: Operand) {
+        let depth = self.state.stack.len() - 1;
+        let wrong = self.emit.label();
+        let is_first = matches!(number, Operand::Whole { .. }) && !self.wrong.wants_doubles();
+        let note = if is_first { Note::Int } else { Note::Number(self.pc) };
+        self.exits.push(Exit { label: wrong, pc: next, state: self.state.clone(), wrong: Some(note) });
+        self.read_number((LOCALS, self.home(depth)), number, wrong);
+    }
+
     // ---- Control ----
 
     /// Where to go when the interpreter must run this instruction after all.
@@ -971,9 +1293,7 @@ impl Compiler<'_> {
         let state = &self.state;
         match self.waiting.get_mut(&to) {
             None => {
-                let mut state = self.state.clone();
-                state.known.fill(None);
-                self.waiting.insert(to, state);
+                self.waiting.insert(to, self.state.clone());
             }
             Some(known) => {
                 for (kinds, more) in known.kinds.iter_mut().zip(&state.kinds) {
@@ -983,6 +1303,9 @@ impl Compiler<'_> {
                     if let (Operand::Home(kinds), Operand::Home(more)) = (operand, more) {
                         *kinds |= more;
                     }
+                }
+                for (unsaved, more) in known.unsaved.iter_mut().zip(&state.unsaved) {
+                    *unsaved |= more;
                 }
                 known.this_checked &= state.this_checked;
             }
@@ -998,6 +1321,7 @@ impl Compiler<'_> {
     fn go(&mut self, to: usize) {
         if !self.loose(to) {
             self.settle_all();
+            self.meet(to, to);
         }
         let label = self.label_at(to);
         if to > self.pc {
@@ -1013,6 +1337,7 @@ impl Compiler<'_> {
         self.emit.compare(IntCmpOp::SGt, more, Int::Reg(left), Int::Is(0));
         self.emit.branch(more, label, empty);
         self.emit.start(empty);
+        self.save();
         self.stop(Stop::Fuel, to, self.state.stack.len());
     }
 
@@ -1151,6 +1476,7 @@ impl Compiler<'_> {
     /// `+ - * / %`
     fn arithmetic(&mut self, op: u8) -> Option<()> {
         let depth = self.state.stack.len() - 2;
+        let before = (op == 0x10).then(|| self.state.clone());
         let (b, a) = (self.pop()?, self.pop()?);
         let (kinds_a, kinds_b) = (self.kinds(a), self.kinds(b));
         let whole = matches!(a, Operand::Int(_) | Operand::Whole { .. }) || kinds_a == INT;
@@ -1201,6 +1527,24 @@ impl Compiler<'_> {
             let register = self.double();
             self.emit.double(double_op(op), register, left, right);
             self.push(Operand::Real(register));
+            return Some(());
+        }
+        if let Some(state) = before.filter(|_| !numeric)
+            && let Some((slot, class)) = self.stored_next(self.pc + 1)
+        {
+            let wrong = self.emit.label();
+            self.exits.push(Exit { label: wrong, pc: self.pc, state, wrong: Some(Note::Local(slot)) });
+            if class == Class::Int {
+                let (left, right) = (self.whole_or(a, depth, wrong), self.whole_or(b, depth + 1, wrong));
+                let register = self.int();
+                self.emit.int(IntBinOp::Add, register, left, right);
+                self.push(Operand::Whole { register, bits: 32 });
+            } else {
+                let (left, right) = (self.real(a, depth, wrong), self.real(b, depth + 1, wrong));
+                let register = self.double();
+                self.emit.double(FloatBinOp::FAdd, register, left, right);
+                self.push(Operand::Real(register));
+            }
             return Some(());
         }
         // Integers, then doubles, then whatever the helper knows.
@@ -1595,12 +1939,19 @@ impl Compiler<'_> {
                 self.copy_value(from, to, kinds);
                 self.state.known[slot] = None;
             }
+            _ if self.state.kinds[slot] & COUNTED == 0 && !matches!(value, Operand::Text(_)) && self.loops.is_inside(self.pc) => {
+                self.state.known[slot] = Some(value);
+                self.state.unsaved[slot] = true;
+                self.state.kinds[slot] = kinds;
+                return Some(());
+            }
             _ => {
                 self.drop_value(to.0, to.1, self.state.kinds[slot]);
                 self.store(value, to.0, to.1);
                 self.state.known[slot] = Some(value);
             }
         }
+        self.state.unsaved[slot] = false;
         self.state.kinds[slot] = kinds;
         Some(())
     }
@@ -1621,7 +1972,7 @@ impl Compiler<'_> {
         self.address(LOCALS, home)
     }
 
-    fn get_property(&mut self, name: Int) -> Option<()> {
+    fn get_property(&mut self, name: Int, next: usize) -> Option<()> {
         let depth = self.state.stack.len() - 1;
         let out = self.bail();
         let object = self.pop()?;
@@ -1632,8 +1983,9 @@ impl Compiler<'_> {
             && unsafe { &**(address as *const JsStr) } == "length"
             && let Int::Reg(from) = from
         {
-            return self.get_length(from, name, owned(object, kinds, helpers::OWNS_FIRST), out);
+            return self.get_length(from, name, owned(object, kinds, helpers::OWNS_FIRST), out, next);
         }
+        let number = self.wanted(next).map(|class| self.number_for(class));
         let site = super::one_more(&mut self.sites.reads);
         let (to, ok) = (self.result(), self.int());
         let inline = match (from, to) {
@@ -1645,7 +1997,11 @@ impl Compiler<'_> {
             // After a `Dup` it may be the method of a call, which the prototype has.
             let method = self.after_dup;
             let other = if method { self.emit.label() } else { slow };
-            self.own_property(from, site, to, other, slow);
+            let at = self.own_property(from, site, other, slow);
+            match number {
+                Some(number) => self.read_number((at, 0), number, slow),
+                None => self.copy_value((at, 0), (to, 0), ANY),
+            }
             self.emit.jump(done);
             if method {
                 self.emit.start(other);
@@ -1660,11 +2016,21 @@ impl Compiler<'_> {
             ok,
         );
         self.need(ok, out);
+        if let Some(number) = number {
+            self.read_after(next, number);
+        }
         if inline.is_some() {
             self.emit.jump(done);
             self.emit.start(done);
         }
+        self.replace_top(number);
         Some(())
+    }
+
+    fn replace_top(&mut self, number: Option<Operand>) {
+        if let (Some(number), Some(top)) = (number, self.state.stack.last_mut()) {
+            *top = number;
+        }
     }
 
     /// Copies the property the prototype has as `site` remembers. Goes to `slow` for another kind
@@ -1707,9 +2073,9 @@ impl Compiler<'_> {
         self.copy_value((one, 0), (to, 0), ANY);
     }
 
-    /// Copies the property that `site` remembers from the object at `from` to `to`. Goes to `other`,
-    /// with nothing changed, for another kind of object, and to `slow` for one without shared keys.
-    fn own_property(&mut self, from: u32, site: i64, to: u32, other: Label, slow: Label) {
+    /// The place of the property that `site` remembers. Goes to `other` for another kind of object,
+    /// and to `slow` for one without shared keys.
+    fn own_property(&mut self, from: u32, site: i64, other: Label, slow: Label) -> u32 {
         let layout = object_layout();
         let is = self.int();
         let tag = self.tag_of(from, 0);
@@ -1739,7 +2105,7 @@ impl Compiler<'_> {
         self.need(is, other);
         self.emit.load(I64, word, object, layout.values as i16);
         self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(word));
-        self.copy_value((at, 0), (to, 0), ANY);
+        at
     }
 
     /// Whether heap field `at` is what register `with` or a number says; goes to `otherwise` when not.
@@ -1776,7 +2142,8 @@ impl Compiler<'_> {
         known
     }
 
-    fn get_length(&mut self, from: u32, name: Int, owned: i64, out: Label) -> Option<()> {
+    fn get_length(&mut self, from: u32, name: Int, owned: i64, out: Label, next: usize) -> Option<()> {
+        let number = self.wanted(next).map(|_| Operand::Whole { register: self.int(), bits: 31 });
         let site = super::one_more(&mut self.sites.elements);
         let to = self.result();
         let Int::Reg(place) = to else { return None };
@@ -1789,7 +2156,7 @@ impl Compiler<'_> {
         self.heap_field(std::mem::offset_of!(crate::runtime::Heap, arrays_restricted), Int::Is(0), slow);
         let vector = self.list(from, 0);
         self.emit.load(I64, length, vector, list_layout().count as i16);
-        self.store_int(Int::Reg(length), place, 0);
+        self.keep_int(length, number, place);
         self.emit.jump(done);
         self.emit.start(other);
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
@@ -1801,14 +2168,25 @@ impl Compiler<'_> {
         self.emit.load(I64, length, known, std::mem::offset_of!(ElementSite, length) as i16);
         self.emit.compare(IntCmpOp::ULt, is, Int::Reg(length), Int::Is(1 << 31));
         self.need(is, slow);
-        self.store_int(Int::Reg(length), place, 0);
+        self.keep_int(length, number, place);
         self.emit.jump(done);
         self.emit.start(slow);
         self.emit.call(helpers::get_length as *const () as usize, &[Int::Reg(CONTEXT), Int::Reg(from), name, Int::Is(owned), to, Int::Is(site)], is);
         self.need(is, out);
+        if let Some(number) = number {
+            self.read_after(next, number);
+        }
         self.emit.jump(done);
         self.emit.start(done);
+        self.replace_top(number);
         Some(())
+    }
+
+    fn keep_int(&mut self, value: u32, number: Option<Operand>, place: u32) {
+        match number {
+            Some(Operand::Whole { register, .. }) => self.emit.copy(register, Int::Reg(value)),
+            _ => self.store_int(Int::Reg(value), place, 0),
+        }
     }
 
     /// Goes to `list` or `view` by what the object is, or to `slow`. Ends the block.
@@ -1861,7 +2239,7 @@ impl Compiler<'_> {
 
     /// Reads an element of an array or of the remembered typed array to the object's home, or goes
     /// to `slow` with nothing changed. Ends the block.
-    fn read_element(&mut self, object: Operand, key: Operand, depth: usize, site: i64, slow: Label, done: Label) {
+    fn read_element(&mut self, object: Operand, key: Operand, depth: usize, site: i64, number: Option<Operand>, slow: Label, done: Label) {
         let Some(place) = self.place(object, depth).filter(|_| self.kinds(object) & (1 << tag::ARRAY | 1 << tag::OBJECT) != 0) else {
             return self.emit.jump(slow);
         };
@@ -1872,24 +2250,33 @@ impl Compiler<'_> {
 
         self.emit.start(list);
         let at = self.list_element(place, index, slow);
-        let (tag, is) = (self.tag_of(at, 0), self.int());
-        // Undefined may stand for a hole or an accessor, and the uses of the last variants are counted.
-        self.emit.int(IntBinOp::Sub, tag, Int::Reg(tag), Int::Is(1));
-        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(tag), Int::Is(tag::STRING - 1));
-        self.need(is, slow);
-        self.copy_bytes((at, 0), (LOCALS, home));
+        if let Some(number) = number {
+            self.read_number((at, 0), number, slow);
+        } else {
+            let (tag, is) = (self.tag_of(at, 0), self.int());
+            // Undefined may stand for a hole or an accessor, and the uses of the last variants are counted.
+            self.emit.int(IntBinOp::Sub, tag, Int::Reg(tag), Int::Is(1));
+            self.emit.compare(IntCmpOp::ULt, is, Int::Reg(tag), Int::Is(tag::STRING - 1));
+            self.need(is, slow);
+            self.copy_bytes((at, 0), (LOCALS, home));
+        }
         self.emit.jump(done);
 
         self.emit.start(view);
         let (kind, data) = self.view_element(place, index, site, slow);
         for wanted in [ElementKind::Float64, ElementKind::Float32] {
+            if matches!(number, Some(Operand::Whole { .. })) {
+                break;
+            }
             let (at, other) = self.when_kind(wanted, kind, data, index);
-            let value = self.double();
+            let value = if let Some(Operand::Real(register)) = number { register } else { self.double() };
             match wanted {
                 ElementKind::Float64 => self.emit.load_double(value, at, 0),
                 _ => self.emit.load_single(value, at),
             }
-            self.store_double(value, LOCALS, home);
+            if number.is_none() {
+                self.store_double(value, LOCALS, home);
+            }
             self.emit.jump(done);
             self.emit.start(other);
         }
@@ -1906,7 +2293,11 @@ impl Compiler<'_> {
             if let Some(mask) = mask {
                 self.emit.int(IntBinOp::And, at, Int::Reg(at), Int::Is(mask));
             }
-            self.store_int(Int::Reg(at), LOCALS, home);
+            match number {
+                Some(Operand::Real(register)) => self.emit.int_to_double(register, Int::Reg(at)),
+                Some(Operand::Whole { register, .. }) => self.emit.copy(register, Int::Reg(at)),
+                _ => self.store_int(Int::Reg(at), LOCALS, home),
+            }
             self.emit.jump(done);
             self.emit.start(other);
         }
@@ -2076,16 +2467,22 @@ impl Compiler<'_> {
         let code = &chunk.code;
         let op = code[pc];
         if self.ints_taken.len() + self.doubles_taken.len() > MOST_REGISTERS as usize / 2 {
+            self.take_registers();
+            self.save();
             self.state.known.fill(None);
         }
         self.take_registers();
         self.way_out = None;
-        let start = (self.state.stack.clone(), self.state.kinds.clone());
+        let start = self.state.clone();
         if always_stops(chunk, pc) {
             if op == 0x20 {
                 self.leave();
             }
             self.settle_all();
+            if matches!(op, 0x41 | 0x42 | 0x44 | 0x45) && next < code.len() {
+                self.meet(next, pc);
+            }
+            self.save();
             let depth = self.state.stack.len();
             match op {
                 0x20 => self.stop(Stop::Return, pc, depth),
@@ -2333,9 +2730,9 @@ impl Compiler<'_> {
                 let name = self.name(operand(code, pc + 1, 4))?;
                 self.global_target(name, i64::from(code[pc + 5]));
             }
-            0x52 => self.get_property(self.name(operand(code, pc + 1, 1))?)?,
-            0x57 => self.get_property(self.name(operand(code, pc + 1, 2))?)?,
-            0x48 => self.get_property(self.name(operand(code, pc + 1, 4))?)?,
+            0x52 => self.get_property(self.name(operand(code, pc + 1, 1))?, next)?,
+            0x57 => self.get_property(self.name(operand(code, pc + 1, 2))?, next)?,
+            0x48 => self.get_property(self.name(operand(code, pc + 1, 4))?, next)?,
             0x53 | 0x58 | 0x49 => {
                 let size = match op {
                     0x53 => 1,
@@ -2362,14 +2759,19 @@ impl Compiler<'_> {
                 let owned = owned(object, self.kinds(object), helpers::OWNS_FIRST) | owned(key, self.kinds(key), helpers::OWNS_SECOND);
                 let site = super::one_more(&mut self.sites.elements);
                 let (slow, done) = (self.emit.label(), self.emit.label());
-                self.read_element(object, key, depth, site, slow, done);
+                let number = self.wanted(next).map(|class| self.number_for(class));
+                self.read_element(object, key, depth, site, number, slow, done);
                 self.emit.start(slow);
                 let (from, at) = (self.pointer(object, depth), self.pointer(key, depth + 1));
                 let (to, ok) = (self.result(), self.int());
                 self.emit.call(helpers::get_element as *const () as usize, &[Int::Reg(CONTEXT), from, at, Int::Is(owned), to, Int::Is(site)], ok);
                 self.need(ok, out);
+                if let Some(number) = number {
+                    self.read_after(next, number);
+                }
                 self.emit.jump(done);
                 self.emit.start(done);
+                self.replace_top(number);
             }
             0x41 | 0x45 if operand(code, pc + 1, next - pc - 2) as u32 == helpers::private_access()[0] => {
                 let depth = self.state.stack.len() - 2;
@@ -2423,7 +2825,7 @@ impl Compiler<'_> {
             _ => return None,
         }
         if let Some(label) = self.way_out.take() {
-            self.exits.push(Exit { label, pc, stack: start.0, kinds: start.1 });
+            self.exits.push(Exit { label, pc, state: start, wrong: None });
         }
         if runs_on && next >= code.len() {
             return Some(true);
@@ -2463,7 +2865,8 @@ impl Compiler<'_> {
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(one));
         self.emit.branch(is, enter, other);
         self.emit.start(enter);
-        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, entry)));
+        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, door)));
+        self.emit.load(I64, one, one, 0);
         let locals = self.address(LOCALS, self.home(left + 2));
         let out = self.int();
         self.emit.call_at(Int::Reg(one), &[Int::Reg(CONTEXT), locals, Int::Is(-1 - count as i64)], out);
@@ -2648,5 +3051,18 @@ mod tests {
             return out.join(' ');",
         );
         assert_eq!(printed, "2 4000000000 1,undefined 1,2 object true 2 e899");
+    }
+
+    #[test]
+    fn loop_locals_change_kind_in_compiled_code() {
+        let (printed, _) = crate::realm::probe::run(
+            "const up = (n, x) => { let s = x; for (let i = 0; i < n; i++) s += x; return s; };
+            for (let i = 0; i < 900; i++) up(3, 1);
+            let big = 2147483000, text = 0, zero = 0, a = 1, b = 2.5, caught = 0;
+            for (let i = 0; i < 901; i++) { big++; if (i === 890) text = 'a' + text; if (i < 893) text += i; zero = -zero; const t = a; a = b; b = t;
+                try { if (i % 300 === 3) throw i; caught -= 1; } catch (e) { caught += e; } }
+            return [up(2, .5), up(2, 'z'), up(1), up('2', 1), big, text.length, text.slice(-9), 1 / zero, a, b, caught].join(' ');",
+        );
+        assert_eq!(printed, "1.5 zzz NaN 3 2147483901 16 890891892 -Infinity 2.5 1 11");
     }
 }
