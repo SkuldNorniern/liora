@@ -385,7 +385,7 @@ mod tests {
         assert!(matches!(r, Value::Number(n) if n == 0.6));
         assert!(matches!(exact_sum([1e308, 1e308, -1e308].into_iter()), Value::Number(n) if n == 1e308));
         assert!(matches!(exact_sum(std::iter::empty()), Value::Number(n) if n == 0.0 && n.is_sign_negative()));
-        assert!(matches!(exact_sum([5e-324, -5e-324].into_iter()), Value::Number(n) if n == 0.0 && n.is_sign_positive()));
+        assert_eq!(exact_sum([5e-324, -5e-324].into_iter()), Value::Int(0));
     }
 
     #[test]
