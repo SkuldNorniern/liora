@@ -22,4 +22,4 @@ lamina-platform = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354
 lamina-mir = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395" }
 lamina-codegen = { git = "https://github.com/SkuldNorniern/lamina", rev = "b354778f8257e60b315fd2df265754aebff28395" }
 # The assembler release matching this Lamina revision's MIR.
-lamina-ras = { git = "https://github.com/Project-Lamina/ras", rev = "c403d903c076b0a2996f9a123a1a8c2514f9b638" }
+lamina-ras = { git = "https://github.com/Project-Lamina/ras", rev = "90be2250de2632653d26e9cb420b38e0b9fdf4b1" }

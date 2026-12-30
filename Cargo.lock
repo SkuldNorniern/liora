@@ -11,6 +11,7 @@ checksum = "6c6aa6c00cbe743207cae7e434ad354c7fd89f3ae7e03dc1bdb182662fc31a9d"
 [[package]]
 name = "lamina"
 version = "0.2.3"
+source = "git+https://github.com/SkuldNorniern/lamina?rev=b354778f8257e60b315fd2df265754aebff28395#b354778f8257e60b315fd2df265754aebff28395"
 dependencies = [
  "lamina-codegen",
  "lamina-ir",
@@ -23,6 +24,7 @@ dependencies = [
 [[package]]
 name = "lamina-codegen"
 version = "0.2.3"
+source = "git+https://github.com/SkuldNorniern/lamina?rev=b354778f8257e60b315fd2df265754aebff28395#b354778f8257e60b315fd2df265754aebff28395"
 dependencies = [
  "lamina-mir",
  "lamina-platform",
@@ -31,6 +33,7 @@ dependencies = [
 [[package]]
 name = "lamina-ir"
 version = "0.2.3"
+source = "git+https://github.com/SkuldNorniern/lamina?rev=b354778f8257e60b315fd2df265754aebff28395#b354778f8257e60b315fd2df265754aebff28395"
 dependencies = [
  "lamina-platform",
 ]
@@ -38,6 +41,7 @@ dependencies = [
 [[package]]
 name = "lamina-mir"
 version = "0.2.3"
+source = "git+https://github.com/SkuldNorniern/lamina?rev=b354778f8257e60b315fd2df265754aebff28395#b354778f8257e60b315fd2df265754aebff28395"
 dependencies = [
  "lamina-platform",
 ]
@@ -45,11 +49,12 @@ dependencies = [
 [[package]]
 name = "lamina-platform"
 version = "0.2.3"
+source = "git+https://github.com/SkuldNorniern/lamina?rev=b354778f8257e60b315fd2df265754aebff28395#b354778f8257e60b315fd2df265754aebff28395"
 
 [[package]]
 name = "lamina-ras"
 version = "0.2.7"
-source = "git+https://github.com/Project-Lamina/ras?rev=c403d903c076b0a2996f9a123a1a8c2514f9b638#c403d903c076b0a2996f9a123a1a8c2514f9b638"
+source = "git+https://github.com/Project-Lamina/ras?rev=90be2250de2632653d26e9cb420b38e0b9fdf4b1#90be2250de2632653d26e9cb420b38e0b9fdf4b1"
 dependencies = [
  "lamina-codegen",
  "lamina-mir",
