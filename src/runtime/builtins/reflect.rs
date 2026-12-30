@@ -98,12 +98,12 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         key,
         ctx.heap,
         Box::new(move |key, heap| {
+            if let Some(proxy) = heap.property_holder(&target).filter(|_| heap.has_proxy_prototypes()).and_then(|holder| heap.inherited_proxy(holder, &key)) {
+                let reflect_get = super::resolve("Reflect", "get").unwrap_or_default();
+                let key_value = heap.property_key_value(&key);
+                return NativeStep::Call { callee: Value::Builtin(reflect_get), this_arg: Value::Undefined, args: vec![Value::Object(proxy), key_value, receiver], then: Box::new(|answer, _| NativeStep::Done(answer)) };
+            }
             if let Value::Object(id) = &target {
-                if let Some(proxy) = heap.inherited_proxy(*id, &key) {
-                    let reflect_get = super::resolve("Reflect", "get").unwrap_or_default();
-                    let key_value = heap.property_key_value(&key);
-                    return NativeStep::Call { callee: Value::Builtin(reflect_get), this_arg: Value::Undefined, args: vec![Value::Object(proxy), key_value, receiver], then: Box::new(|answer, _| NativeStep::Done(answer)) };
-                }
                 if let Some(getter) = heap.host_getter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(getter, _)| getter)) {
                     if matches!(getter, Value::Undefined) {
                         return NativeStep::Done(Value::Undefined);
@@ -423,16 +423,27 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     }
 }
 
-/// The `defineProperty` trap of a proxy receiver: a new property gets every attribute, an existing one its value only.
-fn define_through_trap(heap: &mut Heap, handler: Value, define: Value, target: Value, key: Value, value: Value, existing: bool) -> NativeStep {
-    let descriptor = heap.alloc_object();
-    heap.set_prop(descriptor, "value", value);
-    if !existing {
-        for name in ["writable", "enumerable", "configurable"] {
-            heap.set_prop(descriptor, name, Value::Bool(true));
+/// What a write does to a receiver that is a proxy: a new property gets every attribute, an existing one its value only.
+fn define_on_proxy(receiver: Value, key: Value, value: Value) -> NativeStep {
+    let describe = Value::Builtin(super::resolve("Reflect", "getOwnPropertyDescriptor").unwrap_or_default());
+    let args = vec![receiver.clone(), key.clone()];
+    NativeStep::call_with(describe, Value::Undefined, args, vec![receiver, key, value], |state, found, heap| {
+        let [receiver, key, value] = <[Value; 3]>::try_from(state).unwrap_or_else(|_| unreachable!("three values are held"));
+        if let Value::Object(descriptor) = &found
+            && (heap.object_has_own_property(*descriptor, "get") || heap.get_prop(*descriptor, "writable") == Value::Bool(false))
+        {
+            return NativeStep::Done(Value::Bool(false));
         }
-    }
-    NativeStep::call_held(define, handler, vec![target, key, Value::Object(descriptor)], Vec::new(), Box::new(|defined, _| NativeStep::Done(Value::Bool(super::is_truthy(&defined)))))
+        let descriptor = heap.alloc_object();
+        heap.set_prop(descriptor, "value", value);
+        if matches!(found, Value::Undefined) {
+            for name in ["writable", "enumerable", "configurable"] {
+                heap.set_prop(descriptor, name, Value::Bool(true));
+            }
+        }
+        let define = Value::Builtin(super::resolve("Reflect", "defineProperty").unwrap_or_default());
+        NativeStep::Call { callee: define, this_arg: Value::Undefined, args: vec![receiver, key, Value::Object(descriptor)], then: Box::new(|defined, _| NativeStep::Done(defined)) }
+    })
 }
 
 /// `Reflect.set(target, key, value, receiver)`: a setter runs with
@@ -482,6 +493,11 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
             {
                 return step.with_result(Value::Bool(true));
             }
+            if let Some(proxy) = heap.property_holder(&target).filter(|_| heap.has_proxy_prototypes()).and_then(|holder| heap.inherited_proxy(holder, &key)) {
+                let reflect_set = super::resolve("Reflect", "set").unwrap_or_default();
+                let key_value = heap.property_key_value(&key);
+                return NativeStep::Call { callee: Value::Builtin(reflect_set), this_arg: Value::Undefined, args: vec![Value::Object(proxy), key_value, value, receiver], then: Box::new(|answer, _| NativeStep::Done(answer)) };
+            }
             if let Value::Object(id) = &target {
                 if let Some(setter) = heap.host_setter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(_, setter)| setter)) {
                     if matches!(setter, Value::Undefined) {
@@ -525,41 +541,12 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                     let message = "Cannot perform 'getOwnPropertyDescriptor' on a proxy that has been revoked";
                     return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from(message))], heap));
                 }
-                if let Some(handler @ Value::Object(handler_id)) = heap.proxy_handler_value(id) {
-                    let define = match super::proxy::get_trap(heap, handler_id, "defineProperty") {
-                        Ok(trap) => trap,
-                        Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
-                        Err(_) => None,
-                    };
-                    let describe = match super::proxy::get_trap(heap, handler_id, "getOwnPropertyDescriptor") {
-                        Ok(trap) => trap,
-                        Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
-                        Err(_) => None,
-                    };
-                    if define.is_some() || describe.is_some() {
-                        let define = define.unwrap_or_else(|| Value::Builtin(super::resolve("Reflect", "defineProperty").unwrap_or_default()));
-                        let key_value = heap.property_key_value(&key);
-                        let Some(describe) = describe else {
-                            let existing = super::proxy::ordinary_has(&behind, &key, heap);
-                            return define_through_trap(heap, handler, define, behind, key_value, value, existing);
-                        };
-                        let held = vec![handler.clone(), define.clone(), behind.clone(), key_value.clone(), value.clone()];
-                        let args = vec![behind.clone(), key_value.clone()];
-                        return NativeStep::call_held(
-                            describe,
-                            handler.clone(),
-                            args,
-                            held,
-                            Box::new(move |found, heap| {
-                                if let Value::Object(descriptor) = &found {
-                                    let accessor = !matches!(heap.get_prop(*descriptor, "get"), Value::Undefined) || !matches!(heap.get_prop(*descriptor, "set"), Value::Undefined);
-                                    if accessor || matches!(heap.get_prop(*descriptor, "writable"), Value::Bool(false)) {
-                                        return NativeStep::Done(Value::Bool(false));
-                                    }
-                                }
-                                define_through_trap(heap, handler, define, behind, key_value, value, !matches!(found, Value::Undefined))
-                            }),
-                        );
+                if let Some(Value::Object(handler_id)) = heap.proxy_handler_value(id) {
+                    for trap in ["defineProperty", "getOwnPropertyDescriptor"] {
+                        if heap.is_proxy_object(handler_id) || !matches!(heap.get_prop(handler_id, trap), Value::Undefined | Value::Null) {
+                            let key = heap.property_key_value(&key);
+                            return define_on_proxy(receiver, key, value);
+                        }
                     }
                 }
                 receiver = behind;

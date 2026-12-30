@@ -258,6 +258,11 @@ impl Heap {
         }
     }
 
+    /// Whether any object has been given a proxy as its prototype.
+    pub(crate) fn has_proxy_prototypes(&self) -> bool {
+        self.proxy_prototypes
+    }
+
     /// The proxy that `object_id` inherits `key` from: the first on its prototype chain, when
     /// nothing before it has the property.
     pub(crate) fn inherited_proxy(&self, object_id: usize, key: &str) -> Option<usize> {
