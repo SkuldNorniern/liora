@@ -414,11 +414,6 @@ fn define_own_property(object_id: usize, key: &str, desc: Descriptor, heap: &mut
 fn define_array_property(array_id: usize, key: &str, desc: Descriptor, heap: &mut Heap) -> Result<(), String> {
     let redefine = || Err(format!("Cannot redefine property: {key}"));
     if key == "length" {
-        if desc.is_accessor() || desc.configurable == Some(true) || desc.enumerable == Some(true) {
-            return redefine();
-        }
-        let current = heap.array_len(array_id);
-        let writable = heap.array_length_writable(array_id);
         let target = match &desc.value {
             Some(value) => {
                 let number = crate::runtime::builtins::to_number(value);
@@ -430,6 +425,11 @@ fn define_array_property(array_id: usize, key: &str, desc: Descriptor, heap: &mu
             }
             None => None,
         };
+        if desc.is_accessor() || desc.configurable == Some(true) || desc.enumerable == Some(true) {
+            return redefine();
+        }
+        let current = heap.array_len(array_id);
+        let writable = heap.array_length_writable(array_id);
         if !writable && (desc.writable == Some(true) || target.is_some_and(|t| t != current)) {
             return redefine();
         }
@@ -672,8 +672,7 @@ fn is_array_length_object(target: &Value, key: &str, desc: &Descriptor) -> bool 
 }
 
 /// `ArraySetLength` converts the new length twice, once with `ToUint32` and once with `ToNumber`.
-fn length_converted(target: Value, key: String, mut desc: Descriptor, report: bool, heap: &mut Heap) -> NativeStep {
-    let Some(value) = desc.value.clone() else { return applied(&target, &key, desc, report, heap) };
+fn length_number(value: Value, heap: &mut Heap, then: Box<dyn FnOnce(f64, &mut Heap) -> NativeStep>) -> NativeStep {
     let again = value.clone();
     native_call::to_primitive(value, native_call::Hint::Number, heap, Box::new(move |first, heap| {
         native_call::to_primitive(again, native_call::Hint::Number, heap, Box::new(move |second, heap| {
@@ -683,12 +682,18 @@ fn length_converted(target: Value, key: String, mut desc: Descriptor, report: bo
             let number = crate::runtime::builtins::to_number(&second);
             let first = crate::runtime::builtins::to_number(&first);
             if crate::runtime::heap::buffers::to_uint32(first) as f64 != number {
-                let message = "Invalid array length".to_string();
-                return NativeStep::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(message))], heap));
+                return range_error_step(heap, "Invalid array length");
             }
-            desc.value = Some(Value::Number(number));
-            applied(&target, &key, desc, report, heap)
+            then(number, heap)
         }))
+    }))
+}
+
+fn length_converted(target: Value, key: String, mut desc: Descriptor, report: bool, heap: &mut Heap) -> NativeStep {
+    let Some(value) = desc.value.clone() else { return applied(&target, &key, desc, report, heap) };
+    length_number(value, heap, Box::new(move |number, heap| {
+        desc.value = Some(Value::Number(number));
+        applied(&target, &key, desc, report, heap)
     }))
 }
 
@@ -723,15 +728,26 @@ impl DefineAll {
         held
     }
 
-    fn advance(mut self, heap: &mut Heap) -> NativeStep {
-        let Some(key) = self.keys.get(self.next).cloned() else {
-            for (key, desc) in std::mem::take(&mut self.collected) {
-                if let Err(crate::runtime::builtins::BuiltinError::Throw(thrown)) = apply_descriptor(&self.target, &key, desc, heap) {
-                    return NativeStep::Throw(thrown);
-                }
+    fn apply_all(mut self, heap: &mut Heap) -> NativeStep {
+        let pending = self.collected.iter().position(|(key, desc)| is_array_length_object(&self.target, key, desc));
+        if let Some(at) = pending
+            && let Some(value) = self.collected[at].1.value.clone()
+        {
+            return length_number(value, heap, Box::new(move |number, heap| {
+                self.collected[at].1.value = Some(Value::Number(number));
+                self.apply_all(heap)
+            }));
+        }
+        for (key, desc) in std::mem::take(&mut self.collected) {
+            if let Err(crate::runtime::builtins::BuiltinError::Throw(thrown)) = apply_descriptor(&self.target, &key, desc, heap) {
+                return NativeStep::Throw(thrown);
             }
-            return NativeStep::Done(self.target);
-        };
+        }
+        NativeStep::Done(self.target)
+    }
+
+    fn advance(mut self, heap: &mut Heap) -> NativeStep {
+        let Some(key) = self.keys.get(self.next).cloned() else { return self.apply_all(heap) };
         self.next += 1;
         let getter = heap
             .property_holder(&self.props)

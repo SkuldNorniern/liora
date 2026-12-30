@@ -953,9 +953,9 @@ pub fn array_create(args: &[Value], heap: &mut Heap) -> Value {
     }
     if args.len() == 2 && matches!(args[1], Value::Int(_) | Value::Number(_)) {
         let n = to_number(&args[1]);
-        if n.fract() == 0.0 && (0.0..=10_000_000.0).contains(&n) {
+        if n.fract() == 0.0 && (0.0..=4_294_967_295.0).contains(&n) {
             // `new Array(n)` has n holes, not n undefined elements.
-            heap.set_array_prop(arr_id, "length", Value::Int(n as i32));
+            heap.set_array_prop(arr_id, "length", Value::Number(n));
             return Value::Array(arr_id);
         }
     }
