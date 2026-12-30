@@ -157,6 +157,7 @@ impl Heap {
             Value::Builtin(b("Array", "toString")),
         );
         self.set_prop(arr_proto_id, "length", Value::Int(0));
+        self.set_own_property_attrs(arr_proto_id, "length", super::property_map::attr::WRITABLE);
         self.set_prop(arr_proto_id, "map", Value::Builtin(b("Array", "map")));
         self.set_prop(arr_proto_id, "reduce", Value::Builtin(b("Array", "reduce")));
         self.set_prop(
