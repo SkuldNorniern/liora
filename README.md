@@ -22,7 +22,7 @@ No TypeScript yet. `liora run` can't run module files yet either, only the libra
 | proposals | 75.2% | 50.8% | 40.9% | 38.4% |
 | staging | 93.5% | 97.3% | 94.0% | 98.8% |
 
-242 tests still pass in at least one of them and fail here, mostly old Firefox tests in staging. Working through those.
+242 tests still pass in at least one of them and fail here. Biggest part is old Firefox tests in staging. Working through those.
 
 Things like `fetch`, timers, `URL` and `process` are not here, they need Shiora.
 
