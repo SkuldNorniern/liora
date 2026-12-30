@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn sum_precise_basic() {
         let r = exact_sum([0.1, 0.2, 0.3].into_iter());
-        assert!(matches!(r, Value::Number(n) if n == 0.6000000000000001));
+        assert!(matches!(r, Value::Number(n) if n == 0.6));
         assert!(matches!(exact_sum([1e308, 1e308, -1e308].into_iter()), Value::Number(n) if n == 1e308));
         assert!(matches!(exact_sum(std::iter::empty()), Value::Number(n) if n == 0.0 && n.is_sign_negative()));
         assert!(matches!(exact_sum([5e-324, -5e-324].into_iter()), Value::Number(n) if n == 0.0 && n.is_sign_positive()));
