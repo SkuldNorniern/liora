@@ -116,8 +116,16 @@ pub(crate) fn ordinary_delete(target: &Value, key: &str, heap: &mut Heap) -> boo
             heap.getprop_cache.borrow_mut().invalidate(*id, true, key);
             heap.delete_array_prop(*id, key)
         }
-        Value::Function(index) => heap.delete_function_prop(*index, key),
+        Value::Function(index) => {
+            if key == "prototype" {
+                heap.ensure_function_prototype(*index);
+            }
+            heap.delete_function_prop(*index, key)
+        }
         Value::DynamicFunction(index) => {
+            if key == "prototype" {
+                heap.ensure_dynamic_function_prototype(*index);
+            }
             let deleted = heap.delete_dynamic_function_prop(*index, key);
             if deleted && let Some(id) = heap.function_object(true, *index) {
                 heap.delete_js_accessor(id, key);
@@ -191,6 +199,9 @@ pub(crate) fn ordinary_set(target: &Value, key: &str, value: Value, heap: &mut H
 }
 
 pub fn create_checked(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if !ctx.heap.constructing_builtin {
+        return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Constructor Proxy requires 'new'".to_string()))], ctx.heap)));
+    }
     validate_arguments(args, ctx.heap)?;
     let constructor = super::is_constructor(&args[0], ctx.program, ctx.heap);
     let proxy = create(args, ctx.heap);
@@ -674,6 +685,21 @@ pub fn reflect_delete_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn forwarded_writes_and_deletes_keep_read_only_function_properties() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const f = function () {}, inner = new Proxy(f, {}), outer = new Proxy(inner, { set: undefined });
+                const tried = run => { try { run(); return 'fine'; } catch (e) { return e.name; } };
+                let called = 'fine';
+                try { Proxy({}, {}); } catch (e) { called = e.name; }
+                return [Reflect.set(f, 'length', 2), Reflect.set(outer, 'length', 2), f.length, Reflect.deleteProperty(inner, 'prototype'),
+                    tried(() => { 'use strict'; delete inner.prototype; }), tried(() => { 'use strict'; outer.name = 'x'; }), called].join();
+            }",
+        );
+        assert_eq!(result.unwrap(), "false,false,0,false,TypeError,TypeError,TypeError");
+    }
+
     #[test]
     fn any_number_of_nested_proxies_and_any_claimed_length_are_handled() {
         let result = crate::driver::Driver::run_to_string(
