@@ -697,10 +697,10 @@ impl DefineAll {
             return NativeStep::Done(self.target);
         };
         self.next += 1;
-        let getter = match &self.props {
-            Value::Object(id) => heap.accessor_getter(*id, &key).filter(|getter| !matches!(getter, Value::Undefined)),
-            _ => None,
-        };
+        let getter = heap
+            .property_holder(&self.props)
+            .and_then(|id| heap.accessor_getter(id, &key))
+            .filter(|getter| !matches!(getter, Value::Undefined));
         if let Some(getter) = getter {
             let held = self.held();
             let this = self.props.clone();
