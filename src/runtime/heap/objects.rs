@@ -385,6 +385,16 @@ impl Heap {
         self.is_extensible(object_id)
     }
 
+    /// Whether `CreateDataProperty` may put `key` on the object: it may when the own property is
+    /// writable or absent on an extensible object, whatever the prototypes hold.
+    pub fn definition_allowed(&self, object_id: usize, key: &str) -> bool {
+        use super::property_map::attr;
+        match self.objects.get(object_id).and_then(|object| object.props.attrs(key)) {
+            Some(attrs) => attrs & attr::WRITABLE != 0 || attrs & attr::CONFIGURABLE != 0,
+            None => self.is_extensible(object_id),
+        }
+    }
+
     /// Whether an own property may be deleted.
     pub fn deletion_allowed(&self, object_id: usize, key: &str) -> bool {
         use super::property_map::attr;

@@ -9527,6 +9527,14 @@ mod tests {
     }
 
     #[test]
+    fn literals_and_fields_define_over_read_only_inherited_properties() {
+        let out = printed(
+            "Object.defineProperty(Object.prototype, 'prop', { value: 100, writable: false, configurable: true }); var o = { prop: 12 }; var k = 'prop'; var p = { [k]: 1 }; class C { prop = 3; } print(o.prop, p.prop, new C().prop, Object.prototype.hasOwnProperty.call(o, 'prop'));",
+        );
+        assert_eq!(out, ["12 1 3 true"]);
+    }
+
+    #[test]
     fn parameter_closures_do_not_see_body_variables() {
         let out = printed(
             "var x = 'outer', probe; (function (a = probe = function () { return x; }) { var x = 'inner'; })(); print(probe());",

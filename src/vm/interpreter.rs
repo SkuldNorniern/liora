@@ -769,6 +769,7 @@ fn set_object_property_with_arguments_mapping(
     value: &Value,
     // The key is a name in the code; its accesses are remembered by the caller.
     named: bool,
+    define: bool,
     heap: &mut Heap,
 ) -> Option<Value> {
     if key == "Symbol.toStringTag"
@@ -797,7 +798,7 @@ fn set_object_property_with_arguments_mapping(
         .err();
     }
 
-    if !heap.assignment_allowed(object_id, key) {
+    if !(if define { heap.definition_allowed(object_id, key) } else { heap.assignment_allowed(object_id, key) }) {
         // A read-only property or a non-extensible object: strict code throws.
         return chunk.is_strict.then(|| {
             create_native_error(heap, "TypeError", format!("Cannot assign to read only property '{key}' of object"))
@@ -3943,7 +3944,7 @@ fn run_frames(
                             let before = heap.kind(*id);
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                                true, heap,
+                                true, define, heap,
                             ) {
                                 if let Some(completion) = propagate_call_throw(
                                     program, heap, &mut state, &chunk, trace_pc, thrown,
@@ -4187,7 +4188,7 @@ fn run_frames(
                             }
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                                false, heap,
+                                false, define, heap,
                             ) {
                                 if let Some(completion) = propagate_call_throw(
                                     program, heap, &mut state, &chunk, trace_pc, thrown,
@@ -4427,7 +4428,7 @@ fn run_frames(
                             let before = heap.kind(*id);
                             if let Some(thrown) = set_object_property_with_arguments_mapping(
                                 &mut state, &chunk, stack_base, num_locals, *id, &key_str, &value,
-                                true, heap,
+                                true, define, heap,
                             ) {
                                 if let Some(completion) = propagate_call_throw(
                                     program, heap, &mut state, &chunk, trace_pc, thrown,
