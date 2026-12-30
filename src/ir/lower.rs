@@ -4788,6 +4788,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             ctx.next_slot += 1;
             let iter_value_slot = ctx.next_slot;
             ctx.next_slot += 1;
+            let next_slot = alloc_slot(ctx);
 
             // Get iterator from iterable, naming the expression for a TypeError
             compile_expression(&f.right, ctx)?;
@@ -4804,6 +4805,8 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 id: iter_slot,
                 span: f.span,
             });
+            op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: f.span });
+            op(ctx, HirOp::StoreLocal { id: next_slot, span: f.span });
 
             let loop_id = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock {
@@ -4830,6 +4833,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             let call_next = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock { id: call_next, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
             let (spent, slow_next) = if f.is_await { (call_next, call_next) } else { (new_block(ctx, f.span), new_block(ctx, f.span)) };
+            let (fetch_next, have_next) = (new_block(ctx, f.span), new_block(ctx, f.span));
             // Where the value is in its slot: the binding and the body.
             let guarded_start = ctx.blocks.len() as HirBlockId;
             ctx.blocks.push(HirBlock { id: guarded_start, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
@@ -4854,19 +4858,17 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 op(ctx, HirOp::StoreLocal { id: iter_slot, span: f.span });
                 ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: exit_id };
             }
-            ctx.current_block = slow_next as usize;
-            // Stack: [iter(receiver), iter(for getprop), "next"-method] → CallMethod(0) → result
-            ctx.blocks[ctx.current_block].ops.push(HirOp::LoadLocal {
-                id: iter_slot,
-                span: f.span,
-            });
-            ctx.blocks[ctx.current_block]
-                .ops
-                .push(HirOp::Dup { span: f.span });
-            ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
-                key: "next".to_string(),
-                span: f.span,
-            });
+            // `next` is read once, when the first step needs it.
+            ctx.blocks[slow_next as usize].terminator = HirTerminator::Branch { cond: next_slot, then_block: have_next, else_block: fetch_next };
+            ctx.current_block = fetch_next as usize;
+            op(ctx, HirOp::LoadLocal { id: iter_slot, span: f.span });
+            op(ctx, HirOp::GetProp { key: "next".to_string(), span: f.span });
+            op(ctx, HirOp::StoreLocal { id: next_slot, span: f.span });
+            ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: have_next };
+            ctx.current_block = have_next as usize;
+            // Stack: [iter(receiver), "next"-method] → CallMethod(0) → result
+            op(ctx, HirOp::LoadLocal { id: iter_slot, span: f.span });
+            op(ctx, HirOp::LoadLocal { id: next_slot, span: f.span });
             ctx.blocks[ctx.current_block].ops.push(HirOp::CallMethod {
                 argc: 0,
                 span: f.span,
@@ -4876,6 +4878,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                     .ops
                     .push(HirOp::Await { span: f.span });
             }
+            op(ctx, HirOp::CallBuiltin { builtin: b("Iterator", "requireResult"), argc: 1, span: f.span });
             ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal {
                 id: result_slot,
                 span: f.span,
@@ -10038,6 +10041,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "1,1,2,3");
+    }
+
+    #[test]
+    fn for_of_reads_next_once_and_checks_each_result() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { let loads = 0, count = 0; let iterator = {}; Object.defineProperty(iterator, 'next', { get() { loads++; return () => count++ < 3 ? { value: 1, done: false } : { done: true }; } }); for (const x of { [Symbol.iterator]() { return iterator; } }) {} let kind = 'none'; try { for (const x of { [Symbol.iterator]() { return { next() { return 1; } }; } }) {} } catch (e) { kind = e.constructor.name; } return loads + kind; }",
+        )
+        .expect("run");
+        assert_eq!(result, "1TypeError");
     }
 
     #[test]
