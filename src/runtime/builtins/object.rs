@@ -908,7 +908,7 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
 /// Primitives count as frozen and sealed.
 pub fn is_frozen(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
-        Some(Value::Object(id)) => heap.is_sealed_object(*id, true),
+        Some(Value::Object(id)) => !typed_array_with_elements(args.first(), heap) && heap.is_sealed_object(*id, true),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, true),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, true, heap),
         Some(Value::Map(_) | Value::Set(_)) => false,
@@ -930,7 +930,7 @@ fn closed_function(function: &Value, frozen: bool, heap: &Heap) -> bool {
 
 pub fn is_sealed(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
-        Some(Value::Object(id)) => heap.is_sealed_object(*id, false),
+        Some(Value::Object(id)) => !typed_array_with_elements(args.first(), heap) && heap.is_sealed_object(*id, false),
         Some(Value::Array(id)) => heap.array_is_sealed(*id, false),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => closed_function(function, false, heap),
         Some(Value::Map(_) | Value::Set(_)) => false,
