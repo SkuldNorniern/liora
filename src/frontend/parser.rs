@@ -2627,17 +2627,11 @@ impl Parser {
                             declarations: vec![destructuring_declarator],
                         });
 
-                        let rewritten_catch = match catch_statement {
-                            Statement::Block(mut block_statement) => {
-                                block_statement.body.insert(0, destructuring_statement);
-                                Statement::Block(block_statement)
-                            }
-                            other_statement => Statement::Block(BlockStmt {
-                                id: self.next_id(),
-                                span: other_statement.span(),
-                                body: vec![destructuring_statement, other_statement],
-                            }),
-                        };
+                        let rewritten_catch = Statement::Block(BlockStmt {
+                            id: self.next_id(),
+                            span: catch_statement.span(),
+                            body: vec![destructuring_statement, catch_statement],
+                        });
                         (Some(synthetic_param_name), Some(Box::new(rewritten_catch)))
                     }
                 }

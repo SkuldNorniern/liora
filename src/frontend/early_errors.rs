@@ -1263,7 +1263,14 @@ fn check_statement(
                 match c.as_ref() {
                     Statement::Block(block) => {
                         for s in &block.body {
-                            check_statement(s, scope, ctx, errors);
+                            match (s, t.catch_param.as_deref()) {
+                                (Statement::Block(inner), Some(param)) if param.starts_with("__catch_param_") => {
+                                    for s in &inner.body {
+                                        check_statement(s, scope, ctx, errors);
+                                    }
+                                }
+                                _ => check_statement(s, scope, ctx, errors),
+                            }
                         }
                     }
                     other => check_statement(other, scope, ctx, errors),

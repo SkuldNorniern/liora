@@ -9944,6 +9944,15 @@ mod tests {
     }
 
     #[test]
+    fn catch_pattern_defaults_do_not_see_the_block_bindings() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { let x = 'outside'; let probe; try { throw []; } catch ([_ = probe = () => x]) { let x = 'inside'; } return probe(); }",
+        )
+        .expect("run");
+        assert!(result.contains("outside"), "got {result}");
+    }
+
+    #[test]
     fn labelled_break_leaves_nested_loops_of_the_same_kind() {
         for (outer, inner) in [("while (1)", "while (1)"), ("while (1)", "do"), ("do", "do")] {
             let tail = |kind: &str| if kind == "do" { " while (0);" } else { "" };
