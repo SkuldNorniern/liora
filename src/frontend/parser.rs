@@ -2380,7 +2380,9 @@ impl Parser {
         at_once: bool,
     ) -> Result<(Expression, Span), ParseError> {
         self.arrow_count += 1;
-        let evals_before = self.eval_calls - std::mem::take(&mut self.param_evals);
+        let param_evals = std::mem::take(&mut self.param_evals);
+        let evals_before = self.eval_calls;
+        let body_start = self.pos;
         let body = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
@@ -2401,6 +2403,7 @@ impl Parser {
             self.function_depth -= 1;
             ArrowBody::Expression(Box::new(body?))
         };
+        let declares_var = (body_start..self.pos).any(|at| self.tokens.get(at).is_some_and(|token| token.token_type == TokenType::Var));
         // The last token read: the span of `(a)` is that of `a`.
         let end_span = self.tokens.get(self.pos.wrapping_sub(1)).map_or(start_span, |token| token.span);
         let span = start_span.merge(end_span);
@@ -2412,7 +2415,7 @@ impl Parser {
                 body,
                 is_async,
                 name: None,
-                has_eval: self.eval_calls != evals_before,
+                has_eval: self.eval_calls != evals_before || param_evals > 0 && !declares_var,
                 source: Some(self.source.clone()),
             }),
             span,
