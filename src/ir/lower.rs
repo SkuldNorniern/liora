@@ -8710,7 +8710,9 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     ctx.current_block = next as usize;
                     op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span: e.span });
                 } else if let Expression::Member(m) = e.argument.as_ref() {
-                    compile_expression(&m.object, ctx)?;
+                    // A chain that ends early deletes nothing, which is `true`.
+                    let ends = has_optional_link(&e.argument).then(|| (new_chain_block(ctx), new_chain_block(ctx)));
+                    compile_chain_object(&m.object, m.optional, ends.map(|(early, _)| early), ctx)?;
                     match &m.property {
                         MemberProperty::Identifier(k) => {
                             ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
@@ -8723,6 +8725,14 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     ctx.blocks[ctx.current_block]
                         .ops
                         .push(HirOp::Delete { span: e.span });
+                    if let Some((early, end)) = ends {
+                        set_term(ctx, HirTerminator::Jump { target: end });
+                        ctx.current_block = early as usize;
+                        op(ctx, HirOp::Pop { span: e.span });
+                        op(ctx, HirOp::LoadConst { value: HirConst::Bool(true), span: e.span });
+                        set_term(ctx, HirTerminator::Jump { target: end });
+                        ctx.current_block = end as usize;
+                    }
                 } else if let Expression::Identifier(id) = e.argument.as_ref() {
                     delete_unqualified(id, e.span, ctx);
                 } else {

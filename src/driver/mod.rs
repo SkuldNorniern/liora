@@ -367,6 +367,28 @@ console.log(xs.join(','), main());",
     }
 
     #[test]
+    fn deleting_through_an_optional_chain_stops_at_what_is_missing() {
+        assert_eq!(
+            Driver::run(
+                "function drop(from) { return delete from?.k; }
+function main() {
+  var none, some = { a: { b: 1, c: 2 }, f: function() { return this.a; } }, calls = 0, s = 0;
+  for (var i = 0; i < 1000; i++) if (!drop(i % 2 ? undefined : { k: i })) return -1;
+  if (delete none?.x && delete none?.x.y.z) s += 1;
+  if (delete none?.[calls++] && calls === 0) s += 2;
+  if (delete some.a?.b && !('b' in some.a)) s += 4;
+  if (delete some.f?.().c && !('c' in some.a)) s += 8;
+  if (delete some?.g?.h) s += 16;
+  try { delete none.b; } catch (e) { s += 32; }
+  return s;
+}"
+            )
+            .ok(),
+            Some(63)
+        );
+    }
+
+    #[test]
     fn optional_chains_skip_the_rest_of_the_chain() {
         assert_eq!(
             Driver::run(
