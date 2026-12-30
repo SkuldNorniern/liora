@@ -1209,6 +1209,9 @@ fn check_statement(
         }
         Statement::ForIn(f) => {
             scope.enter_block();
+            if f.var_init && ctx.strict {
+                error(errors, ErrorCode::EarlyStrictReserved, f.span, "for-in declaration cannot have an initializer in strict mode");
+            }
             check_expression(&f.right, scope, ctx, errors);
             check_for_in_of_left(&f.left, f.span, scope, ctx, errors);
             check_single_statement_context(&f.body, false, errors);

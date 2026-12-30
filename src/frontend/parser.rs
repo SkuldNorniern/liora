@@ -1723,13 +1723,6 @@ impl Parser {
                 span: Some(right_paren.span),
             });
         }
-        if is_async && self.has_super_token_between(params_start_index, self.pos - 1) {
-            return Err(ParseError {
-                code: ErrorCode::ParseUnexpectedToken,
-                message: "super is not allowed in async function parameter lists".to_string(),
-                span: Some(right_paren.span),
-            });
-        }
         let depths = self.enter_function(is_generator, is_async);
         let arrows_before = self.arrow_count;
         let body = self.function_body()?;
@@ -3070,7 +3063,10 @@ impl Parser {
             });
         }
         self.advance();
-        let declarations = self.parse_declarators_with_options(false)?;
+        self.no_in = true;
+        let declarations = self.parse_declarators_with_options(false);
+        self.no_in = false;
+        let declarations = declarations?;
         let span = declarations
             .last()
             .map(|d| start_span.merge(d.span))
@@ -3111,6 +3107,7 @@ impl Parser {
                 span: Some(start_span),
             });
         }
+        let mut var_init = false;
         let left = match &decl_stmt {
             Statement::VarDecl(v) => {
                 if v.declarations.len() != 1 {
@@ -3125,13 +3122,14 @@ impl Parser {
                     message: "for-in/for-of requires declaration".to_string(),
                     span: Some(start_span),
                 })?;
-                if d.init.is_some() {
+                if d.init.is_some() && !(is_in && !is_await && matches!(&d.binding, crate::frontend::ast::Binding::Ident(_))) {
                     return Err(ParseError {
                         code: ErrorCode::ParseForInOfDecl,
                         message: "for-in/for-of declaration cannot have initializer".to_string(),
                         span: Some(d.span),
                     });
                 }
+                var_init = d.init.is_some();
                 match &d.binding {
                     crate::frontend::ast::Binding::Ident(n) => {
                         crate::frontend::ast::ForInOfLeft::VarDecl(n.clone())
@@ -3202,7 +3200,17 @@ impl Parser {
             }
         };
         self.expect(if is_in { TokenType::In } else { TokenType::Of })?;
-        let right = Box::new(if is_in { self.parse_expression()? } else { self.parse_assignment_expression_allow_in()? });
+        let mut right = Box::new(if is_in { self.parse_expression()? } else { self.parse_assignment_expression_allow_in()? });
+        if var_init
+            && let Statement::VarDecl(v) = &decl_stmt
+            && let Some(d) = v.declarations.first()
+            && let (Binding::Ident(name), Some(init)) = (&d.binding, &d.init)
+        {
+            let target = Expression::Identifier(IdentifierExpr { id: self.next_id(), span: d.span, name: name.clone() });
+            let assign = Expression::Assign(AssignExpr { id: self.next_id(), span: d.span, left: Box::new(target), right: init.clone() });
+            let span = d.span.merge(right.span());
+            right = Box::new(Expression::Binary(BinaryExpr { id: self.next_id(), span, op: BinaryOp::Comma, left: Box::new(assign), right }));
+        }
         self.expect(TokenType::RightParen)?;
         let body = Box::new(self.parse_substatement()?);
         let span = start_span.merge(body.span());
@@ -3210,6 +3218,7 @@ impl Parser {
             Ok(Statement::ForIn(crate::frontend::ast::ForInStmt {
                 id,
                 span,
+                var_init,
                 left,
                 right,
                 body,
@@ -3261,6 +3270,7 @@ impl Parser {
             Ok(Statement::ForIn(crate::frontend::ast::ForInStmt {
                 id,
                 span,
+                var_init: false,
                 left,
                 right,
                 body,
@@ -3341,7 +3351,7 @@ impl Parser {
             let (binding, start_span) = self.parse_binding()?;
 
             let init = if self.optional(TokenType::Assign) {
-                Some(Box::new(self.parse_assignment_expression_allow_in()?))
+                Some(Box::new(if self.no_in { self.parse_expression_prec(2)? } else { self.parse_assignment_expression_allow_in()? }))
             } else {
                 None
             };
@@ -5204,6 +5214,16 @@ mod tests {
             assert!(module_error(source), "{source}");
         }
         assert!(module_error("import.m\\u0065ta;"));
+    }
+
+    #[test]
+    fn for_in_var_initializer_is_sloppy_only() {
+        let accepts = |source: &str| crate::frontend::Parser::new(source).parse().is_ok_and(|script| crate::frontend::early_errors::check(&script).is_ok());
+        assert!(accepts("for (var a = 0 in {}) ;"));
+        assert!(accepts("for (var a = (1 in {}); ;) break;"));
+        for source in ["'use strict'; for (var a = 0 in {}) ;", "for (var a = 0 of []) ;", "for (let a = 0 in {}) ;", "for (var [a] = 0 in {}) ;"] {
+            assert!(!accepts(source), "{source}");
+        }
     }
 
     #[test]

@@ -231,6 +231,8 @@ pub struct ForStmt {
 pub struct ForInStmt {
     pub id: NodeId,
     pub span: Span,
+    /// `for (var a = 0 in o)`: the initializer is evaluated first, as part of `right`.
+    pub var_init: bool,
     pub left: ForInOfLeft,
     pub right: Box<Expression>,
     pub body: Box<Statement>,
