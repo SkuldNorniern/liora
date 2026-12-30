@@ -18,6 +18,7 @@ pub(crate) struct ObjectLayout {
     pub table_id: usize,
     pub values: usize,
     pub count: usize,
+    pub prototype: usize,
 }
 
 /// `ObjectLayout::keys` of an object with shared keys.
@@ -34,6 +35,7 @@ pub(crate) fn object_layout() -> &'static ObjectLayout {
             table_id: map.table_id,
             values: props + map.values,
             count: props + map.count,
+            prototype: std::mem::offset_of!(HeapObject, prototype),
         }
     })
 }

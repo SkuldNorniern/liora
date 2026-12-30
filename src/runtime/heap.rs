@@ -43,6 +43,12 @@ impl Parent {
         Self(id.map(|id| u32::try_from(id + 1).ok().and_then(std::num::NonZeroU32::new).expect("object id")))
     }
 
+    /// As compiled code reads it.
+    #[inline(always)]
+    fn bits(self) -> u64 {
+        self.0.map_or(0, |id| u64::from(id.get()))
+    }
+
     #[inline(always)]
     fn id(self) -> Option<usize> {
         self.0.map(|id| id.get() as usize - 1)

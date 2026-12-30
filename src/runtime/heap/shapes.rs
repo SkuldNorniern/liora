@@ -64,15 +64,21 @@ pub(crate) struct Kind {
 pub(crate) struct Site {
     pub keys: u64,
     pub at: u64,
-    inherited: Option<Inherited>,
+    pub above: Inherited,
 }
 
-/// Objects of `kind` get the property from `holder`.
-struct Inherited {
-    kind: Kind,
-    epoch: u64,
-    holder: u32,
-    at: u32,
+/// Objects of the kind `keys`, `count` and `prototype` say get the property from `holder`.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct Inherited {
+    pub keys: u64,
+    pub count: u64,
+    /// `Parent` as a number: 0, which no object that inherits has, when nothing is remembered.
+    pub prototype: u64,
+    pub epoch: u64,
+    /// Where the holder is from the first object on, and the property in its values, in bytes.
+    pub holder: u64,
+    pub at: u64,
 }
 
 #[derive(PartialEq)]
@@ -200,13 +206,14 @@ impl Heap {
     pub(crate) fn read_at(&self, value: &Value, name: &JsStr, site: &mut Site) -> Option<Value> {
         if let Value::Object(id) = value
             && let Some(object) = self.objects.get(*id)
-            && let Some(up) = &site.inherited
-            && object.props.keys_id() == up.kind.keys
-            && object.props.len() == up.kind.count
-            && object.prototype == up.kind.prototype
+            && let up = &site.above
+            && up.prototype != 0
+            && object.props.keys_id() == up.keys
+            && object.props.len() as u64 == up.count
+            && object.prototype.bits() == up.prototype
             && self.chain_epoch == up.epoch
         {
-            return self.objects.get(up.holder as usize)?.props.at(up.at as usize).cloned();
+            return self.objects.get(up.holder as usize / size_of::<super::HeapObject>())?.props.at(up.at as usize / size_of::<Value>()).cloned();
         }
         let found = self.quick_read(value, name)?;
         self.note_read(value, name, site);
@@ -222,7 +229,16 @@ impl Heap {
             Found::Own { at, .. } if object.props.is_shared() => {
                 (site.keys, site.at) = (kind.keys, (at as usize * size_of::<Value>()) as u64);
             }
-            Found::Inherited { holder, at } => site.inherited = Some(Inherited { kind, epoch: self.chain_epoch, holder, at }),
+            Found::Inherited { holder, at } => {
+                site.above = Inherited {
+                    keys: kind.keys,
+                    count: kind.count as u64,
+                    prototype: kind.prototype.bits(),
+                    epoch: self.chain_epoch,
+                    holder: u64::from(holder) * size_of::<super::HeapObject>() as u64,
+                    at: u64::from(at) * size_of::<Value>() as u64,
+                }
+            }
             _ => {}
         }
     }

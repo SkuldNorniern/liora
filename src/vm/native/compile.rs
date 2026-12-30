@@ -15,7 +15,7 @@ use super::{Code, Stop, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::layout::{ElementSite, SHARED_KEYS, list_layout, object_layout};
-use crate::runtime::heap::shapes::Site;
+use crate::runtime::heap::shapes::{Inherited, Site};
 use crate::runtime::{JsStr, Value};
 
 const SIZE: usize = std::mem::size_of::<Value>();
@@ -290,6 +290,8 @@ struct Compiler<'a> {
     pc: usize,
     /// The way out of the running instruction as it started.
     way_out: Option<Label>,
+    /// The instruction before was a `Dup`, straight above this one.
+    after_dup: bool,
     /// Where the next write goes when it cannot define the property it is to define.
     defining: Option<Label>,
     /// Registers in use by the state when the instruction started, and taken since.
@@ -348,6 +350,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         sites: super::Sites::default(),
         pc: 0,
         way_out: None,
+        after_dup: false,
         defining: None,
         ints_taken: Vec::new(),
         doubles_taken: Vec::new(),
@@ -443,6 +446,7 @@ impl Compiler<'_> {
             self.pc = pc;
             let (length, _, _) = shape(&self.chunk.code, pc)?;
             running = self.instruction(pc + length)?;
+            self.after_dup = self.chunk.code[pc] == 0x06;
             pc += length;
         }
         if running {
@@ -1441,8 +1445,16 @@ impl Compiler<'_> {
         };
         let (slow, done) = (self.emit.label(), self.emit.label());
         if let Some((from, to)) = inline {
-            self.own_property(from, site, to, slow);
+            // After a `Dup` it may be the method of a call, which the prototype has.
+            let method = self.after_dup;
+            let other = if method { self.emit.label() } else { slow };
+            self.own_property(from, site, to, other, slow);
             self.emit.jump(done);
+            if method {
+                self.emit.start(other);
+                self.inherited_property(from, site, to, slow);
+                self.emit.jump(done);
+            }
             self.emit.start(slow);
         }
         self.emit.call(
@@ -1458,9 +1470,49 @@ impl Compiler<'_> {
         Some(())
     }
 
-    /// Copies the property that `site` remembers from the object at `from` to `to`. Goes to `slow`,
-    /// with nothing changed, for another kind of object and for a value whose uses are counted.
-    fn own_property(&mut self, from: u32, site: i64, to: u32, slow: Label) {
+    /// Copies the property the prototype has as `site` remembers. Goes to `slow` for another kind
+    /// of object. The value at `from` is an object with shared keys.
+    fn inherited_property(&mut self, from: u32, site: i64, to: u32, slow: Label) {
+        const ABOVE: usize = std::mem::offset_of!(Site, above);
+        let at = |field: usize| (ABOVE + field) as i16;
+        let layout = object_layout();
+        let (known, objects, object) = (self.int(), self.int(), self.int());
+        self.emit.copy(known, Int::Is(site));
+        self.emit.load(I64, objects, CONTEXT, OBJECTS_AT);
+        self.emit.load(I64, objects, objects, 0);
+        self.emit.load(I64, object, from, 8);
+        self.emit.int(IntBinOp::Mul, object, Int::Reg(object), Int::Is(layout.size as i64));
+        self.emit.int(IntBinOp::Add, object, Int::Reg(object), Int::Reg(objects));
+        let (one, two, is) = (self.int(), self.int(), self.int());
+        self.emit.load(I64, one, object, layout.table as i16);
+        self.emit.load(I64, one, one, layout.table_id as i16);
+        self.emit.load(I64, two, known, at(std::mem::offset_of!(Inherited, keys)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(one), Int::Reg(two));
+        self.need(is, slow);
+        self.emit.load(I64, one, object, layout.count as i16);
+        self.emit.load(I64, two, known, at(std::mem::offset_of!(Inherited, count)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(one), Int::Reg(two));
+        self.need(is, slow);
+        // The word the four bytes of the prototype are in, all of it the object's.
+        self.emit.load(I64, one, object, (layout.prototype & !7) as i16);
+        self.emit.int(IntBinOp::Shl, one, Int::Reg(one), Int::Is(32 - 8 * (layout.prototype as i64 & 7)));
+        self.emit.int(IntBinOp::LShr, one, Int::Reg(one), Int::Is(32));
+        self.emit.load(I64, two, known, at(std::mem::offset_of!(Inherited, prototype)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(one), Int::Reg(two));
+        self.need(is, slow);
+        self.emit.load(I64, two, known, at(std::mem::offset_of!(Inherited, epoch)));
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, chain_epoch), Int::Reg(two), slow);
+        self.emit.load(I64, one, known, at(std::mem::offset_of!(Inherited, holder)));
+        self.emit.int(IntBinOp::Add, one, Int::Reg(one), Int::Reg(objects));
+        self.emit.load(I64, one, one, layout.values as i16);
+        self.emit.load(I64, two, known, at(std::mem::offset_of!(Inherited, at)));
+        self.emit.int(IntBinOp::Add, one, Int::Reg(one), Int::Reg(two));
+        self.copy_value((one, 0), (to, 0), ANY);
+    }
+
+    /// Copies the property that `site` remembers from the object at `from` to `to`. Goes to `other`,
+    /// with nothing changed, for another kind of object, and to `slow` for one without shared keys.
+    fn own_property(&mut self, from: u32, site: i64, to: u32, other: Label, slow: Label) {
         let layout = object_layout();
         let is = self.int();
         let tag = self.tag_of(from, 0);
@@ -1482,18 +1534,15 @@ impl Compiler<'_> {
         self.emit.load(I64, word, word, layout.table_id as i16);
         self.emit.load(I64, at, known, std::mem::offset_of!(Site, keys) as i16);
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Reg(at));
-        self.need(is, slow);
+        self.need(is, other);
         self.emit.load(I64, at, known, std::mem::offset_of!(Site, at) as i16);
         self.emit.load(I64, word, object, layout.count as i16);
         self.emit.int(IntBinOp::Mul, word, Int::Reg(word), Int::Is(SIZE as i64));
         self.emit.compare(IntCmpOp::ULt, is, Int::Reg(at), Int::Reg(word));
-        self.need(is, slow);
+        self.need(is, other);
         self.emit.load(I64, word, object, layout.values as i16);
         self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(word));
-        let tag = self.tag_of(at, 0);
-        self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
-        self.need(is, slow);
-        self.copy_bytes((at, 0), (to, 0));
+        self.copy_value((at, 0), (to, 0), ANY);
     }
 
     /// Whether heap field `at` is what register `with` or a number says; goes to `otherwise` when not.
@@ -1958,10 +2007,17 @@ impl Compiler<'_> {
             0x2d => {
                 let slot = operand(code, pc + 1, 2);
                 if self.shared.get(slot) == Some(&true) {
-                    let out = self.bail();
-                    let (tag, is) = (self.tag_of(LOCALS, local_at(slot)), self.int());
-                    self.emit.compare(IntCmpOp::Ne, is, Int::Reg(tag), Int::Is(tag::CELL));
-                    self.need(is, out);
+                    let (fresh, done) = (self.emit.label(), self.emit.label());
+                    let (tag, is, cell) = (self.tag_of(LOCALS, local_at(slot)), self.int(), self.int());
+                    self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::CELL));
+                    self.emit.branch(is, fresh, done);
+                    self.emit.start(fresh);
+                    self.emit.load(I64, cell, LOCALS, local_at(slot) + 8);
+                    self.emit.int(IntBinOp::Shl, cell, Int::Reg(cell), Int::Is(SIZE.ilog2() as i64));
+                    self.emit.int(IntBinOp::Add, cell, Int::Reg(cell), Int::Reg(CELLS));
+                    self.copy_value((cell, 0), (LOCALS, local_at(slot)), ANY);
+                    self.emit.jump(done);
+                    self.emit.start(done);
                 }
             }
             0x31 | 0x65 => {
