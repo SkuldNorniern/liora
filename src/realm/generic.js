@@ -138,7 +138,10 @@
           ? replacement(matched, ...captures, position, text)
           : replacement(matched, ...captures, position, text, groups)}`;
       } else {
-        if (groups !== undefined) groups = Object(groups);
+        if (groups !== undefined) {
+          if (groups === null) throw new TypeError("Cannot convert undefined or null to object");
+          groups = Object(groups);
+        }
         piece = substitute(matched, text, position, captures, groups, replacement);
       }
       if (position >= next) {
