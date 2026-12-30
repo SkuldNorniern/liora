@@ -1,3 +1,4 @@
+use crate::runtime::heap::captures::Captures;
 use crate::runtime::JsStr;
 #[cfg(test)]
 use crate::ir::bytecode::Opcode;
@@ -1198,21 +1199,19 @@ pub(super) fn make_closure(
     if callee.captured_names.is_empty() {
         return Value::DynamicFunction(heap.alloc_shared_dynamic_function(callee));
     }
-    let captures = callee
-        .capture_slots(outer)
-        .iter()
-        .map(|&(outer_slot, _)| {
-            let local = outer_slot
-                .map(|slot| slot as usize)
-                .filter(|slot| *slot < num_locals)
-                .and_then(|slot| stack.get_mut(stack_base + slot));
-            let cell = match local {
-                Some(local) => heap.share_local(local),
-                None => heap.alloc_cell(Value::Undefined),
-            };
-            cell as u32
-        })
-        .collect();
+    let slots = callee.capture_slots(outer);
+    let captures = Captures::of(slots.len(), |index| {
+        let local = slots[index]
+            .0
+            .map(|slot| slot as usize)
+            .filter(|slot| *slot < num_locals)
+            .and_then(|slot| stack.get_mut(stack_base + slot));
+        let cell = match local {
+            Some(local) => heap.share_local(local),
+            None => heap.alloc_cell(Value::Undefined),
+        };
+        cell as u32
+    });
     Value::DynamicFunction(heap.alloc_closure(callee, captures))
 }
 

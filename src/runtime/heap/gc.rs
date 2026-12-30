@@ -570,7 +570,7 @@ impl Heap {
         if let Some(holder) = self.function_object(true, index) {
             marks.push(&Value::Object(holder));
         }
-        for &cell in self.dynamic_captures.get(index).into_iter().flatten() {
+        for &cell in self.dynamic_captures.get(index).into_iter().flat_map(|cells| cells.iter()) {
             self.visit_cell(cell as usize, marks);
         }
         if let Some(chunk) = self.dynamic_chunks.get(index)
@@ -719,7 +719,7 @@ impl Heap {
         }, GeneratorState::finished);
         let no_code = std::rc::Rc::new(BytecodeChunk::default());
         self.free.functions = sweep_slots(&mut self.dynamic_chunks, &marks.functions, &self.free.functions, |_| bytes.add(Self::OBJECT_BYTES), || std::rc::Rc::clone(&no_code));
-        sweep_slots(&mut self.dynamic_captures, &marks.functions, &FreeSlots::default(), |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Box::default);
+        sweep_slots(&mut self.dynamic_captures, &marks.functions, &FreeSlots::default(), |captures| bytes.add(captures.len() * Self::CAPTURE_BYTES), Default::default);
         self.free.cells = sweep_slots(&mut self.capture_cells, &marks.cells, &self.free.cells, |_| bytes.add(Self::CAPTURE_CELL_BYTES), || Value::Undefined);
 
         let live = |id: &usize| marks.objects.has(*id);

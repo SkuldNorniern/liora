@@ -1,5 +1,6 @@
 use crate::runtime::JsStr;
 use super::Heap;
+use super::captures::Captures;
 use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::Value;
 
@@ -17,12 +18,12 @@ impl Heap {
     }
 
     /// A closure of shared code; `cells` hold its captured variables in the order of the code's `capture_slots`.
-    pub fn alloc_closure(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Box<[u32]>) -> usize {
+    pub fn alloc_closure(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Captures) -> usize {
         self.charge(Self::OBJECT_BYTES + Self::CAPTURE_BYTES * captures.len());
         self.place_function(chunk, captures)
     }
 
-    fn place_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Box<[u32]>) -> usize {
+    fn place_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Captures) -> usize {
         let index = super::place(&mut self.dynamic_chunks, &mut self.free.functions, chunk);
         self.note_function(index);
         if index < self.dynamic_captures.len() {
@@ -445,7 +446,7 @@ impl Heap {
     /// A new function value that runs the shared chunk `chunk`, with no captures.
     pub fn alloc_shared_dynamic_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        self.place_function(chunk, Box::default())
+        self.place_function(chunk, Captures::default())
     }
 }
 

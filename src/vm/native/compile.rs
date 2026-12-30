@@ -14,6 +14,7 @@ use super::emit::{Emit, F64, I8, I16, I32, I64, Int, Label};
 use super::{Code, Stop, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::heap::captures::Captures;
 use crate::runtime::heap::layout::{CallSite, ElementSite, SHARED_KEYS, function_layout, list_layout, object_layout};
 use crate::runtime::heap::shapes::{Inherited, Site};
 use crate::runtime::{JsStr, Value};
@@ -580,12 +581,16 @@ impl Compiler<'_> {
             self.emit.load(I64, count, LOCALS, DIRECT_CALLEE + 8);
             self.emit.int(IntBinOp::Shl, count, Int::Reg(count), Int::Is(4));
             self.emit.int(IntBinOp::Add, cells, Int::Reg(cells), Int::Reg(count));
-            self.emit.load(I64, count, cells, layout.count as i16);
+            self.emit.load(I32, count, cells, Captures::COUNT_AT as i16);
             self.emit.compare(IntCmpOp::Eq, is, Int::Reg(count), Int::Is(direct.captures.len() as i64));
             self.need(is, refuse);
-            self.emit.load(I64, cells, cells, layout.cells as i16);
+            let near = direct.captures.len() <= Captures::NEAR;
+            if !near {
+                self.emit.load(I64, cells, cells, Captures::FAR_AT as i16);
+            }
+            let from = if near { Captures::NEAR_AT } else { 0 };
             for (index, slot) in direct.captures.iter().enumerate() {
-                self.emit.load(I32, cell, cells, (4 * index) as i16);
+                self.emit.load(I32, cell, cells, (from + 4 * index) as i16);
                 self.emit.store(Int::Is(tag::CELL), LOCALS, local_at(*slot));
                 self.emit.store(Int::Reg(cell), LOCALS, local_at(*slot) + 8);
             }

@@ -248,9 +248,9 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
             if ctx.heap.dynamic_captures.len() <= dynamic_index {
                 ctx.heap
                     .dynamic_captures
-                    .resize(dynamic_index + 1, Box::default());
+                    .resize(dynamic_index + 1, Default::default());
             }
-            ctx.heap.dynamic_captures[dynamic_index] = Box::default();
+            ctx.heap.dynamic_captures[dynamic_index] = Default::default();
             eval_function_map.insert(index, dynamic_index);
 
             if let Some(name) = function.name.as_ref() {

@@ -20,6 +20,7 @@ pub mod shared;
 pub mod property_map;
 pub(crate) mod shapes;
 pub mod global_lex;
+pub(crate) mod captures;
 mod callable;
 pub mod gc;
 pub(crate) use callable::refuses_function_write;
@@ -269,7 +270,7 @@ pub struct Heap {
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<std::rc::Rc<BytecodeChunk>>,
     /// The cells of what each closure captured.
-    pub dynamic_captures: Vec<Box<[u32]>>,
+    pub dynamic_captures: Vec<captures::Captures>,
     /// Captured variables shared between a frame and its closures.
     pub(crate) capture_cells: Vec<Value>,
     pub generator_states: Vec<GeneratorState>,
