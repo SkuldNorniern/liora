@@ -3441,6 +3441,7 @@ pub(crate) fn traits(id: u32) -> u8 {
                 ("Global", "eval") => READS_SCOPE | NESTS,
                 ("Function", "call") => FUNCTION_CALL,
                 ("Function", "apply") => FUNCTION_APPLY,
+                ("String", "match" | "matchAll" | "search" | "replace" | "replaceAll" | "split") => 0,
                 ("String", _) => UNWRAPS_TEXT,
                 ("Number", _) => UNWRAPS_NUMBER,
                 (
