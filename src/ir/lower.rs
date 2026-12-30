@@ -3477,6 +3477,9 @@ fn wrap_annex_b_function_clause(stmt: &Statement, strict: bool) -> Option<Statem
     None
 }
 
+/// Holds what a `switch` with lexical bindings in its cases takes apart: its expression is not in their scope.
+const SWITCH_VALUE_PREFIX: &str = "%switch";
+
 fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     if crate::runtime::stack::is_low() {
         return Err(LowerError::Unsupported("statement nests too deeply".to_string(), Some(stmt.span())));
@@ -3504,6 +3507,18 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
     };
     if head_names.is_empty() && switch_names.is_empty() {
         return compile_statement_in_scope(stmt, ctx);
+    }
+    if let Statement::Switch(switch) = stmt
+        && !matches!(switch.discriminant.as_ref(), Expression::Identifier(id) if id.name.starts_with(SWITCH_VALUE_PREFIX))
+    {
+        compile_expression(&switch.discriminant, ctx)?;
+        let slot = alloc_slot(ctx);
+        op(ctx, HirOp::StoreLocal { id: slot, span: switch.span });
+        let name = format!("{SWITCH_VALUE_PREFIX}{slot}");
+        ctx.locals.insert(name.clone(), slot);
+        let mut held = switch.clone();
+        held.discriminant = Box::new(Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span: switch.span, name }));
+        return compile_statement(&Statement::Switch(held), ctx);
     }
     ctx.locals.push_scope();
     let mut slots = Vec::new();
@@ -10703,7 +10718,7 @@ mod tests {
             "function main() { var reads = 0; var k = 'foo'; var src = { get foo() { reads++; return 1; }, bar: 2, baz: 3 }; var b, rest; ({ [k]: b, ...rest } = src); return reads * 100 + (rest.foo === undefined && !('foo' in rest) ? 10 : 0) + Object.keys(rest).length; }",
         )
         .expect("run");
-        assert_eq!(result, 112);
+        assert_eq!(result, 122);
     }
 
     #[test]
@@ -10821,6 +10836,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 51);
+    }
+
+    #[test]
+    fn switch_expressions_are_outside_scope_of_case_bindings() {
+        let result = crate::driver::Driver::run(
+            "function main() { let x = 1; var a, b, c; switch (a = function () { return x; }, 0) { case b = function () { return x; }, 0: c = function () { return x; }; let x = 2; } return a() * 100 + b() * 10 + c(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 122);
     }
 
     #[test]
