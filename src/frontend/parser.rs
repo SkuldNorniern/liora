@@ -1419,7 +1419,7 @@ impl Parser {
             });
         }
 
-        if matches!(&token.token_type, TokenType::Identifier | TokenType::Await | TokenType::Yield | TokenType::Async)
+        if matches!(&token.token_type, TokenType::Identifier | TokenType::Await | TokenType::Yield | TokenType::Async | TokenType::Let)
             && matches!(self.peek(), Some(TokenType::Colon))
         {
             return self.parse_labeled_statement();
@@ -5263,6 +5263,13 @@ mod tests {
     fn heads_and_names_that_look_like_other_syntax() {
         parse_ok("async function f() { for await (async of []) ; } for (o = { get ['x' in e]() {} }; ;) break; let { 1n: a } = {}; o = { async m(a = super.x) {} };");
         assert!(Parser::new("async x;").parse().is_err());
+    }
+
+    #[test]
+    fn let_labels_a_statement_in_sloppy_code() {
+        parse_ok("let: 1; let\nx = 2;");
+        let accepts = |source: &str| crate::frontend::Parser::new(source).parse().is_ok_and(|script| crate::frontend::early_errors::check(&script).is_ok());
+        assert!(!accepts("'use strict'; let: 1;"));
     }
 
     #[test]
