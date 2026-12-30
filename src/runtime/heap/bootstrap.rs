@@ -1473,6 +1473,9 @@ impl Heap {
         for name in ["performThen", "isPromise"] {
             self.static_builtins[usize::from(b("Promise", name))] = true;
         }
+        for name in ["strictSet", "defineTrapped"] {
+            self.static_builtins[usize::from(b("Proxy", name))] = true;
+        }
         self.static_builtins[usize::from(b("ArrayNative", "group"))] = true;
         for name in ["sort", "join"] {
             self.static_builtins[usize::from(b("ArrayNative", name))] = false;
