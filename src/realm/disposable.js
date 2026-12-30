@@ -24,7 +24,8 @@
   }
 
   function SuppressedError(error, suppressed, message) {
-    var proto = new.target === undefined ? SuppressedError.prototype : getPrototypeOf(this);
+    var proto = new.target === undefined ? SuppressedError.prototype : new.target.prototype;
+    if (!isObject(proto)) proto = getPrototypeOf(this);
     var made = new Error();
     Object.setPrototypeOf(made, proto);
     if (message !== undefined) hide(made, 'message', ''.concat(message));
@@ -180,7 +181,8 @@
     var Shim = function () {};
     var made = function () {
       if (new.target === undefined) throw new TypeError('Constructor ' + name + ' requires \'new\'');
-      Shim.prototype = getPrototypeOf(this);
+      var proto = new.target.prototype;
+      Shim.prototype = isObject(proto) ? proto : getPrototypeOf(this);
       return Reflect.construct(Impl, [], Shim);
     };
     define(made, 'name', { value: name, writable: false, enumerable: false, configurable: true });
