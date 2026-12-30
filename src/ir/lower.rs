@@ -4291,12 +4291,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             // `a && b` ends the condition in a later block than it began.
             let condition_end = ctx.current_block;
 
-            const WHILE_EXIT_PLACEHOLDER: HirBlockId = u32::MAX - 3;
-            loop_stack_push(ctx, loop_id, WHILE_EXIT_PLACEHOLDER);
+            let while_exit_placeholder: HirBlockId = u32::MAX - 0x4000_0001 - ctx.blocks.len() as u32 * 4;
+            loop_stack_push(ctx, loop_id, while_exit_placeholder);
             let loop_label = ctx.current_loop_label.take();
             if let Some(label) = loop_label.as_ref() {
                 ctx.label_map
-                    .insert(label.clone(), (loop_id, WHILE_EXIT_PLACEHOLDER));
+                    .insert(label.clone(), (loop_id, while_exit_placeholder));
             }
             ctx.current_block = body_id as usize;
             let body_exits = compile_statement(&w.body, ctx)?;
@@ -4316,12 +4316,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             for block in ctx.blocks.iter_mut().skip(patch_start) {
                 match &mut block.terminator {
                     HirTerminator::Jump { target } => {
-                        if *target == WHILE_EXIT_PLACEHOLDER {
+                        if *target == while_exit_placeholder {
                             *target = exit_id;
                         }
                     }
                     HirTerminator::Branch { else_block, .. } => {
-                        if *else_block == WHILE_EXIT_PLACEHOLDER {
+                        if *else_block == while_exit_placeholder {
                             *else_block = exit_id;
                         }
                     }
@@ -4330,7 +4330,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             }
             if let Some(label) = loop_label
                 && let Some((_, exit)) = ctx.label_map.get_mut(&label)
-                && *exit == WHILE_EXIT_PLACEHOLDER
+                && *exit == while_exit_placeholder
             {
                 *exit = exit_id;
             }
@@ -4362,12 +4362,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump { target: body_id };
 
-            const DOWHILE_EXIT_PLACEHOLDER: HirBlockId = u32::MAX - 4;
-            loop_stack_push(ctx, cond_id, DOWHILE_EXIT_PLACEHOLDER);
+            let dowhile_exit_placeholder: HirBlockId = u32::MAX - 0x4000_0003 - ctx.blocks.len() as u32 * 4;
+            loop_stack_push(ctx, cond_id, dowhile_exit_placeholder);
             let loop_label = ctx.current_loop_label.take();
             if let Some(label) = loop_label.as_ref() {
                 ctx.label_map
-                    .insert(label.clone(), (cond_id, DOWHILE_EXIT_PLACEHOLDER));
+                    .insert(label.clone(), (cond_id, dowhile_exit_placeholder));
             }
             ctx.current_block = body_id as usize;
             let body_exits = compile_statement(&d.body, ctx)?;
@@ -4395,12 +4395,12 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             for block in ctx.blocks.iter_mut().skip(patch_start) {
                 match &mut block.terminator {
                     HirTerminator::Jump { target } => {
-                        if *target == DOWHILE_EXIT_PLACEHOLDER {
+                        if *target == dowhile_exit_placeholder {
                             *target = exit_id;
                         }
                     }
                     HirTerminator::Branch { else_block, .. } => {
-                        if *else_block == DOWHILE_EXIT_PLACEHOLDER {
+                        if *else_block == dowhile_exit_placeholder {
                             *else_block = exit_id;
                         }
                     }
@@ -4409,7 +4409,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
             }
             if let Some(label) = loop_label
                 && let Some((_, exit)) = ctx.label_map.get_mut(&label)
-                && *exit == DOWHILE_EXIT_PLACEHOLDER
+                && *exit == dowhile_exit_placeholder
             {
                 *exit = exit_id;
             }
@@ -9941,6 +9941,20 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 5, "a switch break after a finished loop still exits the switch");
+    }
+
+    #[test]
+    fn labelled_break_leaves_nested_loops_of_the_same_kind() {
+        for (outer, inner) in [("while (1)", "while (1)"), ("while (1)", "do"), ("do", "do")] {
+            let tail = |kind: &str| if kind == "do" { " while (0);" } else { "" };
+            let src = format!(
+                "function main() {{ let n = 0; a: {outer} {{ n += 1; {inner} {{ n += 10; break a; }}{} n += 100; }}{} return n; }}",
+                tail(inner),
+                tail(outer)
+            );
+            let result = crate::driver::Driver::run(&src).expect("run");
+            assert_eq!(result, 11, "{src}");
+        }
     }
 
     #[test]
