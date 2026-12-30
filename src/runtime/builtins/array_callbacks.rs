@@ -12,7 +12,9 @@ use std::rc::Rc;
 
 use super::native_call::{self, AbruptFn, Each, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value, is_truthy, to_length, to_number};
+use crate::ir::bytecode::ConstEntry;
 use crate::runtime::{Heap, Value};
+use crate::vm::Program;
 
 fn receiver_length(heap: &Heap, receiver: &Value) -> usize {
     match receiver {
@@ -614,8 +616,64 @@ impl native_call::Turns for Comparing {
     }
 }
 
+/// What a comparator that only subtracts orders by, `(a, b) => a - b` or `(a, b) => a.key - b.key`:
+/// whether from high to low, and the key.
+fn subtracts(comparator: &Value, program: Option<&Program>, heap: &mut Heap) -> Option<(bool, Option<JsStr>)> {
+    heap.make_ready(comparator);
+    let chunk = match *comparator {
+        Value::DynamicFunction(function) => heap.dynamic_chunks.get(function).map(|chunk| &**chunk)?,
+        Value::Function(function) => program?.chunks.get(function)?,
+        _ => return None,
+    };
+    if chunk.param_slots < 2 || chunk.is_async || chunk.is_generator || chunk.rest_param_index.is_some() {
+        return None;
+    }
+    let name = |at: u8| match chunk.constants.get(at as usize) {
+        Some(ConstEntry::String(name)) => Some(name),
+        _ => None,
+    };
+    let (first, second, key) = match *chunk.code.get(..6)? {
+        [0x03, a, 0x03, b, 0x11, 0x20] => (a, b, None),
+        [0x03, a, 0x52, key, 0x03, b] => match *chunk.code.get(6..10)? {
+            [0x52, same, 0x11, 0x20] if matches!((name(key), name(same)), (Some(first), Some(second)) if first == second) => (a, b, Some(key)),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let key = key.and_then(name).cloned();
+    match (first, second) {
+        (0, 1) => Some((false, key)),
+        (1, 0) => Some((true, key)),
+        _ => None,
+    }
+}
+
+/// The defined `values` in the order of a comparator that only subtracts numbers.
+fn by_number(values: &[Value], comparator: &Value, program: Option<&Program>, heap: &mut Heap) -> Option<Vec<Value>> {
+    let (falling, key) = subtracts(comparator, program, heap)?;
+    let number = |value: &Value| match value {
+        Value::Int(number) => Some(f64::from(*number)),
+        Value::Number(number) if !number.is_nan() => Some(*number),
+        _ => None,
+    };
+    let mut keyed = Vec::with_capacity(values.len());
+    for value in values.iter().filter(|value| !matches!(value, Value::Undefined)) {
+        let by = match &key {
+            None => number(value)?,
+            Some(key) => number(&heap.read_computed(value, key)?)?,
+        };
+        keyed.push((by, value.clone()));
+    }
+    keyed.sort_by(|(a, _), (b, _)| if falling { b.partial_cmp(a) } else { a.partial_cmp(b) }.unwrap_or(std::cmp::Ordering::Equal));
+    Some(keyed.into_iter().map(|(_, value)| value).collect())
+}
+
 /// Sorts `values` with a script comparator; `undefined`s go last, uncompared.
-fn sort_values(values: Vec<Value>, comparator: Value, finish: Finish, heap: &mut Heap) -> NativeStep {
+fn sort_values(values: Vec<Value>, comparator: Value, finish: Finish, program: Option<&Program>, heap: &mut Heap) -> NativeStep {
+    if let Some(mut sorted) = by_number(&values, &comparator, program, heap) {
+        sorted.resize(values.len(), Value::Undefined);
+        return NativeStep::Done(finish.run(heap, sorted));
+    }
     let undefined = values.iter().filter(|v| matches!(v, Value::Undefined)).count();
     let defined: Vec<Value> = values.into_iter().filter(|v| !matches!(v, Value::Undefined)).collect();
     Box::new(Comparing { sort: MergeSort::new(defined), comparator, undefined, finish }).step(heap)
@@ -645,7 +703,7 @@ pub fn sort(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinEr
     let present = visited(ctx.heap, &receiver, receiver_length(ctx.heap, &receiver));
     let values = snapshot(ctx.heap, &receiver);
     let finish = Finish::InPlace { target: receiver, present };
-    let step = sort_values(values, compare, finish, ctx.heap);
+    let step = sort_values(values, compare, finish, ctx.program, ctx.heap);
     native_call::run(step, ctx.heap)
 }
 
@@ -654,7 +712,7 @@ pub fn to_sorted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         return Ok(super::array::to_sorted(args, ctx.heap));
     };
     let values = snapshot(ctx.heap, &args.first().cloned().unwrap_or(Value::Undefined));
-    let step = sort_values(values, compare, Finish::Copy, ctx.heap);
+    let step = sort_values(values, compare, Finish::Copy, ctx.program, ctx.heap);
     native_call::run(step, ctx.heap)
 }
 
