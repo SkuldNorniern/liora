@@ -63,6 +63,7 @@ mod string_args;
 mod string_regexp;
 pub(crate) mod stubs;
 mod symbol;
+mod shadow_realm;
 mod using;
 pub(crate) mod intl;
 pub(crate) mod temporal;
@@ -2093,6 +2094,13 @@ const BUILTINS: &[BuiltinDef] = &[
         name: "SharedArrayBuffer",
         entry: BuiltinEntry::Throwing(stubs::unsupported_shared_array_buffer),
     },
+    BuiltinDef { category: "ShadowRealm", name: "open", entry: BuiltinEntry::Normal(shadow_realm::open) },
+    BuiltinDef { category: "ShadowRealm", name: "isRealm", entry: BuiltinEntry::Normal(shadow_realm::is_realm) },
+    BuiltinDef { category: "ShadowRealm", name: "keep", entry: BuiltinEntry::Normal(shadow_realm::keep) },
+    BuiltinDef { category: "ShadowRealm", name: "wrapperOf", entry: BuiltinEntry::Normal(shadow_realm::wrapper_of) },
+    BuiltinDef { category: "ShadowRealm", name: "importer", entry: BuiltinEntry::Normal(shadow_realm::importer) },
+    BuiltinDef { category: "ShadowRealm", name: "describe", entry: BuiltinEntry::Normal(shadow_realm::describe) },
+    BuiltinDef { category: "ShadowRealm", name: "evaluate", entry: BuiltinEntry::Throwing(shadow_realm::evaluate) },
     BuiltinDef { category: "Using", name: "open", entry: BuiltinEntry::Throwing(using::open) },
     BuiltinDef { category: "Using", name: "add", entry: BuiltinEntry::Throwing(using::add) },
     BuiltinDef { category: "Using", name: "fail", entry: BuiltinEntry::Throwing(using::fail) },

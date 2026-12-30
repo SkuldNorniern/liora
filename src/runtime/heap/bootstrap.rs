@@ -866,6 +866,11 @@ impl Heap {
             self.set_prop(intl_id, name, Value::Builtin(b("Intl", name)));
         }
         self.set_prop(global_id, "liora_intl", Value::Object(intl_id));
+        let shadow_id = self.alloc_object();
+        for name in ["open", "isRealm", "keep", "wrapperOf", "importer", "describe", "evaluate"] {
+            self.set_prop(shadow_id, name, Value::Builtin(b("ShadowRealm", name)));
+        }
+        self.set_prop(global_id, "liora_shadow", Value::Object(shadow_id));
         // For `realm/generic.js`, likewise.
         let generic_id = self.alloc_object();
         self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));
@@ -1481,7 +1486,11 @@ impl Heap {
             self.static_builtins[builtins::local(id)] = !builtins::generic::takes_constructor(builtins::local(id));
         }
         for name in ["performThen", "isPromise"] {
-            self.static_builtins[usize::from(b("Promise", name))] = true;
+            self.static_builtins[builtins::local(b("Promise", name))] = true;
+        }
+        self.static_builtins[builtins::local(b("Iterator", "matches"))] = true;
+        for name in ["open", "isRealm", "keep", "wrapperOf", "importer", "describe", "evaluate"] {
+            self.static_builtins[builtins::local(b("ShadowRealm", name))] = true;
         }
         for name in ["strictSet", "defineTrapped", "homeOf", "isForeignArray"] {
             self.static_builtins[builtins::local(b("Proxy", name))] = true;

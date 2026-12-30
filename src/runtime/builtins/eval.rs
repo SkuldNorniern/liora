@@ -80,6 +80,7 @@ fn set_scope_binding(heap: &mut crate::runtime::Heap, name: &str, value: Value) 
 }
 
 fn throw_error(ctx: &mut BuiltinContext, kind: &str, message: String) -> super::BuiltinError {
+    ctx.heap.eval_refused = kind == "SyntaxError";
     let args = [Value::String(JsStr::from(message))];
     let error = match kind {
         "TypeError" => super::error::type_error(&args, ctx.heap),
@@ -196,6 +197,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
     let funcs = match crate::ir::lower::script_to_hir_in(&script, flags, fixed) {
         Ok(f) => f,
         Err(_) => {
+            ctx.heap.eval_refused = true;
             return Err(super::BuiltinError::Throw(Value::String(
                 JsStr::from("SyntaxError: Invalid eval code".to_string(),
             ))));
@@ -287,6 +289,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
         }
     })();
 
+    ctx.heap.eval_refused = false;
     let mut updated_scope_bindings: Vec<(String, Value)> =
         Vec::with_capacity(eval_scope_bindings.len());
     for (name, _) in &eval_scope_bindings {

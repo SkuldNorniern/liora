@@ -82,6 +82,16 @@ pub(crate) struct OuterRoots {
 }
 
 pub struct Heap {
+    /// What the running realm has its own of.
+    pub(crate) realm: realms::RealmData,
+    /// The realms that do not run, by number; empty where the running one belongs.
+    pub(crate) parked: Vec<Option<Box<realms::RealmData>>>,
+    /// The realm of each script function made outside realm 0.
+    pub(crate) function_realms: HashMap<usize, u32>,
+    /// The records of `Temporal` objects.
+    /// The realm each `ShadowRealm` object stands for.
+    pub(crate) shadow_realms: HashMap<usize, u32>,
+    pub(crate) temporal_records: HashMap<usize, builtins::temporal::Record>,
     /// Shared by nested interpreter entries (eval and Function constructors).
     pub(crate) remaining_steps: Option<u64>,
     /// Approximate bytes the heap may hold (see `Heap::over_limit`); `None` is unlimited.
@@ -224,6 +234,8 @@ pub struct Heap {
     pub(crate) eval_in_global: bool,
     /// What the code around a direct `eval` allows (`EVAL_*` in `ir::bytecode`).
     pub(crate) eval_flags: u8,
+    /// The last eval threw before any of its code ran.
+    pub(crate) eval_refused: bool,
     pub(crate) eval_lexical: Vec<String>,
     pub(crate) eval_foreign: Vec<String>,
     pub(crate) eval_fixed: Vec<String>,
@@ -263,6 +275,11 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         let mut heap = Self {
+            realm: Default::default(),
+            parked: Vec::new(),
+            function_realms: HashMap::default(),
+            shadow_realms: HashMap::default(),
+            temporal_records: HashMap::default(),
             remaining_steps: None,
             max_bytes: None,
             mem_bytes: 0,
@@ -335,6 +352,7 @@ impl Default for Heap {
             private_names: 0,
             eval_strict: false,
             eval_flags: 0,
+            eval_refused: false,
             eval_lexical: Vec::new(),
             eval_foreign: Vec::new(),
             eval_fixed: Vec::new(),

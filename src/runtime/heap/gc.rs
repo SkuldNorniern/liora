@@ -394,6 +394,7 @@ impl Heap {
         for id in intrinsic.chain(holders).chain(lists).chain(buffers) {
             marks.push(&Value::Object(id));
         }
+        self.parked.iter().flatten().map(|realm| &**realm).chain([&self.realm]).filter_map(|realm| realm.wrap_value.as_ref()).for_each(|value| marks.push(value));
         self.agent.iter().flat_map(|local| local.roots()).for_each(|value| marks.push(&value));
         self.template_strings.values().chain(self.roots.values()).chain(&self.running).for_each(|value| marks.push(value));
         self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
@@ -722,7 +723,8 @@ impl Heap {
         self.host_functions.retain(|id, _| live(id));
         self.array_buffers.retain(|id, _| live(id));
         self.typed_views.retain(|id, _| live(id));
-        self.temporal.sweep(live);
+        self.shadow_realms.retain(|id, _| live(id));
+        self.temporal_records.retain(|id, _| live(id));
         self.data_views.retain(|id, _| live(id));
         self.host_accessors.retain(|id, _| live(id));
         self.js_accessors.retain(|id, _| live(id));

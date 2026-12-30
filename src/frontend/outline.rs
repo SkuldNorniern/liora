@@ -8,7 +8,7 @@
 use super::later::{LaterBody, LaterKind, LaterText};
 use super::outlines;
 use crate::diagnostics::{Position, Span};
-use crate::realm::{ARRAY_ASYNC, ARRAY_SPEC, DISPOSABLE, GENERIC, INTL, TYPED_ARRAY, WASM_API, module::HELPERS};
+use crate::realm::{ARRAY_ASYNC, ARRAY_SPEC, DISPOSABLE, SHADOW_REALM, GENERIC, INTL, TYPED_ARRAY, WASM_API, module::HELPERS};
 use crate::runtime::heap::shapes;
 
 pub(super) struct Body {
@@ -55,6 +55,7 @@ static SCRIPTS: [(&str, &[Body]); 9] = [
     (INTL, const { fitting(INTL, &outlines::INTL) }),
     (ARRAY_ASYNC, const { fitting(ARRAY_ASYNC, &outlines::ARRAY_ASYNC) }),
     (DISPOSABLE, const { fitting(DISPOSABLE, &outlines::DISPOSABLE) }),
+    (SHADOW_REALM, const { fitting(SHADOW_REALM, &outlines::SHADOW_REALM) }),
     (WASM_API, const { fitting(WASM_API, &outlines::WASM_API) }),
 ];
 
@@ -142,7 +143,7 @@ pub(super) mod tests {
     }
 
     fn tables() -> String {
-        let names = ["HELPERS", "GENERIC", "ARRAY_SPEC", "TYPED_ARRAY", "INTL", "ARRAY_ASYNC", "DISPOSABLE", "WASM_API"];
+        let names = ["HELPERS", "GENERIC", "ARRAY_SPEC", "TYPED_ARRAY", "INTL", "ARRAY_ASYNC", "DISPOSABLE", "SHADOW_REALM", "WASM_API"];
         let mut out = String::from("//! Made by `cargo test write_outlines -- --ignored`.\n\nuse super::outline::{Body, Table};\n");
         for (name, (script, _)) in names.iter().zip(&SCRIPTS) {
             let source = wrapped(script);
@@ -193,7 +194,7 @@ pub(super) mod tests {
 
     #[test]
     fn passing_over_bodies_gives_the_same_tree() {
-        for script in [ARRAY_ASYNC, DISPOSABLE, HELPERS, WASM_API] {
+        for script in [ARRAY_ASYNC, DISPOSABLE, SHADOW_REALM, HELPERS, WASM_API] {
             let source = wrapped(script);
             let read = |in_full: bool| {
                 READ_IN_FULL.set(in_full);

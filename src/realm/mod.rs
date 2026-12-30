@@ -73,7 +73,8 @@ fn runs_again(source: &str) -> bool {
 pub(crate) const INTL: &str = include_str!("intl.js");
 /// Runs the self-hosted builtins in the heap of a program that has no realm.
 pub(crate) fn install_self_hosted(heap: &mut Heap) {
-    for source in [GENERIC, ARRAY_SPEC, TYPED_ARRAY, INTL, ARRAY_ASYNC, DISPOSABLE] {
+    for source in [GENERIC, ARRAY_SPEC, TYPED_ARRAY, INTL, ARRAY_ASYNC, DISPOSABLE, SHADOW_REALM] {
+        let first = heap.dynamic_chunks.len();
         let mut ctx = crate::runtime::builtins::BuiltinContext { heap, program: None };
         let Ok(run) = crate::runtime::builtins::function_from_text(source, &mut ctx) else { continue };
         let global = ctx.heap.global_object();
@@ -94,6 +95,8 @@ pub(crate) const GENERIC: &str = include_str!("generic.js");
 pub(crate) const ARRAY_SPEC: &str = include_str!("array_spec.js");
 /// `Array.fromAsync`, self-hosted.
 pub(crate) const ARRAY_ASYNC: &str = include_str!("array_async.js");
+/// `ShadowRealm`, self-hosted.
+pub(crate) const SHADOW_REALM: &str = include_str!("shadow_realm.js");
 /// `SuppressedError`, the disposable stacks and what `using` runs, self-hosted.
 pub(crate) const DISPOSABLE: &str = include_str!("disposable.js");
 /// The typed array, buffer and `DataView` API.
@@ -361,6 +364,7 @@ impl Realm {
             .and_then(|()| self.run_script_spliced(host, INTL, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, ARRAY_ASYNC, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, DISPOSABLE, |_| Ok(())))
+            .and_then(|()| self.run_script_spliced(host, SHADOW_REALM, |_| Ok(())))
             .and_then(|()| self.run_script_spliced(host, WASM_API, |_| Ok(())));
         self.native = native;
         self.instruction_limit = limit;
