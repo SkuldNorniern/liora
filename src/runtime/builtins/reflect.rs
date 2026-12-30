@@ -514,6 +514,10 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
             while let Value::Object(id) = receiver
                 && let Some(behind) = heap.proxy_target_value(id)
             {
+                if matches!(heap.proxy_handler_value(id), Some(Value::Null)) {
+                    let message = "Cannot perform 'getOwnPropertyDescriptor' on a proxy that has been revoked";
+                    return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from(message))], heap));
+                }
                 if let Some(handler @ Value::Object(handler_id)) = heap.proxy_handler_value(id) {
                     let define = match super::proxy::get_trap(heap, handler_id, "defineProperty") {
                         Ok(trap) => trap,

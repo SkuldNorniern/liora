@@ -752,6 +752,14 @@ mod tests {
     }
 
     #[test]
+    fn set_with_proxy_receiver_revoked_by_trap_lookup_throws() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { const { proxy, revoke } = Proxy.revocable({}, new Proxy({}, { get() { revoke(); } })); try { proxy.a = 0; return 'no'; } catch (e) { return e.name; } }",
+        );
+        assert_eq!(result.unwrap(), "TypeError");
+    }
+
+    #[test]
     fn lone_surrogate_keys_reach_traps_and_key_lists_unchanged() {
         let (result, _) = crate::realm::probe::run(
             "const k = '\\ud83d', seen = []; const p = new Proxy({}, { get(t, key) { seen.push(key === k); }, has(t, key) { seen.push(key === k); return false; } }); p[k]; k in p; seen.push(Object.keys(Object.groupBy([1], () => k))[0] === k, Object.keys(Object.getOwnPropertyDescriptors({ [k]: 1 }))[0] === k); return seen;",
