@@ -3,10 +3,12 @@
 use lamina::mir::{FloatBinOp, FloatCmpOp, IntBinOp, IntCmpOp};
 
 use super::super::emit::{I8, I32, I64, Int, Label};
+use super::super::Wrong;
 use super::super::loops::Class;
-use super::{Compiler, DOUBLE, Exit, INT, LOCALS, Note, NUMERIC, Operand, STRING, tag};
+use super::{Compiler, DOUBLE, Exit, INT, LOCALS, Layout, NUMERIC, Note, Operand, STRING, operand, tag, target};
+use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins::resolve;
-use crate::runtime::{JsStr, js_str};
+use crate::runtime::{Heap, JsStr, js_str};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Known {
@@ -33,43 +35,144 @@ const KNOWN: [(&str, &str, usize, Known); 9] = [
     ("String", "charCodeAt", 1, Known::CharCodeAt),
 ];
 
+/// A read of a builtin from an object in a global, which gives the same until one of the epochs moves.
+#[derive(Clone)]
+pub(super) struct Steady {
+    global: usize,
+    read: usize,
+    object: usize,
+    builtin: u32,
+    /// Places and what is there.
+    names: [(usize, u64); 2],
+    chain: u64,
+    all: u64,
+}
+
+fn steady(chunk: &BytecodeChunk, heap: &Heap, (global, read): (usize, usize), category: &str, name: &str) -> Option<Steady> {
+    let index = match chunk.code[global] {
+        0x01 => operand(&chunk.code, global + 1, 1),
+        0x0f => operand(&chunk.code, global + 1, 2),
+        _ => return None,
+    };
+    let Some(ConstEntry::Global(holder)) = chunk.constants.get(index) else { return None };
+    if **holder != *category {
+        return None;
+    }
+    let (object, builtin) = heap.steady_builtin(category, name)?;
+    let names = [category, name].map(|key| {
+        let place = heap.prop_epoch_place(key);
+        // SAFETY: the heap's own table.
+        (place, unsafe { *(place as *const u64) })
+    });
+    Some(Steady { global, read, object, builtin, names, chain: heap.chain_epoch, all: heap.prop_epoch_all }).filter(|steady| Some(steady.builtin) == resolve(category, name))
+}
+
+/// Finds calls of methods named like one of `KNOWN`. The code goes on after them without the
+/// interpreter, so no entry is needed there.
+pub(super) fn find_inline(chunk: &BytecodeChunk, layout: &mut Layout, heap: &Heap, wrong: &Wrong) {
+    let code = &chunk.code;
+    let mut kept: Vec<usize> = chunk.handlers.iter().map(|handler| handler.handler_pc as usize).collect();
+    let starts: Vec<usize> = (0..code.len()).filter(|pc| layout.depth[*pc].is_some()).collect();
+    kept.extend(starts.iter().filter_map(|pc| target(code, *pc).filter(|to| to <= pc)));
+    let depth = |pc: usize| layout.depth[pc].unwrap_or(0) as usize;
+    let (mut found, mut fixed) = (Vec::new(), Vec::new());
+    for (index, _) in starts.iter().enumerate().filter(|(_, pc)| code[**pc] == 0x06) {
+        let Some(&read) = starts.get(index + 1) else { continue };
+        let size = match code[read] {
+            0x52 => 1,
+            0x57 => 2,
+            0x48 => 4,
+            _ => continue,
+        };
+        let Some(ConstEntry::String(name)) = chunk.constants.get(operand(code, read + 1, size)) else { continue };
+        if !KNOWN.iter().any(|known| **name == *known.1) {
+            continue;
+        }
+        let callee = depth(read) - 1;
+        for &pc in starts[index + 2..].iter().take_while(|pc| depth(**pc) > callee) {
+            let count = if code[pc] == 0x42 { operand(code, pc + 1, 1) } else { continue };
+            if depth(pc) != callee + count + 1 {
+                continue;
+            }
+            if let Some(known) = KNOWN.iter().position(|known| **name == *known.1 && known.2 == count)
+                && !wrong.is_strange(pc)
+            {
+                found.push((pc, known));
+                let global = index.checked_sub(1).map(|before| starts[before]);
+                if let Some(global) = global.filter(|global| !wrong.is_strange(*global) && !layout.jumped_to[starts[index]] && !layout.jumped_to[read]) {
+                    fixed.extend(steady(chunk, heap, (global, read), KNOWN[known].0, name));
+                }
+            }
+            break;
+        }
+    }
+    let after = |entry: &usize| found.iter().any(|(pc, _)| pc + 2 == *entry);
+    layout.entries.retain(|entry| *entry == 0 || kept.contains(entry) || !after(entry));
+    layout.inline = found;
+    fixed.retain(|steady| layout.entries.binary_search(&steady.read).is_err());
+    layout.steady = fixed;
+}
+
 impl Compiler<'_> {
-    /// The operand on top was read as a method by this name.
-    pub(super) fn note_method(&mut self, name: Int) {
-        let (Int::Is(name), depth) = (name, self.state.stack.len()) else { return };
-        self.methods.retain(|(at, _)| *at < depth);
-        self.methods.push((depth, name as *const JsStr));
+    /// Runs the parts of a steady read that are at `pc`.
+    pub(super) fn steady(&mut self, pc: usize) -> bool {
+        let Some(steady) = self.layout.steady.iter().find(|steady| steady.global == pc || steady.read == pc).cloned() else { return false };
+        if steady.read == pc {
+            self.pop();
+            self.push(Operand::Builtin(steady.builtin));
+            return true;
+        }
+        let strange = self.emit.label();
+        self.exits.push(Exit { label: strange, pc, state: self.state.clone(), wrong: Some(Note::Number(pc)) });
+        for (place, seen) in steady.names {
+            let (word, is) = (self.int(), self.int());
+            self.emit.copy(word, Int::Is(place as i64));
+            self.emit.load(I64, word, word, 0);
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Is(seen as i64));
+            self.need(is, strange);
+        }
+        self.heap_field(std::mem::offset_of!(Heap, chain_epoch), Int::Is(steady.chain as i64), strange);
+        self.heap_field(std::mem::offset_of!(Heap, prop_epoch_all), Int::Is(steady.all as i64), strange);
+        self.push(Operand::Object(steady.object));
+        true
     }
 
-    /// A call with `count` arguments of what is likely one of `KNOWN`. `None` with nothing done
-    /// when it is not.
-    pub(super) fn known_call(&mut self, count: usize, next: usize) -> Option<()> {
-        let callee = self.state.stack.len().checked_sub(count + 1)?;
-        let at = self.methods.iter().position(|(at, _)| *at == callee + 1)?;
-        // SAFETY: the name is a constant of the chunk.
-        let name = unsafe { &*self.methods.swap_remove(at).1 };
-        let (category, _, _, known) = *KNOWN.iter().find(|(_, known, takes, _)| **name == **known && *takes == count)?;
-        if self.wrong.is_strange(self.pc) {
-            return None;
-        }
-        let arguments: Vec<Operand> = self.state.stack[callee + 1..].to_vec();
-        let possible = |kinds| arguments.iter().all(|argument| self.kinds(*argument) & kinds != 0);
-        if !possible(if known == Known::CharCodeAt { INT } else { NUMERIC }) {
-            return None;
-        }
-        let place = self.place(self.state.stack[callee], callee)?;
-        let (receiver, below) = (self.state.stack[callee - 1], callee - 1);
-        let text = if known == Known::CharCodeAt { Some(self.place(receiver, below)?) } else { None };
-        let id = resolve(category, name)?;
+    pub(super) fn inline_at(&self, pc: usize) -> Option<usize> {
+        self.layout.inline.iter().find(|(at, _)| *at == pc).map(|(_, known)| *known)
+    }
 
+    /// A call with `count` arguments of what is likely `KNOWN[known]`.
+    pub(super) fn known_call(&mut self, known: usize, count: usize, next: usize) -> Option<()> {
+        let callee = self.state.stack.len().checked_sub(count + 1)?;
+        let (category, name, _, known) = KNOWN[known];
+        let arguments: Vec<Operand> = self.state.stack[callee + 1..].to_vec();
+        let below = callee.checked_sub(1)?;
+        let receiver = self.state.stack[below];
         let strange = self.emit.label();
         self.exits.push(Exit { label: strange, pc: self.pc, state: self.state.clone(), wrong: Some(Note::Number(self.pc)) });
-        let (tag, is, found) = (self.tag_of(place.0, place.1), self.int(), self.int());
-        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::BUILTIN));
-        self.need(is, strange);
-        self.emit.load(I32, found, place.0, place.1 + 4);
-        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(found), Int::Is(i64::from(id as i32)));
-        self.need(is, strange);
+        let kinds = if known == Known::CharCodeAt { INT } else { NUMERIC };
+        let possible = arguments.iter().all(|argument| self.kinds(*argument) & kinds != 0);
+        let text = self.place(receiver, below);
+        let possible = possible && (text.is_some() || known != Known::CharCodeAt);
+        let is_steady = matches!(self.state.stack[callee], Operand::Builtin(_));
+        let place = self.place(self.state.stack[callee], callee).or(is_steady.then_some((LOCALS, 0))).filter(|_| possible);
+        let (Some(place), Some(id)) = (place, resolve(category, name)) else {
+            self.emit.jump(strange);
+            let dead = self.emit.label();
+            self.emit.start(dead);
+            self.state.stack.truncate(below);
+            self.push(Operand::Int(0));
+            return Some(());
+        };
+        let text = text.filter(|_| known == Known::CharCodeAt);
+        if !is_steady {
+            let (tag, is, found) = (self.tag_of(place.0, place.1), self.int(), self.int());
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::BUILTIN));
+            self.need(is, strange);
+            self.emit.load(I32, found, place.0, place.1 + 4);
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(found), Int::Is(i64::from(id as i32)));
+            self.need(is, strange);
+        }
 
         let first = callee + 1;
         let whole = |compiler: &mut Self| {
@@ -285,6 +388,36 @@ fn possible_ints(compiler: &Compiler<'_>, arguments: &[Operand]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steady_builtins_are_let_go_when_they_change() {
+        let (printed, _) = crate::realm::probe::run(
+            "const own = Math.floor, math = Math, out = [];
+            const all = [
+                [() => { Math.floor = () => 1; }, () => { Math.floor = own; }],
+                [() => { delete Math.floor; Object.getPrototypeOf(Math).floor = () => 2; }, () => { delete Object.prototype.floor; math.floor = own; }],
+                [() => Object.defineProperty(Math, 'floor', { get: () => () => 3, configurable: true }), () => Object.defineProperty(Math, 'floor', { value: own, writable: true, configurable: true })],
+                [() => { globalThis.Math = { floor: () => 4 }; }, () => { globalThis.Math = math; }],
+                [() => { Math = { floor: () => 5 }; }, () => { Math = math; }],
+                [() => { Reflect.set(Math, 'floor', () => 6); }, () => { Object.assign(Math, { floor: own }); }],
+                [() => { Math['flo' + 'or'] = () => 7; }, () => { Math['flo' + 'or'] = own; }],
+            ];
+            for (const [change, back] of all) {
+                const f = new Function('x', 'return Math.floor(x + 0.5);');
+                let s = 0;
+                for (let i = 0; i < 900; i++) s += f(i);
+                change();
+                out.push(f(10));
+                back();
+                out.push(f(10), s);
+            }
+            const late = new Function('n', 'change', 'let s = 0; for (let i = 0; i < n; i++) { s += Math.floor(i / 2 + (i === 3000 ? change() : 0)); } return s;');
+            out.push(late(3003, () => { Math.floor = () => 0; return 0; }));
+            Math.floor = own;
+            return out.join();",
+        );
+        assert_eq!(printed, "1,10,404550,2,10,404550,3,10,404550,4,10,404550,5,10,404550,6,10,404550,7,10,404550,2250000");
+    }
+
     #[test]
     fn known_calls_give_what_the_builtins_give() {
         let (printed, _) = crate::realm::probe::run(

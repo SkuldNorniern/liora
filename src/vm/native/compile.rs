@@ -109,6 +109,8 @@ enum Operand {
     Bool(bool),
     Int(i32),
     Double(f64),
+    Object(usize),
+    Builtin(u32),
     /// A string of the constant pool.
     Text(usize),
     /// An integer in a register, of at most this many bits and a sign.
@@ -277,6 +279,9 @@ struct Layout {
     ways: Vec<u32>,
     jumped_to: Vec<bool>,
     entries: Vec<usize>,
+    /// Calls that run inline, with which of `builtins::KNOWN` each is.
+    inline: Vec<(usize, usize)>,
+    steady: Vec<builtins::Steady>,
     max_depth: usize,
 }
 
@@ -287,6 +292,8 @@ fn layout(chunk: &BytecodeChunk) -> Option<Layout> {
         ways: vec![0; code.len()],
         jumped_to: vec![false; code.len()],
         entries: vec![0],
+        inline: Vec::new(),
+        steady: Vec::new(),
         max_depth: 0,
     };
     let mut work: Vec<(usize, u32)> = vec![(0, 0)];
@@ -359,8 +366,6 @@ struct Compiler<'a> {
     direct: Option<Direct>,
     /// The instruction before was a `Dup`, straight above this one.
     after_dup: bool,
-    /// Names of methods read and not called yet, with the depth of the stack then.
-    methods: Vec<(usize, *const JsStr)>,
     /// Where the next write goes when it cannot define the property it is to define.
     defining: Option<Label>,
     /// Registers in use by the state when the instruction started, and taken since.
@@ -372,6 +377,7 @@ pub(super) fn compile(
     chunk: &BytecodeChunk,
     captured: &dyn Fn(&ConstEntry) -> Option<Box<[crate::runtime::JsStr]>>,
     values: &[Value],
+    heap: &crate::runtime::Heap,
     wrong: Box<Wrong>,
 ) -> Option<Code> {
     let locals = chunk.num_locals as usize;
@@ -383,10 +389,11 @@ pub(super) fn compile(
         super::log(|| format!("{} bytes, eval {}, arguments {:?}", chunk.code.len(), !chunk.eval_scopes.is_empty(), chunk.arguments_slot));
         return None;
     }
-    let Some(layout) = layout(chunk).filter(|layout| locals + layout.max_depth + 2 <= MOST_SLOTS) else {
+    let Some(mut layout) = layout(chunk).filter(|layout| locals + layout.max_depth + 2 <= MOST_SLOTS) else {
         super::log(|| "the stack's depth is not fixed".to_string());
         return None;
     };
+    builtins::find_inline(chunk, &mut layout, heap, &wrong);
     let mut shared = vec![false; locals];
     let inner = chunk.constants.iter().filter_map(captured).flatten();
     for name in inner.chain(chunk.captured_names.iter().cloned()) {
@@ -433,7 +440,6 @@ pub(super) fn compile(
         way_out: None,
         direct,
         after_dup: false,
-        methods: Vec::new(),
         defining: None,
         ints_taken: Vec::new(),
         doubles_taken: Vec::new(),
@@ -832,6 +838,8 @@ impl Compiler<'_> {
             Operand::Undefined => 1 << tag::UNDEFINED,
             Operand::Uninit => 1 << tag::UNINIT,
             Operand::Null => 1 << tag::NULL,
+            Operand::Object(_) => 1 << tag::OBJECT,
+            Operand::Builtin(_) => 1 << tag::BUILTIN,
             Operand::Bool(_) | Operand::Flag(_) => BOOL,
             Operand::Int(_) => INT,
             Operand::Double(_) | Operand::Real(_) => DOUBLE,
@@ -902,6 +910,11 @@ impl Compiler<'_> {
             Operand::Undefined => self.emit.store(Int::Is(tag::UNDEFINED), base, offset),
             Operand::Uninit => self.emit.store(Int::Is(tag::UNINIT), base, offset),
             Operand::Null => self.emit.store(Int::Is(tag::NULL), base, offset),
+            Operand::Object(id) => {
+                self.emit.store(Int::Is(tag::OBJECT), base, offset);
+                self.emit.store(Int::Is(id as i64), base, offset + 8);
+            }
+            Operand::Builtin(id) => self.emit.store(Int::Is(i64::from(id) << 32 | tag::BUILTIN), base, offset),
             Operand::Bool(value) => self.emit.store(Int::Is(tag::BOOL | i64::from(value) << 8), base, offset),
             Operand::Int(value) => self.emit.store(Int::Is(i64::from(value) << 32 | tag::INT), base, offset),
             Operand::Double(value) => {
@@ -1184,7 +1197,7 @@ impl Compiler<'_> {
         let mut other = self.state.stack.last().map_or(0, |operand| self.kinds(*operand));
         let (mut pc, mut above) = (next, 0);
         for _ in 0..24 {
-            if pc >= code.len() || self.layout.jumped_to[pc] || self.is_entry(pc) || always_stops(self.chunk, pc) {
+            if pc >= code.len() || self.layout.jumped_to[pc] || self.is_entry(pc) || (always_stops(self.chunk, pc) && self.inline_at(pc).is_none()) {
                 return None;
             }
             let (length, takes, gives) = shape(code, pc)?;
@@ -2038,9 +2051,6 @@ impl Compiler<'_> {
             self.emit.start(done);
         }
         self.replace_top(number);
-        if self.after_dup {
-            self.note_method(name);
-        }
         Some(())
     }
 
@@ -2673,7 +2683,11 @@ impl Compiler<'_> {
         self.take_registers();
         self.way_out = None;
         let start = self.state.clone();
-        if op == 0x42 && self.known_call(operand(code, pc + 1, 1), next).is_some() {
+        if self.steady(pc) {
+            return Some(true);
+        }
+        if let Some(known) = self.inline_at(pc) {
+            self.known_call(known, operand(code, pc + 1, 1), next)?;
             return Some(true);
         }
         if always_stops(chunk, pc) {

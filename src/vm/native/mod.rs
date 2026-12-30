@@ -323,7 +323,7 @@ impl Native {
         let mut kept = self.kept.borrow_mut();
         let began = std::time::Instant::now();
         let wrong = kept.last().map_or_else(|| Wrong::new(chunk), |code| code.wrong.next(kept.len()));
-        let code = compile::compile(chunk, &captured, values, Box::new(wrong));
+        let code = compile::compile(chunk, &captured, values, heap, Box::new(wrong));
         log(|| format!("{} {} bytes in {:?} -> {}", chunk.declared_name().unwrap_or_default(), chunk.code.len(), began.elapsed(), if code.is_some() { "ok" } else { "no" }));
         let Some(mut code) = code.map(Box::new) else { return };
         if let Some(older) = kept.last() {

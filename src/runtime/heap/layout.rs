@@ -264,6 +264,21 @@ impl Heap {
         self.learn_global(name, site)
     }
 
+    /// The object that global `holder` is and the builtin its property `name` is.
+    pub(crate) fn steady_builtin(&self, holder: &str, name: &str) -> Option<(usize, u32)> {
+        let own = |id: usize, key: &str| self.objects.get(id)?.props.get(key);
+        if self.lex_object().is_some_and(|id| own(id, holder).is_some()) {
+            return None;
+        }
+        match own(self.global_object(), holder)? {
+            Value::Object(id) => match own(*id, name)? {
+                Value::Builtin(builtin) => Some((*id, *builtin)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     #[cold]
     #[inline(never)]
     fn learn_global(&self, name: &JsStr, site: &mut GlobalSite) -> Option<Value> {
