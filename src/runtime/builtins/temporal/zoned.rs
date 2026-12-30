@@ -200,15 +200,6 @@ fn add_parts(epoch_ns: i128, zone: &TimeZone, calendar: Calendar, date_part: [i6
     add_instant(intermediate, time_ns)
 }
 
-/// The end of a duration whose time part is first balanced into whole days, as `round` and `total` read it.
-pub fn add_zoned_balanced(epoch_ns: i128, zone: &TimeZone, calendar: Calendar, duration: &Duration) -> R<i128> {
-    let (carried, rest) = Time::balance(duration.time_ns());
-    let days = i128::from(duration.days) + carried;
-    let Ok(days) = i64::try_from(days) else { return range("duration is out of range") };
-    let [years, months, weeks, _] = duration.date_part();
-    add_parts(epoch_ns, zone, calendar, [years, months, weeks, days], rest.as_ns(), Overflow::Constrain)
-}
-
 /// `DifferenceZonedDateTime`.
 pub fn difference(ns1: i128, ns2: i128, zone: &TimeZone, calendar: Calendar, largest: Unit) -> R<Internal> {
     if ns1 == ns2 {

@@ -317,7 +317,7 @@ async fn round_duration(cx: Cx, args: Vec<Value>) -> R<Value> {
     }
     let result = match relative {
         Some(Relative::Zoned(ns, zone, calendar)) => {
-            let target = zoned::add_zoned_balanced(ns, &zone, calendar, &duration)?;
+            let target = zoned::add_zoned(ns, &zone, calendar, &duration, Overflow::Constrain)?;
             let internal = zoned::difference_with_rounding(ns, target, &zone, calendar, largest, increment, smallest, mode)?;
             Duration::from_internal(internal.date, internal.time, largest)?
         }
@@ -352,7 +352,7 @@ async fn total(cx: Cx, args: Vec<Value>) -> R<Value> {
     let Some(Some(unit)) = unit else { return range("unit is required") };
     let result = match relative {
         Some(Relative::Zoned(ns, zone, calendar)) => {
-            let target = zoned::add_zoned_balanced(ns, &zone, calendar, &duration)?;
+            let target = zoned::add_zoned(ns, &zone, calendar, &duration, Overflow::Constrain)?;
             zoned::total(ns, target, &zone, calendar, unit)?
         }
         Some(Relative::Plain(date, _)) if duration.sign() != 0 && !super::iso::datetime_within_limits(date, MIDNIGHT) => return range("relativeTo is outside the supported range"),
