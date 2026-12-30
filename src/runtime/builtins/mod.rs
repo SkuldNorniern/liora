@@ -2026,7 +2026,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "parseInt",
-        entry: BuiltinEntry::Textual(number::parse_int),
+        entry: BuiltinEntry::Coerced(Method::Plain(number::parse_int), &[Arg::Text, Arg::Uint32], false),
     },
     BuiltinDef {
         category: "Global",
