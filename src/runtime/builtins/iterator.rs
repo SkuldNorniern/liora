@@ -514,11 +514,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         // An array whose `Symbol.iterator` is not the builtin iterates through
         // that method, a script call whose result is the iterator.
         Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, super::resolve("Array", "values").unwrap_or(u32::MAX)) => {
-            let method = ctx.heap.get_array_prop(arr_id, "Symbol.iterator");
-            if !is_callable_value(&method, ctx.heap) {
-                return Err(not_iterable(ctx.heap, args, "object is not iterable".to_string()));
-            }
-            let step = NativeStep::call_with(method, Value::Array(arr_id), Vec::new(), Vec::new(), iterator_checked);
+            let step = native_call::get_with(val.clone(), "Symbol.iterator", ctx.heap, vec![val], iterator_from_method, thrown);
             native_call::run(step, ctx.heap)
         }
         Value::Array(_) => Ok(make(IteratorKind::Array, Walk::Indexed(val), Yields::Values, ctx.heap)),
