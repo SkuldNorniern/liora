@@ -78,6 +78,9 @@ impl Resolving {
         if let Some(getter) = native_call::getter_of(&target, key, heap) {
             return NativeStep::Repeat { callee: getter, this_arg: target, args: Vec::new(), then: self };
         }
+        if let Some((callee, args)) = native_call::proxy_get(&target, key, heap) {
+            return NativeStep::Repeat { callee, this_arg: Value::Undefined, args, then: self };
+        }
         let value = crate::vm::props::resolve_get_prop(&target, key, None, heap);
         self.arrived(value, heap)
     }
