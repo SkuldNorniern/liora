@@ -545,7 +545,16 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
             }
             Ok(Value::Object(obj_id))
         }
-        other => Err(not_iterable(ctx.heap, args, format!("{} is not iterable", other.type_name_for_error()))),
+        other => {
+            if matches!(other, Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::BigInt(_) | Value::Symbol(_)) {
+                let method = crate::vm::props::resolve_get_prop(&other, "Symbol.iterator", None, ctx.heap);
+                if is_callable_value(&method, ctx.heap) {
+                    let step = NativeStep::call_with(method, other, Vec::new(), Vec::new(), iterator_checked);
+                    return native_call::run(step, ctx.heap);
+                }
+            }
+            Err(not_iterable(ctx.heap, args, format!("{} is not iterable", other.type_name_for_error())))
+        }
     }
 }
 

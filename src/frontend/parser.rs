@@ -2990,6 +2990,13 @@ impl Parser {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
             if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t)) {
+                if !is_await && matches!(&expr, Expression::Identifier(name) if name.name == "async") && !self.is_parenthesized(&expr) {
+                    return Err(ParseError {
+                        code: ErrorCode::ParseUnexpectedToken,
+                        message: "the head of a for-of may not start with async of".to_string(),
+                        span: Some(expr.span()),
+                    });
+                }
                 return self.parse_for_in_of_expr(start_span, id, expr, false, is_await);
             }
             let span = expr.span();
@@ -3451,7 +3458,7 @@ impl Parser {
                     self.current().cloned()
                 };
                 let key = match &key_tok {
-                    Some(tok) if matches!(tok.token_type, TokenType::String | TokenType::Number) => self.parse_object_literal_static_key()?.0,
+                    Some(tok) if matches!(tok.token_type, TokenType::String | TokenType::Number | TokenType::BigInt) => self.parse_object_literal_static_key()?.0,
                     Some(_) => self.expect_property_name()?.lexeme.to_string(),
                     None => String::new(),
                 };
@@ -3714,6 +3721,13 @@ impl Parser {
     /// Early error: only identifiers and member expressions can be assigned to.
     fn check_assign_target(&self, target: &Expression, calls_allowed: bool) -> Result<(), ParseError> {
         self.check_simple_target(target, calls_allowed)
+    }
+
+    fn parse_computed_key(&mut self) -> Result<Expression, ParseError> {
+        let no_in = std::mem::replace(&mut self.no_in, false);
+        let key = self.parse_expression_prec(1);
+        self.no_in = no_in;
+        key
     }
 
     fn parse_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
@@ -4782,8 +4796,7 @@ impl Parser {
                     (Expression::Identifier(IdentifierExpr { id: self.next_id(), span: start_span, name: "async".to_string() }), start_span)
                 } else if !self.line_break_before(self.pos)
                     && match self.current().map(|t| &t.token_type) {
-                        Some(TokenType::Identifier) => true,
-                        Some(TokenType::Async | TokenType::Yield | TokenType::Let) => self.peek() == Some(&TokenType::Arrow),
+                        Some(TokenType::Identifier | TokenType::Async | TokenType::Yield | TokenType::Let) => self.peek() == Some(&TokenType::Arrow),
                         _ => false,
                     }
                 {
@@ -4905,7 +4918,7 @@ impl Parser {
                             Some(TokenType::LeftBracket)
                         ) {
                             let key_span = self.expect_span(TokenType::LeftBracket)?;
-                            let computed_key = self.parse_expression_prec(1)?;
+                            let computed_key = self.parse_computed_key()?;
                             self.expect(TokenType::RightBracket)?;
                             (ObjectPropertyKey::Computed(computed_key), key_span, None)
                         } else {
@@ -4928,7 +4941,7 @@ impl Parser {
                     } else if property_token.token_type == TokenType::LeftBracket {
                         let key_span = property_token.span;
                         self.advance();
-                        let computed_key = self.parse_expression_prec(1)?;
+                        let computed_key = self.parse_computed_key()?;
                         self.expect(TokenType::RightBracket)?;
 
                         let value = if matches!(
@@ -5224,6 +5237,12 @@ mod tests {
         for source in ["'use strict'; for (var a = 0 in {}) ;", "for (var a = 0 of []) ;", "for (let a = 0 in {}) ;", "for (var [a] = 0 in {}) ;"] {
             assert!(!accepts(source), "{source}");
         }
+    }
+
+    #[test]
+    fn heads_and_names_that_look_like_other_syntax() {
+        parse_ok("async function f() { for await (async of []) ; } for (o = { get ['x' in e]() {} }; ;) break; let { 1n: a } = {}; o = { async m(a = super.x) {} };");
+        assert!(Parser::new("async x;").parse().is_err());
     }
 
     #[test]

@@ -793,7 +793,7 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
         Value::Generator(_) => {
             return Iteration::start(iterable, heap, items);
         }
-        Value::Array(_) => crate::vm::props::resolve_get_prop(&iterable, "Symbol.iterator", None, heap),
+        Value::Array(_) | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::BigInt(_) | Value::Symbol(_) => crate::vm::props::resolve_get_prop(&iterable, "Symbol.iterator", None, heap),
         _ => Value::Undefined,
     };
     if !super::is_callable_value(&method, heap) {

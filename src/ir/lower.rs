@@ -9484,6 +9484,14 @@ mod tests {
     }
 
     #[test]
+    fn primitives_iterate_through_their_prototype() {
+        let out = printed(
+            "Boolean.prototype[Symbol.iterator] = function* () { yield this.valueOf(); }; function* g() { yield* true; } print([...true].join(), [...g()].join()); for (var x of false) print(x); var [a] = true; print(a);",
+        );
+        assert_eq!(out, ["true true", "false", "true"]);
+    }
+
+    #[test]
     fn parameter_closures_do_not_see_body_variables() {
         let out = printed(
             "var x = 'outer', probe; (function (a = probe = function () { return x; }) { var x = 'inner'; })(); print(probe());",
