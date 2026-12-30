@@ -1,0 +1,5 @@
+# Tables hold byte places in these files.
+src/**/*.js text eol=lf
+src/**/*.dat -text
+src/frontend/outlines.rs text eol=lf
+*.bin binary
