@@ -713,6 +713,7 @@ impl Heap {
     }
 
     pub(crate) fn array_attrs_mut(&mut self, array_id: usize) -> &mut ArrayAttrs {
+        self.arrays_restricted = 1;
         self.array_attrs.entry(array_id).or_default()
     }
 

@@ -48,6 +48,19 @@ pub(crate) struct GlobalSite {
     absent: Option<(u64, usize)>,
 }
 
+/// The typed array one place in compiled code saw last: `views` is the heap's `view_epoch` then.
+#[derive(Default)]
+#[repr(C)]
+pub(crate) struct ElementSite {
+    pub views: u64,
+    pub id: usize,
+    pub data: usize,
+    pub length: usize,
+    pub kind: i64,
+    /// `chain_epoch`, when `length` is what the built-in getter gives.
+    pub chain: u64,
+}
+
 /// The `prototype` of the closure one `new` called last.
 #[derive(Default)]
 pub(crate) struct NewSite {
@@ -58,7 +71,54 @@ pub(crate) struct NewSite {
     collections: u64,
 }
 
+/// Of a vector of vectors: an entry's size, and where in it the address and the count are.
+pub(crate) struct ListLayout {
+    pub size: usize,
+    pub address: usize,
+    pub count: usize,
+}
+
+pub(crate) fn list_layout() -> &'static ListLayout {
+    static LAYOUT: std::sync::OnceLock<ListLayout> = std::sync::OnceLock::new();
+    LAYOUT.get_or_init(|| {
+        let (address, count) = super::property_map::vec_words::<Value>();
+        ListLayout { size: size_of::<Vec<Value>>(), address: address * 8, count: count * 8 }
+    })
+}
+
 impl Heap {
+    /// The place that holds the address of the first array.
+    pub(crate) fn arrays_place(&self) -> *const *const u8 {
+        let pointer = super::property_map::vec_words::<Vec<Value>>().0;
+        (&raw const self.arrays).cast::<*const u8>().wrapping_add(pointer)
+    }
+
+    /// Has `site` remember typed array `value`, for writing its elements or for reading them.
+    pub(crate) fn note_elements(&self, value: &Value, writes: bool, site: &mut ElementSite) {
+        let Value::Object(id) = *value else { return };
+        let Some(view) = self.typed_view(id) else { return };
+        let Some(buffer) = self.array_buffer_data(view.buffer) else { return };
+        if buffer.block.is_some() || (writes && buffer.immutable) {
+            return;
+        }
+        let Some(length) = self.typed_length_checked(view) else { return };
+        let data = buffer.bytes.as_ptr() as usize + view.offset;
+        *site = ElementSite { views: self.view_epoch, id, data, length, kind: view.kind as i64, chain: 0 };
+    }
+
+    /// The same for reading its `length`, when that is the built-in one.
+    pub(crate) fn note_length(&self, value: &Value, site: &mut ElementSite) {
+        let Value::Object(id) = *value else { return };
+        if self.typed_view(id).is_none() || !self.has_builtin_typed_length(id) {
+            return;
+        }
+        if let Some(object) = self.objects.get(id) {
+            object.on_chain.set(true);
+            self.note_elements(value, false, site);
+            site.chain = self.chain_epoch;
+        }
+    }
+
     /// `ensure_dynamic_function_prototype`, by what the site remembers.
     #[inline(always)]
     pub(crate) fn prototype_at(&mut self, closure: usize, site: &mut NewSite) -> usize {

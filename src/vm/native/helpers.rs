@@ -10,7 +10,7 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
-use crate::runtime::heap::layout::{GlobalSite, NewSite};
+use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -116,6 +116,18 @@ pub(super) unsafe extern "C" fn get_property(context: *mut Context, object: *mut
     1
 }
 
+/// [`get_property`] of `length`.
+pub(super) unsafe extern "C" fn get_length(context: *mut Context, object: *mut Value, name: *const JsStr, owned: i64, out: *mut Value, site: *mut ElementSite) -> i64 {
+    unsafe {
+        let heap = &*(*context).heap;
+        let Some(value) = heap.quick_read(&*object, &*name) else { return 0 };
+        heap.note_length(&*object, &mut *site);
+        release(object, object, owned);
+        out.write(value);
+    }
+    1
+}
+
 pub(super) unsafe extern "C" fn get_global(context: *mut Context, name: *const JsStr, defined: i64, out: *mut Value, site: *mut GlobalSite) -> i64 {
     unsafe {
         let heap = &*(*context).heap;
@@ -150,7 +162,7 @@ pub(super) unsafe extern "C" fn set_property(context: *mut Context, object: *con
     }
 }
 
-pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut Value, key: *mut Value, owned: i64, out: *mut Value) -> i64 {
+pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut Value, key: *mut Value, owned: i64, out: *mut Value, site: *mut ElementSite) -> i64 {
     unsafe {
         let heap = &*(*context).heap;
         let value = match &*key {
@@ -158,17 +170,19 @@ pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut 
             _ => heap.element(&*object, &*key),
         };
         let Some(value) = value else { return 0 };
+        heap.note_elements(&*object, false, &mut *site);
         release(object, key, owned);
         out.write(value);
     }
     1
 }
 
-pub(super) unsafe extern "C" fn set_element(context: *mut Context, object: *mut Value, key: *mut Value, value: *const Value, owned: i64) -> i64 {
+pub(super) unsafe extern "C" fn set_element(context: *mut Context, object: *mut Value, key: *mut Value, value: *const Value, owned: i64, site: *mut ElementSite) -> i64 {
     unsafe {
         if !(*(*context).heap).replace_element(&*object, &*key, &*value) {
             return 0;
         }
+        (*(*context).heap).note_elements(&*object, true, &mut *site);
         release(object, key, owned);
     }
     1

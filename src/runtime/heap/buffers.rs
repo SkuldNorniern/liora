@@ -302,6 +302,7 @@ impl Heap {
     }
 
     pub fn set_buffer_immutable(&mut self, id: usize) {
+        self.view_epoch += 1;
         if let Some(buffer) = self.array_buffers.get_mut(&id) {
             buffer.immutable = true;
         }
@@ -327,6 +328,7 @@ impl Heap {
 
     /// The bytes of a buffer held by this heap alone, as a `Vec`.
     pub fn array_buffer_bytes_mut(&mut self, id: usize) -> Option<&mut Vec<u8>> {
+        self.view_epoch += 1;
         self.array_buffers.get_mut(&id).filter(|b| b.block.is_none()).map(|b| &mut b.bytes)
     }
 
@@ -356,6 +358,7 @@ impl Heap {
 
     /// Detaches an ArrayBuffer: its bytes are gone and its length is zero.
     pub fn detach_array_buffer(&mut self, id: usize) {
+        self.view_epoch += 1;
         if let Some(buffer) = self.array_buffers.get_mut(&id) {
             buffer.bytes = Vec::new();
             buffer.detached = true;
@@ -363,6 +366,7 @@ impl Heap {
     }
 
     pub fn resize_array_buffer(&mut self, id: usize, length: usize) {
+        self.view_epoch += 1;
         if let Some(buffer) = self.array_buffers.get_mut(&id) {
             match &buffer.block {
                 Some(block) => {

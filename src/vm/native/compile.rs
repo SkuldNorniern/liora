@@ -10,10 +10,11 @@ use lamina::mir::{FloatBinOp, FloatCmpOp, IntBinOp, IntCmpOp, Module};
 use lamina::runtime::RasRuntime;
 use lamina::target::Target;
 
-use super::emit::{Emit, F64, I8, I32, I64, Int, Label};
+use super::emit::{Emit, F64, I8, I16, I32, I64, Int, Label};
 use super::{Code, Stop, helpers};
+use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{SHARED_KEYS, object_layout};
+use crate::runtime::heap::layout::{ElementSite, SHARED_KEYS, list_layout, object_layout};
 use crate::runtime::heap::shapes::Site;
 use crate::runtime::{JsStr, Value};
 
@@ -35,6 +36,7 @@ pub(super) mod tag {
     pub const NUMBER: i64 = 4;
     pub const SYMBOL: i64 = 5;
     pub const OBJECT: i64 = 6;
+    pub const ARRAY: i64 = 7;
     pub const BUILTIN: i64 = 13;
     pub const CELL: i64 = 16;
     pub const UNINIT: i64 = 17;
@@ -64,6 +66,8 @@ const FIRST_FREE: u32 = 8;
 const FUEL_AT: i16 = std::mem::offset_of!(super::Context, fuel) as i16;
 const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
 const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
+const ARRAYS_AT: i16 = std::mem::offset_of!(super::Context, arrays) as i16;
+const HEAP_AT: i16 = std::mem::offset_of!(super::Context, heap) as i16;
 const CELLS_AT: i16 = std::mem::offset_of!(super::Context, cells) as i16;
 
 /// Integers up to here are exact as doubles.
@@ -1415,6 +1419,13 @@ impl Compiler<'_> {
         let object = self.pop()?;
         let kinds = self.kinds(object);
         let from = self.pointer(object, depth);
+        if let Int::Is(address) = name
+            // SAFETY: a constant of the chunk.
+            && unsafe { &**(address as *const JsStr) } == "length"
+            && let Int::Reg(from) = from
+        {
+            return self.get_length(from, name, owned(object, kinds, helpers::OWNS_FIRST), out);
+        }
         let site = super::one_more(&mut self.sites.reads);
         let (to, ok) = (self.result(), self.int());
         let inline = match (from, to) {
@@ -1476,6 +1487,253 @@ impl Compiler<'_> {
         self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
         self.need(is, slow);
         self.copy_bytes((at, 0), (to, 0));
+    }
+
+    /// Whether heap field `at` is what register `with` or a number says; goes to `otherwise` when not.
+    fn heap_field(&mut self, at: usize, with: Int, otherwise: Label) {
+        let (field, is) = (self.int(), self.int());
+        self.emit.load(I64, field, CONTEXT, HEAP_AT);
+        self.emit.int(IntBinOp::Add, field, Int::Reg(field), Int::Is(at as i64));
+        self.emit.load(I64, field, field, 0);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(field), with);
+        self.need(is, otherwise);
+    }
+
+    /// The place of the vector of the array at `(base, offset)`.
+    fn list(&mut self, base: u32, offset: i16) -> u32 {
+        let (list, arrays) = (self.int(), self.int());
+        self.emit.load(I64, list, base, offset + 8);
+        self.emit.int(IntBinOp::Mul, list, Int::Reg(list), Int::Is(list_layout().size as i64));
+        self.emit.load(I64, arrays, CONTEXT, ARRAYS_AT);
+        self.emit.load(I64, arrays, arrays, 0);
+        self.emit.int(IntBinOp::Add, list, Int::Reg(list), Int::Reg(arrays));
+        list
+    }
+
+    /// The remembered typed array's site, when the object at `(base, offset)` is that array.
+    fn known_view(&mut self, base: u32, offset: i16, site: i64, otherwise: Label) -> u32 {
+        let (known, seen, id, is) = (self.int(), self.int(), self.int(), self.int());
+        self.emit.copy(known, Int::Is(site));
+        self.emit.load(I64, seen, known, std::mem::offset_of!(ElementSite, id) as i16);
+        self.emit.load(I64, id, base, offset + 8);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(seen));
+        self.need(is, otherwise);
+        self.emit.load(I64, seen, known, std::mem::offset_of!(ElementSite, views) as i16);
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, view_epoch), Int::Reg(seen), otherwise);
+        known
+    }
+
+    fn get_length(&mut self, from: u32, name: Int, owned: i64, out: Label) -> Option<()> {
+        let site = super::one_more(&mut self.sites.elements);
+        let to = self.result();
+        let Int::Reg(place) = to else { return None };
+        let (list, other, view, slow, done) = (self.emit.label(), self.emit.label(), self.emit.label(), self.emit.label(), self.emit.label());
+        let (tag, is, length) = (self.tag_of(from, 0), self.int(), self.int());
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::ARRAY));
+        self.emit.branch(is, list, other);
+        self.emit.start(list);
+        let vector = self.list(from, 0);
+        self.emit.load(I64, length, vector, list_layout().count as i16);
+        self.store_int(Int::Reg(length), place, 0);
+        self.emit.jump(done);
+        self.emit.start(other);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
+        self.emit.branch(is, view, slow);
+        self.emit.start(view);
+        let known = self.known_view(from, 0, site, slow);
+        self.emit.load(I64, length, known, std::mem::offset_of!(ElementSite, chain) as i16);
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, chain_epoch), Int::Reg(length), slow);
+        self.emit.load(I64, length, known, std::mem::offset_of!(ElementSite, length) as i16);
+        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(length), Int::Is(1 << 31));
+        self.need(is, slow);
+        self.store_int(Int::Reg(length), place, 0);
+        self.emit.jump(done);
+        self.emit.start(slow);
+        self.emit.call(helpers::get_length as *const () as usize, &[Int::Reg(CONTEXT), Int::Reg(from), name, Int::Is(owned), to, Int::Is(site)], is);
+        self.need(is, out);
+        self.emit.jump(done);
+        self.emit.start(done);
+        Some(())
+    }
+
+    /// Goes to `list` or `view` by what the object is, or to `slow`. Ends the block.
+    fn by_kind_of_list(&mut self, object: (u32, i16), list: Label, view: Label, slow: Label) {
+        let other = self.emit.label();
+        let (tag, is) = (self.tag_of(object.0, object.1), self.int());
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::ARRAY));
+        self.emit.branch(is, list, other);
+        self.emit.start(other);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
+        self.emit.branch(is, view, slow);
+    }
+
+    /// The place of element `index` of the array at `object`, when it has that many.
+    fn list_element(&mut self, object: (u32, i16), index: Int, slow: Label) -> u32 {
+        let vector = self.list(object.0, object.1);
+        let (count, is, at) = (self.int(), self.int(), self.int());
+        self.emit.load(I64, count, vector, list_layout().count as i16);
+        self.emit.compare(IntCmpOp::ULt, is, index, Int::Reg(count));
+        self.need(is, slow);
+        self.emit.load(I64, count, vector, list_layout().address as i16);
+        self.emit.int(IntBinOp::Mul, at, index, Int::Is(SIZE as i64));
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(count));
+        at
+    }
+
+    /// The remembered typed array's kind and the address of its data, when it has element `index`.
+    fn view_element(&mut self, object: (u32, i16), index: Int, site: i64, slow: Label) -> (u32, u32) {
+        let known = self.known_view(object.0, object.1, site, slow);
+        let (count, is, data, kind) = (self.int(), self.int(), self.int(), self.int());
+        self.emit.load(I64, count, known, std::mem::offset_of!(ElementSite, length) as i16);
+        self.emit.compare(IntCmpOp::ULt, is, index, Int::Reg(count));
+        self.need(is, slow);
+        self.emit.load(I64, data, known, std::mem::offset_of!(ElementSite, data) as i16);
+        self.emit.load(I64, kind, known, std::mem::offset_of!(ElementSite, kind) as i16);
+        (kind, data)
+    }
+
+    /// Starts the code for elements of `kind`, whose address it gives; what follows is for others.
+    fn when_kind(&mut self, wanted: ElementKind, kind: u32, data: u32, index: Int) -> (u32, Label) {
+        let (this, other) = (self.emit.label(), self.emit.label());
+        let (is, at) = (self.int(), self.int());
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(kind), Int::Is(wanted as i64));
+        self.emit.branch(is, this, other);
+        self.emit.start(this);
+        self.emit.int(IntBinOp::Shl, at, index, Int::Is(i64::from(wanted.size().trailing_zeros())));
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(data));
+        (at, other)
+    }
+
+    /// Reads an element of an array or of the remembered typed array to the object's home, or goes
+    /// to `slow` with nothing changed. Ends the block.
+    fn read_element(&mut self, object: Operand, key: Operand, depth: usize, site: i64, slow: Label, done: Label) {
+        let Some(place) = self.place(object, depth).filter(|_| self.kinds(object) & (1 << tag::ARRAY | 1 << tag::OBJECT) != 0) else {
+            return self.emit.jump(slow);
+        };
+        let index = self.whole_or(key, depth + 1, slow);
+        let home = self.home(depth);
+        let (list, view) = (self.emit.label(), self.emit.label());
+        self.by_kind_of_list(place, list, view, slow);
+
+        self.emit.start(list);
+        let at = self.list_element(place, index, slow);
+        let (tag, is) = (self.tag_of(at, 0), self.int());
+        // Undefined may stand for a hole or an accessor, and the uses of the last variants are counted.
+        self.emit.int(IntBinOp::Sub, tag, Int::Reg(tag), Int::Is(1));
+        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(tag), Int::Is(tag::STRING - 1));
+        self.need(is, slow);
+        self.copy_bytes((at, 0), (LOCALS, home));
+        self.emit.jump(done);
+
+        self.emit.start(view);
+        let (kind, data) = self.view_element(place, index, site, slow);
+        for wanted in [ElementKind::Float64, ElementKind::Float32] {
+            let (at, other) = self.when_kind(wanted, kind, data, index);
+            let value = self.double();
+            match wanted {
+                ElementKind::Float64 => self.emit.load_double(value, at, 0),
+                _ => self.emit.load_single(value, at),
+            }
+            self.store_double(value, LOCALS, home);
+            self.emit.jump(done);
+            self.emit.start(other);
+        }
+        for (wanted, width, mask) in [
+            (ElementKind::Int32, I32, None),
+            (ElementKind::Uint8, I8, Some(0xff)),
+            (ElementKind::Uint8Clamped, I8, Some(0xff)),
+            (ElementKind::Uint16, I16, Some(0xffff)),
+            (ElementKind::Int16, I16, None),
+            (ElementKind::Int8, I8, None),
+        ] {
+            let (at, other) = self.when_kind(wanted, kind, data, index);
+            self.emit.load(width, at, at, 0);
+            if let Some(mask) = mask {
+                self.emit.int(IntBinOp::And, at, Int::Reg(at), Int::Is(mask));
+            }
+            self.store_int(Int::Reg(at), LOCALS, home);
+            self.emit.jump(done);
+            self.emit.start(other);
+        }
+        self.emit.jump(slow);
+    }
+
+    /// The same for a write.
+    fn write_element(&mut self, object: Operand, key: Operand, value: Operand, depth: usize, site: i64, slow: Label, done: Label) {
+        let kinds = self.kinds(value);
+        let Some(place) = self.place(object, depth).filter(|_| self.kinds(object) & (1 << tag::ARRAY | 1 << tag::OBJECT) != 0) else {
+            return self.emit.jump(slow);
+        };
+        if kinds & !COUNTED == 0 {
+            return self.emit.jump(slow);
+        }
+        let index = self.whole_or(key, depth + 1, slow);
+        let (list, view) = (self.emit.label(), self.emit.label());
+        self.by_kind_of_list(place, list, view, slow);
+
+        self.emit.start(list);
+        let at = self.list_element(place, index, slow);
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, arrays_restricted), Int::Is(0), slow);
+        let (tag, is) = (self.tag_of(at, 0), self.int());
+        self.emit.int(IntBinOp::Sub, tag, Int::Reg(tag), Int::Is(1));
+        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(tag), Int::Is(tag::STRING - 1));
+        self.need(is, slow);
+        match self.place(value, depth + 2) {
+            Some(from) => {
+                if kinds & COUNTED != 0 {
+                    let tag = self.tag_of(from.0, from.1);
+                    self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
+                    self.need(is, slow);
+                }
+                self.copy_bytes(from, (at, 0));
+            }
+            None => self.store(value, at, 0),
+        }
+        self.emit.jump(done);
+
+        self.emit.start(view);
+        if kinds & NUMERIC == 0 {
+            return self.emit.jump(slow);
+        }
+        let (kind, data) = self.view_element(place, index, site, slow);
+        for wanted in [ElementKind::Float64, ElementKind::Float32] {
+            let (at, other) = self.when_kind(wanted, kind, data, index);
+            let from = self.real(value, depth + 2, slow);
+            match wanted {
+                ElementKind::Float64 => self.emit.store_double(from, at, 0),
+                _ => {
+                    let spare = self.double();
+                    self.emit.store_single(from, spare, at);
+                }
+            }
+            self.emit.jump(done);
+            self.emit.start(other);
+        }
+        if kinds & INT == 0 {
+            return self.emit.jump(slow);
+        }
+        for (wanted, width) in [
+            (ElementKind::Int32, I32),
+            (ElementKind::Uint8, I8),
+            (ElementKind::Uint32, I32),
+            (ElementKind::Uint16, I16),
+            (ElementKind::Int16, I16),
+            (ElementKind::Int8, I8),
+        ] {
+            let (at, other) = self.when_kind(wanted, kind, data, index);
+            let from = match self.whole_or(value, depth + 2, slow) {
+                Int::Reg(register) => register,
+                constant => {
+                    let register = self.int();
+                    self.emit.copy(register, constant);
+                    register
+                }
+            };
+            self.emit.store_part(width, from, at);
+            self.emit.jump(done);
+            self.emit.start(other);
+        }
+        self.emit.jump(slow);
     }
 
     fn get_global(&mut self, name: Int, defined: bool) {
@@ -1793,20 +2051,32 @@ impl Compiler<'_> {
                 let out = self.bail();
                 let (key, object) = (self.pop()?, self.pop()?);
                 let owned = owned(object, self.kinds(object), helpers::OWNS_FIRST) | owned(key, self.kinds(key), helpers::OWNS_SECOND);
+                let site = super::one_more(&mut self.sites.elements);
+                let (slow, done) = (self.emit.label(), self.emit.label());
+                self.read_element(object, key, depth, site, slow, done);
+                self.emit.start(slow);
                 let (from, at) = (self.pointer(object, depth), self.pointer(key, depth + 1));
                 let (to, ok) = (self.result(), self.int());
-                self.emit.call(helpers::get_element as *const () as usize, &[Int::Reg(CONTEXT), from, at, Int::Is(owned), to], ok);
+                self.emit.call(helpers::get_element as *const () as usize, &[Int::Reg(CONTEXT), from, at, Int::Is(owned), to, Int::Is(site)], ok);
                 self.need(ok, out);
+                self.emit.jump(done);
+                self.emit.start(done);
             }
             0x55 => {
                 let depth = self.state.stack.len() - 3;
                 let out = self.bail();
                 let (value, key, object) = (self.pop()?, self.pop()?, self.pop()?);
                 let owned = owned(object, self.kinds(object), helpers::OWNS_FIRST) | owned(key, self.kinds(key), helpers::OWNS_SECOND);
+                let site = super::one_more(&mut self.sites.elements);
+                let (slow, done) = (self.emit.label(), self.emit.label());
+                self.write_element(object, key, value, depth, site, slow, done);
+                self.emit.start(slow);
                 let (target, at, from) = (self.pointer(object, depth), self.pointer(key, depth + 1), self.pointer(value, depth + 2));
                 let ok = self.int();
-                self.emit.call(helpers::set_element as *const () as usize, &[Int::Reg(CONTEXT), target, at, from, Int::Is(owned)], ok);
+                self.emit.call(helpers::set_element as *const () as usize, &[Int::Reg(CONTEXT), target, at, from, Int::Is(owned), Int::Is(site)], ok);
                 self.need(ok, out);
+                self.emit.jump(done);
+                self.emit.start(done);
                 if let Operand::Home(kinds) = value {
                     self.copy_bytes((LOCALS, self.home(depth + 2)), (LOCALS, self.home(depth)));
                 }
@@ -1908,5 +2178,28 @@ mod tests {
         for (value, expected) in pairs {
             assert_eq!(tag(value.clone()), expected, "{value:?}");
         }
+    }
+
+    #[test]
+    fn elements_in_compiled_code_follow_holes_kinds_and_buffers() {
+        let (printed, _) = crate::realm::probe::run(
+            "const out = [], read = (a, i) => a[i], write = (a, i, v) => { a[i] = v; }, size = a => a.length;
+            const holes = [1, , 3], frozen = Object.freeze([1]), own = [1, 2];
+            Object.defineProperty(own, 1, { get: () => 'got' });
+            const bytes = new Uint8Array(2), clamped = new Uint8ClampedArray(2), floats = new Float32Array(2);
+            const buffer = new ArrayBuffer(16, { maxByteLength: 64 }), wide = new Float64Array(buffer);
+            let sizes = 0;
+            for (let i = 0; i < 1200; i++) {
+                write(bytes, 0, i); write(clamped, 0, i); write(floats, 0, i + 0.1); write(frozen, 0, i);
+                if (i === 800) buffer.resize(64);
+                if (i === 1000) buffer.resize(8);
+                write(wide, 1, i);
+                sizes += size(wide) + size(holes);
+                if (read(holes, 1) !== undefined || read(own, 1) !== 'got' || read(wide, 1) !== (i < 1000 ? i : undefined)) out.push(i);
+            }
+            out.push(bytes[0], clamped[0], floats[0] === Math.fround(1199.1), frozen[0], sizes);
+            return out.join();",
+        );
+        assert_eq!(printed, "175,255,true,1,7000");
     }
 }

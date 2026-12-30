@@ -723,6 +723,7 @@ impl Heap {
         self.host_functions.retain(|id, _| live(id));
         self.array_buffers.retain(|id, _| live(id));
         self.typed_views.retain(|id, _| live(id));
+        self.view_epoch += 1;
         self.shadow_realms.retain(|id, _| live(id));
         self.temporal_records.retain(|id, _| live(id));
         self.data_views.retain(|id, _| live(id));

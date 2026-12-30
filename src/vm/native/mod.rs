@@ -17,7 +17,7 @@ use lamina::runtime::ExecutableMemory;
 
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{GlobalSite, NewSite};
+use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
@@ -41,6 +41,8 @@ pub(super) struct Context {
     pub cells: *const Value,
     /// The place that holds the address of the heap's objects.
     pub objects: *const *const u8,
+    /// The same for its arrays.
+    pub arrays: *const *const u8,
     pub program: *const Program,
     /// The running function's code.
     pub chunk: *const BytecodeChunk,
@@ -96,6 +98,7 @@ pub(super) struct Sites {
     writes: Kept<WriteSite>,
     globals: Kept<GlobalSite>,
     news: Kept<NewSite>,
+    elements: Kept<ElementSite>,
 }
 
 /// The address of one more site.

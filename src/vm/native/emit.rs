@@ -7,6 +7,8 @@ use lamina::mir::{
 
 pub(super) const I64: MirType = MirType::Scalar(ScalarType::I64);
 pub(super) const I32: MirType = MirType::Scalar(ScalarType::I32);
+pub(super) const I16: MirType = MirType::Scalar(ScalarType::I16);
+pub(super) const F32: MirType = MirType::Scalar(ScalarType::F32);
 pub(super) const I8: MirType = MirType::Scalar(ScalarType::I8);
 pub(super) const F64: MirType = MirType::Scalar(ScalarType::F64);
 
@@ -161,6 +163,22 @@ impl Emit {
 
     pub fn store_double(&mut self, from: u32, base: u32, offset: i16) {
         self.push(Instruction::Store { ty: F64, src: Operand::Register(fpr(from)), addr: Self::address(base, offset), attrs: MemoryAttrs::default() });
+    }
+
+    /// Stores the low part of a register as `ty`.
+    pub fn store_part(&mut self, ty: MirType, from: u32, base: u32) {
+        self.push(Instruction::Store { ty, src: Operand::Register(gpr(from)), addr: Self::address(base, 0), attrs: MemoryAttrs::default() });
+    }
+
+    pub fn load_single(&mut self, to: u32, base: u32) {
+        self.push(Instruction::Load { ty: F32, dst: fpr(to), addr: Self::address(base, 0), attrs: MemoryAttrs::default() });
+        self.push(Instruction::FloatConvert { from: F32, to: F64, dst: fpr(to), src: Operand::Register(fpr(to)) });
+    }
+
+    /// Stores a double, which `spare` may take the place of, in single precision.
+    pub fn store_single(&mut self, from: u32, spare: u32, base: u32) {
+        self.push(Instruction::FloatConvert { from: F64, to: F32, dst: fpr(spare), src: Operand::Register(fpr(from)) });
+        self.push(Instruction::Store { ty: F32, src: Operand::Register(fpr(spare)), addr: Self::address(base, 0), attrs: MemoryAttrs::default() });
     }
 
     /// Calls a helper: integer arguments, one integer result.

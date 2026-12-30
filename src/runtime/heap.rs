@@ -131,6 +131,8 @@ pub struct Heap {
     array_buffers: HashMap<usize, buffers::BufferData>,
     /// Typed arrays by object id.
     typed_views: HashMap<usize, buffers::TypedView>,
+    /// Changes when the bytes of any buffer may have moved or its views may be others.
+    pub(crate) view_epoch: u64,
     data_views: HashMap<usize, buffers::DataViewRecord>,
     /// The prototypes of `Map`, `WeakMap`, `Set`, `WeakSet` and `Date`, once used.
     homes: [std::cell::Cell<Option<usize>>; 7],
@@ -167,6 +169,8 @@ pub struct Heap {
     array_holes: HashMap<usize, arrays::HoleSet>,
     /// Attributes arrays need beyond the ordinary ones (see `arrays::ArrayAttrs`).
     array_attrs: HashMap<usize, arrays::ArrayAttrs>,
+    /// Whether `array_attrs` ever had an entry; compiled code looks at it.
+    pub(crate) arrays_restricted: u64,
     /// The object whose accessors mirror an array's accessor elements, for the paths that find accessors by holder.
     array_accessor_holders: HashMap<usize, usize>,
     /// The strings arrays of the tagged templates that ran, by place in the source.
@@ -308,6 +312,7 @@ impl Default for Heap {
             native_then: None,
             array_buffers: HashMap::default(),
             typed_views: HashMap::default(),
+            view_epoch: 1,
             data_views: HashMap::default(),
             homes: Default::default(),
             js_accessors: HashMap::default(),
@@ -318,6 +323,7 @@ impl Default for Heap {
             array_props: HashMap::default(),
             array_holes: HashMap::default(),
             array_attrs: HashMap::default(),
+            arrays_restricted: 0,
             array_accessor_holders: HashMap::default(),
             template_strings: HashMap::default(),
             maps: Vec::new(),
