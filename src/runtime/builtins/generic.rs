@@ -361,7 +361,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::Array | Kind::ArrayRead, Value::Object(id)) => {
             !heap.is_proxy_object(*id)
                 && ((super::internal::is_arguments_object(heap, *id) && matches!(BUILTINS[index].name, "slice" | "indexOf" | "lastIndexOf" | "includes" | "join" | "forEach" | "map" | "filter" | "some" | "every" | "reduce" | "reduceRight" | "find" | "findIndex" | "at"))
-                    || (heap.typed_view(*id).is_some() && BUILTINS[index].name != "toString")
+                    || (heap.typed_view(*id).is_some() && !matches!(BUILTINS[index].name, "toString" | "fill"))
                     || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
         (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => {
