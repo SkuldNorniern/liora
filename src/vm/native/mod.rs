@@ -17,7 +17,7 @@ use lamina::runtime::ExecutableMemory;
 
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite};
+use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite, PrivateSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
@@ -38,6 +38,7 @@ pub(super) struct Context {
     pub heap: *mut Heap,
     pub fuel: i64,
     pub this: *const Value,
+    pub new_target: *const Value,
     pub cells: *const Value,
     /// The place that holds the address of the heap's objects.
     pub objects: *const *const u8,
@@ -99,6 +100,7 @@ pub(super) struct Sites {
     globals: Kept<GlobalSite>,
     news: Kept<NewSite>,
     elements: Kept<ElementSite>,
+    privates: Kept<PrivateSite>,
 }
 
 /// The address of one more site.

@@ -61,6 +61,14 @@ pub(crate) struct ElementSite {
     pub chain: u64,
 }
 
+/// The private field one place in compiled code used last: its key, and where objects with `keys` have it.
+#[derive(Default)]
+pub(crate) struct PrivateSite {
+    name: Option<JsStr>,
+    keys: u64,
+    at: usize,
+}
+
 /// The `prototype` of the closure one `new` called last.
 #[derive(Default)]
 pub(crate) struct NewSite {
@@ -87,6 +95,21 @@ pub(crate) fn list_layout() -> &'static ListLayout {
 }
 
 impl Heap {
+    /// The place of the private field `name` of `object`, by what the site remembers.
+    #[inline(always)]
+    pub(crate) fn private_field(&mut self, object: &Value, name: &Value, site: &mut PrivateSite) -> Option<&mut Value> {
+        let (Value::Object(id), Value::String(name)) = (object, name) else { return None };
+        let props = &mut self.objects.get_mut(*id)?.props;
+        if props.keys_id() != site.keys || !site.name.as_ref().is_some_and(|known| JsStr::ptr_eq(known, name)) {
+            if !props.is_shared() || !name.ends_with('f') {
+                return None;
+            }
+            let (at, _) = props.find(name)?;
+            *site = PrivateSite { name: Some(name.clone()), keys: props.keys_id(), at };
+        }
+        props.at_mut(site.at)
+    }
+
     /// The place that holds the address of the first array.
     pub(crate) fn arrays_place(&self) -> *const *const u8 {
         let pointer = super::property_map::vec_words::<Vec<Value>>().0;

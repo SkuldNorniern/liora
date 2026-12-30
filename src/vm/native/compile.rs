@@ -63,6 +63,7 @@ const THIS: u32 = 3;
 const CELLS: u32 = 4;
 const FIRST_FREE: u32 = 8;
 
+const NEW_TARGET_AT: i16 = std::mem::offset_of!(super::Context, new_target) as i16;
 const FUEL_AT: i16 = std::mem::offset_of!(super::Context, fuel) as i16;
 const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
 const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
@@ -194,12 +195,13 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
         0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a..=0x5c => false,
-        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x70 => false,
+        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x70 => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
         op @ 0x4a..=0x4c => named(operand(code, pc + 1, 1 << (op - 0x4a))),
         0x71 => named(operand(code, pc + 1, 4)),
+        op @ (0x41 | 0x45) => !helpers::private_access().contains(&(operand(code, pc + 1, if op == 0x41 { 1 } else { 2 }) as u32)),
         _ => true,
     }
 }
@@ -1892,6 +1894,13 @@ impl Compiler<'_> {
                 }
                 self.push(Operand::This);
             }
+            0x67 => {
+                let from = self.int();
+                self.emit.load(I64, from, CONTEXT, NEW_TARGET_AT);
+                let home = self.home(self.state.stack.len());
+                self.copy_value((from, 0), (LOCALS, home), ANY);
+                self.push(Operand::Home(ANY));
+            }
             0x70 => self.check_init()?,
             0x06 => {
                 let depth = self.state.stack.len();
@@ -2061,6 +2070,35 @@ impl Compiler<'_> {
                 self.need(ok, out);
                 self.emit.jump(done);
                 self.emit.start(done);
+            }
+            0x41 | 0x45 if operand(code, pc + 1, next - pc - 2) as u32 == helpers::private_access()[0] => {
+                let depth = self.state.stack.len() - 2;
+                let out = self.bail();
+                let (key, object) = (self.pop()?, self.pop()?);
+                let (kinds, owned) = (self.kinds(object), Int::Is(owned(key, self.kinds(key), helpers::OWNS_FIRST)));
+                let (from, name) = (self.pointer(object, depth), self.pointer(key, depth + 1));
+                let site = Int::Is(super::one_more(&mut self.sites.privates));
+                let (to, ok) = (self.result(), self.int());
+                if kinds & (1 << tag::OBJECT) == 0 {
+                    return None;
+                }
+                self.emit.call(helpers::get_private as *const () as usize, &[Int::Reg(CONTEXT), from, name, owned, to, site], ok);
+                self.need(ok, out);
+            }
+            0x41 | 0x45 => {
+                let depth = self.state.stack.len() - 3;
+                let out = self.bail();
+                let (key, value, object) = (self.pop()?, self.pop()?, self.pop()?);
+                let owned = Int::Is(owned(key, self.kinds(key), helpers::OWNS_FIRST));
+                let (target, from, name) = (self.pointer(object, depth), self.pointer(value, depth + 1), self.pointer(key, depth + 2));
+                let site = Int::Is(super::one_more(&mut self.sites.privates));
+                let ok = self.int();
+                self.emit.call(helpers::set_private as *const () as usize, &[Int::Reg(CONTEXT), target, name, from, owned, site], ok);
+                self.need(ok, out);
+                if let Operand::Home(_) = value {
+                    self.copy_bytes((LOCALS, self.home(depth + 1)), (LOCALS, self.home(depth)));
+                }
+                self.push(value);
             }
             0x55 => {
                 let depth = self.state.stack.len() - 3;

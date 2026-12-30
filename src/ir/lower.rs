@@ -6571,8 +6571,7 @@ fn load_target(target: &AssignTarget, span: Span, ctx: &mut LowerCtx<'_>) {
         }
         AssignTarget::Private(key) => {
             op(ctx, HirOp::Dup { span });
-            let _ = class::read_key(key, span, ctx);
-            op(ctx, HirOp::GetPropDyn { span });
+            let _ = class::read(key, span, ctx);
         }
         AssignTarget::At { object, key } => {
             op(ctx, HirOp::LoadLocal { id: *object, span });
@@ -6604,8 +6603,7 @@ fn compile_optional_call(e: &CallExpr, chain_end: Option<HirBlockId>, ctx: &mut 
             }
             match &m.property {
                 MemberProperty::Identifier(name) if class::is_private(name) => {
-                    class::read_key(name, span, ctx)?;
-                    op(ctx, HirOp::GetPropDyn { span });
+                    class::read(name, span, ctx)?;
                 }
                 MemberProperty::Identifier(name) => op(ctx, HirOp::GetProp { key: name.clone(), span }),
                 MemberProperty::Expression(key) => {
@@ -6651,8 +6649,7 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
             match &m.property {
                 MemberProperty::Identifier(name) if class::is_private(name) => {
                     op(ctx, HirOp::LoadLocal { id: object, span: e.span });
-                    class::read_key(name, e.span, ctx)?;
-                    op(ctx, HirOp::GetPropDyn { span: e.span });
+                    class::read(name, e.span, ctx)?;
                 }
                 MemberProperty::Identifier(name) => {
                     op(ctx, HirOp::LoadLocal { id: object, span: e.span });
@@ -7999,7 +7996,7 @@ fn callee_text(expr: &Expression) -> String {
             Expression::Member(m) => {
                 let object = render(&m.object);
                 match &m.property {
-                    MemberProperty::Identifier(name) => format!("{object}.{name}"),
+                    MemberProperty::Identifier(name) => format!("{object}.{}", crate::frontend::ast::private_source_name(name)),
                     MemberProperty::Expression(_) => format!("{object}[...]"),
                 }
             }
@@ -8937,8 +8934,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                             .ops
                             .push(HirOp::Dup { span: e.span });
                         if class::is_private(prop) {
-                            class::read_key(prop, e.span, ctx)?;
-                            op(ctx, HirOp::GetPropDyn { span: e.span });
+                            class::read(prop, e.span, ctx)?;
                         } else {
                             ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
                                 key: prop.to_string(),
@@ -9312,8 +9308,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             compile_chain_object(&e.object, e.optional, chain_end, ctx)?;
             match &e.property {
                 MemberProperty::Identifier(key) if class::is_private(key) => {
-                    class::read_key(key, e.span, ctx)?;
-                    op(ctx, HirOp::GetPropDyn { span: e.span });
+                    class::read(key, e.span, ctx)?;
                 }
                 MemberProperty::Identifier(key) => {
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {

@@ -2,6 +2,7 @@
 //! declares (`new_name`), so objects of one evaluation are not of another's. The last letter of
 //! a key tells what the name is: `f` for a field, `m` a method, `a` an accessor.
 
+use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError};
 use crate::runtime::heap::property_map::attr;
 use crate::runtime::{Heap, JsStr, Value};
@@ -16,10 +17,10 @@ fn fail(ctx: &mut BuiltinContext, message: String) -> BuiltinError {
     BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(message))], ctx.heap))
 }
 
-fn text(value: Option<&Value>) -> String {
+fn text(value: Option<&Value>) -> JsStr {
     match value {
-        Some(Value::String(text)) => text.to_string(),
-        _ => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        _ => JsStr::from(""),
     }
 }
 
@@ -61,44 +62,64 @@ fn store(heap: &mut Heap, object: &Value, key: &str, value: Value) {
     }
 }
 
-/// `(object, key, mode)`: throws unless `object` has the private name `key` and what `mode` asks
-/// (0 read, 1 write) is allowed on it. Mode 2 is `#name in object`.
-pub fn check(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+/// `(object, key)`: whether `object` has the private name.
+pub fn has(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let object = args.first().cloned().unwrap_or(Value::Undefined);
     let key = text(args.get(1));
-    let mode = match args.get(2) {
-        Some(Value::Int(mode)) => *mode,
-        _ => 0,
-    };
-    if mode == 2 {
-        if !is_object(&object) {
-            return Err(fail(ctx, format!("Cannot use 'in' operator to search for '{}' in {}", shown(&key), object.type_name_for_error())));
-        }
-        return Ok(Value::Bool(present(ctx.heap, &object, &key)));
+    if !is_object(&object) {
+        return Err(fail(ctx, format!("Cannot use 'in' operator to search for '{}' in {}", shown(&key), object)));
     }
+    Ok(Value::Bool(present(ctx.heap, &object, &key)))
+}
+
+fn need_base(object: &Value, key: &str, doing: [&str; 2], ctx: &mut BuiltinContext) -> Result<(), BuiltinError> {
+    match object {
+        Value::Undefined | Value::Null => Err(fail(ctx, format!("Cannot {} properties of {object} ({} '{}')", doing[0], doing[1], shown(key)))),
+        _ => Ok(()),
+    }
+}
+
+/// `(object, key)`: the value of the object's private name; throws when it has none.
+pub fn get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let object = args.first().cloned().unwrap_or(Value::Undefined);
+    let key = text(args.get(1));
+    need_base(&object, &key, ["read", "reading"], ctx)?;
     if !is_object(&object) || !present(ctx.heap, &object, &key) {
-        let message = if mode == 1 {
-            format!("Cannot write private member {} to an object whose class did not declare it", shown(&key))
-        } else {
-            format!("Cannot read private member {} from an object whose class did not declare it", shown(&key))
-        };
-        return Err(fail(ctx, message));
+        return Err(fail(ctx, format!("Cannot read private member {} from an object whose class did not declare it", shown(&key))));
     }
-    if key.ends_with('m') && mode == 1 {
+    if key.ends_with('a') {
+        return match accessor(ctx.heap, &object, &key) {
+            Some((getter, _)) if !matches!(getter, Value::Undefined) => {
+                native_call::run(NativeStep::Call { callee: getter, this_arg: object, args: Vec::new(), then: Box::new(|value, _| NativeStep::Done(value)) }, ctx.heap)
+            }
+            _ => Err(fail(ctx, format!("'{}' was defined without a getter", shown(&key)))),
+        };
+    }
+    Ok(crate::vm::props::resolve_get_prop(&object, &key, None, ctx.heap))
+}
+
+/// `(object, value, key)`: sets the object's private name and gives the value back.
+pub fn set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let object = args.first().cloned().unwrap_or(Value::Undefined);
+    let value = args.get(1).cloned().unwrap_or(Value::Undefined);
+    let key = text(args.get(2));
+    need_base(&object, &key, ["set", "setting"], ctx)?;
+    if !is_object(&object) || !present(ctx.heap, &object, &key) {
+        return Err(fail(ctx, format!("Cannot write private member {} to an object whose class did not declare it", shown(&key))));
+    }
+    if key.ends_with('m') {
         return Err(fail(ctx, format!("Private method '{}' is not writable", shown(&key))));
     }
     if key.ends_with('a') {
-        match accessor(ctx.heap, &object, &key) {
-            Some((getter, _)) if mode == 0 && matches!(getter, Value::Undefined) => {
-                return Err(fail(ctx, format!("'{}' was defined without a getter", shown(&key))));
+        return match accessor(ctx.heap, &object, &key) {
+            Some((_, setter)) if !matches!(setter, Value::Undefined) => {
+                native_call::run(NativeStep::call_with(setter, object, vec![value.clone()], vec![value], |state, _, _| NativeStep::Done(state.into_iter().next().unwrap_or(Value::Undefined))), ctx.heap)
             }
-            Some((_, setter)) if mode == 1 && matches!(setter, Value::Undefined) => {
-                return Err(fail(ctx, format!("'{}' was defined without a setter", shown(&key))));
-            }
-            _ => {}
-        }
+            _ => Err(fail(ctx, format!("'{}' was defined without a setter", shown(&key)))),
+        };
     }
-    Ok(Value::Undefined)
+    store(ctx.heap, &object, &key, value.clone());
+    Ok(value)
 }
 
 /// `(object, key, value)`: adds a private field; throws when `object` has the name already.

@@ -10,7 +10,7 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
-use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite};
+use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite, PrivateSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -126,6 +126,36 @@ pub(super) unsafe extern "C" fn get_length(context: *mut Context, object: *mut V
         out.write(value);
     }
     1
+}
+
+/// Reads the private field `key` of an object: 0 when it is not a field the object has.
+pub(super) unsafe extern "C" fn get_private(context: *mut Context, object: *const Value, key: *mut Value, owned: i64, out: *mut Value, site: *mut PrivateSite) -> i64 {
+    unsafe {
+        let Some(value) = (*(*context).heap).private_field(&*object, &*key, &mut *site) else { return 0 };
+        let value = value.clone();
+        release(key, key, owned);
+        out.write(value);
+    }
+    1
+}
+
+pub(super) unsafe extern "C" fn set_private(context: *mut Context, object: *const Value, key: *mut Value, value: *const Value, owned: i64, site: *mut PrivateSite) -> i64 {
+    unsafe {
+        let Some(field) = (*(*context).heap).private_field(&*object, &*key, &mut *site) else { return 0 };
+        *field = (*value).clone();
+        if let Value::String(_) | Value::BigInt(_) = *value {
+            (*(*context).heap).charge(crate::runtime::Heap::value_bytes(&*value));
+            grew(context);
+        }
+        release(key, key, owned);
+    }
+    1
+}
+
+/// The builtins that [`get_private`] and [`set_private`] do the usual work of.
+pub(super) fn private_access() -> [u32; 2] {
+    static IDS: std::sync::OnceLock<[u32; 2]> = std::sync::OnceLock::new();
+    *IDS.get_or_init(|| ["get", "set"].map(|name| builtins::resolve("Private", name).unwrap_or(u32::MAX)))
 }
 
 pub(super) unsafe extern "C" fn get_global(context: *mut Context, name: *const JsStr, defined: i64, out: *mut Value, site: *mut GlobalSite) -> i64 {
@@ -474,14 +504,16 @@ unsafe fn enter(
                 }
             }
         }
-        let (outer_this, outer_chunk) = ((*context).this, (*context).chunk);
+        let (outer_this, outer_target, outer_chunk) = ((*context).this, (*context).new_target, (*context).chunk);
         (*context).this = &this_value;
+        (*context).new_target = if new_object.is_some() { &callee } else { &Value::Undefined };
         (*context).chunk = chunk;
         (*context).levels -= 1;
         (*context).fuel -= 1;
         let (stop, pc, depth) = code.run(&mut *context, locals, 0);
         (*context).levels += 1;
         (*context).this = outer_this;
+        (*context).new_target = outer_target;
         (*context).chunk = outer_chunk;
         if stop != Stop::Return {
             (*context).stopped.push(Stopped { callee, chunk, this_value, new_object, locals, stop, pc, depth });

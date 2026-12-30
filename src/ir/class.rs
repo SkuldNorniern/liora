@@ -18,34 +18,17 @@ pub(super) fn push_key(name: &str, span: Span, ctx: &mut LowerCtx<'_>) -> Result
     compile_expression(&Expression::Identifier(IdentifierExpr { id: NodeId(u32::MAX), span, name: variable(name) }), ctx)
 }
 
-/// With `[object, key]` on the stack, throws unless the private name may be used on the object
-/// as `mode` says (0 to read, 1 to write); leaves both.
-pub(super) fn check(mode: i64, span: Span, ctx: &mut LowerCtx<'_>) {
-    let key = alloc_slot(ctx);
-    op(ctx, HirOp::StoreLocal { id: key, span });
-    op(ctx, HirOp::Dup { span });
-    op(ctx, HirOp::LoadLocal { id: key, span });
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(mode), span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Private", "check"), argc: 3, span });
-    op(ctx, HirOp::Pop { span });
-    op(ctx, HirOp::LoadLocal { id: key, span });
-}
-
-/// `[object]` becomes `[object, key]`, checked for reading.
-pub(super) fn read_key(name: &str, span: Span, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
+/// `[object]` becomes the value of its private name.
+pub(super) fn read(name: &str, span: Span, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     push_key(name, span, ctx)?;
-    check(0, span, ctx);
+    op(ctx, HirOp::CallBuiltin { builtin: b("Private", "get"), argc: 2, span });
     Ok(())
 }
 
 /// `[object, value]` becomes `[value]` after the object's private name is set.
 pub(super) fn write_value(name: &str, span: Span, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
-    let value = alloc_slot(ctx);
-    op(ctx, HirOp::StoreLocal { id: value, span });
     push_key(name, span, ctx)?;
-    check(1, span, ctx);
-    op(ctx, HirOp::LoadLocal { id: value, span });
-    op(ctx, HirOp::SetPropDyn { span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Private", "set"), argc: 3, span });
     Ok(())
 }
 
@@ -53,8 +36,7 @@ pub(super) fn write_value(name: &str, span: Span, ctx: &mut LowerCtx<'_>) -> Res
 pub(super) fn compile_in(name: &str, object: &Expression, span: Span, ctx: &mut LowerCtx<'_>) -> Result<(), LowerError> {
     compile_expression(object, ctx)?;
     push_key(name, span, ctx)?;
-    op(ctx, HirOp::LoadConst { value: HirConst::Int(2), span });
-    op(ctx, HirOp::CallBuiltin { builtin: b("Private", "check"), argc: 3, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Private", "has"), argc: 2, span });
     Ok(())
 }
 
