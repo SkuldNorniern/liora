@@ -568,31 +568,6 @@ impl Finish {
     }
 }
 
-fn sort_step(mut sort: MergeSort, comparator: Value, undefined: usize, finish: Finish, heap: &mut Heap) -> NativeStep {
-    match sort.next_pair() {
-        None => {
-            let mut sorted = sort.items;
-            sorted.extend(std::iter::repeat_n(Value::Undefined, undefined));
-            NativeStep::Done(finish.run(heap, sorted))
-        }
-        Some((a, b)) => NativeStep::Repeat {
-            callee: comparator.clone(),
-            this_arg: Value::Undefined,
-            args: vec![a, b],
-            then: Box::new(Comparing { sort, comparator, undefined, finish }),
-        },
-    }
-}
-
-fn decided(mut sort: MergeSort, comparator: Value, undefined: usize, finish: Finish, order: Value, heap: &mut Heap) -> NativeStep {
-    if matches!(order, Value::Symbol(_) | Value::BigInt(_)) {
-        return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert the comparison result to a number".to_string()))], heap));
-    }
-    let order = to_number(&order);
-    sort.decide(if order.is_nan() { 0.0 } else { order });
-    sort_step(sort, comparator, undefined, finish, heap)
-}
-
 struct Comparing {
     sort: MergeSort,
     comparator: Value,
@@ -600,18 +575,35 @@ struct Comparing {
     finish: Finish,
 }
 
+impl Comparing {
+    fn step(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
+        match self.sort.next_pair() {
+            None => {
+                let Comparing { sort, undefined, finish, .. } = *self;
+                let mut sorted = sort.items;
+                sorted.extend(std::iter::repeat_n(Value::Undefined, undefined));
+                NativeStep::Done(finish.run(heap, sorted))
+            }
+            Some((a, b)) => NativeStep::Repeat { callee: self.comparator.clone(), this_arg: Value::Undefined, args: vec![a, b], then: self },
+        }
+    }
+
+    fn decided(mut self: Box<Self>, order: Value, heap: &mut Heap) -> NativeStep {
+        if matches!(order, Value::Symbol(_) | Value::BigInt(_)) {
+            return NativeStep::Throw(error::type_error(&[Value::String(JsStr::from("Cannot convert the comparison result to a number".to_string()))], heap));
+        }
+        let order = to_number(&order);
+        self.sort.decide(if order.is_nan() { 0.0 } else { order });
+        self.step(heap)
+    }
+}
+
 impl native_call::Turns for Comparing {
     fn turn(self: Box<Self>, order: Value, heap: &mut Heap) -> NativeStep {
-        let Comparing { sort, comparator, undefined, finish } = *self;
         if !native_call::is_object(&order) {
-            return decided(sort, comparator, undefined, finish, order, heap);
+            return self.decided(order, heap);
         }
-        native_call::to_primitive(
-            order,
-            native_call::Hint::Number,
-            heap,
-            Box::new(move |order, heap| decided(sort, comparator, undefined, finish, order, heap)),
-        )
+        native_call::to_primitive(order, native_call::Hint::Number, heap, Box::new(move |order, heap| self.decided(order, heap)))
     }
 
     fn held(&self, out: &mut Vec<Value>) -> bool {
@@ -626,7 +618,7 @@ impl native_call::Turns for Comparing {
 fn sort_values(values: Vec<Value>, comparator: Value, finish: Finish, heap: &mut Heap) -> NativeStep {
     let undefined = values.iter().filter(|v| matches!(v, Value::Undefined)).count();
     let defined: Vec<Value> = values.into_iter().filter(|v| !matches!(v, Value::Undefined)).collect();
-    sort_step(MergeSort::new(defined), comparator, undefined, finish, heap)
+    Box::new(Comparing { sort: MergeSort::new(defined), comparator, undefined, finish }).step(heap)
 }
 
 fn comparator(args: &[Value], heap: &mut Heap, method: &str) -> Result<Option<Value>, BuiltinError> {
