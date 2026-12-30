@@ -691,6 +691,21 @@ mod tests {
     }
 
     #[test]
+    fn set_without_trap_defines_through_proxy_receiver() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const log = [];
+                const p = new Proxy({}, { getOwnPropertyDescriptor(t, k) { log.push('gopd:' + k); return Reflect.getOwnPropertyDescriptor(t, k); }, defineProperty(t, k, d) { log.push('define:' + k); return Reflect.defineProperty(t, k, d); } });
+                p.a = 1;
+                const q = new Proxy({}, {});
+                q.b = 2;
+                return log.join() + '|' + p.a + q.b;
+            }",
+        );
+        assert_eq!(result.unwrap(), "gopd:a,define:a|12");
+    }
+
+    #[test]
     fn lone_surrogate_keys_reach_traps_and_key_lists_unchanged() {
         let (result, _) = crate::realm::probe::run(
             "const k = '\\ud83d', seen = []; const p = new Proxy({}, { get(t, key) { seen.push(key === k); }, has(t, key) { seen.push(key === k); return false; } }); p[k]; k in p; seen.push(Object.keys(Object.groupBy([1], () => k))[0] === k, Object.keys(Object.getOwnPropertyDescriptors({ [k]: 1 }))[0] === k); return seen;",

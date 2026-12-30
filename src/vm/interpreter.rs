@@ -6268,6 +6268,10 @@ fn proxy_route(heap: &mut Heap, proxy_id: usize, trap: &str) -> ProxyRoute {
             if builtins::is_callable_value(&callee, heap) {
                 ProxyRoute::Trap { callee, this_arg: handler, target }
             } else if matches!(callee, Value::Undefined | Value::Null) {
+                if trap == "set" {
+                    let set = builtins::resolve("Reflect", "set").expect("Reflect.set builtin");
+                    return ProxyRoute::Trap { callee: Value::Builtin(set), this_arg: Value::Undefined, target };
+                }
                 ProxyRoute::Forward(target)
             } else {
                 ProxyRoute::BadTrap

@@ -515,14 +515,22 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 && let Some(behind) = heap.proxy_target_value(id)
             {
                 if let Some(handler @ Value::Object(handler_id)) = heap.proxy_handler_value(id) {
-                    let define = heap.get_prop(handler_id, "defineProperty");
-                    if is_callable_value(&define, heap) {
-                        let describe = heap.get_prop(handler_id, "getOwnPropertyDescriptor");
+                    let define = match super::proxy::get_trap(heap, handler_id, "defineProperty") {
+                        Ok(trap) => trap,
+                        Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
+                        Err(_) => None,
+                    };
+                    if let Some(define) = define {
+                        let describe = match super::proxy::get_trap(heap, handler_id, "getOwnPropertyDescriptor") {
+                            Ok(trap) => trap,
+                            Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
+                            Err(_) => None,
+                        };
                         let key_value = heap.property_key_value(&key);
-                        if !is_callable_value(&describe, heap) {
+                        let Some(describe) = describe else {
                             let existing = super::proxy::ordinary_has(&behind, &key, heap);
                             return define_through_trap(heap, handler, define, behind, key_value, value, existing);
-                        }
+                        };
                         let held = vec![handler.clone(), define.clone(), behind.clone(), key_value.clone(), value.clone()];
                         let args = vec![behind.clone(), key_value.clone()];
                         return NativeStep::call_held(
