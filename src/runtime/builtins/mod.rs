@@ -671,7 +671,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Math",
         name: "sumPrecise",
-        entry: BuiltinEntry::Normal(math::sum_precise),
+        entry: BuiltinEntry::Throwing(math::sum_precise),
     },
     BuiltinDef { category: "Math", name: "sin", entry: BuiltinEntry::Numeric(math::sin) },
     BuiltinDef { category: "Math", name: "cos", entry: BuiltinEntry::Numeric(math::cos) },

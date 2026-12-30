@@ -269,37 +269,102 @@ pub fn f16round(args: &[Value], _heap: &mut Heap) -> Value {
     unary(args, to_f16_precision)
 }
 
-pub fn sum_precise(args: &[Value], _heap: &mut Heap) -> Value {
-    let mut has_pos_inf = false;
-    let mut has_neg_inf = false;
-    let mut sum = 0.0f64;
-    let mut c = 0.0f64;
-    for v in args {
-        let x = to_number(v);
+/// `Math.sumPrecise(items)`: every item must be a Number, and the sum is rounded once.
+pub fn sum_precise(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let items = super::native_call::Items::new(
+        Vec::new(),
+        |heap, state, value| match value {
+            Value::Int(_) | Value::Number(_) => {
+                state.push(value);
+                Ok(())
+            }
+            _ => Err(super::error::type_error(&[Value::String(JsStr::from("Math.sumPrecise: items must be numbers".to_string()))], heap)),
+        },
+        |_, state| exact_sum(state.iter().map(to_number)),
+    );
+    let step = super::native_call::for_each_value(args.first().cloned().unwrap_or(Value::Undefined), ctx.heap, items);
+    super::native_call::run(step, ctx.heap)
+}
+
+const LIMBS: usize = 72;
+
+fn exact_sum(numbers: impl Iterator<Item = f64>) -> Value {
+    let mut limbs = [0i64; LIMBS];
+    let (mut nan, mut up, mut down, mut count, mut negative_zeros) = (false, false, false, 0usize, 0usize);
+    for x in numbers {
+        count += 1;
         if x.is_nan() {
-            return Value::Number(f64::NAN);
-        }
-        if x == f64::INFINITY {
-            has_pos_inf = true;
+            nan = true;
+        } else if x == f64::INFINITY {
+            up = true;
         } else if x == f64::NEG_INFINITY {
-            has_neg_inf = true;
+            down = true;
+        } else if x == 0.0 {
+            negative_zeros += usize::from(x.is_sign_negative());
         } else {
-            let y = x - c;
-            let t = sum + y;
-            c = (t - sum) - y;
-            sum = t;
+            let bits = x.to_bits();
+            let exponent = ((bits >> 52) & 0x7ff) as i32;
+            let fraction = bits & ((1 << 52) - 1);
+            let (mantissa, scale) = if exponent == 0 { (fraction, 0) } else { (fraction | (1 << 52), exponent - 1) };
+            let shifted = u128::from(mantissa) << (scale % 32);
+            let at = (scale / 32) as usize;
+            for part in 0..3 {
+                let chunk = ((shifted >> (32 * part)) & 0xffff_ffff) as i64;
+                limbs[at + part] += if x < 0.0 { -chunk } else { chunk };
+            }
         }
     }
-    if has_pos_inf && has_neg_inf {
+    if nan || up && down {
         return Value::Number(f64::NAN);
     }
-    if has_pos_inf {
+    if up {
         return Value::Number(f64::INFINITY);
     }
-    if has_neg_inf {
+    if down {
         return Value::Number(f64::NEG_INFINITY);
     }
-    number_to_value(sum)
+    let mut carry = 0i64;
+    for limb in limbs.iter_mut() {
+        let total = *limb + carry;
+        *limb = total.rem_euclid(1 << 32);
+        carry = total.div_euclid(1 << 32);
+    }
+    let negative = carry < 0;
+    if negative {
+        let mut borrow = 1i64;
+        for limb in limbs.iter_mut() {
+            let total = (1i64 << 32) - 1 - *limb + borrow;
+            *limb = total & 0xffff_ffff;
+            borrow = total >> 32;
+        }
+    }
+    let Some(top) = limbs.iter().rposition(|&limb| limb != 0) else {
+        let all_negative = count == 0 || negative_zeros == count;
+        return number_to_value(if all_negative { -0.0 } else { 0.0 });
+    };
+    let high = top * 32 + 31 - (limbs[top] as u32).leading_zeros() as usize;
+    let bit = |index: usize| limbs.get(index / 32).is_some_and(|limb| limb >> (index % 32) & 1 == 1);
+    let magnitude = if high < 53 {
+        let mut mantissa = 0u64;
+        for index in (0..=high).rev() {
+            mantissa = mantissa << 1 | u64::from(bit(index));
+        }
+        mantissa as f64 * 2f64.powi(-1074)
+    } else {
+        let low = high - 52;
+        let mut mantissa = 0u64;
+        for index in (low..=high).rev() {
+            mantissa = mantissa << 1 | u64::from(bit(index));
+        }
+        let half = bit(low - 1);
+        let sticky = (0..low - 1).any(bit);
+        if half && (sticky || mantissa & 1 == 1) {
+            mantissa += 1;
+        }
+        let power = low as i32 - 1074;
+        if power > 1023 { f64::INFINITY } else { mantissa as f64 * 2f64.powi(power) }
+    };
+    number_to_value(if negative { -magnitude } else { magnitude })
 }
 
 #[cfg(test)]
@@ -324,10 +389,11 @@ mod tests {
 
     #[test]
     fn sum_precise_basic() {
-        let mut heap = Heap::new();
-        let args = [Value::Number(0.1), Value::Number(0.2), Value::Number(0.3)];
-        let r = sum_precise(&args, &mut heap);
-        assert!(matches!(r, Value::Number(n) if (n - 0.6).abs() < 1e-10));
+        let r = exact_sum([0.1, 0.2, 0.3].into_iter());
+        assert!(matches!(r, Value::Number(n) if n == 0.6000000000000001));
+        assert!(matches!(exact_sum([1e308, 1e308, -1e308].into_iter()), Value::Number(n) if n == 1e308));
+        assert!(matches!(exact_sum(std::iter::empty()), Value::Number(n) if n == 0.0 && n.is_sign_negative()));
+        assert!(matches!(exact_sum([5e-324, -5e-324].into_iter()), Value::Number(n) if n == 0.0 && n.is_sign_positive()));
     }
 
     #[test]
