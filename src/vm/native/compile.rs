@@ -16,7 +16,7 @@ use super::{Code, Stop, Wrong, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::captures::Captures;
-use crate::runtime::heap::layout::{CallSite, ElementSite, NO_KEYS, function_layout, list_layout, object_layout};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NO_KEYS, function_layout, list_layout, object_layout};
 use crate::runtime::heap::shapes::{Inherited, Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -2411,12 +2411,111 @@ impl Compiler<'_> {
         self.emit.jump(slow);
     }
 
-    fn get_global(&mut self, name: Int, defined: bool) {
+    fn get_global(&mut self, name: Int, defined: bool, next: usize) {
         let out = self.bail();
-        let site = Int::Is(super::one_more(&mut self.sites.globals));
+        let number = self.wanted(next).map(|class| self.number_for(class));
+        let site = super::one_more(&mut self.sites.globals);
         let (to, ok) = (self.result(), self.int());
-        self.emit.call(helpers::get_global as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(i64::from(defined)), to, site], ok);
+        let (slow, done) = (self.emit.label(), self.emit.label());
+        if let Int::Reg(to) = to {
+            let at = self.global_property(site, slow);
+            match number {
+                Some(number) => self.read_number((at, 0), number, slow),
+                None => {
+                    let (tag, is) = (self.tag_of(at, 0), self.int());
+                    for never in [tag::UNINIT, tag::UNDEFINED].into_iter().take(1 + usize::from(defined)) {
+                        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(tag), Int::Is(never));
+                        self.need(is, slow);
+                    }
+                    self.copy_value((at, 0), (to, 0), ANY);
+                }
+            }
+        }
+        self.emit.jump(done);
+        self.emit.start(slow);
+        self.emit.call(helpers::get_global as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(i64::from(defined)), to, Int::Is(site)], ok);
         self.need(ok, out);
+        if let Some(number) = number {
+            self.read_after(next, number);
+        }
+        self.emit.jump(done);
+        self.emit.start(done);
+        self.replace_top(number);
+    }
+
+    /// Copies the next element, when the value at `from` is the array iterator `site` remembers.
+    fn step_array(&mut self, from: u32, to: u32, site: i64, slow: Label) {
+        use crate::runtime::Heap;
+        use crate::runtime::builtins::iterator::StepSite;
+        let (known, word, is) = (self.int(), self.int(), self.int());
+        let tag = self.tag_of(from, 0);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
+        self.need(is, slow);
+        self.emit.copy(known, Int::Is(site));
+        for (seen, now) in [
+            (std::mem::offset_of!(StepSite, iterators), std::mem::offset_of!(Heap, iterator_epoch)),
+            (std::mem::offset_of!(StepSite, chain), std::mem::offset_of!(Heap, chain_epoch)),
+            (std::mem::offset_of!(StepSite, all), std::mem::offset_of!(Heap, prop_epoch_all)),
+        ] {
+            self.emit.load(I64, word, known, seen as i16);
+            self.heap_field(now, Int::Reg(word), slow);
+        }
+        let id = self.int();
+        self.emit.load(I64, id, known, std::mem::offset_of!(StepSite, next_at) as i16);
+        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(id), Int::Is(0));
+        self.need(is, slow);
+        self.emit.load(I64, id, id, 0);
+        self.emit.load(I64, word, known, std::mem::offset_of!(StepSite, next) as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(word));
+        self.need(is, slow);
+        self.emit.load(I64, id, from, 8);
+        self.emit.load(I64, word, known, std::mem::offset_of!(StepSite, iterator) as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(word));
+        self.need(is, slow);
+        self.heap_field(std::mem::offset_of!(Heap, arrays_restricted), Int::Is(0), slow);
+        // Where a value has its number is where the site has the array's.
+        let list = self.list(known, std::mem::offset_of!(StepSite, array) as i16 - 8);
+        let (place, at, element) = (self.int(), self.int(), self.int());
+        self.emit.load(I64, place, known, std::mem::offset_of!(StepSite, at) as i16);
+        self.emit.load(I64, at, place, 0);
+        self.emit.load(I64, word, list, list_layout().count as i16);
+        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(at), Int::Reg(word));
+        self.need(is, slow);
+        self.emit.int(IntBinOp::Shl, element, Int::Reg(at), Int::Is(SIZE.ilog2() as i64));
+        self.emit.load(I64, word, list, list_layout().address as i16);
+        self.emit.int(IntBinOp::Add, element, Int::Reg(element), Int::Reg(word));
+        // It may be a hole.
+        let tag = self.tag_of(element, 0);
+        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(tag), Int::Is(tag::UNDEFINED));
+        self.need(is, slow);
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Is(1));
+        self.emit.store(Int::Reg(at), place, 0);
+        self.copy_value((element, 0), (to, 0), ANY);
+    }
+
+    /// The place of the global that `site` remembers.
+    fn global_property(&mut self, site: i64, slow: Label) -> u32 {
+        let layout = object_layout();
+        let (known, object, word, seen, is) = (self.int(), self.int(), self.int(), self.int(), self.int());
+        self.emit.copy(known, Int::Is(site));
+        self.emit.load(I64, seen, known, std::mem::offset_of!(GlobalSite, epoch) as i16);
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, chain_epoch), Int::Reg(seen), slow);
+        self.emit.load(I64, seen, known, std::mem::offset_of!(GlobalSite, keys) as i16);
+        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(seen), Int::Is(0));
+        self.need(is, slow);
+        self.emit.load(I64, word, CONTEXT, OBJECTS_AT);
+        self.emit.load(I64, word, word, 0);
+        self.emit.load(I64, object, known, std::mem::offset_of!(GlobalSite, holder) as i16);
+        self.emit.int(IntBinOp::Add, object, Int::Reg(object), Int::Reg(word));
+        self.emit.load(I64, word, object, layout.table as i16);
+        self.emit.load(I64, word, word, layout.table_id as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Reg(seen));
+        self.need(is, slow);
+        let at = seen;
+        self.emit.load(I64, at, known, std::mem::offset_of!(GlobalSite, at) as i16);
+        self.emit.load(I64, word, object, layout.values as i16);
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(word));
+        at
     }
 
     fn global_target(&mut self, name: Int, mode: i64) {
@@ -2426,7 +2525,7 @@ impl Compiler<'_> {
         self.need(ok, out);
     }
 
-    fn push_constant(&mut self, index: usize) -> Option<()> {
+    fn push_constant(&mut self, index: usize, next: usize) -> Option<()> {
         let operand = match self.chunk.constants.get(index)? {
             ConstEntry::Bool(value) => Operand::Bool(*value),
             ConstEntry::Int(value) => i32::try_from(*value).map_or(Operand::Double(*value as f64), Operand::Int),
@@ -2436,7 +2535,7 @@ impl Compiler<'_> {
             ConstEntry::Undefined => Operand::Undefined,
             ConstEntry::Uninit => Operand::Uninit,
             ConstEntry::Global(name) => {
-                self.get_global(Int::Is(name as *const JsStr as i64), false);
+                self.get_global(Int::Is(name as *const JsStr as i64), false, next);
                 return Some(());
             }
             ConstEntry::Function(_) | ConstEntry::DynamicFunction(_) | ConstEntry::Code(_) => {
@@ -2557,8 +2656,8 @@ impl Compiler<'_> {
         }
         let mut runs_on = true;
         match op {
-            0x01 => self.push_constant(operand(code, pc + 1, 1))?,
-            0x0f => self.push_constant(operand(code, pc + 1, 2))?,
+            0x01 => self.push_constant(operand(code, pc + 1, 1), next)?,
+            0x0f => self.push_constant(operand(code, pc + 1, 2), next)?,
             0x02 => {
                 let value = self.pop()?;
                 self.forget(value, self.state.stack.len());
@@ -2745,16 +2844,26 @@ impl Compiler<'_> {
                 let (to, stepped) = (self.result(), self.int());
                 let owned = Int::Is(owned(iterator, kinds, helpers::OWNS_FIRST));
                 let room = self.address(LOCALS, self.home(self.layout.max_depth + 2));
-                self.emit.call(helpers::step_iterator as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to, room], stepped);
+                let site = super::one_more(&mut self.sites.steps);
+                let (slow, done) = (self.emit.label(), self.emit.label());
+                if let (Int::Reg(from), Int::Reg(to)) = (from, to) {
+                    self.step_array(from, to, site, slow);
+                    self.emit.copy(stepped, Int::Is(1));
+                }
+                self.emit.jump(done);
+                self.emit.start(slow);
+                self.emit.call(helpers::step_iterator as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to, room, Int::Is(site)], stepped);
                 self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
                 let ran = self.int();
                 self.emit.compare(IntCmpOp::Ne, ran, Int::Reg(stepped), Int::Is(helpers::NEEDS_FRAME));
                 self.need(ran, out);
+                self.emit.jump(done);
+                self.emit.start(done);
                 self.push(Operand::Flag(stepped));
             }
             0x4a..=0x4c => {
                 let name = self.name(operand(code, pc + 1, 1 << (op - 0x4a)))?;
-                self.get_global(name, true);
+                self.get_global(name, true, next);
             }
             0x71 => {
                 let name = self.name(operand(code, pc + 1, 4))?;

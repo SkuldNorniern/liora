@@ -110,6 +110,7 @@ pub(super) struct Sites {
     elements: Kept<ElementSite>,
     privates: Kept<PrivateSite>,
     supers: Kept<SuperSite>,
+    steps: Kept<crate::runtime::builtins::iterator::StepSite>,
     calls: Kept<CallSite>,
     forms: Kept<Form>,
 }

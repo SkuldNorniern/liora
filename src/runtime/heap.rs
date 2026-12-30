@@ -268,7 +268,9 @@ pub struct Heap {
     wrapped_primitives: HashMap<usize, Value>,
     pub(crate) array_prototype_id: Option<usize>,
     /// The state of each built-in iterator object.
-    pub(crate) iterators: HashMap<usize, builtins::iterator::BuiltinIterator>,
+    pub(crate) iterators: HashMap<usize, Box<builtins::iterator::BuiltinIterator>>,
+    /// Moves on when one of `iterators` is added, ends or goes away.
+    pub(crate) iterator_epoch: u64,
     /// For each kind of iterator, the epochs its `next` was found built-in at.
     pub(crate) known_next: [std::cell::Cell<Option<[u64; 4]>>; 5],
     /// The object holding a function's own properties, made on first
@@ -386,6 +388,7 @@ impl Default for Heap {
             wrapped_primitives: HashMap::default(),
             array_prototype_id: None,
             iterators: HashMap::default(),
+            iterator_epoch: 1,
             known_next: Default::default(),
             function_objects: HashMap::default(),
             function_holders: HashMap::default(),
@@ -444,6 +447,11 @@ impl Heap {
     pub(crate) fn touch_prop_hash(&mut self, hash: u64) {
         let bucket = prop_epoch_bucket(hash);
         self.prop_epochs[bucket] = self.prop_epochs[bucket].wrapping_add(1);
+    }
+
+    /// Where the epoch of `key` is; the table never moves.
+    pub(crate) fn prop_epoch_place(&self, key: &str) -> usize {
+        &raw const self.prop_epochs[prop_epoch_bucket(prop_key_hash(key))] as usize
     }
 
     /// The epochs a typed array's constructor and species lookups depend on.

@@ -404,14 +404,20 @@ unsafe fn step_generator(context: *mut Context, id: usize, room: *mut Value) -> 
 pub(super) const NEEDS_FRAME: i64 = 2;
 
 /// Whether the iterator gave its next value, which goes to `out`.
-pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value, room: *mut Value) -> i64 {
+pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value, room: *mut Value, site: *mut builtins::iterator::StepSite) -> i64 {
     unsafe {
         let (value, stepped) = match *iterator {
             Value::Generator(id) if builtins::generator::steps(id, &*(*context).heap) => match step_generator(context, id, room) {
                 Some(step) => step,
                 None => return NEEDS_FRAME,
             },
-            _ => builtins::iterator::loop_step(&*iterator, &mut *(*context).heap),
+            _ => {
+                let step = builtins::iterator::loop_step(&*iterator, &mut *(*context).heap);
+                if step.1 {
+                    builtins::iterator::note_step(&*iterator, &*(*context).heap, &mut *site);
+                }
+                step
+            }
         };
         release(iterator, iterator, owned);
         out.write(value);

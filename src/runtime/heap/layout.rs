@@ -40,14 +40,15 @@ pub(crate) fn object_layout() -> &'static ObjectLayout {
     })
 }
 
-/// What one place in compiled code remembers of a global: `at` is a position in the object `holder`.
+/// What one place in compiled code remembers of a global: `holder` and `at` are bytes into the
+/// objects and into its values. It holds while `chain_epoch` stays.
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct GlobalSite {
-    keys: u64,
-    at: usize,
-    holder: usize,
-    /// The keys of the lexical record when it did not have the name.
-    absent: Option<(u64, usize)>,
+    pub keys: u64,
+    pub epoch: u64,
+    pub holder: usize,
+    pub at: usize,
 }
 
 /// The typed array one place in compiled code saw last: `views` is the heap's `view_epoch` then.
@@ -227,19 +228,14 @@ impl Heap {
         (&raw const self.objects).cast::<*const u8>().wrapping_add(pointer)
     }
 
-    fn lexical_keys(&self) -> Option<(u64, usize)> {
-        let object = self.objects.get(self.lex_object()?)?;
-        Some((object.props.keys_id(), object.props.len()))
-    }
-
     /// `quick_global`, by what the site remembers.
     #[inline(always)]
     pub(crate) fn global_at(&self, name: &JsStr, site: &mut GlobalSite) -> Option<Value> {
         if site.keys != 0
-            && let Some(object) = self.objects.get(site.holder)
+            && self.chain_epoch == site.epoch
+            && let Some(object) = self.objects.get(site.holder / size_of::<HeapObject>())
             && object.props.keys_id() == site.keys
-            && (self.lex_object() == Some(site.holder) || self.lexical_keys() == site.absent)
-            && let Some(value) = object.props.at(site.at)
+            && let Some(value) = object.props.at(site.at / size_of::<Value>())
         {
             return (*value != Value::Uninit).then(|| value.clone());
         }
@@ -253,7 +249,10 @@ impl Heap {
         let lexical = self.lex_object().filter(|id| self.objects.get(*id).is_some_and(|object| object.props.find(name).is_some()));
         let holder = lexical.unwrap_or_else(|| self.global_object());
         if let Some((keys, at)) = self.own_place(holder, name) {
-            *site = GlobalSite { keys, at, holder, absent: self.lexical_keys() };
+            for object in self.lex_object().into_iter().chain([holder]).filter_map(|id| self.objects.get(id)) {
+                object.on_chain.set(true);
+            }
+            *site = GlobalSite { keys, epoch: self.chain_epoch, holder: holder * size_of::<HeapObject>(), at: at * size_of::<Value>() };
         }
         Some(value)
     }

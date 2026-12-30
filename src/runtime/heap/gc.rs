@@ -666,6 +666,7 @@ impl Heap {
             };
         }
         self.released.clear();
+        self.iterator_epoch += 1;
         self.iterators.retain(|id, _| marks.objects.has(*id));
         for realm in std::iter::once(&mut self.realm).chain(self.parked.iter_mut().flatten().map(|realm| &mut **realm)) {
             realm.legacy_regexp.internal.retain(|id| marks.objects.has(*id));

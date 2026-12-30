@@ -179,6 +179,7 @@ impl Heap {
                 None => {
                     let id = self.alloc_bare_object();
                     self.realm.global_lex.object = Some(id);
+                    self.chain_epoch += 1;
                     id
                 }
             };

@@ -153,7 +153,8 @@ pub(crate) struct BuiltinIterator {
 
 pub(crate) fn make(kind: IteratorKind, walk: Walk, yields: Yields, heap: &mut Heap) -> Value {
     let id = heap.alloc_object_with_prototype(heap.iterator_prototype(kind));
-    heap.iterators.insert(id, BuiltinIterator { kind, walk: Some(walk), at: 0, yields, owned: false });
+    heap.iterator_epoch += 1;
+    heap.iterators.insert(id, Box::new(BuiltinIterator { kind, walk: Some(walk), at: 0, yields, owned: false }));
     Value::Object(id)
 }
 
@@ -268,6 +269,36 @@ pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
     })
 }
 
+fn array_values_id() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| super::resolve("Array", "values").unwrap_or(u32::MAX))
+}
+
+/// The array iterator one loop in compiled code stepped last. It holds while the epochs stay.
+#[derive(Default)]
+#[repr(C)]
+pub(crate) struct StepSite {
+    pub iterator: usize,
+    pub iterators: u64,
+    pub chain: u64,
+    pub all: u64,
+    /// The epoch of the key `next`, and where it is.
+    pub next: u64,
+    pub next_at: usize,
+    /// Where the iterator keeps its index.
+    pub at: usize,
+    pub array: usize,
+}
+
+/// Remembers the iterator just stepped, when it gives the elements of an array.
+pub(crate) fn note_step(iterator: &Value, heap: &Heap, site: &mut StepSite) {
+    let Value::Object(id) = iterator else { return };
+    let Some(state) = heap.iterators.get(id) else { return };
+    let (Some(Walk::Indexed(Value::Array(array))), Yields::Values) = (&state.walk, state.yields) else { return };
+    let (next, all) = heap.prop_epochs_for_hash(crate::runtime::heap::prop_key_hash("next"));
+    *site = StepSite { iterator: *id, iterators: heap.iterator_epoch, chain: heap.chain_epoch, all, next, next_at: heap.prop_epoch_place("next"), at: &raw const state.at as usize, array: *array };
+}
+
 /// Whether calling `next` on the iterator runs the built-in one and nothing else.
 fn next_is_intrinsic(iterator: &Value, kind: IteratorKind, heap: &Heap) -> bool {
     thread_local! {
@@ -305,7 +336,10 @@ fn advance(id: usize, at: Option<usize>, heap: &mut Heap) {
     if let Some(state) = heap.iterators.get_mut(&id) {
         match at {
             Some(at) => state.at = at,
-            None => state.walk = None,
+            None => {
+                state.walk = None;
+                heap.iterator_epoch += 1;
+            }
         }
     }
 }
@@ -525,7 +559,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         Value::Generator(_) => Ok(val),
         // An array whose `Symbol.iterator` is not the builtin iterates through
         // that method, a script call whose result is the iterator.
-        Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, super::resolve("Array", "values").unwrap_or(u32::MAX)) => {
+        Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, array_values_id()) => {
             let step = native_call::get_with(val.clone(), "Symbol.iterator", ctx.heap, vec![val], iterator_from_method, thrown);
             native_call::run(step, ctx.heap)
         }
@@ -627,7 +661,7 @@ fn delegate_made(state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeS
 /// string, map or set is the loop's own until `finish` says otherwise.
 pub fn get_loop_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let direct = match args.first() {
-        Some(Value::Array(array)) => ctx.heap.array_iterates_with_builtin(*array, super::resolve("Array", "values").unwrap_or(u32::MAX)),
+        Some(Value::Array(array)) => ctx.heap.array_iterates_with_builtin(*array, array_values_id()),
         Some(Value::String(_) | Value::Map(_) | Value::Set(_)) => true,
         _ => false,
     };
@@ -673,6 +707,7 @@ fn spent(iterator: &Value, heap: &mut Heap) -> bool {
     }
     advance(*id, None, heap);
     if owned {
+        heap.iterator_epoch += 1;
         heap.iterators.remove(id);
         heap.release_object(*id);
     }
@@ -691,6 +726,7 @@ pub fn close(args: &[Value], heap: &mut Heap) -> Value {
     if !heap.iterators.get(&id).is_some_and(|state| state.owned) || !heap.lacks_on_chain(id, "return") {
         return Value::Bool(false);
     }
+    heap.iterator_epoch += 1;
     heap.iterators.remove(&id);
     heap.release_object(id);
     Value::Bool(true)
