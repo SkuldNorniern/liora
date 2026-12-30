@@ -1681,7 +1681,7 @@ impl Parser {
             // generators) are ordinary parameter names.
             if matches!(
                 self.current().map(|t| &t.token_type),
-                Some(TokenType::Identifier | TokenType::Async | TokenType::Await | TokenType::Yield)
+                Some(TokenType::Identifier | TokenType::Async | TokenType::Await | TokenType::Yield | TokenType::Let)
             ) {
                 let (name, _) = self.expect_binding_identifier()?;
                 if self.optional(TokenType::Assign) {
@@ -1768,7 +1768,7 @@ impl Parser {
         let is_generator = self.optional(TokenType::Multiply);
         let name = if matches!(
             self.current().map(|t| &t.token_type),
-            Some(TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async)
+            Some(TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async | TokenType::Let)
         ) {
             let token = self.advance_take();
             let word = token.lexeme.to_string();
@@ -4101,7 +4101,7 @@ impl Parser {
         let bad = match (op, operand) {
             (BinaryOp::NullishCoalescing, Expression::Binary(b)) => matches!(b.op, BinaryOp::LogicalOr | BinaryOp::LogicalAnd),
             (BinaryOp::LogicalOr | BinaryOp::LogicalAnd, Expression::Binary(b)) => b.op == BinaryOp::NullishCoalescing,
-            (BinaryOp::Pow, Expression::Unary(_)) => true,
+            (BinaryOp::Pow, Expression::Unary(_) | Expression::Await(_)) => true,
             _ => false,
         };
         bad && !self.parenthesized(first, end)
@@ -4823,7 +4823,10 @@ impl Parser {
                         _ => false,
                     }
                 {
-                    let name = self.expect_binding_identifier()?.0;
+                    self.async_depth += 1;
+                    let name = self.expect_binding_identifier();
+                    self.async_depth -= 1;
+                    let name = name?.0;
                     self.expect(TokenType::Arrow)?;
                     self.async_depth += 1;
                     let arrow = self.parse_arrow_body(start_span, vec![Param::Ident(name)], true, false);
@@ -5391,6 +5394,16 @@ mod tests {
     }
 
     #[test]
+    fn let_names_a_sloppy_parameter_and_function_expression() {
+        for source in ["function f(let) {}", "(function let() {})", "(let) => 1;", "function f(a, let = 1) {}", "async function f() { (await a) ** 2; }"] {
+            assert!(Parser::new(source).parse().is_ok_and(|s| crate::frontend::check_early_errors(&s).is_ok()), "{source}");
+        }
+        for source in ["'use strict'; function f(let) {}", "function f(let) { 'use strict'; }"] {
+            assert!(Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err()), "{source}");
+        }
+    }
+
+    #[test]
     fn operators_and_function_forms_reject_what_the_grammar_forbids() {
         let rejected = |source: &str| Parser::new(source).parse().map_or(true, |s| crate::frontend::check_early_errors(&s).is_err());
         for source in [
@@ -5398,6 +5411,7 @@ mod tests {
             "({ bre\\u0061k }) => 0;", "if (1) l: function f() {}", "new.target;", "function f() { new.\\u0074arget; }", "function* g() { var yield; }",
             "(function* (yield) {});", "(function* yield() {});", "function* g(a = yield) {}", "({ m(a, a) {} });", "({ get a(v) {} });",
             "({ set a() {} });", "({ __proto__: 1, __proto__: 2 });", "class C { get a(v) {} }", "class C { set a() {} }",
+            "async function f() { await a ** 2; }", "enum: 1;", "async aw\\u0061it => 1;",
         ] {
             assert!(rejected(source), "{source}");
         }
