@@ -10866,6 +10866,24 @@ mod tests {
     }
 
     #[test]
+    fn with_ignores_primitive_unscopables() {
+        let result = crate::driver::Driver::run(
+            "function main() { var t = {}; var env = { toString: t }; env[Symbol.unscopables] = ''; with (env) { return toString === t ? 1 : 0; } }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
+    fn arrow_parameter_eval_leaves_body_var_alone() {
+        let result = crate::driver::Driver::run(
+            "function main() { var f = (p = eval(\"var q = 'param'\")) => { var q = 'local'; return q === 'local' ? 1 : 0; }; return f(); }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {

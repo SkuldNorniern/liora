@@ -41,11 +41,16 @@ pub(crate) fn get_trap(heap: &mut Heap, handler: usize, name: &str) -> Result<Op
     }
 }
 
+fn is_object_like(value: &Value) -> bool {
+    !matches!(value, Value::Undefined | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_))
+}
+
 pub(crate) fn ordinary_has(target: &Value, key: &str, heap: &Heap) -> bool {
     match target {
         Value::Object(id) => heap.object_has_property(*id, key),
         Value::Array(id) => heap.array_has_property(*id, key),
-        other => crate::vm::ops::in_check(&Value::String(JsStr::from(key.to_string())), other, heap).unwrap_or(false),
+        other if is_object_like(other) => crate::vm::ops::in_check(&Value::String(JsStr::from(key.to_string())), other, heap).unwrap_or(false),
+        _ => false,
     }
 }
 
@@ -88,7 +93,8 @@ fn ordinary_get(target: &Value, key: &str, heap: &Heap) -> Value {
     match target {
         Value::Object(id) => heap.get_prop(*id, key),
         Value::Array(id) => heap.get_array_prop(*id, key),
-        other => crate::vm::props::resolve_get_prop(other, key, None, heap),
+        other if is_object_like(other) => crate::vm::props::resolve_get_prop(other, key, None, heap),
+        _ => Value::Undefined,
     }
 }
 
