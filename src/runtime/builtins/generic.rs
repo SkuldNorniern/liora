@@ -446,3 +446,44 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
     }
     Route::Native(if is_static { &args[1..] } else { args })
 }
+
+#[cfg(test)]
+mod tests {
+    fn run(source: &str) -> String {
+        crate::driver::Driver::run_to_string(source).expect("run")
+    }
+
+    #[test]
+    fn array_to_string_calls_replaced_join() {
+        assert_eq!(run("function main() { const saved = Array.prototype.join; Array.prototype.join = function () { return 'mine'; }; const text = [1].toString(); Array.prototype.join = saved; return text + [1, 2].toString(); }"), "mine1,2");
+    }
+
+    #[test]
+    fn array_from_string_follows_string_iterator_replacement() {
+        assert_eq!(
+            run("function main() { const saved = String.prototype[Symbol.iterator]; String.prototype[Symbol.iterator] = function* () { yield 1; yield 2; }; const swapped = Array.from('abc').join(); delete String.prototype[Symbol.iterator]; const split = Array.from('\\ud834\\udd1e').length; String.prototype[Symbol.iterator] = saved; return swapped + '|' + split + '|' + Array.from('ab').join(); }"),
+            "1,2|2|a,b"
+        );
+    }
+
+    #[test]
+    fn array_fill_converts_value_for_every_typed_element() {
+        assert_eq!(run("function main() { let count = 0; const view = new Uint8ClampedArray(3); Array.prototype.fill.call(view, { valueOf() { count++; return 2000; } }); return count + ',' + view[0]; }"), "3,255");
+    }
+
+    #[test]
+    fn primitives_run_setters_and_getters_of_their_prototypes() {
+        assert_eq!(
+            run("function main() { const seen = []; for (const [proto, value] of [[Symbol.prototype, Symbol()], [BigInt.prototype, 1n], [Number.prototype, 1], [Boolean.prototype, true], [String.prototype, 's']]) { Object.defineProperty(proto, 'slot', { configurable: true, get() { 'use strict'; return typeof this; }, set(v) { 'use strict'; seen.push(typeof this); } }); seen.push(value.slot); value.slot = 1; value['slot'] = 2; delete proto.slot; } return seen.join(); }"),
+            "symbol,symbol,symbol,bigint,bigint,bigint,number,number,number,boolean,boolean,boolean,string,string,string"
+        );
+    }
+
+    #[test]
+    fn primitive_reads_go_through_a_proxy_prototype_with_primitive_receiver() {
+        assert_eq!(
+            run("function main() { const log = []; for (const value of [10, true, 's', Symbol()]) { const proto = Object.getPrototypeOf(value); const saved = Object.getPrototypeOf(proto); Object.setPrototypeOf(proto, new Proxy({}, { get(t, k, receiver) { log.push(typeof receiver === typeof value && receiver === value); return 'got'; } })); log.push(value.key); Object.setPrototypeOf(proto, saved); } return log.join(); }"),
+            "true,got,true,got,true,got,true,got"
+        );
+    }
+}
