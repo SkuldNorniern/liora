@@ -307,7 +307,8 @@ mod tests {
             "({a = 1}).b;",
             "for ({a = 1};;) ;",
             "for ((a = 1) of x) ;",
-            "for (f() of x) ;",
+            "'use strict'; for (f() of x) ;",
+            "'use strict'; for (f() in x) ;",
             "'use strict'; [eval] = x;",
             "'use strict'; ({arguments} = x);",
             "'use strict'; for ([eval] of x) ;",
@@ -322,7 +323,7 @@ mod tests {
         for source in ["a?.b.c = 1;", "f()`` = 1;", "o.f()`` = 1;", "() => ({}) = 1;", "f() &&= 1;", "(f()) ||= 1;", "a?.b++;", "++a?.b;", "x\n++\n"] {
             assert!(!accepts(source), "{source}");
         }
-        for source in ["(a?.b).c = 1;", "(a.b) = 1;", "f() = 1;", "f() += 1;", "x\n++y"] {
+        for source in ["for (f() of x) ;", "for (f() in x) ;", "(a?.b).c = 1;", "(a.b) = 1;", "f() = 1;", "f() += 1;", "x\n++y"] {
             assert!(accepts(source), "{source}");
         }
     }

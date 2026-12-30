@@ -1487,7 +1487,7 @@ impl Parser {
     }
 
     fn parse_labeled_statement(&mut self) -> Result<Statement, ParseError> {
-        let (label, start_span) = self.expect_binding_identifier()?;
+        let (label, start_span) = self.label_identifier()?;
         if self.async_depth > 0 && label == "await" {
             return Err(ParseError {
                 code: ErrorCode::ParseUnexpectedToken,
@@ -1839,6 +1839,10 @@ impl Parser {
     /// `arguments`, and `await`/`yield` (which the enclosing function's kind
     /// does not allow inside the block). The checks are syntactic and
     /// conservative: nested functions are not entered.
+    fn await_reserved_by_block(&self) -> bool {
+        self.static_block && !self.using.arrow_awaits
+    }
+
     fn check_static_block(&self, start: usize, end: usize, block: &Statement) -> Result<(), ParseError> {
         fn walk(statement: &Statement, labels: &mut Vec<String>) -> Option<Span> {
             match statement {
@@ -2054,11 +2058,11 @@ impl Parser {
             let is_get = !method_is_async
                 && !method_is_generator
                 && self.current().is_some_and(|t| self.is_modifier(t, "get"))
-                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
+                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace) | Some(TokenType::Multiply));
             let is_set = !method_is_async
                 && !method_is_generator
                 && self.current().is_some_and(|t| self.is_modifier(t, "set"))
-                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace));
+                && !matches!(self.peek(), Some(TokenType::LeftParen) | Some(TokenType::Assign) | Some(TokenType::Semicolon) | Some(TokenType::RightBrace) | Some(TokenType::Multiply));
 
             if is_get || is_set {
                 self.advance();
@@ -2186,7 +2190,7 @@ impl Parser {
 
     fn parse_property_key_name(&mut self) -> Result<String, ParseError> {
         match self.current().map(|t| t.token_type.clone()) {
-            Some(TokenType::String | TokenType::Number) => Ok(self.parse_object_literal_static_key()?.0),
+            Some(TokenType::String | TokenType::Number | TokenType::BigInt) => Ok(self.parse_object_literal_static_key()?.0),
             Some(TokenType::Identifier) => Ok(self.advance_take().lexeme.to_string()),
             Some(ref tt) if is_keyword_token(tt) => Ok(self.advance_take().lexeme.to_string()),
             _ => Err(ParseError {
@@ -2225,6 +2229,10 @@ impl Parser {
                 };
                 Ok((key, false, key_span))
             }
+            TokenType::BigInt => {
+                let lexeme = self.expect(TokenType::BigInt)?.lexeme.to_string();
+                Ok((bigint_literal_decimal(&lexeme), false, key_span))
+            }
             TokenType::String => {
                 let raw = self.expect(TokenType::String)?.lexeme.to_string();
                 Ok((process_string_escapes(raw.get(1..raw.len().saturating_sub(1)).unwrap_or(&raw)), false, key_span))
@@ -2252,7 +2260,7 @@ impl Parser {
         let name = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::Identifier)
-        ) || (self.async_depth == 0 && !self.static_block && self.current().map(|t| &t.token_type) == Some(&TokenType::Await))
+        ) || (self.async_depth == 0 && !self.await_reserved_by_block() && self.current().map(|t| &t.token_type) == Some(&TokenType::Await))
         {
             Some(self.advance_take().lexeme.to_string())
         } else if require_name {
@@ -2399,7 +2407,9 @@ impl Parser {
             })
         } else {
             self.function_depth += 1;
+            let outer = std::mem::replace(&mut self.using.arrow_awaits, self.static_block);
             let body = self.parse_expression_no_comma();
+            self.using.arrow_awaits = outer;
             self.function_depth -= 1;
             ArrowBody::Expression(Box::new(body?))
         };
@@ -2748,9 +2758,17 @@ impl Parser {
     }
 
     /// The label after `break` or `continue`, which has to be on the same line.
+    fn label_identifier(&mut self) -> Result<(String, Span), ParseError> {
+        if self.static_block && self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "arguments") {
+            let token = self.advance_take();
+            return Ok((token.lexeme.to_string(), token.span));
+        }
+        self.expect_binding_identifier()
+    }
+
     fn jump_label(&mut self) -> Result<Option<String>, ParseError> {
         let named = matches!(self.current().map(|t| &t.token_type), Some(TokenType::Identifier | TokenType::Yield | TokenType::Await | TokenType::Async | TokenType::Let));
-        if named && !self.line_break_before(self.pos) { Ok(Some(self.expect_binding_identifier()?.0)) } else { Ok(None) }
+        if named && !self.line_break_before(self.pos) { Ok(Some(self.label_identifier()?.0)) } else { Ok(None) }
     }
 
     fn parse_break(&mut self) -> Result<Statement, ParseError> {
@@ -4691,7 +4709,7 @@ impl Parser {
                 }
             }
             TokenType::Await => {
-                if self.static_block {
+                if self.await_reserved_by_block() {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
                         message: "'await' is reserved in a class static block".to_string(),
@@ -4930,7 +4948,7 @@ impl Parser {
                         let is_identifier_key = is_identifier_key
                             || !method_is_async && !method_is_generator && match property_token.token_type {
                                 TokenType::Yield => self.generator_depth == 0,
-                                TokenType::Await => self.async_depth == 0 && !self.static_block,
+                                TokenType::Await => self.async_depth == 0 && !self.await_reserved_by_block(),
                                 TokenType::Async | TokenType::Let => true,
                                 _ => false,
                             };
@@ -5186,6 +5204,25 @@ mod tests {
             assert!(module_error(source), "{source}");
         }
         assert!(module_error("import.m\\u0065ta;"));
+    }
+
+    #[test]
+    fn bigint_literals_are_property_names() {
+        parse_ok("o = { 1n: 1, 0x10n() {} }; class C { 2n() {} static 3n = 1; get 4n() { return 1; } }");
+    }
+
+    #[test]
+    fn get_before_generator_on_next_line_is_a_field() {
+        let script = parse_ok("class A { get\n*a() {} }");
+        let Statement::ClassDecl(class) = &script.body[0] else { panic!() };
+        assert_eq!(class.body.members.len(), 2);
+    }
+
+    #[test]
+    fn await_is_an_identifier_inside_arrows_of_static_blocks() {
+        parse_ok("class C { static { (() => ({ await })); (() => { class await {} }); arguments: for (;;) { break arguments; } } }");
+        assert!(Parser::new("class C { static { await: 1; } }").parse().is_err());
+        assert!(Parser::new("class C { static { ({ await }); } }").parse().is_err());
     }
 
     #[test]
