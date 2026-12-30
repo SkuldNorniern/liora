@@ -467,7 +467,7 @@ const MAX_DEPTH: usize = crate::runtime::js_str::DEEPEST;
 fn normalize(heap: &mut Heap, value: Value, stack: &[Ser], filter: &Filter) -> Norm {
     let value = match &value {
         Value::Object(id) if heap.object_has_own_property(*id, RAW_KEY) => return Norm::Done(Some(value)),
-        Value::Object(id) => heap.wrapped_primitive(*id).unwrap_or(value),
+        Value::Object(id) => heap.wrapped_primitive(*id).filter(|inner| !matches!(inner, Value::Symbol(_))).unwrap_or(value),
         // Entries and dates are not properties: only what a script set on the value itself counts.
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
             Value::Object(heap.exotic_object(&value).unwrap_or_else(|| heap.alloc_object()))

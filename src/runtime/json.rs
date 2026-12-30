@@ -481,8 +481,12 @@ fn write_plain(value: &Value, heap: &Heap, within: &mut Vec<Value>, out: &mut Te
             out.push("{");
             let mut first = true;
             for (key, member, attrs) in members.iter_with_attrs() {
-                if crate::runtime::builtins::internal::is_internal_key(key) {
+                use crate::runtime::builtins::internal;
+                if internal::is_internal_key(key) || key.starts_with("Symbol.") {
                     return None;
+                }
+                if internal::is_symbol_property_key(key) {
+                    continue;
                 }
                 if attrs & super::heap::property_map::attr::ENUMERABLE == 0 || matches!(member, Value::Undefined | Value::Symbol(_)) {
                     continue;
