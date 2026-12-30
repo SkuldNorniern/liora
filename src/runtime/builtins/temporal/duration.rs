@@ -126,7 +126,7 @@ fn offset_behaviour(parsed: &super::parse::Parsed) -> (Behaviour, Matching) {
         return (Behaviour::Exact, Matching::Exactly);
     }
     match parsed.offset_ns {
-        Some(ns) if ns % 60_000_000_000 == 0 => (Behaviour::Option(ns), Matching::Minutes),
+        Some(ns) if !parsed.offset_seconds => (Behaviour::Option(ns), Matching::Minutes),
         Some(ns) => (Behaviour::Option(ns), Matching::Exactly),
         None => (Behaviour::Wall, Matching::Exactly),
     }
@@ -152,7 +152,7 @@ pub async fn relative_to(cx: &Cx, options: &Opts) -> R<Option<Relative>> {
         if let Some(zone_text) = &fields.time_zone {
             let zone = super::zone::parse_identifier(zone_text)?;
             let (behaviour, matching) = match fields.offset.as_deref().and_then(super::parse::parse_offset_ns) {
-                Some(ns) => (Behaviour::Option(ns), if ns % 60_000_000_000 == 0 { Matching::Minutes } else { Matching::Exactly }),
+                Some(ns) => (Behaviour::Option(ns), Matching::Exactly),
                 None => (Behaviour::Wall, Matching::Exactly),
             };
             let ns = zoned::interpret(date, time, behaviour, &zone, Disambiguation::Compatible, OffsetOption::Reject, matching)?;

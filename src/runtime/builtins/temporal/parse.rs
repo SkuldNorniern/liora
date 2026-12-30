@@ -23,6 +23,7 @@ pub struct Parsed {
     pub time: Option<Time>,
     pub utc: bool,
     pub offset_ns: Option<i64>,
+    pub offset_seconds: bool,
     pub time_zone: Option<String>,
     pub calendar: Option<String>,
 }
@@ -272,7 +273,9 @@ fn date_time_form(scan: &mut Scan, require_time: bool, sub_minute_offset: bool) 
         if scan.eat_either(b'Z', b'z') {
             parsed.utc = true;
         } else if matches!(scan.peek(), Some(b'+' | b'-')) {
+            let start = scan.at;
             parsed.offset_ns = Some(offset(scan, sub_minute_offset)?);
+            parsed.offset_seconds = scan.bytes[start..scan.at].iter().filter(|byte| byte.is_ascii_digit()).count() > 4;
         }
     } else if require_time {
         return None;
@@ -325,7 +328,9 @@ fn time_form(text: &str) -> Option<Parsed> {
     if scan.eat_either(b'Z', b'z') {
         parsed.utc = true;
     } else if matches!(scan.peek(), Some(b'+' | b'-')) {
+        let from = scan.at;
         parsed.offset_ns = Some(offset(&mut scan, true)?);
+        parsed.offset_seconds = scan.bytes[from..scan.at].iter().filter(|byte| byte.is_ascii_digit()).count() > 4;
     }
     if !prefixed {
         let whole = &text.as_bytes()[start..scan.at];
@@ -549,6 +554,14 @@ mod tests {
         assert!(parse_duration("P").is_err());
         assert!(parse_duration("PT1H1").is_err());
         assert!(parse_duration("P1.5Y").is_err());
+    }
+
+    #[test]
+    fn offset_records_whether_it_names_seconds() {
+        let zoned = |text: &str| parse_iso_date_time(text, Goal::ZonedDateTime).expect("parses");
+        assert!(!zoned("1970-01-01T12:00-00:45[Africa/Monrovia]").offset_seconds);
+        assert!(zoned("1970-01-01T12:00-00:45:00[Africa/Monrovia]").offset_seconds);
+        assert!(!zoned("1970-01-01T12:00-0045[Africa/Monrovia]").offset_seconds);
     }
 
     #[test]

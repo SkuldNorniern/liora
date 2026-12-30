@@ -113,8 +113,8 @@ async fn offset_option(cx: &Cx, options: &Opts, default: OffsetOption) -> R<Offs
     Ok(OffsetOption::parse(text.as_deref(), default))
 }
 
-fn offset_matching(offset_ns: i64) -> Matching {
-    if offset_ns % 60_000_000_000 == 0 { Matching::Minutes } else { Matching::Exactly }
+fn offset_matching(seconds: bool) -> Matching {
+    if seconds { Matching::Exactly } else { Matching::Minutes }
 }
 
 /// `ToTemporalZonedDateTime`.
@@ -139,7 +139,7 @@ pub async fn to_temporal_zoned_date_time(cx: &Cx, item: Value, options: Value) -
         let date = calendar.date_from_fields(&fields, overflow)?;
         let time = time_from_fields(&fields, overflow)?;
         let (behaviour, matching) = match fields.offset.as_deref().and_then(parse::parse_offset_ns) {
-            Some(ns) => (Behaviour::Option(ns), offset_matching(ns)),
+            Some(ns) => (Behaviour::Option(ns), Matching::Exactly),
             None => (Behaviour::Wall, Matching::Exactly),
         };
         let ns = zoned::interpret(date, time, behaviour, &zone, disambiguation, offset, matching)?;
@@ -162,7 +162,7 @@ pub async fn to_temporal_zoned_date_time(cx: &Cx, item: Value, options: Value) -
         (Behaviour::Exact, Matching::Exactly)
     } else {
         match parsed.offset_ns {
-            Some(ns) => (Behaviour::Option(ns), offset_matching(ns)),
+            Some(ns) => (Behaviour::Option(ns), offset_matching(parsed.offset_seconds)),
             None => (Behaviour::Wall, Matching::Exactly),
         }
     };
