@@ -4,7 +4,7 @@ JavaScript engine in Rust. Machine code comes from [Lamina](https://github.com/S
 
 [Celeris](https://github.com/SkuldNorniern/celeris) runs its page scripts on it, and it works alone from command line too. This is only the engine. Files, network and other host APIs go to [Shiora](https://github.com/SkuldNorniern/shiora) later.
 
-Still in development. Currently passes 53,367 of 54,111 test262 tests (98.6%, December 2026).
+Still in development. Currently passes 53,454 of 54,111 test262 tests (98.8%, December 2026).
 
 Most of the language works, also `Temporal`, `Intl`, `using`, `Atomics`, `ShadowRealm` and WebAssembly. Memory is garbage collected.
 
