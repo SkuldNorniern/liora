@@ -6385,11 +6385,16 @@ fn proxy_get(
     object: &Value,
     key: &str,
 ) -> Result<ProxyOutcome, VmError> {
-    let Value::Object(id) = object else {
-        return Ok(ProxyOutcome::NotProxy);
+    let mut asked = match object {
+        Value::Object(id) => *id,
+        other => match heap.primitive_inherited_proxy(other, key) {
+            Some(proxy) => proxy,
+            None => return Ok(ProxyOutcome::NotProxy),
+        },
     };
-    let mut asked = *id;
-    if !heap.is_proxy_object(*id) {
+    if let Value::Object(id) = object
+        && !heap.is_proxy_object(*id)
+    {
         if heap.is_host_named(*id, key) {
             let value = crate::host::named_via_host(*id, key, heap).unwrap_or(Value::Undefined);
             state.stack.push(value);

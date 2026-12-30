@@ -276,6 +276,19 @@ impl Heap {
         }
     }
 
+    /// The proxy that a primitive inherits `key` from, through its wrapper prototype.
+    pub(crate) fn primitive_inherited_proxy(&self, value: &Value, key: &str) -> Option<usize> {
+        if !self.proxy_prototypes {
+            return None;
+        }
+        if let Value::String(text) = value
+            && (key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.units()))
+        {
+            return None;
+        }
+        self.inherited_proxy(self.primitive_prototype(value)?, key)
+    }
+
     /// Asks the host (`HostHooks::named`) for each property that `object_id` lacks.
     pub fn ask_host_for_names(&mut self, object_id: usize) {
         self.reshaped(object_id);
