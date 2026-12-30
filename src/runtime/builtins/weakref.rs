@@ -15,7 +15,10 @@ fn type_error(ctx: &mut BuiltinContext, message: &str) -> BuiltinError {
 }
 
 /// Whether a value can be held weakly: an object or a non-registered symbol.
-fn can_be_held_weakly(value: &Value) -> bool {
+fn can_be_held_weakly(value: &Value, heap: &crate::runtime::Heap) -> bool {
+    if let Value::Symbol(id) = value {
+        return heap.symbol_key_for(*id).is_none();
+    }
     matches!(
         value,
         Value::Object(_)
@@ -33,6 +36,13 @@ fn can_be_held_weakly(value: &Value) -> bool {
     )
 }
 
+fn called_with_new(ctx: &mut BuiltinContext, name: &str) -> Result<(), BuiltinError> {
+    if ctx.heap.constructing_builtin {
+        return Ok(());
+    }
+    Err(type_error(ctx, &format!("Constructor {name} requires 'new'")))
+}
+
 /// A new object inheriting from the named constructor's `prototype`.
 fn instance_of(ctx: &mut BuiltinContext, constructor: &str) -> usize {
     let prototype = match ctx.heap.intrinsic(constructor) {
@@ -47,8 +57,9 @@ fn instance_of(ctx: &mut BuiltinContext, constructor: &str) -> usize {
 
 /// `new WeakRef(target)`.
 pub fn weak_ref_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    called_with_new(ctx, "WeakRef")?;
     let target = args.first().cloned().unwrap_or(Value::Undefined);
-    if !can_be_held_weakly(&target) {
+    if !can_be_held_weakly(&target, ctx.heap) {
         return Err(type_error(ctx, "WeakRef: target must be an object"));
     }
     let id = instance_of(ctx, "WeakRef");
@@ -66,6 +77,7 @@ pub fn weak_ref_deref(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
 
 /// `new FinalizationRegistry(cleanup)`.
 pub fn finalization_registry_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    called_with_new(ctx, "FinalizationRegistry")?;
     let cleanup = args.first().cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&cleanup, ctx.heap) {
         return Err(type_error(ctx, "FinalizationRegistry: cleanup must be callable"));
@@ -90,13 +102,13 @@ pub fn finalization_registry_register(args: &[Value], ctx: &mut BuiltinContext) 
     let target = args.get(1).cloned().unwrap_or(Value::Undefined);
     let held = args.get(2).cloned().unwrap_or(Value::Undefined);
     let token = args.get(3).cloned().unwrap_or(Value::Undefined);
-    if !can_be_held_weakly(&target) {
+    if !can_be_held_weakly(&target, ctx.heap) {
         return Err(type_error(ctx, "FinalizationRegistry.prototype.register: target must be an object"));
     }
     if strict_eq(&target, &held) {
         return Err(type_error(ctx, "FinalizationRegistry.prototype.register: target and holdings must not be same"));
     }
-    if !matches!(token, Value::Undefined) && !can_be_held_weakly(&token) {
+    if !matches!(token, Value::Undefined) && !can_be_held_weakly(&token, ctx.heap) {
         return Err(type_error(ctx, "FinalizationRegistry.prototype.register: invalid unregister token"));
     }
     if !matches!(token, Value::Undefined)
@@ -111,7 +123,7 @@ pub fn finalization_registry_register(args: &[Value], ctx: &mut BuiltinContext) 
 pub fn finalization_registry_unregister(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let id = registry_id(args, ctx, "unregister")?;
     let token = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if !can_be_held_weakly(&token) {
+    if !can_be_held_weakly(&token, ctx.heap) {
         return Err(type_error(ctx, "FinalizationRegistry.prototype.unregister: invalid unregister token"));
     }
     let Value::Array(list) = ctx.heap.get_prop(id, TOKENS) else {
@@ -132,4 +144,9 @@ pub fn finalization_registry_unregister(args: &[Value], ctx: &mut BuiltinContext
     }
     ctx.heap.set_prop(id, TOKENS, Value::Array(rebuilt));
     Ok(Value::Bool(removed))
+}
+
+/// Whether `builtin` is the constructor of `WeakRef` or `FinalizationRegistry`.
+pub fn owns(builtin: u16) -> bool {
+    ["WeakRef", "FinalizationRegistry"].iter().any(|category| super::resolve(category, "constructor") == Some(builtin))
 }

@@ -330,7 +330,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                             }
                             let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
                             match prototype_getter(&new_target, ctx.heap) {
-                                Some(getter) if super::temporal::owns(builtin_id) => {
+                                Some(getter) if super::temporal::owns(builtin_id) || super::weakref::owns(builtin_id) => {
                                     let step = NativeStep::call_held(
                                         getter,
                                         new_target.clone(),

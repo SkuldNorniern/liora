@@ -3115,6 +3115,7 @@ pub fn length(id: u16) -> i32 {
         ("Proxy", _) => 1,
         ("WeakRef", "deref") => 0,
         ("FinalizationRegistry", "register") => 2,
+        ("WeakRef" | "FinalizationRegistry", _) => 1,
         ("Date", "create" | "UTC") => 7,
         ("Date", "now" | "toString" | "toISOString" | "toUTCString" | "toGMTString" | "toDateString"
             | "toTimeString" | "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString" | "getTime"
