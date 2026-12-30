@@ -205,6 +205,8 @@ pub fn get_own_property_symbols(args: &[Value], heap: &mut Heap) -> Value {
     let symbols_array_id = heap.alloc_array();
     let holder = args.first().and_then(|target| match target {
         Value::Object(id) => Some(*id),
+        Value::Function(index) => heap.function_object(false, *index),
+        Value::DynamicFunction(index) => heap.function_object(true, *index),
         other => heap.exotic_object(other),
     });
     let mut keys = holder.map(|id| heap.own_keys(id)).unwrap_or_default();

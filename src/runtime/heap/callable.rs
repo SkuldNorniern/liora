@@ -381,7 +381,17 @@ impl Heap {
         if !self.function_prop_deleted(dynamic, index, "length") && !keys.iter().any(|key| key == "length") {
             keys.insert(0, "length".to_string());
         }
-        keys
+        keys.retain(|key| self.symbol_id_for_property_key(key).is_none());
+        let is_index = |key: &String| key.parse::<u32>().is_ok_and(|n| n.to_string() == *key && n != u32::MAX);
+        let (mut ordered, rest): (Vec<String>, Vec<String>) = keys.into_iter().partition(is_index);
+        let mut rest = rest;
+        for standard in ["length", "name", "prototype"] {
+            if let Some(position) = rest.iter().position(|key| key == standard) {
+                ordered.push(rest.remove(position));
+            }
+        }
+        ordered.extend(rest);
+        ordered
     }
 
     /// A deleted `name` or `length` leaves a marker in the function's property object: reads then

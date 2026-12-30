@@ -9492,6 +9492,14 @@ mod tests {
     }
 
     #[test]
+    fn function_keys_list_indices_then_standard_names_then_rest_with_symbols_apart() {
+        let out = printed(
+            "var s = Symbol('s'); class C { static method() {} static length() {} static 2() {} static 1() {} static [s]() {} static z() {} } print(Reflect.ownKeys(C).map(String).join(), Object.getOwnPropertySymbols(C).length);",
+        );
+        assert_eq!(out, ["1,2,length,name,prototype,method,z,Symbol(s) 1"]);
+    }
+
+    #[test]
     fn parameter_closures_do_not_see_body_variables() {
         let out = printed(
             "var x = 'outer', probe; (function (a = probe = function () { return x; }) { var x = 'inner'; })(); print(probe());",
