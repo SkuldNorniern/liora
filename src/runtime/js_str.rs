@@ -41,7 +41,10 @@ struct Marks {
     lone: Vec<(u32, u16)>,
 }
 
-const TEXT_AT: usize = std::mem::size_of::<Header>();
+/// Where the text is from a buffer's address on, and the count of its handles.
+pub(crate) const TEXT_AT: usize = std::mem::size_of::<Header>();
+pub(crate) const HANDLES_AT: usize = std::mem::offset_of!(Header, handles);
+pub(crate) const BUFFER_AT: usize = std::mem::offset_of!(JsStr, buffer);
 
 /// UTF-16 units between two marks of a text that is not ASCII.
 const MARK_STEP: usize = 64;
@@ -80,7 +83,7 @@ pub fn refuse_depth() {
 }
 
 /// Set in `size` when the text is ASCII.
-const ASCII: u32 = 1 << 31;
+pub(crate) const ASCII: u32 = 1 << 31;
 
 /// Set in `size` when the text has lone surrogates: U+FFFD in the text, the real unit in `Marks`.
 const LONE: u32 = 1 << 30;
@@ -92,6 +95,15 @@ fn layout(capacity: usize) -> Layout {
 /// The UTF-16 length of `text`.
 pub fn utf16_len(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.chars().map(char::len_utf16).sum() }
+}
+
+thread_local! {
+    static SINGLE: [JsStr; 128] = std::array::from_fn(|byte| JsStr::from((byte as u8 as char).encode_utf8(&mut [0; 4]) as &str));
+}
+
+/// Where this thread keeps the texts of one ASCII character.
+pub(crate) fn singles() -> *const JsStr {
+    SINGLE.with(|single| single.as_ptr())
 }
 
 impl JsStr {
@@ -257,9 +269,6 @@ impl JsStr {
 
     /// The text of one ASCII character, shared between all its uses.
     pub fn of_ascii(byte: u8) -> JsStr {
-        thread_local! {
-            static SINGLE: [JsStr; 128] = std::array::from_fn(|byte| JsStr::from((byte as u8 as char).encode_utf8(&mut [0; 4]) as &str));
-        }
         debug_assert!(byte < 128);
         SINGLE.with(|single| single[usize::from(byte & 127)].clone())
     }

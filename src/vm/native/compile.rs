@@ -4,6 +4,8 @@
 //! its place in memory, still in the local it was read from, a constant, or in a register.
 //! Everything is in its place wherever the code may stop or be entered.
 
+mod builtins;
+
 use std::collections::HashMap;
 
 use lamina::mir::{FloatBinOp, FloatCmpOp, IntBinOp, IntCmpOp, Module};
@@ -357,6 +359,8 @@ struct Compiler<'a> {
     direct: Option<Direct>,
     /// The instruction before was a `Dup`, straight above this one.
     after_dup: bool,
+    /// Names of methods read and not called yet, with the depth of the stack then.
+    methods: Vec<(usize, *const JsStr)>,
     /// Where the next write goes when it cannot define the property it is to define.
     defining: Option<Label>,
     /// Registers in use by the state when the instruction started, and taken since.
@@ -429,6 +433,7 @@ pub(super) fn compile(
         way_out: None,
         direct,
         after_dup: false,
+        methods: Vec::new(),
         defining: None,
         ints_taken: Vec::new(),
         doubles_taken: Vec::new(),
@@ -2033,6 +2038,9 @@ impl Compiler<'_> {
             self.emit.start(done);
         }
         self.replace_top(number);
+        if self.after_dup {
+            self.note_method(name);
+        }
         Some(())
     }
 
@@ -2665,6 +2673,9 @@ impl Compiler<'_> {
         self.take_registers();
         self.way_out = None;
         let start = self.state.clone();
+        if op == 0x42 && self.known_call(operand(code, pc + 1, 1), next).is_some() {
+            return Some(true);
+        }
         if always_stops(chunk, pc) {
             if op == 0x20 {
                 self.leave();
@@ -2969,9 +2980,14 @@ impl Compiler<'_> {
                 let (key, object) = (self.pop()?, self.pop()?);
                 let owned = owned(object, self.kinds(object), helpers::OWNS_FIRST) | owned(key, self.kinds(key), helpers::OWNS_SECOND);
                 let site = super::one_more(&mut self.sites.elements);
-                let (slow, done) = (self.emit.label(), self.emit.label());
+                let (strange, slow, done) = (self.emit.label(), self.emit.label(), self.emit.label());
                 let number = self.wanted(next).map(|class| self.number_for(class));
-                self.read_element(object, key, depth, site, number, slow, done);
+                self.read_element(object, key, depth, site, number, strange, done);
+                self.emit.start(strange);
+                match number {
+                    Some(_) => self.emit.jump(slow),
+                    None => self.read_character(object, key, depth, slow, done),
+                }
                 self.emit.start(slow);
                 let (from, at) = (self.pointer(object, depth), self.pointer(key, depth + 1));
                 let (to, ok) = (self.result(), self.int());

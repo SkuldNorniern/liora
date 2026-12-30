@@ -127,6 +127,10 @@ impl Emit {
         self.push(Instruction::FloatUnary { op: FloatUnOp::FNeg, ty: F64, dst: fpr(to), src: Operand::Register(fpr(from)) });
     }
 
+    pub fn square_root(&mut self, to: u32, from: u32) {
+        self.push(Instruction::FloatUnary { op: FloatUnOp::FSqrt, ty: F64, dst: fpr(to), src: Operand::Register(fpr(from)) });
+    }
+
     pub fn compare_double(&mut self, op: FloatCmpOp, to: u32, left: u32, right: u32) {
         self.push(Instruction::FloatCmp { op, ty: F64, dst: gpr(to), lhs: Operand::Register(fpr(left)), rhs: Operand::Register(fpr(right)) });
     }
