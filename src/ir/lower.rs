@@ -2145,7 +2145,7 @@ fn store_value_to_target(
         value_slot
     };
     match expr {
-        Expression::Member(m) if is_super_member(m) => emit_super_store(m, effective_slot, ctx, span)?,
+        Expression::Member(m) if is_super_member(m) => emit_super_store(m, None, effective_slot, ctx, span)?,
         Expression::Member(m) => {
             match prepared {
                 Some((object, _)) => op(ctx, HirOp::LoadLocal { id: object, span }),
@@ -2289,6 +2289,15 @@ fn compile_binding_from_slot(
                     id: source_slot,
                     span,
                 });
+                let member_target = match &prop.target {
+                    ObjectPatternTarget::Pattern(nested) => match nested.as_ref() {
+                        crate::frontend::ast::Binding::Target(expr) => Some(expr.as_ref()),
+                        _ => None,
+                    },
+                    ObjectPatternTarget::Expr(expr) => Some(expr),
+                    ObjectPatternTarget::Ident(_) => None,
+                };
+                let mut prepared = None;
                 if let Some(computed) = &prop.computed {
                     compile_expression(computed, ctx)?;
                     if has_rest {
@@ -2297,10 +2306,18 @@ fn compile_binding_from_slot(
                         let key_slot = alloc_slot(ctx);
                         op(ctx, HirOp::StoreLocal { id: key_slot, span });
                         excluded.push(Excluded::Slot(key_slot));
+                    } else if member_target.is_some() {
+                        op(ctx, HirOp::ToPropertyKey { span });
+                    }
+                    if let Some(expr) = member_target {
+                        prepared = prepare_target(expr, span, ctx)?;
                     }
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetPropDyn { span });
                 } else {
                     excluded.push(Excluded::Name(prop.key.clone()));
+                    if let Some(expr) = member_target {
+                        prepared = prepare_target(expr, span, ctx)?;
+                    }
                     ctx.blocks[ctx.current_block].ops.push(HirOp::GetProp {
                         key: prop.key.clone(),
                         span,
@@ -2323,13 +2340,12 @@ fn compile_binding_from_slot(
                         )?;
                     }
                     ObjectPatternTarget::Expr(expr) => {
-                        store_value_to_expression(
-                            expr,
-                            value_slot,
-                            prop.default_init.as_deref(),
-                            span,
-                            ctx,
-                        )?;
+                        store_value_to_target(expr, value_slot, prop.default_init.as_deref(), prepared, span, ctx)?;
+                    }
+                    ObjectPatternTarget::Pattern(_) if member_target.is_some() => {
+                        if let Some(expr) = member_target {
+                            store_value_to_target(expr, value_slot, prop.default_init.as_deref(), prepared, span, ctx)?;
+                        }
                     }
                     ObjectPatternTarget::Pattern(nested) => {
                         let effective_slot = if let Some(ref def) = prop.default_init {
@@ -5147,9 +5163,12 @@ fn emit_this(ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
 
 /// `super.name = value`, the value in a local: a setter of the parent runs on `this`, otherwise
 /// `this` gets the property. Leaves nothing on the stack.
-fn emit_super_store(member: &MemberExpr, value_slot: u32, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+fn emit_super_store(member: &MemberExpr, key_slot: Option<u32>, value_slot: u32, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
     emit_super_base(ctx, span);
-    emit_member_key(&member.property, ctx, span)?;
+    match key_slot {
+        Some(slot) => op(ctx, HirOp::LoadLocal { id: slot, span }),
+        None => emit_member_key(&member.property, ctx, span)?,
+    }
     op(ctx, HirOp::LoadLocal { id: value_slot, span });
     emit_this(ctx, span)?;
     op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "set"), argc: 4, span });
@@ -6695,7 +6714,7 @@ fn compile_logical_assign(e: &LogicalAssignExpr, ctx: &mut LowerCtx<'_>) -> Resu
                 store_identifier_from_slot_default(id, result_slot, e.span, ctx)?;
             }
         }
-        (None, Expression::Member(m)) => emit_super_store(m, result_slot, ctx, e.span)?,
+        (None, Expression::Member(m)) => emit_super_store(m, None, result_slot, ctx, e.span)?,
         _ => return Err(LowerError::Unsupported("logical assignment to unsupported target".to_string(), Some(e.span))),
     }
     ctx.blocks[ctx.current_block].terminator = HirTerminator::Jump {
@@ -8635,10 +8654,19 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             Expression::Member(m) if is_super_member(m) => {
                 guard_super_this(&m.property, ctx, e.span)?;
+                let key_slot = match &m.property {
+                    MemberProperty::Expression(key) => {
+                        compile_expression(key, ctx)?;
+                        let slot = alloc_slot(ctx);
+                        op(ctx, HirOp::StoreLocal { id: slot, span: e.span });
+                        Some(slot)
+                    }
+                    MemberProperty::Identifier(_) => None,
+                };
                 compile_expression(&e.right, ctx)?;
                 let value_slot = alloc_slot(ctx);
                 op(ctx, HirOp::StoreLocal { id: value_slot, span: e.span });
-                emit_super_store(m, value_slot, ctx, e.span)?;
+                emit_super_store(m, key_slot, value_slot, ctx, e.span)?;
                 op(ctx, HirOp::LoadLocal { id: value_slot, span: e.span });
             }
             Expression::Member(m) if scalar_slot(m, ctx).is_some() => {
@@ -9376,6 +9404,36 @@ mod tests {
             "class B { constructor() { throw 1; } } class D extends B { constructor() { super[super()] = 0; } } try { new D(); } catch (e) { print(e instanceof ReferenceError); } var o = { m() { 'use strict'; Object.freeze(o); try { super.y = 1; } catch (e) { return e instanceof TypeError; } } }; print(o.m());",
         );
         assert_eq!(out, ["true", "true"]);
+    }
+
+    #[test]
+    fn storing_to_null_or_undefined_throws_after_the_value_is_evaluated() {
+        let out = printed(
+            "var n = 0, b = null, u; try { b.x = n += 1; } catch (e) { print(e instanceof TypeError, n); } try { u['k'] = n += 1; } catch (e) { print(e instanceof TypeError, n); }",
+        );
+        assert_eq!(out, ["true 1", "true 2"]);
+    }
+
+    #[test]
+    fn destructuring_evaluates_member_target_before_reading_source() {
+        let out = printed(
+            "var l = []; var src = { get a() { l.push('get'); return 1; } }; var t = { set x(v) { l.push('set'); } }; ({ a: (l.push('target'), t).x } = src); ({ [(l.push('key'), 'a')]: (l.push('t2'), t)[(l.push('k2'), 'x')] } = src); print(l.join());",
+        );
+        assert_eq!(out, ["target,get,set,key,t2,k2,get,set"]);
+    }
+
+    #[test]
+    fn super_key_is_evaluated_before_assigned_value() {
+        let out = printed(
+            "var l = []; class C extends class {} { m() { super[(l.push('k'), 'a')] = (l.push('v'), 1); } } new C().m(); print(l.join());",
+        );
+        assert_eq!(out, ["k,v"]);
+    }
+
+    #[test]
+    fn parenthesized_target_does_not_name_function() {
+        let out = printed("var f, g; (f) = function () {}; g = function () {}; print(f.name === '', g.name);");
+        assert_eq!(out, ["true g"]);
     }
 
     #[test]
