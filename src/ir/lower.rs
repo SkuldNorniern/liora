@@ -10053,6 +10053,15 @@ mod tests {
     }
 
     #[test]
+    fn logical_assignment_names_a_function_only_for_a_bare_target() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { let a, b; a ??= function () {}; (b) ??= function () {}; return a.name + '|' + b.name; }",
+        )
+        .expect("run");
+        assert_eq!(result, "a|");
+    }
+
+    #[test]
     fn labelled_break_leaves_nested_loops_of_the_same_kind() {
         for (outer, inner) in [("while (1)", "while (1)"), ("while (1)", "do"), ("do", "do")] {
             let tail = |kind: &str| if kind == "do" { " while (0);" } else { "" };

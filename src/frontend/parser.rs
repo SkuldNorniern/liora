@@ -3933,7 +3933,9 @@ impl Parser {
                     self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
-                    if let Expression::Identifier(target) = &left {
+                    if let Expression::Identifier(target) = &left
+                        && !self.is_parenthesized(&left)
+                    {
                         name_anonymous_function(&mut right, &target.name);
                     }
                     let span = left_span.merge(right.span());
@@ -3951,7 +3953,9 @@ impl Parser {
                     self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
-                    if let Expression::Identifier(target) = &left {
+                    if let Expression::Identifier(target) = &left
+                        && !self.is_parenthesized(&left)
+                    {
                         name_anonymous_function(&mut right, &target.name);
                     }
                     let span = left_span.merge(right.span());
@@ -3969,7 +3973,9 @@ impl Parser {
                     self.check_assign_target(&left, false)?;
                     self.advance();
                     let mut right = self.parse_expression_prec(2)?;
-                    if let Expression::Identifier(target) = &left {
+                    if let Expression::Identifier(target) = &left
+                        && !self.is_parenthesized(&left)
+                    {
                         name_anonymous_function(&mut right, &target.name);
                     }
                     let span = left_span.merge(right.span());
