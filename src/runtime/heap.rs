@@ -174,6 +174,8 @@ pub struct Heap {
     array_props: HashMap<usize, property_map::PropertyMap>,
     /// The indices of each array's holes (missing elements), for arrays that have any.
     array_holes: HashMap<usize, arrays::HoleSet>,
+    /// The length of arrays longer than their elements, which stand for the indices below `MAX_ARRAY_LENGTH` only.
+    array_extent: HashMap<usize, usize>,
     /// Attributes arrays need beyond the ordinary ones (see `arrays::ArrayAttrs`).
     array_attrs: HashMap<usize, arrays::ArrayAttrs>,
     /// Whether `array_attrs` ever had an entry; compiled code looks at it.
@@ -329,6 +331,7 @@ impl Default for Heap {
             arrays: Vec::new(),
             array_props: HashMap::default(),
             array_holes: HashMap::default(),
+            array_extent: HashMap::default(),
             array_attrs: HashMap::default(),
             arrays_restricted: 0,
             array_accessor_holders: HashMap::default(),

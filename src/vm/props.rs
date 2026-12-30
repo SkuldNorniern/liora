@@ -151,7 +151,7 @@ impl Heap {
     pub(crate) fn cached_read(&self, obj: &Value, key: &str) -> Option<Value> {
         let (id, is_array) = match obj {
             Value::Object(id) => (*id, false),
-            Value::Array(id) if key == "length" => return Some(Value::Int(self.array_len(*id) as i32)),
+            Value::Array(id) if key == "length" => return Some(Self::length_value(self.array_len(*id))),
             Value::Array(id) => (*id, true),
             Value::String(text) if key == "length" => return Some(Value::Int(text.units() as i32)),
             // A string has no named properties of its own but `length`.

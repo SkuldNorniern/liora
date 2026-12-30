@@ -330,7 +330,7 @@ impl Heap {
     pub fn get_array_prop(&self, array_id: usize, key: &str) -> Value {
         if let Some(elements) = self.arrays.get(array_id) {
             if key.as_bytes() == b"length" {
-                return Value::Int(elements.len() as i32);
+                return Self::length_value(self.array_len(array_id));
             }
             if let Ok(index) = key.parse::<usize>() {
                 if index < elements.len() && !(matches!(elements[index], Value::Undefined) && self.array_is_hole(array_id, index)) {
@@ -364,7 +364,7 @@ impl Heap {
             return false;
         }
         let flags = |attr: u8| attr & super::property_map::attr::CONFIGURABLE == 0;
-        if let Ok(index) = key.parse::<usize>() {
+        if let Some(index) = key.parse::<usize>().ok().filter(|index| *index < MAX_ARRAY_LENGTH) {
             if !self.array_has_own_property(array_id, key) {
                 return true;
             }
@@ -405,14 +405,13 @@ impl Heap {
         if key == "length" {
             let length_value = match value {
                 Value::Int(length) => Some(i64::from(length)),
-                Value::Number(length) if length.fract() == 0.0 && length >= 0.0 && length <= MAX_ARRAY_LENGTH as f64 => Some(length as i64),
+                Value::Number(length) if length.fract() == 0.0 && length >= 0.0 && length <= u32::MAX as f64 => Some(length as i64),
                 _ => None,
             };
             if let Some(length_value) = length_value
                 && length_value >= 0
             {
-                let requested = (length_value as usize).min(MAX_ARRAY_LENGTH);
-                let next_length = self.array_truncation_floor(array_id, requested);
+                let next_length = self.array_truncation_floor(array_id, length_value as usize);
                 self.resize_array(array_id, next_length);
             }
             return;
@@ -422,6 +421,9 @@ impl Heap {
                 self.write_array_index(array_id, index, value);
             } else {
                 self.array_props.entry(array_id).or_default().insert(key, value);
+                if Self::far_index(key).is_some() {
+                    self.note_far_index(array_id, index);
+                }
             }
         } else {
             self.array_props.entry(array_id).or_default().insert(key, value);
@@ -448,14 +450,20 @@ impl Heap {
 
     /// Sets the length: grows with holes, or shrinks.
     fn resize_array(&mut self, array_id: usize, next_length: usize) {
+        let previous = self.array_len(array_id);
         let Some(elements) = self.arrays.get_mut(array_id) else { return };
         let old_length = elements.len();
-        elements.resize(next_length, Value::Undefined);
-        if next_length > old_length {
-            self.array_holes.entry(array_id).or_default().insert_range(old_length, next_length);
+        let dense = if next_length > MAX_ARRAY_LENGTH { old_length } else { next_length };
+        elements.resize(dense, Value::Undefined);
+        if dense > old_length {
+            self.array_holes.entry(array_id).or_default().insert_range(old_length, dense);
         } else if let Some(holes) = self.array_holes.get_mut(&array_id) {
-            holes.truncate(next_length);
+            holes.truncate(dense);
         }
+        if next_length < previous && previous > MAX_ARRAY_LENGTH {
+            self.drop_far_elements(array_id, next_length);
+        }
+        self.set_extent(array_id, next_length);
         let cut: Vec<usize> = self.array_attrs.get(&array_id).map(|attrs| attrs.accessors.range(next_length..).map(|(index, _)| *index).collect()).unwrap_or_default();
         for index in cut {
             self.forget_array_accessor(array_id, index);
@@ -468,13 +476,21 @@ impl Heap {
     /// A shrink stops above the highest non-configurable element: those cannot go.
     fn array_truncation_floor(&self, array_id: usize, requested: usize) -> usize {
         let Some(attrs) = self.array_attrs.get(&array_id) else { return requested };
-        attrs
+        let dense = attrs
             .elements
             .iter()
             .filter(|(index, flags)| **index >= requested && **flags & super::property_map::attr::CONFIGURABLE == 0)
             .map(|(index, _)| index + 1)
             .max()
-            .unwrap_or(requested)
+            .unwrap_or(requested);
+        if self.array_extent.is_empty() || !self.array_extent.contains_key(&array_id) {
+            return dense;
+        }
+        let far = self.array_props.get(&array_id).into_iter().flat_map(|properties| properties.iter_with_attrs()).filter_map(|(key, _, flags)| {
+            let index = Self::far_index(key)?;
+            (index >= requested && flags & super::property_map::attr::CONFIGURABLE == 0).then_some(index + 1)
+        });
+        far.chain([dense]).max().unwrap_or(dense)
     }
 
     /// Whether cutting `array_id` to `requested` elements leaves a non-configurable element behind.
@@ -500,6 +516,12 @@ impl Heap {
                 None => !extensible,
             };
         };
+        if let Some(far) = Self::far_index(key) {
+            return match self.array_named_attrs(array_id, key) {
+                Some(flags) => flags & WRITABLE == 0,
+                None => !extensible || (far >= self.array_len(array_id) && attrs.is_some_and(|attrs| !attrs.length_writable)),
+            };
+        }
         let Some(attrs) = attrs else { return false };
         let present = self.arrays.get(array_id).is_some_and(|elements| index < elements.len()) && !self.array_is_hole(array_id, index);
         if present {
@@ -546,10 +568,50 @@ impl Heap {
     }
 
     pub fn array_len(&self, array_id: usize) -> usize {
-        self.arrays
-            .get(array_id)
-            .map(|elements| elements.len())
-            .unwrap_or(0)
+        let dense = self.arrays.get(array_id).map_or(0, |elements| elements.len());
+        if self.array_extent.is_empty() {
+            return dense;
+        }
+        self.array_extent.get(&array_id).map_or(dense, |&extent| extent.max(dense))
+    }
+
+    /// The index a key names when the array keeps it beyond its elements, as a named property.
+    pub(crate) fn far_index(key: &str) -> Option<usize> {
+        let index = super::property_map::array_index(key)? as usize;
+        (index >= MAX_ARRAY_LENGTH && index < u32::MAX as usize).then_some(index)
+    }
+
+    fn note_far_index(&mut self, array_id: usize, index: usize) {
+        if index >= self.array_len(array_id) {
+            self.array_extent.insert(array_id, index + 1);
+            self.array_attrs_mut(array_id);
+        }
+    }
+
+    fn set_extent(&mut self, array_id: usize, length: usize) {
+        let dense = self.arrays.get(array_id).map_or(0, |elements| elements.len());
+        if length > dense {
+            self.array_extent.insert(array_id, length);
+            self.array_attrs_mut(array_id);
+        } else {
+            self.array_extent.remove(&array_id);
+        }
+    }
+
+    fn drop_far_elements(&mut self, array_id: usize, from: usize) {
+        let Some(properties) = self.array_props.get(&array_id) else { return };
+        let cut: Vec<String> = properties.keys().filter(|key| Self::far_index(key).is_some_and(|index| index >= from)).map(str::to_string).collect();
+        for key in cut {
+            if let Some(properties) = self.array_props.get_mut(&array_id) {
+                properties.remove(&key);
+            }
+            self.forget_array_named_accessor(array_id, &key);
+        }
+    }
+
+    /// The length a value of `length` is read as.
+    pub(crate) fn length_value(length: usize) -> Value {
+        if length <= i32::MAX as usize { Value::Int(length as i32) } else { Value::Number(length as f64) }
     }
 
     pub fn array_pop(&mut self, array_id: usize) -> Value {
@@ -692,6 +754,7 @@ impl Heap {
         }
         if let Some(elements) = self.arrays.get(array_id)
             && let Ok(index) = key.parse::<usize>()
+            && index < MAX_ARRAY_LENGTH
         {
             return index < elements.len() && !self.array_is_hole(array_id, index);
         }
@@ -703,6 +766,9 @@ impl Heap {
 
     /// The attributes of an own element, `None` when there is none.
     pub fn array_element_attrs(&self, array_id: usize, index: usize) -> Option<u8> {
+        if index >= MAX_ARRAY_LENGTH {
+            return self.array_named_attrs(array_id, &index.to_string());
+        }
         if !self.array_has_own_property(array_id, &index.to_string()) {
             return None;
         }
@@ -716,8 +782,8 @@ impl Heap {
 
     pub fn array_key_enumerable(&self, array_id: usize, key: &str) -> bool {
         match key.parse::<usize>() {
-            Ok(index) => self.array_element_enumerable(array_id, index),
-            Err(_) => self.array_named_attrs(array_id, key).is_none_or(|flags| flags & super::property_map::attr::ENUMERABLE != 0),
+            Ok(index) if index < MAX_ARRAY_LENGTH => self.array_element_enumerable(array_id, index),
+            _ => self.array_named_attrs(array_id, key).is_none_or(|flags| flags & super::property_map::attr::ENUMERABLE != 0),
         }
     }
 
@@ -754,7 +820,7 @@ impl Heap {
     /// Sets the length after a checked `defineProperty`; returns the length
     /// reached, which is above `requested` when a non-configurable element blocks a shrink.
     pub(crate) fn define_array_length(&mut self, array_id: usize, requested: usize) -> usize {
-        let next = self.array_truncation_floor(array_id, requested.min(MAX_ARRAY_LENGTH));
+        let next = self.array_truncation_floor(array_id, requested);
         self.resize_array(array_id, next);
         next
     }
@@ -770,6 +836,9 @@ impl Heap {
         self.forget_array_named_accessor(array_id, key);
         if array_id < self.arrays.len() {
             self.array_props.entry(array_id).or_default().insert_with_attrs(key, value, attrs);
+            if let Some(index) = Self::far_index(key) {
+                self.note_far_index(array_id, index);
+            }
         }
     }
 

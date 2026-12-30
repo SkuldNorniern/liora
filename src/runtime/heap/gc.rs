@@ -737,6 +737,7 @@ impl Heap {
         self.array_standins.retain(|id, _| live(id));
         self.wrapped_primitives.retain(|id, _| live(id));
         self.array_holes.retain(|id, _| marks.arrays.has(*id));
+        self.array_extent.retain(|id, _| marks.arrays.has(*id));
         self.array_attrs.retain(|id, _| marks.arrays.has(*id));
         self.array_accessor_holders.retain(|id, _| marks.arrays.has(*id));
         self.function_realms.retain(|index, _| marks.functions.has(*index));
