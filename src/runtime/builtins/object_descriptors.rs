@@ -791,6 +791,7 @@ pub(crate) fn define_properties_step(target: Value, props: Value, heap: &mut Hea
             }
             keys
         }
+        Value::String(text) => (0..text.units()).map(|at| at.to_string()).collect(),
         // Other primitives have no own enumerable properties.
         other if !native_call::is_object(other) => return NativeStep::Done(target),
         other => crate::runtime::builtins::object::own_enumerable_entries(heap, other).into_iter().map(|(key, _)| key).collect(),
