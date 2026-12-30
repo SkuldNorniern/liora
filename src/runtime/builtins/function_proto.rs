@@ -103,6 +103,7 @@ pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result
     if !native_call::is_object(&value) {
         return Ok(Value::Bool(false));
     }
+    ctx.heap.settle_prototype(&constructor);
     let step = native_call::get_with(constructor.clone(), "prototype", ctx.heap, vec![value, constructor], after_prototype, |_, thrown, _| native_call::NativeStep::Throw(thrown));
     native_call::run(step, ctx.heap)
 }

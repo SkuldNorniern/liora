@@ -89,7 +89,11 @@ pub(super) fn with_prototype(state: Vec<Value>, prototype: Value, heap: &mut cra
         }
         return NativeStep::Throw(super::error::type_error(&[Value::String("Function has non-object prototype in instanceof check".into())], heap));
     };
-    NativeStep::Done(Value::Bool(crate::vm::ops::has_on_chain(&value, prototype, heap) || crate::vm::ops::instanceof_check(&value, &target, heap)))
+    match crate::vm::ops::walk_chain(&value, prototype, heap) {
+        crate::vm::ops::Chain::Found => NativeStep::Done(Value::Bool(true)),
+        crate::vm::ops::Chain::Proxy(id) => on_chain(Value::Object(id), Value::Object(prototype)),
+        crate::vm::ops::Chain::Missing => NativeStep::Done(Value::Bool(crate::vm::ops::instanceof_check(&value, &target, heap))),
+    }
 }
 
 /// Whether `prototype` is on the chain of the proxy `value`, whose traps may run script.

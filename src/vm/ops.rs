@@ -446,6 +446,26 @@ fn default_start(value: &Value, heap: &Heap) -> Option<usize> {
 }
 
 /// Whether the object `prototype` is on the chain of `value`.
+pub(crate) enum Chain {
+    Found,
+    Missing,
+    Proxy(usize),
+}
+
+/// Walks the prototypes of `value` for `prototype`, stopping at a proxy, whose `getPrototypeOf` may run script.
+pub(crate) fn walk_chain(value: &Value, prototype: usize, heap: &Heap) -> Chain {
+    let mut current = chain_start(value, heap);
+    for _ in 0..=1000 {
+        match current {
+            Some(id) if id == prototype => return Chain::Found,
+            Some(id) if heap.is_proxy_object(id) => return Chain::Proxy(id),
+            Some(id) => current = heap.get_proto(id),
+            None => return Chain::Missing,
+        }
+    }
+    Chain::Missing
+}
+
 pub(crate) fn has_on_chain(value: &Value, prototype: usize, heap: &Heap) -> bool {
     chain_start(value, heap).is_some_and(|start| proto_chain_reaches(start, prototype, heap))
 }

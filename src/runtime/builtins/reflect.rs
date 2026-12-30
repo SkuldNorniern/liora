@@ -33,6 +33,16 @@ fn array_like_to_values(arr: &Value, heap: &crate::runtime::Heap) -> Option<Vec<
     Some(out)
 }
 
+/// The object whose properties are an array-like argument list, when it is not an array.
+fn list_holder(value: &Value, heap: &mut Heap) -> Option<usize> {
+    match value {
+        Value::Object(id) => Some(*id),
+        Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(_) => heap.chain_object(value),
+        Value::Date(_) | Value::Map(_) | Value::Set(_) | Value::Promise(_) | Value::Generator(_) => heap.exotic_object_mut(value),
+        _ => None,
+    }
+}
+
 fn builtin_prop_value(id: u32, key: &str) -> Option<Value> {
     match key {
         "length" => Some(Value::Int(crate::runtime::builtins::length(id))),
@@ -160,7 +170,7 @@ pub fn reflect_apply(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
-    if let Value::Object(list_id) = args_array {
+    if let Some(list_id) = list_holder(&args_array, ctx.heap) {
         let (callee, this_value) = (target.clone(), this_arg.clone());
         let step = super::array_generic::read_array_like(
             list_id,
@@ -241,6 +251,21 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         ))
     })?;
     let args_array = a.get(1).cloned().unwrap_or(Value::Undefined);
+    if let Some(holder) = list_holder(&args_array, ctx.heap)
+        && let Some(construct) = super::resolve("Reflect", "construct")
+    {
+        let rest = a.to_vec();
+        let step = super::array_generic::read_array_like(
+            holder,
+            ctx.heap,
+            Box::new(move |values, _| {
+                let mut rest = rest;
+                rest[1] = values;
+                NativeStep::Call { callee: Value::Builtin(construct), this_arg: Value::Undefined, args: rest, then: Box::new(|made, _| NativeStep::Done(made)) }
+            }),
+        );
+        return native_call::run(step, ctx.heap);
+    }
     let mut construct_args = array_like_to_values(&args_array, ctx.heap).ok_or_else(|| {
         BuiltinError::Throw(error::type_error(
             &[Value::String(
