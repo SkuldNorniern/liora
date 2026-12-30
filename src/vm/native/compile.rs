@@ -17,7 +17,7 @@ use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::captures::Captures;
 use crate::runtime::heap::layout::{CallSite, ElementSite, SHARED_KEYS, function_layout, list_layout, object_layout};
-use crate::runtime::heap::shapes::{Inherited, Site};
+use crate::runtime::heap::shapes::{Inherited, Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
 const SIZE: usize = std::mem::size_of::<Value>();
@@ -2108,6 +2108,35 @@ impl Compiler<'_> {
         at
     }
 
+    /// Writes an uncounted value over another in a property that `site` remembers. Ends the block.
+    fn write_property(&mut self, object: u32, value: Operand, depth: usize, site: i64, slow: Label, done: Label) {
+        let kinds = self.kinds(value);
+        if kinds & !COUNTED == 0 {
+            return self.emit.jump(slow);
+        }
+        let is = self.int();
+        if let Some(from) = self.place(value, depth).filter(|_| kinds & COUNTED != 0) {
+            let tag = self.tag_of(from.0, from.1);
+            self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
+            self.need(is, slow);
+        }
+        let at = self.own_property(object, site, slow, slow);
+        let tag = self.tag_of(at, 0);
+        self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
+        self.need(is, slow);
+        match self.place(value, depth) {
+            Some(from) => self.copy_bytes(from, (at, 0)),
+            None => self.store(value, at, 0),
+        }
+        let (epoch, count) = (self.int(), self.int());
+        self.emit.copy(epoch, Int::Is(site));
+        self.emit.load(I64, epoch, epoch, std::mem::offset_of!(WriteSite, written) as i16);
+        self.emit.load(I64, count, epoch, 0);
+        self.emit.int(IntBinOp::Add, count, Int::Reg(count), Int::Is(1));
+        self.emit.store(Int::Reg(count), epoch, 0);
+        self.emit.jump(done);
+    }
+
     /// Whether heap field `at` is what register `with` or a number says; goes to `otherwise` when not.
     fn heap_field(&mut self, at: usize, with: Int, otherwise: Label) {
         let (field, is) = (self.int(), self.int());
@@ -2744,12 +2773,21 @@ impl Compiler<'_> {
                 let defining = self.defining.take();
                 let out = defining.unwrap_or_else(|| self.bail());
                 let (object, value) = (self.pop()?, *self.state.stack.last()?);
-                let (from, target) = (self.pointer(value, depth), self.pointer(object, depth + 1));
+                let target = self.pointer(object, depth + 1);
                 let ok = self.int();
-                let site = Int::Is(super::one_more(&mut self.sites.writes));
+                let site = super::one_more(&mut self.sites.writes);
+                let (slow, done) = (self.emit.label(), self.emit.label());
+                match target {
+                    Int::Reg(target) if defining.is_none() && self.kinds(object) & (1 << tag::OBJECT) != 0 => self.write_property(target, value, depth, site, slow, done),
+                    _ => self.emit.jump(slow),
+                }
+                self.emit.start(slow);
+                let (from, site) = (self.pointer(value, depth), Int::Is(site));
                 let write = if defining.is_some() { helpers::define_property as *const () } else { helpers::set_property as *const () };
                 self.emit.call(write as usize, &[Int::Reg(CONTEXT), target, name, from, site], ok);
                 self.need(ok, out);
+                self.emit.jump(done);
+                self.emit.start(done);
                 // Only an object can have been written to, and those need no letting go.
             }
             0x54 => {

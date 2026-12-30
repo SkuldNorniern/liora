@@ -90,7 +90,11 @@ enum Way {
 }
 
 /// The same for writes.
+#[repr(C)]
 pub(crate) struct WriteSite {
+    pub own: Site,
+    /// Where the epoch of the property's name is.
+    pub written: usize,
     way: Way,
     kind: Kind,
     at: usize,
@@ -102,7 +106,7 @@ pub(crate) struct WriteSite {
 impl Default for WriteSite {
     fn default() -> Self {
         let kind = Kind { keys: 0, count: 0, prototype: super::Parent::default() };
-        Self { way: Way::Unknown, kind, at: 0, epoch: 0, bucket: 0, after: None }
+        Self { own: Site::default(), written: 0, way: Way::Unknown, kind, at: 0, epoch: 0, bucket: 0, after: None }
     }
 }
 
@@ -286,7 +290,12 @@ impl Heap {
             Some((kind, object)) if object.props.len() == kind.count => {
                 if let Some((at, _)) = object.props.find(name) {
                     let bucket = prop_epoch_bucket(prop_key_hash(name));
-                    *site = WriteSite { way: Way::Own, kind, at, epoch: 0, bucket, after: None };
+                    let own = match object.props.is_shared() {
+                        true => Site { keys: kind.keys, at: (at * size_of::<Value>()) as u64, ..Site::default() },
+                        false => Site::default(),
+                    };
+                    let written = &raw const self.prop_epochs[bucket] as usize;
+                    *site = WriteSite { own, written, way: Way::Own, kind, at, epoch: 0, bucket, after: None };
                 }
             }
             _ => self.note_added(target, name, before, site),
@@ -538,7 +547,7 @@ impl Heap {
             && let Some(after) = object.props.shared_keys()
         {
             let bucket = prop_epoch_bucket(prop_key_hash(name));
-            *site = WriteSite { way: Way::Added, kind, at: 0, epoch: self.chain_epoch, bucket, after: Some(after) };
+            *site = WriteSite { way: Way::Added, kind, at: 0, epoch: self.chain_epoch, bucket, after: Some(after), ..WriteSite::default() };
         }
     }
 
