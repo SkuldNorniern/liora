@@ -301,6 +301,11 @@ fn resolves_natively(promise: &Value, heap: &mut Heap) -> bool {
     matches!(crate::vm::props::resolve_get_prop(promise, "resolve", None, heap), Value::Builtin(found) if Some(found) == resolve)
 }
 
+fn array_join_untouched(array: &Value, heap: &mut Heap) -> bool {
+    let join = super::resolve("Array", "join");
+    matches!(crate::vm::props::resolve_get_prop(array, "join", None, heap), Value::Builtin(found) if Some(found) == join)
+}
+
 pub(super) fn is_proxy(value: &Value, heap: &Heap) -> bool {
     matches!(value, Value::Object(id) if heap.is_proxy_object(*id))
 }
@@ -393,7 +398,11 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
                 let values = i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX));
                 let items = match args.get(1) {
                     Some(Value::Array(array)) => is_plain_array(*array, heap) && heap.array_iterates_with_builtin(*array, values),
-                    Some(Value::String(_) | Value::Set(_) | Value::Map(_)) => true,
+                    Some(text @ Value::String(_)) => {
+                        let iterate = super::resolve("String", "symbol_iterator");
+                        matches!(crate::vm::props::resolve_get_prop(text, "Symbol.iterator", None, heap), Value::Builtin(found) if Some(found) == iterate)
+                    }
+                    Some(Value::Set(_) | Value::Map(_)) => true,
                     Some(Value::Object(id)) => !heap.is_proxy_object(*id) && heap.typed_view(*id).is_none() && matches!(crate::vm::props::resolve_get_prop(&args[1], "Symbol.iterator", None, heap), Value::Function(_) | Value::DynamicFunction(_)),
                     _ => false,
                 };
