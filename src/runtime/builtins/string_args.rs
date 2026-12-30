@@ -33,6 +33,10 @@ pub enum Arg {
     TextRest,
     /// `ToNumber` for this argument and every one after it.
     NumberRest,
+    /// `ToIndex`; `undefined` is 0.
+    Index,
+    /// `ToBigInt`.
+    BigInt,
 }
 
 /// The method to run once its arguments are converted.
@@ -81,6 +85,8 @@ pub fn call(method: Method, kinds: &'static [Arg], this: bool, args: &[Value], c
         match kinds.get(index - offset).or(kinds.last()) {
             Some(Arg::Object | Arg::Regexp) => matches!(value, Value::Object(_)),
             Some(Arg::ReplaceValue) => plain(value) || super::is_callable_value(value, heap),
+            Some(Arg::BigInt) => matches!(value, Value::BigInt(_)),
+            Some(Arg::Index) => matches!(value, Value::Int(n) if *n >= 0),
             _ => plain(value),
         }
     };
@@ -213,6 +219,16 @@ impl Coercing {
             (kind, Value::BigInt(digits)) if kind.text() => Value::String(JsStr::from(digits.to_string())),
             (kind, text @ Value::String(_)) if kind.text() => text,
             (kind, other) if kind.text() => Value::String(JsStr::from(other.to_string())),
+            (Arg::BigInt, other) => super::stubs::to_bigint_primitive(other, heap)?,
+            (Arg::Index, Value::Symbol(_) | Value::BigInt(_)) => return Err(thrown("Cannot convert a Symbol or BigInt value to a number", heap)),
+            (Arg::Index, other) => {
+                let n = to_number(&other);
+                let n = if n.is_nan() { 0.0 } else { n.trunc() };
+                if !(0.0..=9007199254740991.0).contains(&n) {
+                    return Err(error::range_error(&[Value::String(JsStr::from("invalid index".to_string()))], heap));
+                }
+                Value::Number(n)
+            }
             (_, Value::Symbol(_) | Value::BigInt(_)) => return Err(thrown("Cannot convert a Symbol or BigInt value to a number", heap)),
             (_, Value::Undefined) if given => Value::Undefined,
             (Arg::Integer, other) => integer(to_number(&other)),

@@ -94,34 +94,47 @@ fn bigint_arg(args: &[Value], index: usize, ctx: &mut BuiltinContext, method: &s
     }
 }
 
-fn bits_arg(args: &[Value], ctx: &mut BuiltinContext) -> Result<u64, BuiltinError> {
-    let n = match args.first() {
-        None | Some(Value::Undefined) => 0.0,
-        Some(v) => crate::runtime::builtins::to_number(v).trunc(),
-    };
-    if !(0.0..=9007199254740991.0).contains(&n) {
-        return Err(throw_error(ctx, "RangeError", "invalid number of bits"));
+pub fn to_bigint_primitive(value: Value, heap: &mut crate::runtime::Heap) -> Result<Value, Value> {
+    match value {
+        Value::Number(_) | Value::Int(_) => {
+            Err(error::type_error(&[Value::String(JsStr::from("cannot convert Number to BigInt".to_string()))], heap))
+        }
+        other => bigint_of_primitive(other, heap),
     }
-    Ok(n as u64)
+}
+
+fn bits_arg(args: &[Value]) -> u64 {
+    match args.first() {
+        Some(Value::Number(n)) => *n as u64,
+        Some(Value::Int(n)) => *n as u64,
+        _ => 0,
+    }
 }
 
 pub fn bigint_as_int_n(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let bits = bits_arg(args, ctx)?;
+    let bits = bits_arg(args);
     let x = bigint_arg(args, 1, ctx, "asIntN")?;
     Ok(Value::BigInt(x.as_int_n(bits).to_decimal().into()))
 }
 
 pub fn bigint_as_uint_n(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let bits = bits_arg(args, ctx)?;
+    let bits = bits_arg(args);
     let x = bigint_arg(args, 1, ctx, "asUintN")?;
     Ok(Value::BigInt(x.as_uint_n(bits).to_decimal().into()))
 }
 
 /// `BigInt.prototype.toString([radix])`; `this` is args[0].
 pub fn bigint_to_string(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::Number, bigint_to_string_primitive, ctx)
+}
+
+fn bigint_to_string_primitive(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let x = bigint_arg(args, 0, ctx, "prototype.toString")?;
     let radix = match args.get(1) {
         None | Some(Value::Undefined) => 10.0,
+        Some(Value::Symbol(_) | Value::BigInt(_)) => {
+            return Err(throw_error(ctx, "TypeError", "cannot convert Symbol or BigInt to a number"));
+        }
         Some(v) => crate::runtime::builtins::to_number(v).trunc(),
     };
     if !(2.0..=36.0).contains(&radix) {
