@@ -2970,6 +2970,20 @@ impl Parser {
             if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t)) {
                 return self.parse_for_in_of(start_span, id, decl_stmt, false, is_await);
             }
+            let (declarations, is_const) = match &decl_stmt {
+                Statement::ConstDecl(decl) => (&decl.declarations, true),
+                Statement::LetDecl(decl) => (&decl.declarations, false),
+                Statement::VarDecl(decl) => (&decl.declarations, false),
+                _ => unreachable!("a for head declaration"),
+            };
+            let bare_pattern = |d: &VarDeclarator| matches!(d.binding, Binding::ObjectPattern(_) | Binding::ArrayPattern(_));
+            if let Some(missing) = declarations.iter().find(|d| d.init.is_none() && (is_const || bare_pattern(d))) {
+                return Err(ParseError {
+                    code: ErrorCode::ParseUnexpectedToken,
+                    message: "missing initializer in declaration".to_string(),
+                    span: Some(missing.span),
+                });
+            }
             self.optional(TokenType::Semicolon);
             Some(Box::new(decl_stmt))
         } else {
@@ -6692,6 +6706,16 @@ mod tests {
             }
         }
         panic!("expected try/catch without param in block");
+    }
+
+    #[test]
+    fn for_loop_head_declarations_need_initializers_where_required() {
+        for source in ["for (const x; ; ) ;", "for (const x = 5, y; ; ) ;", "for (let [z]; ; ) ;", "for (var {z}; ; ) ;"] {
+            parse_err(source);
+        }
+        for source in ["for (let x; ; ) break;", "for (var x, y = 1; ; ) break;", "for (const x = 1; ; ) break;"] {
+            parse_ok(source);
+        }
     }
 
     #[test]
