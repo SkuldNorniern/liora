@@ -883,7 +883,7 @@ pub fn is_extensible(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(match args.first() {
         Some(Value::Object(id)) => heap.is_extensible(*id),
         Some(Value::Array(id)) => heap.array_extensible(*id),
-        Some(Value::Builtin(id)) => super::name(*id) != "throwTypeError",
+        Some(Value::Builtin(id)) => !super::is_thrower(*id),
         Some(function @ (Value::Function(_) | Value::DynamicFunction(_))) => heap.function_object(matches!(function, Value::DynamicFunction(_)), function_index(function)).is_none_or(|holder| heap.is_extensible(holder)),
         Some(Value::Map(_) | Value::Set(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_)) => true,
         _ => false,
