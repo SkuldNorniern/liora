@@ -3439,7 +3439,17 @@ fn compile_function(
     emit_param_preamble(&f.params, &param_names, &pattern_params, span, &mut ctx)?;
     if body_after_parameters {
         for hoisted_var_name in &hoisted_var_names.names {
-            ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+            let arguments_object = hoisted_var_name == "arguments" && ctx.locals.contains_key("arguments");
+            if param_names.contains(hoisted_var_name) || arguments_object {
+                let (from, to) = (ctx.locals[hoisted_var_name.as_str()], ctx.next_slot);
+                ctx.next_slot += 1;
+                op(&mut ctx, HirOp::LoadLocal { id: from, span });
+                op(&mut ctx, HirOp::StoreLocal { id: to, span });
+                ctx.locals.push_scope();
+                ctx.locals.bind_scoped(hoisted_var_name, to);
+            } else {
+                ctx.locals.slot_or_next(hoisted_var_name, &mut ctx.next_slot);
+            }
         }
         declare_block_functions(&f.body, &param_names, &mut ctx);
     }
@@ -6144,7 +6154,8 @@ fn compile_function_expr_to_hir(
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
     if body_after_parameters {
         for hoisted_var_name in &hoisted_var_names.names {
-            if param_names.contains(hoisted_var_name) {
+            let arguments_object = hoisted_var_name == "arguments" && !fe.is_arrow && ctx.locals.contains_key("arguments");
+            if param_names.contains(hoisted_var_name) || arguments_object {
                 let (from, to) = (ctx.locals[hoisted_var_name.as_str()], ctx.next_slot);
                 ctx.next_slot += 1;
                 op(&mut ctx, HirOp::LoadLocal { id: from, span });
@@ -10075,6 +10086,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "42,1");
+    }
+
+    #[test]
+    fn body_var_arguments_is_apart_from_the_one_parameter_expressions_see() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { function g(h = () => arguments) { var arguments = 0; return [arguments, h() === 0].join(); } function k(h = () => arguments) { var arguments; return h() === arguments; } return g() + '|' + k(); }",
+        )
+        .expect("run");
+        assert_eq!(result, "0,false|true");
     }
 
     #[test]
