@@ -74,6 +74,7 @@ pub(super) fn has_own_property_for_target(target: Option<&Value>, key: &str, hea
         Some(Value::Function(function_index)) => {
             ((key == "name" || key == "length") && !heap.function_prop_deleted(false, *function_index, key)) || heap.function_has_own_property(*function_index, key)
         }
+        Some(Value::BoundBuiltin(id, _, _)) if builtins::is_anonymous_function(*id) => (key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key),
         Some(Value::Builtin(id)) => {
             ((key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key))
                 || (is_typed_array_constructor(*id)

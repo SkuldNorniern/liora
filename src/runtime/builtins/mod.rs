@@ -2999,7 +2999,7 @@ fn index_for(id: u16) -> Option<usize> {
 /// The anonymous functions that Promise machinery hands to script: no name, `length` 1.
 pub(crate) fn is_anonymous_function(id: u16) -> bool {
     index_for(id).and_then(|i| BUILTINS.get(i)).is_some_and(|def| {
-        matches!((def.category, def.name), ("Promise", "resolve_fn" | "reject_fn" | "finallyStep" | "passOutcome" | "allResolveElement" | "allSettledFulfilled" | "allSettledRejected" | "anyRejectElement"))
+        matches!((def.category, def.name), ("Proxy", "revoke") | ("Promise", "resolve_fn" | "reject_fn" | "finallyStep" | "passOutcome" | "allResolveElement" | "allSettledFulfilled" | "allSettledRejected" | "anyRejectElement"))
     })
 }
 
