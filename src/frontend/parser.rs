@@ -2980,6 +2980,7 @@ impl Parser {
         } else {
             self.no_in = true;
             self.cover_ok = true;
+            let head_start = self.pos;
             let expr = self.parse_expression();
             self.no_in = false;
             self.cover_ok = false;
@@ -2990,7 +2991,7 @@ impl Parser {
                 return self.parse_for_in_of_expr(start_span, id, expr, true, is_await);
             }
             if self.current().is_some_and(|t| t.token_type == TokenType::Identifier && t.lexeme == "of" && !self.token_is_escaped(t)) {
-                if !is_await && matches!(&expr, Expression::Identifier(name) if name.name == "async") && !self.is_parenthesized(&expr) {
+                if !is_await && matches!(&expr, Expression::Identifier(name) if name.name == "async") && !self.is_parenthesized(&expr) && self.tokens.get(head_start).is_some_and(|token| !self.token_is_escaped(token)) {
                     return Err(ParseError {
                         code: ErrorCode::ParseUnexpectedToken,
                         message: "the head of a for-of may not start with async of".to_string(),
@@ -5263,6 +5264,8 @@ mod tests {
     fn heads_and_names_that_look_like_other_syntax() {
         parse_ok("async function f() { for await (async of []) ; } for (o = { get ['x' in e]() {} }; ;) break; let { 1n: a } = {}; o = { async m(a = super.x) {} };");
         assert!(Parser::new("async x;").parse().is_err());
+        assert!(Parser::new("for (async of []) ;").parse().is_err());
+        parse_ok("for (\\u0061sync of []) ;");
     }
 
     #[test]
