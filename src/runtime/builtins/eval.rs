@@ -113,7 +113,7 @@ fn run(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_gl
 fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool, in_global: bool, flags: u8, lexical: &[String], foreign: &[String], fixed: &[String]) -> Result<Value, super::BuiltinError> {
     use crate::ir::bytecode::{EVAL_ARGUMENTS_BINDING, EVAL_IN_PARAMS, EVAL_SUPER_PROPERTY};
     let direct = kind == Kind::Direct;
-    let global = !direct || in_global;
+    let global = !direct || in_global && flags & crate::ir::bytecode::EVAL_FIELD_VALUE == 0;
     let code = match args.first() {
         None => return Ok(Value::Undefined),
         Some(Value::String(s)) => s.carrier().into_owned(),

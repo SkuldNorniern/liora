@@ -1685,6 +1685,14 @@ mod tests {
     }
 
     #[test]
+    fn direct_eval_in_static_field_of_global_class_sees_class_as_this() {
+        let out = run(&[
+            "class C { static f = 'test'; static g = eval('this.f') + eval('typeof this'); } console.log(C.g);",
+        ]);
+        assert_eq!(out, ["testfunction"]);
+    }
+
+    #[test]
     fn number_constants_include_infinities_and_smallest_subnormal() {
         let out = run(&[
             "console.log(Number.POSITIVE_INFINITY === Infinity, Number.NEGATIVE_INFINITY === -Infinity, Number.isNaN(Number.NaN), Number.MIN_VALUE > 0, Number.MIN_VALUE / 2 === 0, Number.MAX_VALUE > 1);",
