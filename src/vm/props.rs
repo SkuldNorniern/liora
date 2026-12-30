@@ -359,7 +359,7 @@ fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, h
         && let Value::Object(proto) = heap.get_prop(ctor, "prototype")
     {
         let found = heap.get_prop(proto, key);
-        if found != Value::Undefined || matches!(constructor, "Map" | "Set" | "Date" | "Promise" | "Number" | "Boolean") {
+        if found != Value::Undefined || matches!(constructor, "Map" | "Set" | "Date" | "Promise" | "Number" | "Boolean") || (constructor == "String" && key == "Symbol.iterator") {
             return found;
         }
     }

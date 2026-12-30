@@ -370,7 +370,11 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
                     || matches!(BUILTINS[index].name, "values" | "keys" | "entries"))
         }
         (Kind::ArrayRead, Value::Array(id)) if matches!(BUILTINS[index].name, "join" | "toString") => {
-            !heap.array_restricted(*id) && (!heap.array_has_holes(*id) || array_world_pristine(heap)) && super::array::joins_natively(heap, *id) && !args.get(1).is_some_and(native_call::is_object)
+            !heap.array_restricted(*id)
+                && (!heap.array_has_holes(*id) || array_world_pristine(heap))
+                && super::array::joins_natively(heap, *id)
+                && !args.get(1).is_some_and(native_call::is_object)
+                && (BUILTINS[index].name != "toString" || array_join_untouched(this, heap))
         }
         (Kind::Array | Kind::ArrayRead, Value::String(_)) => !matches!(BUILTINS[index].name, "push" | "pop" | "shift" | "unshift" | "splice" | "reverse" | "sort" | "fill" | "copyWithin"),
         (Kind::Array | Kind::ArrayRead, Value::Array(_) | Value::Undefined | Value::Null) => true,
