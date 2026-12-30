@@ -10806,6 +10806,24 @@ mod tests {
     }
 
     #[test]
+    fn parameter_named_arguments_is_not_the_arguments_object() {
+        let result = crate::driver::Driver::run(
+            "function main() { function f(arguments) { return arguments; } var g = (arguments) => arguments; function h() { return (arguments) => arguments; } return f(1) * 100 + g(2) * 10 + h(5)(3); }",
+        )
+        .expect("run");
+        assert_eq!(result, 123);
+    }
+
+    #[test]
+    fn eval_in_arrow_parameters_declares_in_parameter_scope() {
+        let result = crate::driver::Driver::run(
+            "function main() { var x = 1; var probe; var f = (_ = (eval('var x = 5;'), probe = function () { return x; })) => {}; f(); return probe() * 10 + x; }",
+        )
+        .expect("run");
+        assert_eq!(result, 51);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {
