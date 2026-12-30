@@ -563,7 +563,10 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 receiver = behind;
             }
             let stored = match &receiver {
-                Value::Object(id) if !heap.assignment_allowed(*id, &key) => false,
+                Value::Object(id) if match heap.own_property_attrs(*id, &key) {
+                    Some(attrs) => attrs & crate::runtime::heap::property_map::attr::WRITABLE == 0 || heap.js_accessor(*id, &key).is_some(),
+                    None => !heap.is_extensible(*id),
+                } => false,
                 Value::Object(id) => {
                     heap.set_prop(*id, &key, value);
                     true
