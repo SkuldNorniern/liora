@@ -221,7 +221,7 @@ pub(super) static ARRAY_SPEC: Table = Table {
 };
 
 pub(super) static TYPED_ARRAY: Table = Table {
-    hash: 5962029664628040672,
+    hash: 6298882366093277213,
     bodies: &[
         Body { start: 1569, end: 1663, lines: 2, column: 4, ids: 15, has_arrow: false, strict: false, written_strict: false, free: "" },
         Body { start: 1899, end: 2131, lines: 9, column: 4, ids: 27, has_arrow: false, strict: false, written_strict: false, free: "NativeProxy TypedArray constructHandler" },
@@ -353,13 +353,13 @@ pub(super) static TYPED_ARRAY: Table = Table {
         Body { start: 47832, end: 47903, lines: 2, column: 6, ids: 9, has_arrow: false, strict: false, written_strict: false, free: "waitable" },
         Body { start: 47917, end: 48135, lines: 3, column: 6, ids: 38, has_arrow: false, strict: false, written_strict: false, free: "Infinity TypeError trunc undefined" },
         Body { start: 48219, end: 48414, lines: 4, column: 4, ids: 28, has_arrow: false, strict: false, written_strict: false, free: "AtomicsObject atomicCodes define readModifyWrite" },
-        Body { start: 48736, end: 49975, lines: 20, column: 4, ids: 144, has_arrow: false, strict: false, written_strict: false, free: "DataViewPrototype RangeError TypeError detached isObject prototypeOf t toIndex undefined" },
-        Body { start: 50237, end: 50393, lines: 3, column: 4, ids: 24, has_arrow: false, strict: false, written_strict: false, free: "TypeError isObject t" },
-        Body { start: 50504, end: 50677, lines: 4, column: 6, ids: 20, has_arrow: false, strict: false, written_strict: false, free: "TypeError t thisView" },
-        Body { start: 50700, end: 50870, lines: 4, column: 6, ids: 23, has_arrow: false, strict: false, written_strict: false, free: "TypeError t thisView" },
-        Body { start: 50915, end: 52026, lines: 25, column: 4, ids: 151, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError call dataViewAccess generic t thisView toBigInt toIndex" },
-        Body { start: 51048, end: 51443, lines: 7, column: 8, ids: 51, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError call name reader size t thisView toIndex" },
-        Body { start: 51474, end: 51935, lines: 9, column: 8, ids: 62, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError big call name size t thisView toBigInt toIndex writer" },
+        Body { start: 48712, end: 50013, lines: 21, column: 4, ids: 153, has_arrow: false, strict: false, written_strict: false, free: "DataViewPrototype RangeError TypeError detached isObject prototypeOf t toIndex undefined" },
+        Body { start: 50275, end: 50431, lines: 3, column: 4, ids: 24, has_arrow: false, strict: false, written_strict: false, free: "TypeError isObject t" },
+        Body { start: 50542, end: 50715, lines: 4, column: 6, ids: 20, has_arrow: false, strict: false, written_strict: false, free: "TypeError t thisView" },
+        Body { start: 50738, end: 50908, lines: 4, column: 6, ids: 23, has_arrow: false, strict: false, written_strict: false, free: "TypeError t thisView" },
+        Body { start: 50953, end: 52064, lines: 25, column: 4, ids: 151, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError call dataViewAccess generic t thisView toBigInt toIndex" },
+        Body { start: 51086, end: 51481, lines: 7, column: 8, ids: 51, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError call name reader size t thisView toIndex" },
+        Body { start: 51512, end: 51973, lines: 9, column: 8, ids: 62, has_arrow: false, strict: false, written_strict: false, free: "RangeError TypeError big call name size t thisView toBigInt toIndex writer" },
     ],
 };
 

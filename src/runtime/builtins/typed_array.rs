@@ -35,6 +35,9 @@ fn to_index(value: &Value, heap: &mut Heap, what: &str) -> Result<usize, Builtin
     if matches!(value, Value::Symbol(_)) {
         return Err(type_error(heap, "Cannot convert a Symbol value to a number"));
     }
+    if matches!(value, Value::BigInt(_)) {
+        return Err(type_error(heap, "Cannot convert a BigInt value to a number"));
+    }
     let n = to_integer(value);
     if !(0.0..=MAX_SAFE).contains(&n) {
         return Err(range_error(heap, &format!("Invalid {what}")));
@@ -817,6 +820,14 @@ mod inherited_tests {
         let mut realm = Realm::new();
         let host = crate::host::CliHost;
         let source = "function main() { var t = new Int32Array([0]); var r = Object.create(t); r[1] = 5; r[-1] = 5; r[0] = 7; if (r.hasOwnProperty(1) || r.hasOwnProperty(-1) || !r.hasOwnProperty(0) || t[0] !== 0) throw new Error('wrong'); } main();";
+        assert!(realm.run_script(&host, source).is_ok());
+    }
+
+    #[test]
+    fn data_view_index_rejects_bigint_and_constructor_length_is_one() {
+        let mut realm = Realm::new();
+        let host = crate::host::CliHost;
+        let source = "function main() { var v = new DataView(new ArrayBuffer(8)), thrown = 0; for (var m of ['getInt8', 'getBigInt64']) try { v[m](1n); } catch (e) { if (e instanceof TypeError) thrown++; } if (thrown !== 2 || DataView.length !== 1) throw new Error('wrong'); } main();";
         assert!(realm.run_script(&host, source).is_ok());
     }
 }

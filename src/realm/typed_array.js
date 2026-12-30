@@ -1078,7 +1078,8 @@
   define(globalThis, 'Atomics', AtomicsObject);
 
   // DataView
-  function DataViewConstructor(buffer, byteOffset, byteLength) {
+  function DataViewConstructor(buffer) {
+    var byteOffset = arguments[1], byteLength = arguments[2];
     if (new.target === undefined) throw new TypeError('Constructor DataView requires new');
     if (!isObject(buffer) || t.bufKind(buffer) < 0) throw new TypeError('First argument to DataView constructor must be an ArrayBuffer');
     var offset = toIndex(byteOffset);
