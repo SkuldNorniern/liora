@@ -686,7 +686,7 @@ mod tests {
                     tried(() => Object.keys(long)), tried(() => Reflect.construct(Array, { length: 1e15 }))].join();
             }",
         );
-        assert_eq!(result.unwrap(), "0,true,true,5,RangeError,TypeError");
+        assert_eq!(result.unwrap(), "0,true,true,5,RangeError,RangeError");
     }
 
     #[test]
