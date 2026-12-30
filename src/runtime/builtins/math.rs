@@ -61,7 +61,7 @@ pub fn floor(args: &[Value], _heap: &mut Heap) -> Value {
 pub fn abs(args: &[Value], _heap: &mut Heap) -> Value {
     args.first()
         .map(|x| match x {
-            Value::Int(i) => Value::Int(if *i < 0 { -(*i) } else { *i }),
+            Value::Int(i) => i.checked_abs().map_or(Value::Number(-f64::from(*i)), Value::Int),
             Value::Number(n) => Value::Number(n.abs()),
             other => number_to_value(to_number(other).abs()),
         })
@@ -402,6 +402,11 @@ mod tests {
         let args = [Value::Number(0.0), Value::Number(-0.0)];
         assert_eq!(max(&args, &mut heap), Value::Int(0));
         assert!(matches!(min(&args, &mut heap), Value::Number(n) if n == 0.0 && n.is_sign_negative()));
+    }
+
+    #[test]
+    fn abs_of_smallest_int_is_positive() {
+        assert_eq!(abs(&[Value::Int(i32::MIN)], &mut Heap::new()), Value::Number(2_147_483_648.0));
     }
 
     #[test]
