@@ -174,7 +174,7 @@ impl Lexer {
 
     fn skip_whitespace(&mut self) {
         while let Some(ch) = self.current_char {
-            if ch.is_whitespace() {
+            if ch.is_whitespace() || ch == '\u{FEFF}' {
                 self.advance();
                 self.skip_ascii(|byte| byte == b' ');
             } else {
@@ -1034,6 +1034,12 @@ mod tests {
         assert_eq!(regex_tokens.len(), 2);
         assert_eq!(regex_tokens[0], ("foo".to_string(), "d".to_string()));
         assert_eq!(regex_tokens[1], ("bar".to_string(), "v".to_string()));
+    }
+
+    #[test]
+    fn zero_width_no_break_space_is_whitespace() {
+        let tokens = Lexer::new("1\u{FEFF}+\u{FEFF}/a/\u{FEFF};".to_string()).tokenize();
+        assert!(tokens.iter().all(|token| !matches!(token.token_type, TokenType::Error(_))), "{tokens:?}");
     }
 
     #[test]

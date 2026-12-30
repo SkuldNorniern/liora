@@ -3,7 +3,7 @@ pub(super) fn is_line_terminator(ch: char) -> bool {
 }
 
 pub(super) fn is_horizontal_whitespace(ch: char) -> bool {
-    ch.is_whitespace() && !is_line_terminator(ch)
+    (ch.is_whitespace() || ch == '\u{FEFF}') && !is_line_terminator(ch)
 }
 
 fn char_at(source: &str, byte_offset: usize, index: usize) -> Option<char> {
