@@ -810,6 +810,12 @@ fn set_object_property_with_arguments_mapping(
         });
     }
     let had_own_property = heap.object_has_own_property(object_id, key);
+    if define && heap.own_js_accessor(object_id, key).is_some() {
+        use crate::runtime::heap::property_map::attr;
+        heap.delete_js_accessor(object_id, key);
+        heap.define_own_data(object_id, key, value.clone(), attr::WRITABLE | attr::ENUMERABLE | attr::CONFIGURABLE);
+        return None;
+    }
     heap.set_prop(object_id, key, value.clone());
     if !named {
         heap.note_written(object_id, key, value);
@@ -5955,6 +5961,12 @@ mod tests {
     fn a_thrown_plain_object_is_left_as_it_was() {
         let (printed, _) = crate::realm::probe::run("try { throw { n: 1 }; } catch (e) { return JSON.stringify(e) + Object.keys(e); }");
         assert_eq!(printed, "{\"n\":1}n");
+    }
+
+    #[test]
+    fn a_computed_member_replaces_an_accessor_of_the_literal() {
+        let (printed, _) = crate::realm::probe::run("const o = { get x() { return 1; }, ['x']: null }; const d = Object.getOwnPropertyDescriptor(o, 'x'); return String(d.value) + d.writable + d.enumerable + d.configurable;");
+        assert_eq!(printed, "nulltruetruetrue");
     }
 
     #[test]
