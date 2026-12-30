@@ -266,14 +266,14 @@ impl Heap {
         if !self.quick_write(target, name, value) {
             return false;
         }
-        let Some((kind, object)) = before.zip(target.as_object_id().and_then(|id| self.objects.get(id))) else { return true };
-        let bucket = prop_epoch_bucket(prop_key_hash(name));
-        if object.props.len() == kind.count {
-            if let Some((at, _)) = object.props.find(name) {
-                *site = WriteSite { way: Way::Own, kind, at, epoch: 0, bucket, after: None };
+        match before.zip(target.as_object_id().and_then(|id| self.objects.get(id))) {
+            Some((kind, object)) if object.props.len() == kind.count => {
+                if let Some((at, _)) = object.props.find(name) {
+                    let bucket = prop_epoch_bucket(prop_key_hash(name));
+                    *site = WriteSite { way: Way::Own, kind, at, epoch: 0, bucket, after: None };
+                }
             }
-        } else if let Some(after) = object.props.shared_keys() {
-            *site = WriteSite { way: Way::Added, kind, at: 0, epoch: self.chain_epoch, bucket, after: Some(after) };
+            _ => self.note_added(target, name, before, site),
         }
         true
     }
@@ -499,6 +499,73 @@ impl Heap {
             self.chain_epoch += 1;
         }
         self.prop_epochs[entry.bucket as usize] += 1;
+        self.charge(Self::PROP_BYTES + name.len() + Self::value_bytes(value));
+        true
+    }
+
+    /// `quick_add` by what the site remembers.
+    pub(crate) fn define_at(&mut self, target: &Value, name: &JsStr, value: &Value, site: &mut WriteSite) -> bool {
+        if site.way == Way::Added {
+            return self.write_at(target, name, value, site);
+        }
+        let before = target.as_object_id().and_then(|id| self.kind(id));
+        if !self.quick_add(target, name, value) {
+            return false;
+        }
+        self.note_added(target, name, before, site);
+        true
+    }
+
+    fn note_added(&self, target: &Value, name: &JsStr, before: Option<Kind>, site: &mut WriteSite) {
+        if let Some((kind, object)) = before.zip(target.as_object_id().and_then(|id| self.objects.get(id)))
+            && let Some(after) = object.props.shared_keys()
+        {
+            let bucket = prop_epoch_bucket(prop_key_hash(name));
+            *site = WriteSite { way: Way::Added, kind, at: 0, epoch: self.chain_epoch, bucket, after: Some(after) };
+        }
+    }
+
+    /// Reads a property by a key that was computed, when the object itself has it as data.
+    pub(crate) fn read_computed(&self, target: &Value, name: &JsStr) -> Option<Value> {
+        let Value::Object(id) = target else { return None };
+        let object = self.objects.get(*id)?;
+        if object.proxy || has_own_rules(name) {
+            return None;
+        }
+        object.props.get(name).cloned()
+    }
+
+    /// Assigns by a key that was computed, when that replaces or adds plain data and nothing else.
+    pub(crate) fn write_computed(&mut self, target: &Value, name: &JsStr, value: &Value) -> bool {
+        let Value::Object(id) = target else { return false };
+        let Some(object) = self.objects.get_mut(*id) else { return false };
+        if object.proxy || has_own_rules(name) || &**name == "length" {
+            return false;
+        }
+        let hash = prop_key_hash(name);
+        if let Some((at, attrs)) = object.props.find(name) {
+            if attrs & attr::WRITABLE == 0 {
+                return false;
+            }
+            let Some(place) = object.props.at_mut(at) else { return false };
+            *place = value.clone();
+            self.prop_epochs[prop_epoch_bucket(hash)] += 1;
+            self.charge(Self::value_bytes(value));
+            return true;
+        }
+        if !object.extensible
+            || self.may_have_accessor_named(name)
+            || self.host_accessor(*id, name).is_some()
+            || !matches!(self.search_chain(*id, name), Some(Found::Nowhere))
+        {
+            return false;
+        }
+        let Some(object) = self.objects.get_mut(*id) else { return false };
+        object.props.append(name, value.clone());
+        if object.on_chain.get() {
+            self.chain_epoch += 1;
+        }
+        self.prop_epochs[prop_epoch_bucket(hash)] += 1;
         self.charge(Self::PROP_BYTES + name.len() + Self::value_bytes(value));
         true
     }

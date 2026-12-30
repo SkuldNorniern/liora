@@ -192,11 +192,20 @@ pub(super) unsafe extern "C" fn set_property(context: *mut Context, object: *con
     }
 }
 
+/// Gives an object literal or a class field's object its next property.
+pub(super) unsafe extern "C" fn define_property(context: *mut Context, object: *const Value, name: *const JsStr, value: *const Value, site: *mut WriteSite) -> i64 {
+    unsafe {
+        let written = (*(*context).heap).define_at(&*object, &*name, &*value, &mut *site);
+        grew(context);
+        i64::from(written)
+    }
+}
+
 pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut Value, key: *mut Value, owned: i64, out: *mut Value, site: *mut ElementSite) -> i64 {
     unsafe {
         let heap = &*(*context).heap;
         let value = match &*key {
-            Value::String(name) if !name.has_lone() => heap.cached_read(&*object, name),
+            Value::String(name) if !name.has_lone() => heap.read_computed(&*object, name).or_else(|| heap.cached_read(&*object, name)),
             _ => heap.element(&*object, &*key),
         };
         let Some(value) = value else { return 0 };
@@ -209,10 +218,17 @@ pub(super) unsafe extern "C" fn get_element(context: *mut Context, object: *mut 
 
 pub(super) unsafe extern "C" fn set_element(context: *mut Context, object: *mut Value, key: *mut Value, value: *const Value, owned: i64, site: *mut ElementSite) -> i64 {
     unsafe {
-        if !(*(*context).heap).replace_element(&*object, &*key, &*value) {
+        let heap = &mut *(*context).heap;
+        if let Value::String(name) = &*key {
+            if name.has_lone() || !heap.write_computed(&*object, name, &*value) {
+                return 0;
+            }
+            grew(context);
+        } else if heap.replace_element(&*object, &*key, &*value) {
+            heap.note_elements(&*object, true, &mut *site);
+        } else {
             return 0;
         }
-        (*(*context).heap).note_elements(&*object, true, &mut *site);
         release(object, key, owned);
     }
     1
@@ -424,7 +440,10 @@ pub(super) unsafe extern "C" fn call_script(context: *mut Context, at: *mut Valu
         if !code.plain_call {
             return REFUSED;
         }
-        let (this_value, callee) = (take(at), take(at.add(1)));
+        let (mut this_value, callee) = (take(at), take(at.add(1)));
+        if !chunk.is_strict && matches!(this_value, Value::Undefined | Value::Null) {
+            this_value = Value::Object((*(*context).heap).global_object());
+        }
         enter(context, chunk, code, callee, this_value, None, at, at.add(2), count as usize)
     }
 }

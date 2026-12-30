@@ -201,6 +201,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
         op @ 0x4a..=0x4c => named(operand(code, pc + 1, 1 << (op - 0x4a))),
         0x71 => named(operand(code, pc + 1, 4)),
+        0x3d => !matches!(code.get(pc + 1), Some(0x53 | 0x58 | 0x49)) || always_stops(chunk, pc + 1),
         op @ (0x41 | 0x45) => !helpers::private_access().contains(&(operand(code, pc + 1, if op == 0x41 { 1 } else { 2 }) as u32)),
         _ => true,
     }
@@ -288,6 +289,8 @@ struct Compiler<'a> {
     pc: usize,
     /// The way out of the running instruction as it started.
     way_out: Option<Label>,
+    /// Where the next write goes when it cannot define the property it is to define.
+    defining: Option<Label>,
     /// Registers in use by the state when the instruction started, and taken since.
     ints_taken: Vec<bool>,
     doubles_taken: Vec<bool>,
@@ -344,6 +347,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         sites: super::Sites::default(),
         pc: 0,
         way_out: None,
+        defining: None,
         ints_taken: Vec::new(),
         doubles_taken: Vec::new(),
     };
@@ -1901,6 +1905,7 @@ impl Compiler<'_> {
                 self.copy_value((from, 0), (LOCALS, home), ANY);
                 self.push(Operand::Home(ANY));
             }
+            0x3d => self.defining = Some(self.bail()),
             0x70 => self.check_init()?,
             0x06 => {
                 let depth = self.state.stack.len();
@@ -2046,12 +2051,14 @@ impl Compiler<'_> {
                 };
                 let name = self.name(operand(code, pc + 1, size))?;
                 let depth = self.state.stack.len() - 2;
-                let out = self.bail();
+                let defining = self.defining.take();
+                let out = defining.unwrap_or_else(|| self.bail());
                 let (object, value) = (self.pop()?, *self.state.stack.last()?);
                 let (from, target) = (self.pointer(value, depth), self.pointer(object, depth + 1));
                 let ok = self.int();
                 let site = Int::Is(super::one_more(&mut self.sites.writes));
-                self.emit.call(helpers::set_property as *const () as usize, &[Int::Reg(CONTEXT), target, name, from, site], ok);
+                let write = if defining.is_some() { helpers::define_property as *const () } else { helpers::set_property as *const () };
+                self.emit.call(write as usize, &[Int::Reg(CONTEXT), target, name, from, site], ok);
                 self.need(ok, out);
                 // Only an object can have been written to, and those need no letting go.
             }

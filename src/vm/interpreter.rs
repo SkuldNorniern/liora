@@ -1581,7 +1581,7 @@ const NESTED_ROOM: usize = 2_048;
 fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &mut i64) -> NativeRun {
     let mut end = NativeRun::Idle;
     loop {
-        let Some(frame) = state.frames.last() else { return end };
+        let Some(frame) = state.frames.last_mut() else { return end };
         let chunk: &BytecodeChunk = if frame.is_dynamic {
             match state.chunks_stack.get(frame.chunk_index) {
                 Some(chunk) => chunk,
@@ -1606,6 +1606,10 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             return end;
         }
         state.stack.reserve(code.max_depth + NESTED_ROOM);
+        if !chunk.is_strict && matches!(frame.this_value, Value::Undefined | Value::Null) {
+            // What sloppy code reads as its `this`.
+            frame.this_value = Value::Object(heap.global_object());
+        }
         // A `new.target` that waits goes to the next call, which must see it.
         let nests = state.tiering.is_off() && state.pending_new_target.is_none() && !heap.has_realms();
         let mut context = super::native::Context {
