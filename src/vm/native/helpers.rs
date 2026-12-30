@@ -11,7 +11,7 @@ use crate::runtime::{GeneratorState, GeneratorStatus};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
-use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite, PrivateSite};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -273,9 +273,9 @@ pub(super) unsafe extern "C" fn append(context: *mut Context, array: *const Valu
 
 /// A closure of the function that constant `index` names; variables it shares with the running
 /// function move from its locals to cells.
-pub(super) unsafe extern "C" fn closure(context: *mut Context, index: i64, locals: *mut Value, out: *mut Value) -> i64 {
+pub(super) unsafe extern "C" fn closure(context: *mut Context, chunk: *const BytecodeChunk, index: i64, locals: *mut Value, out: *mut Value) -> i64 {
     unsafe {
-        let (heap, program, chunk) = (&mut *(*context).heap, &*(*context).program, &*(*context).chunk);
+        let (heap, program, chunk) = (&mut *(*context).heap, &*(*context).program, &*chunk);
         let callee = match chunk.constants.get(index as usize) {
             Some(ConstEntry::Function(function)) => program.chunks.shared(*function).cloned(),
             Some(ConstEntry::DynamicFunction(function)) => heap.dynamic_chunks.get(*function).cloned(),
@@ -336,15 +336,14 @@ unsafe fn step_generator(context: *mut Context, id: usize, room: *mut Value) -> 
             Value::Undefined | Value::Null if !(*chunk).is_strict => Value::Object((*heap).global_object()),
             this => this.clone(),
         };
-        let outer = ((*context).this, (*context).new_target, (*context).chunk, (*context).levels, (*context).within_generator);
+        let outer = ((*context).this, (*context).new_target, (*context).levels, (*context).within_generator);
         (*context).this = &this_value;
         (*context).new_target = &Value::Undefined;
-        (*context).chunk = chunk;
         (*context).levels = 0;
         (*context).within_generator = true;
         (*context).fuel -= 1;
         let (stop, pc, depth) = code.run(&mut *context, room, (*generator).pc);
-        ((*context).this, (*context).new_target, (*context).chunk, (*context).levels, (*context).within_generator) = outer;
+        ((*context).this, (*context).new_target, (*context).levels, (*context).within_generator) = outer;
         (*context).cells = (*heap).capture_cells.as_ptr();
         let generator: *mut GeneratorState = (*heap).get_generator_mut(id)?;
         if stop == Stop::Return {
@@ -514,18 +513,96 @@ unsafe fn code_of<'a>(context: *mut Context, callee: &Value, room: *mut Value) -
 }
 
 /// `at` holds `this`, the function and the arguments, and gets the result.
-pub(super) unsafe extern "C" fn call_script(context: *mut Context, at: *mut Value, count: i64) -> i64 {
+pub(super) unsafe extern "C" fn call_script(context: *mut Context, at: *mut Value, count: i64, site: *mut CallSite) -> i64 {
     unsafe {
         let Some((chunk, code)) = code_of(context, &*at.add(1), at) else { return REFUSED };
         if !code.plain_call {
             return REFUSED;
         }
+        let mut count = count as usize;
+        if code.direct {
+            if count <= code.params
+                && let Some(site) = site.as_mut()
+            {
+                note_call(context, &*at.add(1), code, site);
+            }
+            for extra in code.params..count {
+                let_go(at.add(2 + extra));
+            }
+            count = count.min(code.params);
+            match code.enter(context, at, count) {
+                super::RETURNED => return CALLED,
+                super::UNENTERED => {}
+                out => return note_stop(context, at, out),
+            }
+        }
         let (mut this_value, callee) = (take(at), take(at.add(1)));
         if !chunk.is_strict && matches!(this_value, Value::Undefined | Value::Null) {
             this_value = Value::Object((*(*context).heap).global_object());
         }
-        enter(context, chunk, code, callee, this_value, None, at, at.add(2), count as usize)
+        enter(context, chunk, code, callee, this_value, None, at, at.add(2), count)
     }
+}
+
+/// Has the site enter `callee` itself from now on.
+unsafe fn note_call(context: *mut Context, callee: &Value, code: &Code, site: &mut CallSite) {
+    unsafe {
+        match *callee {
+            Value::DynamicFunction(function) => {
+                let chunk = &(&(*(*context).heap).dynamic_chunks)[function];
+                site.known = std::rc::Rc::downgrade(chunk);
+                site.chunk = std::mem::transmute_copy::<std::rc::Rc<BytecodeChunk>, usize>(chunk);
+                site.function = usize::MAX;
+            }
+            Value::Function(function) => {
+                (site.chunk, site.function, site.program) = (0, function, (*context).program as usize);
+            }
+            _ => return,
+        }
+        site.entry = code.address();
+    }
+}
+
+/// Keeps a directly entered call that stopped, for a frame: its values go down to where the
+/// operands of the call began, and so do those of the calls in it.
+pub(super) unsafe extern "C" fn note_stop(context: *mut Context, at: *mut Value, out: i64) -> i64 {
+    unsafe {
+        let (stop, pc, depth) = super::stopped_at(out);
+        let (mut this_value, callee) = (take(at), take(at.add(1)));
+        let chunk: *const BytecodeChunk = match callee {
+            Value::DynamicFunction(function) => &*(&(*(*context).heap).dynamic_chunks)[function],
+            Value::Function(function) => (*(*context).program).chunks.get(function).expect("the function ran"),
+            _ => unreachable!("the function ran"),
+        };
+        if !(*chunk).is_strict && is_nullish(&this_value) {
+            this_value = Value::Object((*(*context).heap).global_object());
+        }
+        let calls = &mut (*context).stopped;
+        let end = match calls.first() {
+            Some(call) => call.locals.add((*call.chunk).num_locals as usize + call.depth),
+            None => at.add(2 + (*chunk).num_locals as usize + depth),
+        };
+        std::ptr::copy(at.add(2), at, end.offset_from(at) as usize - 2);
+        for call in &mut *calls {
+            call.locals = call.locals.sub(2);
+        }
+        calls.push(Stopped { callee, chunk, this_value, new_object: None, locals: at, stop, pc, depth });
+        STOPPED
+    }
+}
+
+/// What sloppy code reads as its `this`, in place of nothing.
+pub(super) unsafe extern "C" fn global_this(context: *mut Context, place: *mut Value) -> i64 {
+    unsafe { place.write(Value::Object((*(*context).heap).global_object())) };
+    1
+}
+
+/// Drops `count` values.
+pub(super) unsafe extern "C" fn drop_all(first: *mut Value, count: i64) -> i64 {
+    for at in 0..count as usize {
+        unsafe { let_go(first.add(at)) };
+    }
+    1
 }
 
 /// `new`: `at` holds the function and the arguments, and gets the object.
@@ -543,7 +620,40 @@ pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut
         };
         let object = heap.alloc_object_with_prototype(Some(prototype));
         grew(context);
-        enter(context, chunk, code, at.read(), Value::Object(object), Some(object), at, at.add(1), count as usize)
+        let mut count = count as usize;
+        if code.direct {
+            for extra in code.params..count {
+                let_go(at.add(1 + extra));
+            }
+            count = count.min(code.params);
+            // Room for `this` below the function.
+            for place in (0..=count).rev() {
+                move_value(at.add(place), at.add(place + 1));
+            }
+            at.write(Value::Object(object));
+            match code.enter(context, at, count) {
+                super::RETURNED => {
+                    if (*at).is_primitive() {
+                        let_go(at);
+                        at.write(Value::Object(object));
+                    }
+                    return CALLED;
+                }
+                super::UNENTERED => {
+                    for place in 0..=count {
+                        move_value(at.add(place + 1), at.add(place));
+                    }
+                }
+                out => {
+                    let stopped = note_stop(context, at, out);
+                    if let Some(call) = (*context).stopped.last_mut() {
+                        call.new_object = Some(object);
+                    }
+                    return stopped;
+                }
+            }
+        }
+        enter(context, chunk, code, at.read(), Value::Object(object), Some(object), at, at.add(1), count)
     }
 }
 
@@ -570,6 +680,16 @@ unsafe fn take(from: *const Value) -> Value {
     }
 }
 
+/// Drops the value at `place`, without a call when it is a plain one.
+#[inline(always)]
+unsafe fn let_go(place: *mut Value) {
+    unsafe {
+        if i64::from(place.cast::<u8>().read()) >= super::compile::tag::STRING {
+            place.drop_in_place();
+        }
+    }
+}
+
 /// Runs a function's code on locals that begin at `locals`, with `count` arguments from `first` on.
 #[inline(always)]
 unsafe fn enter(
@@ -586,7 +706,7 @@ unsafe fn enter(
     unsafe {
         let taken = count.min(code.params);
         for extra in taken..count {
-            first.add(extra).drop_in_place();
+            let_go(first.add(extra));
         }
         for slot in 0..taken {
             move_value(first.add(slot), locals.add(slot));
@@ -594,35 +714,39 @@ unsafe fn enter(
         for slot in taken..code.num_locals {
             locals.add(slot).write(Value::Undefined);
         }
-        if let Value::DynamicFunction(function) = callee {
+        if code.captures
+            && let Value::DynamicFunction(function) = callee
+        {
             for (slot, cell) in (*(*context).heap).captures(function) {
                 if slot < code.num_locals {
                     let local = locals.add(slot);
-                    local.drop_in_place();
+                    let_go(local);
                     local.write(Value::Cell(cell));
                 }
             }
         }
-        let (outer_this, outer_target, outer_chunk) = ((*context).this, (*context).new_target, (*context).chunk);
-        (*context).this = &this_value;
-        (*context).new_target = if new_object.is_some() { &callee } else { &Value::Undefined };
-        (*context).chunk = chunk;
+        let (outer_this, outer_target) = ((*context).this, (*context).new_target);
+        let (mut callee, mut this_value) = (std::mem::ManuallyDrop::new(callee), std::mem::ManuallyDrop::new(this_value));
+        (*context).this = &*this_value;
+        (*context).new_target = if new_object.is_some() { &*callee } else { &Value::Undefined };
         (*context).levels -= 1;
         (*context).fuel -= 1;
         let (stop, pc, depth) = code.run(&mut *context, locals, 0);
         (*context).levels += 1;
         (*context).this = outer_this;
         (*context).new_target = outer_target;
-        (*context).chunk = outer_chunk;
         if stop != Stop::Return {
+            let (callee, this_value) = (std::mem::ManuallyDrop::into_inner(callee), std::mem::ManuallyDrop::into_inner(this_value));
             (*context).stopped.push(Stopped { callee, chunk, this_value, new_object, locals, stop, pc, depth });
             return STOPPED;
         }
         let operands = locals.add(code.num_locals);
         let value = if depth > 0 { take(operands.add(depth - 1)) } else { Value::Undefined };
         for place in 0..code.num_locals + depth.saturating_sub(1) {
-            locals.add(place).drop_in_place();
+            let_go(locals.add(place));
         }
+        let_go(&mut *callee);
+        let_go(&mut *this_value);
         locals.write(match new_object {
             Some(object) if value.is_primitive() => Value::Object(object),
             _ => value,

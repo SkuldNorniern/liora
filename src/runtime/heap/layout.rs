@@ -96,6 +96,51 @@ pub(crate) fn list_layout() -> &'static ListLayout {
     })
 }
 
+/// Where the heap has the code of its functions and the cells they captured, in bytes.
+pub(crate) struct FunctionLayout {
+    pub chunks: usize,
+    pub captures: usize,
+    pub cells: usize,
+    pub count: usize,
+}
+
+pub(crate) fn function_layout() -> &'static FunctionLayout {
+    static LAYOUT: std::sync::OnceLock<FunctionLayout> = std::sync::OnceLock::new();
+    LAYOUT.get_or_init(|| {
+        let chunks = super::property_map::vec_words::<std::rc::Rc<crate::ir::bytecode::BytecodeChunk>>().0;
+        let captures = super::property_map::vec_words::<Box<[u32]>>().0;
+        let some: Box<[u32]> = Box::new([0; 3]);
+        // SAFETY: a boxed slice is an address and a count.
+        let words = unsafe { std::mem::transmute_copy::<Box<[u32]>, [usize; 2]>(&some) };
+        let cells = usize::from(words[0] != some.as_ptr() as usize);
+        FunctionLayout {
+            chunks: std::mem::offset_of!(Heap, dynamic_chunks) + chunks * 8,
+            captures: std::mem::offset_of!(Heap, dynamic_captures) + captures * 8,
+            cells: cells * 8,
+            count: (1 - cells) * 8,
+        }
+    })
+}
+
+/// The function one place in compiled code called last, when its code can be entered directly.
+#[repr(C)]
+pub(crate) struct CallSite {
+    /// What the heap's list of code has for it.
+    pub chunk: usize,
+    /// The number of a function of `program`, or one no function has.
+    pub function: usize,
+    pub program: usize,
+    pub entry: usize,
+    /// Nothing else gets the address `chunk` while this is here.
+    pub known: std::rc::Weak<crate::ir::bytecode::BytecodeChunk>,
+}
+
+impl Default for CallSite {
+    fn default() -> Self {
+        Self { chunk: 0, function: usize::MAX, program: 0, entry: 0, known: std::rc::Weak::new() }
+    }
+}
+
 impl Heap {
     /// The place of the private field `name` of `object`, by what the site remembers.
     #[inline(always)]

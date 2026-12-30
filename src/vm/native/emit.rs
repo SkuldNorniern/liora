@@ -183,8 +183,13 @@ impl Emit {
 
     /// Calls a helper: integer arguments, one integer result.
     pub fn call(&mut self, function: usize, arguments: &[Int], result: u32) {
+        self.call_at(Int::Is(function as i64), arguments, result);
+    }
+
+    /// [`Self::call`] of what is at an address.
+    pub fn call_at(&mut self, target: Int, arguments: &[Int], result: u32) {
         self.push(Instruction::CallIndirect {
-            target: Int::Is(function as i64).into(),
+            target: target.into(),
             arg_types: vec![I64; arguments.len()],
             args: arguments.iter().map(|argument| (*argument).into()).collect(),
             variadic_fixed: None,

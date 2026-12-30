@@ -17,7 +17,7 @@ use lamina::runtime::ExecutableMemory;
 
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{ElementSite, GlobalSite, NewSite, PrivateSite};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
@@ -49,13 +49,11 @@ pub(super) struct Context {
     /// The same for its arrays.
     pub arrays: *const *const u8,
     pub program: *const Program,
-    /// The running function's code.
-    pub chunk: *const BytecodeChunk,
     /// What a builtin asked for instead of giving a value: the code stopped at its call, whose
     /// operands are still there.
     pub asked: Option<Asked>,
     /// Calls that may still nest inside the code, none when each has to be a frame at once.
-    pub levels: u32,
+    pub levels: i64,
     /// Where the room of the interpreter's stack ends.
     pub end: *const Value,
     /// Calls inside the code that stopped before they returned, the innermost first.
@@ -105,6 +103,7 @@ pub(super) struct Sites {
     news: Kept<NewSite>,
     elements: Kept<ElementSite>,
     privates: Kept<PrivateSite>,
+    calls: Kept<CallSite>,
 }
 
 /// The address of one more site.
@@ -125,6 +124,10 @@ pub(super) struct Code {
     pub max_depth: usize,
     pub num_locals: usize,
     pub params: usize,
+    /// The function shares variables with those around it.
+    pub captures: bool,
+    /// The code can be entered with [`Code::enter`].
+    pub direct: bool,
     /// A call needs nothing but its arguments in the first locals.
     pub plain_call: bool,
     /// The same for `new`.
@@ -133,7 +136,39 @@ pub(super) struct Code {
     _constants: Box<[Value]>,
 }
 
+/// What directly entered code gives when it returned, with its value where `this` was.
+pub(super) const RETURNED: i64 = 3 << 56;
+/// The same when it did nothing.
+pub(super) const UNENTERED: i64 = -1;
+
+/// Splits what the code gave: `(why, pc, operands on the stack)`.
+#[inline(always)]
+fn stopped_at(out: i64) -> (Stop, usize, usize) {
+    let stop = match out >> 56 {
+        0 => Stop::Interpret,
+        1 => Stop::Fuel,
+        2 => Stop::Call,
+        3 => Stop::Return,
+        _ => Stop::Nested,
+    };
+    (stop, (out & 0xffff_ffff) as usize, ((out >> 32) & 0xff_ffff) as usize)
+}
+
 impl Code {
+    /// Enters the function from its beginning, which makes and clears its own frame. `at` holds
+    /// `this`, the function and `count` arguments, no more than there are parameters.
+    ///
+    /// # Safety
+    /// The code is `direct`, and that of the function at `at`.
+    #[inline(always)]
+    pub unsafe fn enter(&self, context: *mut Context, at: *mut Value, count: usize) -> i64 {
+        unsafe { (self.entry)(context, at.add(2), -1 - count as i64) }
+    }
+
+    pub fn address(&self) -> usize {
+        self.entry as usize
+    }
+
     /// The operands on the stack at `pc`, when the code can be entered there.
     #[inline(always)]
     pub fn depth_at(&self, pc: usize) -> Option<usize> {
@@ -152,14 +187,7 @@ impl Code {
     #[inline(always)]
     pub unsafe fn run(&self, context: &mut Context, locals: *mut Value, pc: usize) -> (Stop, usize, usize) {
         let out = unsafe { (self.entry)(context, locals, pc as i64) };
-        let stop = match out >> 56 {
-            0 => Stop::Interpret,
-            1 => Stop::Fuel,
-            2 => Stop::Call,
-            3 => Stop::Return,
-            _ => Stop::Nested,
-        };
-        (stop, (out & 0xffff_ffff) as usize, ((out >> 32) & 0xff_ffff) as usize)
+        stopped_at(out)
     }
 }
 
@@ -249,7 +277,7 @@ pub(super) enum Called {
 /// SAFETY: they are followed by the room that `context.end` tells of.
 pub(super) unsafe fn call(context: &mut Context, at: *mut Value, count: usize) -> Called {
     unsafe {
-        match helpers::call_script(context, at, count as i64) {
+        match helpers::call_script(context, at, count as i64, std::ptr::null_mut()) {
             helpers::CALLED => Called::Value(at.read()),
             helpers::STOPPED => Called::Stopped,
             _ => Called::Refused,

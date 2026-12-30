@@ -14,7 +14,7 @@ use super::emit::{Emit, F64, I8, I16, I32, I64, Int, Label};
 use super::{Code, Stop, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{ElementSite, SHARED_KEYS, list_layout, object_layout};
+use crate::runtime::heap::layout::{CallSite, ElementSite, SHARED_KEYS, function_layout, list_layout, object_layout};
 use crate::runtime::heap::shapes::{Inherited, Site};
 use crate::runtime::{JsStr, Value};
 
@@ -37,6 +37,8 @@ pub(super) mod tag {
     pub const SYMBOL: i64 = 5;
     pub const OBJECT: i64 = 6;
     pub const ARRAY: i64 = 7;
+    pub const FUNCTION: i64 = 11;
+    pub const DYNAMIC_FUNCTION: i64 = 12;
     pub const BUILTIN: i64 = 13;
     pub const CELL: i64 = 16;
     pub const UNINIT: i64 = 17;
@@ -70,6 +72,14 @@ const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
 const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
 const ARRAYS_AT: i16 = std::mem::offset_of!(super::Context, arrays) as i16;
 const HEAP_AT: i16 = std::mem::offset_of!(super::Context, heap) as i16;
+const LEVELS_AT: i16 = std::mem::offset_of!(super::Context, levels) as i16;
+const END_AT: i16 = std::mem::offset_of!(super::Context, end) as i16;
+const PROGRAM_AT: i16 = std::mem::offset_of!(super::Context, program) as i16;
+/// Where a function entered directly has its `this` and itself, from its locals.
+const DIRECT_THIS: i16 = -2 * SIZE as i16;
+const DIRECT_CALLEE: i16 = -(SIZE as i16);
+/// Locals a return lets go of without a call.
+const DROPPED_INLINE: usize = 12;
 const CELLS_AT: i16 = std::mem::offset_of!(super::Context, cells) as i16;
 
 /// Integers up to here are exact as doubles.
@@ -107,6 +117,38 @@ struct State {
     known: Vec<Option<Operand>>,
     /// `this` was seen to be an object.
     this_checked: bool,
+}
+
+/// What the code does itself when other code enters it.
+struct Direct {
+    params: usize,
+    /// The local of each cell the function captured.
+    captures: Vec<usize>,
+    reads_this: bool,
+}
+
+impl Direct {
+    fn of(chunk: &BytecodeChunk, layout: &Layout) -> Option<Self> {
+        let plain = !chunk.is_async && !chunk.is_generator && !chunk.derived_constructor;
+        if !plain || chunk.rest_param_index.is_some() || chunk.arguments_slot.is_some() {
+            return None;
+        }
+        let locals = chunk.num_locals as usize;
+        let params = (chunk.param_slots as usize).min(locals);
+        let captures: Vec<usize> = match chunk.captured_names.is_empty() {
+            true => Vec::new(),
+            false => chunk.capture_slots.get()?.iter().map(|(_, slot)| *slot as usize).collect(),
+        };
+        let mut reads_this = false;
+        for (pc, op) in chunk.code.iter().enumerate().filter(|(pc, _)| layout.depth[*pc].is_some()) {
+            // The code reads `new.target` where a frame would have it.
+            if *op == 0x67 && pc < chunk.code.len() {
+                return None;
+            }
+            reads_this |= *op == 0x05;
+        }
+        captures.iter().all(|slot| (params..locals).contains(slot)).then_some(Self { params, captures, reads_this })
+    }
 }
 
 struct Exit {
@@ -290,6 +332,8 @@ struct Compiler<'a> {
     pc: usize,
     /// The way out of the running instruction as it started.
     way_out: Option<Label>,
+    /// How the code can be entered from other code, if it can.
+    direct: Option<Direct>,
     /// The instruction before was a `Dup`, straight above this one.
     after_dup: bool,
     /// Where the next write goes when it cannot define the property it is to define.
@@ -331,6 +375,8 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         })
         .collect();
     let max_depth = layout.max_depth;
+    let direct = Direct::of(chunk, &layout);
+    let is_direct = direct.is_some();
     let entries: Vec<(u32, u32)> = layout.entries.iter().map(|pc| (*pc as u32, layout.depth[*pc].unwrap_or(0))).collect();
     let mut labels = Emit::new(&[], Label(0));
     let first = labels.label();
@@ -350,6 +396,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         sites: super::Sites::default(),
         pc: 0,
         way_out: None,
+        direct,
         after_dup: false,
         defining: None,
         ints_taken: Vec::new(),
@@ -383,6 +430,8 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         max_depth: max_depth + 2,
         num_locals: locals,
         params: (chunk.param_slots as usize).min(locals),
+        captures: !chunk.captured_names.is_empty(),
+        direct: is_direct,
         plain_call: plain && !chunk.class_constructor,
         plain_construct: plain && !chunk.no_construct && !chunk.derived_constructor,
         _constants: constants,
@@ -413,8 +462,19 @@ impl Compiler<'_> {
 
     fn run(mut self, first: Label) -> Option<(lamina::mir::Function, super::Sites)> {
         self.emit.start(first);
-        self.emit.load(I64, THIS, CONTEXT, THIS_AT);
         self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+        if let Some(direct) = self.direct.take() {
+            let (inner, outer) = (self.emit.label(), self.emit.label());
+            let is = self.int();
+            self.emit.compare(IntCmpOp::SLt, is, Int::Reg(ENTRY), Int::Is(0));
+            self.emit.branch(is, inner, outer);
+            self.emit.start(inner);
+            self.make_frame(&direct);
+            self.direct = Some(direct);
+            self.emit.start(outer);
+            self.take_registers();
+        }
+        self.emit.load(I64, THIS, CONTEXT, THIS_AT);
         let entries = self.layout.entries.clone();
         self.enter_among(&entries);
         // `running`: the code before falls through to here.
@@ -482,6 +542,125 @@ impl Compiler<'_> {
         self.enter_among(low);
         self.emit.start(above);
         self.enter_among(high);
+    }
+
+    /// Loads the word `at` bytes into the heap.
+    fn heap_word(&mut self, at: usize) -> u32 {
+        let word = self.int();
+        self.emit.load(I64, word, CONTEXT, HEAP_AT);
+        self.emit.int(IntBinOp::Add, word, Int::Reg(word), Int::Is(at as i64));
+        self.emit.load(I64, word, word, 0);
+        word
+    }
+
+    /// The beginning of the function for other code, which left it `this`, the function and the
+    /// arguments, as many as the entry says.
+    fn make_frame(&mut self, direct: &Direct) {
+        let refuse = self.emit.label();
+        let (levels, fuel, is) = (self.int(), self.int(), self.int());
+        self.emit.load(I64, levels, CONTEXT, LEVELS_AT);
+        self.emit.compare(IntCmpOp::SGt, is, Int::Reg(levels), Int::Is(0));
+        self.need(is, refuse);
+        self.emit.load(I64, fuel, CONTEXT, FUEL_AT);
+        self.emit.compare(IntCmpOp::SGt, is, Int::Reg(fuel), Int::Is(1));
+        self.need(is, refuse);
+        let (end, room) = (self.int(), self.int());
+        self.emit.load(I64, end, CONTEXT, END_AT);
+        let needed = (self.locals + self.layout.max_depth + 2) * SIZE;
+        self.emit.int(IntBinOp::Add, room, Int::Reg(LOCALS), Int::Is(needed as i64));
+        self.emit.compare(IntCmpOp::ULe, is, Int::Reg(room), Int::Reg(end));
+        self.need(is, refuse);
+        if !direct.captures.is_empty() {
+            let layout = function_layout();
+            self.emit.load(I8, room, LOCALS, DIRECT_CALLEE);
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(room), Int::Is(tag::DYNAMIC_FUNCTION));
+            self.need(is, refuse);
+            let (cells, count, cell) = (self.heap_word(layout.captures), self.int(), self.int());
+            self.emit.load(I64, count, LOCALS, DIRECT_CALLEE + 8);
+            self.emit.int(IntBinOp::Shl, count, Int::Reg(count), Int::Is(4));
+            self.emit.int(IntBinOp::Add, cells, Int::Reg(cells), Int::Reg(count));
+            self.emit.load(I64, count, cells, layout.count as i16);
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(count), Int::Is(direct.captures.len() as i64));
+            self.need(is, refuse);
+            self.emit.load(I64, cells, cells, layout.cells as i16);
+            for (index, slot) in direct.captures.iter().enumerate() {
+                self.emit.load(I32, cell, cells, (4 * index) as i16);
+                self.emit.store(Int::Is(tag::CELL), LOCALS, local_at(*slot));
+                self.emit.store(Int::Reg(cell), LOCALS, local_at(*slot) + 8);
+            }
+        }
+        self.emit.int(IntBinOp::Sub, levels, Int::Reg(levels), Int::Is(1));
+        self.emit.store(Int::Reg(levels), CONTEXT, LEVELS_AT);
+        self.emit.int(IntBinOp::Sub, fuel, Int::Reg(fuel), Int::Is(1));
+        self.emit.store(Int::Reg(fuel), CONTEXT, FUEL_AT);
+        for slot in (direct.params..self.locals).filter(|slot| !direct.captures.contains(slot)) {
+            self.emit.store(Int::Is(tag::UNDEFINED), LOCALS, local_at(slot));
+        }
+        let given = self.emit.label();
+        for slot in (0..direct.params).rev() {
+            // The entry is one less than minus the arguments.
+            let missing = self.emit.label();
+            self.emit.compare(IntCmpOp::SLt, is, Int::Reg(ENTRY), Int::Is(-1 - slot as i64));
+            self.emit.branch(is, given, missing);
+            self.emit.start(missing);
+            self.emit.store(Int::Is(tag::UNDEFINED), LOCALS, local_at(slot));
+        }
+        self.emit.jump(given);
+        self.emit.start(given);
+        self.emit.int(IntBinOp::Add, THIS, Int::Reg(LOCALS), Int::Is(DIRECT_THIS.into()));
+        let begin = self.label_at(0);
+        if direct.reads_this && !self.chunk.is_strict {
+            let none = self.emit.label();
+            let tag = self.tag_of(THIS, 0);
+            self.emit.compare(IntCmpOp::SGt, is, Int::Reg(tag), Int::Is(tag::NULL));
+            self.emit.branch(is, begin, none);
+            self.emit.start(none);
+            self.emit.call(helpers::global_this as *const () as usize, &[Int::Reg(CONTEXT), Int::Reg(THIS)], is);
+        }
+        self.emit.jump(begin);
+        self.emit.start(refuse);
+        self.emit.ret(Int::Is(super::UNENTERED));
+    }
+
+    /// Returns to the code that entered the function, if some did: the value goes where `this` was.
+    fn leave(&mut self) {
+        if self.direct.is_none() {
+            return;
+        }
+        let (inner, outer) = (self.emit.label(), self.emit.label());
+        let is = self.int();
+        self.emit.compare(IntCmpOp::SLt, is, Int::Reg(ENTRY), Int::Is(0));
+        self.emit.branch(is, inner, outer);
+        self.emit.start(inner);
+        let to = (LOCALS, DIRECT_THIS);
+        let under = self.state.stack.len().saturating_sub(1);
+        let value = self.state.stack.last().copied().unwrap_or(Operand::Undefined);
+        if value != Operand::This {
+            self.drop_value(to.0, to.1, ANY);
+        }
+        match value {
+            Operand::This => {}
+            Operand::Home(_) => self.copy_bytes((LOCALS, self.home(under)), to),
+            Operand::Local(slot) => self.copy_value((LOCALS, local_at(slot)), to, self.state.kinds[slot]),
+            _ => self.store(value, to.0, to.1),
+        }
+        for depth in 0..under {
+            self.forget(self.state.stack[depth], depth);
+        }
+        let counted: Vec<usize> = (0..self.locals).filter(|slot| self.state.kinds[*slot] & COUNTED != 0).collect();
+        if counted.len() > DROPPED_INLINE {
+            self.emit.call(helpers::drop_all as *const () as usize, &[Int::Reg(LOCALS), Int::Is(self.locals as i64)], is);
+        } else {
+            for slot in counted {
+                self.drop_value(LOCALS, local_at(slot), self.state.kinds[slot]);
+            }
+        }
+        let levels = self.int();
+        self.emit.load(I64, levels, CONTEXT, LEVELS_AT);
+        self.emit.int(IntBinOp::Add, levels, Int::Reg(levels), Int::Is(1));
+        self.emit.store(Int::Reg(levels), CONTEXT, LEVELS_AT);
+        self.emit.ret(Int::Is(super::RETURNED));
+        self.emit.start(outer);
     }
 
     fn stop(&mut self, why: Stop, pc: usize, depth: usize) {
@@ -1825,7 +2004,7 @@ impl Compiler<'_> {
                 self.settle_all();
                 let out = self.bail();
                 let (to, ok) = (self.result(), self.int());
-                self.emit.call(helpers::closure as *const () as usize, &[Int::Reg(CONTEXT), Int::Is(index as i64), Int::Reg(LOCALS), to], ok);
+                self.emit.call(helpers::closure as *const () as usize, &[Int::Reg(CONTEXT), Int::Is(self.chunk as *const BytecodeChunk as i64), Int::Is(index as i64), Int::Reg(LOCALS), to], ok);
                 self.need(ok, out);
                 self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
                 if let Some(top) = self.state.stack.last_mut() {
@@ -1883,6 +2062,9 @@ impl Compiler<'_> {
         self.way_out = None;
         let start = (self.state.stack.clone(), self.state.kinds.clone());
         if always_stops(chunk, pc) {
+            if op == 0x20 {
+                self.leave();
+            }
             self.settle_all();
             let depth = self.state.stack.len();
             match op {
@@ -1902,12 +2084,14 @@ impl Compiler<'_> {
                     let after = self.label_at(next);
                     self.emit.branch(is, after, call);
                     self.emit.start(call);
-                    self.call_script(next, count, count + 2, helpers::call_script as *const () as usize, None);
+                    let site = super::one_more(&mut self.sites.calls);
+                    self.enter_known(next, count, site);
+                    self.call_script(next, count, count + 2, helpers::call_script as *const () as usize, site);
                 }
                 0x44 if next < code.len() => {
                     let count = operand(code, pc + 1, 1);
                     let site = super::one_more(&mut self.sites.news);
-                    self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize, Some(site));
+                    self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize, site);
                 }
                 0x42 | 0x44 => self.stop(Stop::Call, pc, depth),
                 0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u32) => {
@@ -2207,15 +2391,63 @@ impl Compiler<'_> {
         Some(runs_on)
     }
 
+    /// Enters the function `site` remembers when that is the one called; goes on for another one.
+    fn enter_known(&mut self, next: usize, count: usize, site: i64) {
+        let field = |at: usize| at as i16;
+        let left = self.state.stack.len() - count - 2;
+        let callee = self.home(left + 1);
+        let (dynamic, fixed, maybe, enter, other) = (self.emit.label(), self.emit.label(), self.emit.label(), self.emit.label(), self.emit.label());
+        let (known, is, id, one) = (self.int(), self.int(), self.int(), self.int());
+        self.emit.copy(known, Int::Is(site));
+        let tag = self.tag_of(LOCALS, callee);
+        self.emit.load(I64, id, LOCALS, callee + 8);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::DYNAMIC_FUNCTION));
+        self.emit.branch(is, dynamic, maybe);
+        self.emit.start(dynamic);
+        let chunks = self.heap_word(function_layout().chunks);
+        self.emit.int(IntBinOp::Shl, id, Int::Reg(id), Int::Is(3));
+        self.emit.int(IntBinOp::Add, chunks, Int::Reg(chunks), Int::Reg(id));
+        self.emit.load(I64, chunks, chunks, 0);
+        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, chunk)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(chunks), Int::Reg(one));
+        self.emit.branch(is, enter, other);
+        self.emit.start(maybe);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::FUNCTION));
+        self.emit.branch(is, fixed, other);
+        self.emit.start(fixed);
+        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, function)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(one));
+        self.need(is, other);
+        self.emit.load(I64, id, CONTEXT, PROGRAM_AT);
+        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, program)));
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(id), Int::Reg(one));
+        self.emit.branch(is, enter, other);
+        self.emit.start(enter);
+        self.emit.load(I64, one, known, field(std::mem::offset_of!(CallSite, entry)));
+        let locals = self.address(LOCALS, self.home(left + 2));
+        let out = self.int();
+        self.emit.call_at(Int::Reg(one), &[Int::Reg(CONTEXT), locals, Int::Is(-1 - count as i64)], out);
+        self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+        let (after, not, stopped) = (self.label_at(next), self.emit.label(), self.emit.label());
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(out), Int::Is(super::RETURNED));
+        self.emit.branch(is, after, not);
+        self.emit.start(not);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(out), Int::Is(super::UNENTERED));
+        self.emit.branch(is, other, stopped);
+        self.emit.start(stopped);
+        let at = self.address(LOCALS, self.home(left));
+        self.emit.call(helpers::note_stop as *const () as usize, &[Int::Reg(CONTEXT), at, Int::Reg(out)], is);
+        self.stop(Stop::Nested, next, left);
+        self.emit.start(other);
+    }
+
     /// Calls a script function from the code; the interpreter does it when `helper` cannot.
-    fn call_script(&mut self, next: usize, count: usize, operands: usize, helper: usize, site: Option<i64>) {
+    fn call_script(&mut self, next: usize, count: usize, operands: usize, helper: usize, site: i64) {
         let depth = self.state.stack.len();
         let left = depth - operands;
         let base = self.address(LOCALS, self.home(left));
         let (result, is) = (self.int(), self.int());
-        let mut arguments = vec![Int::Reg(CONTEXT), base, Int::Is(count as i64)];
-        arguments.extend(site.map(Int::Is));
-        self.emit.call(helper, &arguments, result);
+        self.emit.call(helper, &[Int::Reg(CONTEXT), base, Int::Is(count as i64), Int::Is(site)], result);
         self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
         let (after, other, call, nested) = (self.label_at(next), self.emit.label(), self.emit.label(), self.emit.label());
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(result), Int::Is(helpers::CALLED));
