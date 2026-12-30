@@ -68,19 +68,34 @@ fn construct(args: &[Value], constructor_name: &str, heap: &mut Heap) -> Value {
 /// `AggregateError(errors, message, options)`: the message is converted first, then `cause` is
 /// read, then the iterable is walked into the own `errors` array.
 pub fn aggregate_error(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    super::native_call::with_primitive_at(args, 1, super::native_call::Hint::String, aggregate_converted, ctx)
+    let step = match args.get(1) {
+        Some(value) if super::native_call::needs_to_primitive(value, ctx.heap) => {
+            let mut args = args.to_vec();
+            let value = args[1].clone();
+            super::native_call::to_primitive(value, super::native_call::Hint::String, ctx.heap, Box::new(move |primitive, heap| {
+                args[1] = primitive;
+                aggregate_converted(&args, heap)
+            }))
+        }
+        _ => aggregate_converted(args, ctx.heap),
+    };
+    super::native_call::run(step, ctx.heap)
 }
 
-fn aggregate_converted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    let message = args.get(1).filter(|value| !matches!(value, Value::Undefined)).map(|value| value.to_string());
-    let error = make_error(ctx.heap, message, "AggregateError");
-    if let (Value::Object(id), Some(Value::Object(options))) = (&error, args.get(2))
-        && ctx.heap.object_has_property(*options, "cause")
-    {
-        let cause = ctx.heap.get_prop(*options, "cause");
-        ctx.heap.define_own_data(*id, "cause", cause, super::super::heap::property_map::attr::WRITABLE | super::super::heap::property_map::attr::CONFIGURABLE);
+fn aggregate_converted(args: &[Value], heap: &mut Heap) -> super::native_call::NativeStep {
+    use super::native_call::NativeStep;
+    if matches!(args.get(1), Some(Value::Symbol(_))) {
+        return NativeStep::Throw(type_error(&[Value::String(JsStr::from("Cannot convert a Symbol value to a string".to_string()))], heap));
     }
-    let list = ctx.heap.alloc_array();
+    let message = args.get(1).filter(|value| !matches!(value, Value::Undefined)).map(|value| value.to_string());
+    let error = make_error(heap, message, "AggregateError");
+    if let (Value::Object(id), Some(Value::Object(options))) = (&error, args.get(2))
+        && heap.object_has_property(*options, "cause")
+    {
+        let cause = heap.get_prop(*options, "cause");
+        heap.define_own_data(*id, "cause", cause, super::super::heap::property_map::attr::WRITABLE | super::super::heap::property_map::attr::CONFIGURABLE);
+    }
+    let list = heap.alloc_array();
     let items = super::native_call::Items::new(
         vec![error, Value::Array(list)],
         |heap, state, value| {
@@ -96,8 +111,7 @@ fn aggregate_converted(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
             state.into_iter().next().unwrap_or(Value::Undefined)
         },
     );
-    let step = super::native_call::for_each_value(args.first().cloned().unwrap_or(Value::Undefined), ctx.heap, items);
-    super::native_call::run(step, ctx.heap)
+    super::native_call::for_each_value(args.first().cloned().unwrap_or(Value::Undefined), heap, items)
 }
 
 pub fn error(args: &[Value], heap: &mut Heap) -> Value {

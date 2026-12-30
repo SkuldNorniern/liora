@@ -785,7 +785,7 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
     if matches!(iterable, Value::Object(_))
         && let Some(getter) = getter_of(&iterable, "Symbol.iterator", heap)
     {
-        let items = Iteration { stage: Stage::Accessor, iterator: iterable.clone(), result: Value::Undefined, items };
+        let items = Iteration { stage: Stage::Accessor, iterator: iterable.clone(), next: Value::Undefined, result: Value::Undefined, items };
         return NativeStep::Repeat { callee: getter, this_arg: iterable, args: Vec::new(), then: Box::new(items) };
     }
     let method = match &iterable {
@@ -804,7 +804,7 @@ pub fn for_each_value(iterable: Value, heap: &mut Heap, mut items: Items) -> Nat
         callee: method,
         this_arg: iterable,
         args: Vec::new(),
-        then: Box::new(Iteration { stage: Stage::Method, iterator: Value::Undefined, result: Value::Undefined, items }),
+        then: Box::new(Iteration { stage: Stage::Method, iterator: Value::Undefined, next: Value::Undefined, result: Value::Undefined, items }),
     }
 }
 
@@ -814,6 +814,8 @@ enum Stage {
     Accessor,
     /// Waiting for `[Symbol.iterator]()`.
     Method,
+    /// Waiting for the getter of `next`.
+    NextGetter,
     /// Waiting for `next()`.
     Next,
     /// Waiting for the getter of `done`.
@@ -828,6 +830,8 @@ enum Stage {
 struct Iteration {
     stage: Stage,
     iterator: Value,
+    /// `next` of the iterator, read once.
+    next: Value,
     /// The result object of `next()` that is being read.
     result: Value,
     items: Items,
@@ -835,7 +839,7 @@ struct Iteration {
 
 impl Iteration {
     fn start(iterator: Value, heap: &mut Heap, items: Items) -> NativeStep {
-        Box::new(Self { stage: Stage::Method, iterator: Value::Undefined, result: Value::Undefined, items }).begin(iterator, heap)
+        Box::new(Self { stage: Stage::Method, iterator: Value::Undefined, next: Value::Undefined, result: Value::Undefined, items }).begin(iterator, heap)
     }
 
     fn fail(self: Box<Self>, thrown: Value, heap: &mut Heap) -> NativeStep {
@@ -844,11 +848,17 @@ impl Iteration {
 
     fn begin(mut self: Box<Self>, iterator: Value, heap: &mut Heap) -> NativeStep {
         self.iterator = iterator;
+        if let Some(getter) = getter_of(&self.iterator, "next", heap) {
+            self.stage = Stage::NextGetter;
+            let this_arg = self.iterator.clone();
+            return NativeStep::Repeat { callee: getter, this_arg, args: Vec::new(), then: self };
+        }
+        self.next = crate::vm::props::resolve_get_prop(&self.iterator, "next", None, heap);
         self.again(heap)
     }
 
     fn again(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
-        let next = crate::vm::props::resolve_get_prop(&self.iterator, "next", None, heap);
+        let next = self.next.clone();
         if !super::is_callable_value(&next, heap) {
             let error = super::error::type_error(&[Value::String(JsStr::from("iterator.next is not a function".to_string()))], heap);
             return self.fail(error, heap);
@@ -905,6 +915,10 @@ impl Turns for Iteration {
     fn turn(mut self: Box<Self>, result: Value, heap: &mut Heap) -> NativeStep {
         match std::mem::replace(&mut self.stage, Stage::Next) {
             Stage::Method => self.begin(result, heap),
+            Stage::NextGetter => {
+                self.next = result;
+                self.again(heap)
+            }
             Stage::Accessor => {
                 if !super::is_callable_value(&result, heap) {
                     let error = super::error::type_error(&[Value::String(JsStr::from("object is not iterable".to_string()))], heap);
@@ -939,7 +953,7 @@ impl Turns for Iteration {
     }
 
     fn held(&self, out: &mut Vec<Value>) -> bool {
-        out.extend([self.iterator.clone(), self.result.clone()]);
+        out.extend([self.iterator.clone(), self.next.clone(), self.result.clone()]);
         out.extend(self.items.state.iter().cloned());
         if let Stage::Closing(thrown) = &self.stage {
             out.push(thrown.clone());
