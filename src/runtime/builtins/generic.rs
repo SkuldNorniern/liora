@@ -257,7 +257,15 @@ fn is_plain_array(id: usize, heap: &Heap) -> bool {
     !heap.array_restricted(id) && array_world_pristine(heap) && (heap.is_list(id) || heap.array_inherits_constructor(id))
 }
 
+fn promise_species_untouched(heap: &Heap) -> bool {
+    let Value::Object(constructor) = heap.intrinsic("Promise") else { return false };
+    matches!(heap.own_js_accessor(constructor, "Symbol.species"), Some((Value::Builtin(_), _)))
+}
+
 fn is_plain_promise(promise: &Value, index: usize, heap: &Heap) -> bool {
+    if !promise_species_untouched(heap) {
+        return false;
+    }
     if heap.exotic_object(promise).is_none() && heap.exotic_prototype(promise).is_none() {
         return true;
     }
@@ -415,6 +423,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         }
         (Kind::PromiseStatic, value) => {
             *value == heap.intrinsic("Promise")
+                && (BUILTINS[index].name != "resolve_static" || args.get(1).is_none_or(|item| !matches!(item, Value::Promise(_)) || promise_untouched(item, heap)))
                 && (!matches!(BUILTINS[index].name, "all" | "allSettled" | "race" | "any") || (resolves_natively(value, heap) && then_untouched(heap) && args.get(1).is_some_and(|items| plain_promise_list(items, heap))))
         }
         (Kind::Subarray, Value::Object(id)) => plain_subarray(*id, args, heap),
