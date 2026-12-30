@@ -6527,6 +6527,13 @@ fn proxy_operation_checked(
         }
         ProxyRoute::Forward(target) => {
             let result = forward(heap, &target);
+            if let (Some(Value::Bool(false)), Some(message)) = (&result, strict_failure) {
+                let thrown = create_native_error(heap, "TypeError", message);
+                return Ok(match propagate_call_throw(program, heap, state, chunk, trace_pc, thrown)? {
+                    Some(completion) => ProxyOutcome::Finished(completion),
+                    None => ProxyOutcome::Handled,
+                });
+            }
             if let Some(value) = result {
                 state.stack.push(value);
             }
