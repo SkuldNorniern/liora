@@ -789,6 +789,14 @@ mod tests {
     }
 
     #[test]
+    fn reflect_get_passes_receiver_to_proxy_on_prototype_chain() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { const p = new Proxy({}, { get(t, k, r) { return r; } }); const heir = Object.create(p); return [Reflect.get(heir, 'x', Math) === Math, Reflect.get(heir, 'x') === heir].join(); }",
+        );
+        assert_eq!(result.unwrap(), "true,true");
+    }
+
+    #[test]
     fn lone_surrogate_keys_reach_traps_and_key_lists_unchanged() {
         let (result, _) = crate::realm::probe::run(
             "const k = '\\ud83d', seen = []; const p = new Proxy({}, { get(t, key) { seen.push(key === k); }, has(t, key) { seen.push(key === k); return false; } }); p[k]; k in p; seen.push(Object.keys(Object.groupBy([1], () => k))[0] === k, Object.keys(Object.getOwnPropertyDescriptors({ [k]: 1 }))[0] === k); return seen;",

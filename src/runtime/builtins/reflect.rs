@@ -99,6 +99,11 @@ pub fn reflect_get(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
         ctx.heap,
         Box::new(move |key, heap| {
             if let Value::Object(id) = &target {
+                if let Some(proxy) = heap.inherited_proxy(*id, &key) {
+                    let reflect_get = super::resolve("Reflect", "get").unwrap_or_default();
+                    let key_value = heap.property_key_value(&key);
+                    return NativeStep::Call { callee: Value::Builtin(reflect_get), this_arg: Value::Undefined, args: vec![Value::Object(proxy), key_value, receiver], then: Box::new(|answer, _| NativeStep::Done(answer)) };
+                }
                 if let Some(getter) = heap.host_getter(*id, &key).or_else(|| heap.js_accessor(*id, &key).map(|(getter, _)| getter)) {
                     if matches!(getter, Value::Undefined) {
                         return NativeStep::Done(Value::Undefined);
