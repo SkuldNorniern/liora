@@ -86,6 +86,7 @@ pub fn call(method: Method, kinds: &'static [Arg], this: bool, args: &[Value], c
             Some(Arg::Object | Arg::Regexp) => matches!(value, Value::Object(_)),
             Some(Arg::ReplaceValue) => plain(value) || super::is_callable_value(value, heap),
             Some(Arg::BigInt) => matches!(value, Value::BigInt(_)),
+            Some(Arg::Uint32) => matches!(value, Value::Undefined) || matches!(value, Value::Int(n) if *n >= 0),
             Some(Arg::Index) => matches!(value, Value::Int(n) if *n >= 0),
             _ => plain(value),
         }

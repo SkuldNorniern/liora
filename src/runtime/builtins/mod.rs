@@ -2066,12 +2066,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "isNaN",
-        entry: BuiltinEntry::Numeric(number::global_is_nan),
+        entry: BuiltinEntry::Positions(number::global_is_nan, &[0], false),
     },
     BuiltinDef {
         category: "Global",
         name: "isFinite",
-        entry: BuiltinEntry::Numeric(number::global_is_finite),
+        entry: BuiltinEntry::Positions(number::global_is_finite, &[0], false),
     },
     BuiltinDef {
         category: "Global",
