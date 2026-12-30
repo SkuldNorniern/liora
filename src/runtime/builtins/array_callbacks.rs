@@ -829,6 +829,11 @@ pub fn append_spread(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, 
             ctx.heap,
         )));
     }
+    if let Value::Array(from) = source
+        && ctx.heap.append_plain(id, from)
+    {
+        return Ok(target);
+    }
     let step = native_call::for_each_value(source, ctx.heap, collecting(id));
     native_call::run(step, ctx.heap)
 }

@@ -528,6 +528,23 @@ impl Heap {
         }
     }
 
+    /// Appends the elements of `from` as its iterator gives them, when that is the built-in one.
+    pub(crate) fn append_plain(&mut self, into: usize, from: usize) -> bool {
+        thread_local! {
+            static VALUES: Option<u32> = crate::runtime::builtins::resolve("Array", "values");
+        }
+        let Some(values) = VALUES.with(|values| *values) else { return false };
+        if self.plain_elements(from).is_none() || !self.array_iterates_with_builtin(from, values | self.realm_tag()) {
+            return false;
+        }
+        let elements = self.plain_elements(from).unwrap_or(&[]).to_vec();
+        self.charge(elements.iter().map(|value| Self::ELEMENT_BYTES + Self::value_bytes(value)).sum());
+        if let Some(target) = self.arrays.get_mut(into) {
+            target.extend(elements);
+        }
+        true
+    }
+
     pub fn array_len(&self, array_id: usize) -> usize {
         self.arrays
             .get(array_id)

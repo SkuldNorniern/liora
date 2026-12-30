@@ -359,6 +359,11 @@ fn collect_pairs(source: &Value, excluded: &[String], heap: &mut Heap, pairs: &m
 /// pattern: `(target, source, ...excluded)`. The properties become data properties of `target`.
 pub fn copy_data(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, super::BuiltinError> {
     let target = args.first().cloned().unwrap_or(Value::Undefined);
+    if let (Value::Object(target), Some(Value::Object(source))) = (&target, args.get(1))
+        && ctx.heap.copy_plain(*target, *source, args.get(2..).unwrap_or(&[]))
+    {
+        return Ok(Value::Object(*target));
+    }
     let excluded: Vec<String> = args.iter().skip(2).map(|key| to_prop_key_with_heap(key, ctx.heap)).collect();
     let mut pairs = Vec::new();
     if let Some(source) = args.get(1) {

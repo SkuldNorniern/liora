@@ -723,6 +723,42 @@ impl Heap {
             || self.standin_array(id).is_some()
     }
 
+    /// Copies the enumerable properties of `source` but those `excluded` to `target`, which has
+    /// none yet. `false`, with nothing done, when that could run script or needs more care.
+    pub(crate) fn copy_plain(&mut self, target: usize, source: usize, excluded: &[Value]) -> bool {
+        use super::property_map::attr;
+        if self.typed_views.contains_key(&source) || self.js_accessors.contains_key(&source) || self.host_accessors.contains_key(&source) {
+            return false;
+        }
+        let (Some(from), Some(into)) = (self.objects.get(source), self.objects.get(target)) else { return false };
+        let names = excluded.iter().all(|key| matches!(key, Value::String(name) if !name.has_lone()));
+        if from.proxy || !names || !into.props.is_empty() || !into.extensible || into.proxy || into.on_chain.get() || self.standin_array(source).is_some() {
+            return false;
+        }
+        let mut copied = super::property_map::PropertyMap::new();
+        let mut bytes = 0;
+        let whole = excluded.is_empty() && from.props.is_shared() && from.props.iter_with_attrs().all(|(key, _, attrs)| attrs == attr::DEFAULT && !internal::is_internal_key(key));
+        if whole {
+            copied = from.props.clone();
+            bytes = from.props.iter().map(|(key, value)| Self::PROP_BYTES + key.len() + Self::value_bytes(value)).sum();
+        }
+        for (key, value, attrs) in from.props.iter_with_attrs() {
+            if whole {
+                break;
+            }
+            if internal::is_internal_key(key) || attrs & attr::ENUMERABLE == 0 || excluded.iter().any(|name| matches!(name, Value::String(name) if **name == *key)) {
+                continue;
+            }
+            bytes += Self::PROP_BYTES + key.len() + Self::value_bytes(value);
+            copied.append(key, value.clone());
+        }
+        self.charge(bytes);
+        if let Some(object) = self.objects.get_mut(target) {
+            object.props = copied;
+        }
+        true
+    }
+
     /// The own enumerable string keys (`Object.keys`, `for-in`, spread).
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {
         use super::property_map::attr;
