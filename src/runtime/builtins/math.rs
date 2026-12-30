@@ -110,15 +110,7 @@ pub fn max(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 pub fn pow(args: &[Value], _heap: &mut Heap) -> Value {
-    let base = arg_number(args, 0);
-    let exp = arg_number(args, 1);
-    // Unlike the C pow, an infinite exponent with a base of +-1 is NaN.
-    let result = if exp.is_infinite() && base.abs() == 1.0 {
-        f64::NAN
-    } else {
-        base.powf(exp)
-    };
-    number_to_value(result)
+    number_to_value(crate::vm::ops::js_pow(arg_number(args, 0), arg_number(args, 1)))
 }
 
 pub fn ceil(args: &[Value], _heap: &mut Heap) -> Value {
