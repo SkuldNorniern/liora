@@ -121,9 +121,47 @@ impl Reading {
                 let mut held = Vec::new();
                 self.kept.extend_into(&mut held);
                 held.push(self.source.clone());
+    fn through_proxy(mut self, heap: &mut Heap) -> NativeStep {
+        let field = self.field;
+        self.field += 1;
+        let key = heap.property_key_value(FIELDS[field]);
+        let mut held = Vec::new();
+        self.kept.extend_into(&mut held);
+        held.push(self.source.clone());
+        held.push(key.clone());
+        self.descriptor.held(&mut held);
+        let has = super::resolve("Reflect", "has").unwrap_or_default();
+        let get = super::resolve("Reflect", "get").unwrap_or_default();
+        let source = self.source.clone();
+        NativeStep::call_held(
+            Value::Builtin(has),
+            Value::Undefined,
+            vec![source.clone(), key.clone()],
+            held.clone(),
+            Box::new(move |present, heap| {
+                if !is_truthy(&present) {
+                    return self.advance(heap);
+                }
+                NativeStep::call_held(
+                    Value::Builtin(get),
+                    Value::Undefined,
+                    vec![source, key],
+                    held,
+                    Box::new(move |value, heap| {
+                        self.descriptor.store(field, value);
+                        self.advance(heap)
+                    }),
+                )
+            }),
+        )
+    }
+
                 self.descriptor.held(&mut held);
                 let this = self.source.clone();
                 return NativeStep::call_held(
+            if matches!(&self.source, Value::Object(id) if heap.is_proxy_object(*id)) {
+                return self.through_proxy(heap);
+            }
                     found,
                     this,
                     Vec::new(),
@@ -189,6 +227,9 @@ mod tests {
     use super::*;
 
     #[test]
+    if heap.is_proxy_object(*id) {
+        return None;
+    }
     fn inherited_fields_are_read() {
         let mut heap = Heap::new();
         let parent = heap.alloc_object();
