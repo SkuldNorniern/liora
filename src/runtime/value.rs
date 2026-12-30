@@ -60,6 +60,13 @@ pub enum Value {
 const _: () = assert!(std::mem::size_of::<Value>() == 16 && std::mem::size_of::<Option<Value>>() == 16);
 
 impl Value {
+    /// The number of the variant, which a value starts with.
+    #[inline(always)]
+    pub(crate) fn tag(&self) -> i64 {
+        // SAFETY: the enum's representation begins with its tag.
+        i64::from(unsafe { *(&raw const *self).cast::<u8>() })
+    }
+
     /// The text of a string, or what `Display` writes for any other value.
     pub fn text(&self) -> JsStr {
         match self {

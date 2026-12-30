@@ -148,7 +148,7 @@ pub struct Heap {
     pub(crate) view_epoch: u64,
     data_views: HashMap<usize, buffers::DataViewRecord>,
     /// The prototypes of `Map`, `WeakMap`, `Set`, `WeakSet` and `Date`, once used.
-    homes: [std::cell::Cell<Option<usize>>; 7],
+    homes: [std::cell::Cell<Option<usize>>; 8],
     /// Continuation of a builtin that just asked the VM for a call.
     /// The values of the running script while it is stopped for a collection.
     pub(crate) running: Vec<Value>,
@@ -200,6 +200,8 @@ pub struct Heap {
     /// Prototypes of Maps, Sets, Dates, Promises and Arrays bound as `this`
     /// by a derived constructor (see `subclass.rs`).
     exotic_prototypes: HashMap<subclass::ExoticKey, usize>,
+    /// 1 once a map, set, date, promise or generator had a prototype or properties of its own.
+    pub(crate) odd_receivers: u64,
     /// Own properties of the same values (see `exotic_object`).
     exotic_objects: HashMap<subclass::ExoticKey, usize>,
     /// Prototypes of embedder lists (see `alloc_list`).
@@ -354,6 +356,7 @@ impl Default for Heap {
             symbol_key_registry: HashMap::default(),
             error_object_ids: HashSet::default(),
             exotic_prototypes: HashMap::default(),
+            odd_receivers: 0,
             exotic_objects: HashMap::default(),
             list_prototypes: Vec::new(),
             array_standins: HashMap::default(),

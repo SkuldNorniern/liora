@@ -105,6 +105,28 @@ pub(crate) fn list_layout() -> &'static ListLayout {
     })
 }
 
+/// Where the heap has its maps and its sets, and of one its size and whether it is weak.
+pub(crate) struct TableLayout {
+    pub maps: usize,
+    pub sets: usize,
+    pub size: usize,
+    pub weak: usize,
+}
+
+pub(crate) fn table_layout() -> &'static TableLayout {
+    static LAYOUT: std::sync::OnceLock<TableLayout> = std::sync::OnceLock::new();
+    LAYOUT.get_or_init(|| {
+        use super::collections::Table;
+        let pointer = super::property_map::vec_words::<Table>().0 * 8;
+        TableLayout {
+            maps: std::mem::offset_of!(Heap, maps) + pointer,
+            sets: std::mem::offset_of!(Heap, sets) + pointer,
+            size: size_of::<Table>(),
+            weak: std::mem::offset_of!(Table, weak),
+        }
+    })
+}
+
 /// Where the heap has the code of its functions and the cells they captured, in bytes.
 pub(crate) struct FunctionLayout {
     pub chunks: usize,

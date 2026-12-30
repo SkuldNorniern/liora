@@ -265,6 +265,7 @@ impl Heap {
             _ => HOMES.iter().find(|home| home.0 == kind).and_then(|(_, name)| self.prototype_of(self.realm.number, name)),
         };
         if let Some(prototype) = prototype {
+            self.odd_receivers |= u64::from(kind != 0);
             self.exotic_prototypes.insert((kind, id), prototype);
         }
     }

@@ -16,7 +16,7 @@ use super::{Code, Stop, Wrong, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::captures::Captures;
-use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NO_KEYS, function_layout, list_layout, object_layout};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NO_KEYS, function_layout, list_layout, object_layout, table_layout};
 use crate::runtime::heap::shapes::{Inherited, Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -39,6 +39,8 @@ pub(super) mod tag {
     pub const SYMBOL: i64 = 5;
     pub const OBJECT: i64 = 6;
     pub const ARRAY: i64 = 7;
+    pub const MAP: i64 = 8;
+    pub const SET: i64 = 9;
     pub const FUNCTION: i64 = 11;
     pub const DYNAMIC_FUNCTION: i64 = 12;
     pub const BUILTIN: i64 = 13;
@@ -1989,15 +1991,15 @@ impl Compiler<'_> {
         let site = super::one_more(&mut self.sites.reads);
         let (to, ok) = (self.result(), self.int());
         let inline = match (from, to) {
-            (Int::Reg(from), Int::Reg(to)) if kinds & (1 << tag::OBJECT) != 0 => Some((from, to)),
+            (Int::Reg(from), Int::Reg(to)) if kinds & (1 << tag::OBJECT | 1 << tag::MAP | 1 << tag::SET | STRING) != 0 => Some((from, to)),
             _ => None,
         };
         let (slow, done) = (self.emit.label(), self.emit.label());
         if let Some((from, to)) = inline {
             // After a `Dup` it may be the method of a call, which the prototype has.
             let method = self.after_dup;
-            let other = if method { self.emit.label() } else { slow };
-            let at = self.own_property(from, site, other, slow);
+            let (other, strange) = if method { (self.emit.label(), self.emit.label()) } else { (slow, slow) };
+            let at = self.own_property(from, site, other, strange, slow);
             match number {
                 Some(number) => self.read_number((at, 0), number, slow),
                 None => self.copy_value((at, 0), (to, 0), ANY),
@@ -2006,6 +2008,13 @@ impl Compiler<'_> {
             if method {
                 self.emit.start(other);
                 self.inherited_property(from, site, to, slow);
+                self.emit.jump(done);
+                self.emit.start(strange);
+                let at = self.home_property(from, site, slow);
+                if owned(object, kinds, 1) != 0 {
+                    self.drop_value(from, 0, kinds);
+                }
+                self.copy_value((at, 0), (to, 0), ANY);
                 self.emit.jump(done);
             }
             self.emit.start(slow);
@@ -2075,12 +2084,12 @@ impl Compiler<'_> {
 
     /// The place of the property that `site` remembers. Goes to `other` for another kind of object,
     /// and to `slow` for one without shared keys.
-    fn own_property(&mut self, from: u32, site: i64, other: Label, slow: Label) -> u32 {
+    fn own_property(&mut self, from: u32, site: i64, other: Label, strange: Label, slow: Label) -> u32 {
         let layout = object_layout();
         let is = self.int();
         let tag = self.tag_of(from, 0);
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
-        self.need(is, slow);
+        self.need(is, strange);
         let (object, objects) = (self.int(), self.int());
         self.emit.load(I64, object, from, 8);
         self.emit.int(IntBinOp::Mul, object, Int::Reg(object), Int::Is(layout.size as i64));
@@ -2108,6 +2117,60 @@ impl Compiler<'_> {
         at
     }
 
+    /// The place of the property that `site` remembers in the prototype of values of this kind,
+    /// which are no objects.
+    fn home_property(&mut self, from: u32, site: i64, slow: Label) -> u32 {
+        use crate::runtime::Heap;
+        let (known, word, is) = (self.int(), self.int(), self.int());
+        let tag = self.tag_of(from, 0);
+        self.emit.copy(known, Int::Is(site));
+        self.emit.load(I64, word, known, std::mem::offset_of!(Site, kind) as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Reg(word));
+        self.need(is, slow);
+        self.emit.load(I64, word, known, std::mem::offset_of!(Site, epoch) as i16);
+        self.heap_field(std::mem::offset_of!(Heap, chain_epoch), Int::Reg(word), slow);
+        self.heap_field(std::mem::offset_of!(Heap, odd_receivers), Int::Is(0), slow);
+        let (found, tables) = (self.emit.label(), table_layout());
+        for (kind, at) in [(tag::MAP, tables.maps), (tag::SET, tables.sets)] {
+            let (table, other) = (self.emit.label(), self.emit.label());
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(kind));
+            self.emit.branch(is, table, other);
+            self.emit.start(table);
+            let base = self.int();
+            self.emit.load(I64, base, CONTEXT, HEAP_AT);
+            self.emit.int(IntBinOp::Add, base, Int::Reg(base), Int::Is(at as i64));
+            self.emit.load(I64, base, base, 0);
+            self.emit.load(I64, word, from, 8);
+            self.emit.int(IntBinOp::Mul, word, Int::Reg(word), Int::Is(tables.size as i64));
+            self.emit.int(IntBinOp::Add, word, Int::Reg(word), Int::Reg(base));
+            self.emit.load(I8, word, word, tables.weak as i16);
+            self.emit.int(IntBinOp::And, word, Int::Reg(word), Int::Is(1));
+            self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Is(0));
+            self.emit.branch(is, found, slow);
+            self.emit.start(other);
+        }
+        self.emit.jump(found);
+        self.emit.start(found);
+        let layout = object_layout();
+        let (object, at) = (self.int(), self.int());
+        self.emit.load(I64, word, CONTEXT, OBJECTS_AT);
+        self.emit.load(I64, word, word, 0);
+        self.emit.load(I64, object, known, std::mem::offset_of!(Site, home) as i16);
+        self.emit.int(IntBinOp::Add, object, Int::Reg(object), Int::Reg(word));
+        self.emit.load(I64, word, object, layout.table as i16);
+        self.emit.load(I64, word, word, layout.table_id as i16);
+        self.emit.load(I64, at, known, std::mem::offset_of!(Site, keys) as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Reg(at));
+        self.need(is, slow);
+        self.emit.load(I64, at, known, std::mem::offset_of!(Site, at) as i16);
+        self.emit.load(I64, word, object, layout.values as i16);
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(word));
+        let tag = self.tag_of(at, 0);
+        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(tag), Int::Is(tag::UNDEFINED));
+        self.need(is, slow);
+        at
+    }
+
     /// Writes an uncounted value over another in a property that `site` remembers. Ends the block.
     fn write_property(&mut self, object: u32, value: Operand, depth: usize, site: i64, slow: Label, done: Label) {
         let kinds = self.kinds(value);
@@ -2120,7 +2183,7 @@ impl Compiler<'_> {
             self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
             self.need(is, slow);
         }
-        let at = self.own_property(object, site, slow, slow);
+        let at = self.own_property(object, site, slow, slow, slow);
         let tag = self.tag_of(at, 0);
         self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
         self.need(is, slow);

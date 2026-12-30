@@ -96,6 +96,7 @@ impl Heap {
                 Value::Object(id) => self.set_prototype(*id, Some(proto)),
                 other => {
                     if let Some(key) = exotic_key(other) {
+                        self.odd_receivers |= u64::from(key.0 != 0);
                         self.exotic_prototypes.insert(key, proto);
                         if let Some(&own) = self.exotic_objects.get(&key) {
                             self.set_prototype(own, Some(proto));
@@ -135,6 +136,7 @@ impl Heap {
         }
         let prototype = self.exotic_prototypes.get(&key).copied();
         let id = self.alloc_object_with_prototype(prototype);
+        self.odd_receivers |= u64::from(key.0 != 0);
         self.exotic_objects.insert(key, id);
         Some(id)
     }
@@ -299,6 +301,7 @@ impl Heap {
                 return false;
             }
         }
+        self.odd_receivers |= u64::from(key.0 != 0);
         self.exotic_prototypes.insert(key, prototype);
         true
     }
@@ -316,6 +319,7 @@ impl Heap {
             }
         }
         if let (Some(proto), Some(key)) = (self.exotic_prototype(from), exotic_key(to)) {
+            self.odd_receivers |= u64::from(key.0 != 0);
             self.exotic_prototypes.insert(key, proto);
         }
     }

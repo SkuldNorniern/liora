@@ -65,6 +65,11 @@ pub(crate) struct Site {
     pub keys: u64,
     pub at: u64,
     pub above: Inherited,
+    /// The variant of `Value` whose prototype has them, unless it was an object, and that
+    /// prototype in bytes from the first object on, while `chain_epoch` was `epoch`.
+    pub kind: i64,
+    pub home: u64,
+    pub epoch: u64,
 }
 
 /// Objects of the kind `keys`, `count` and `prototype` say get the property from `holder`.
@@ -261,12 +266,16 @@ impl Heap {
     fn read_home(&self, value: &Value) -> Option<usize> {
         match value {
             Value::Object(id) => Some(*id),
-            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) => self.plain_home(value),
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => self.plain_home(value),
             _ => None,
         }
     }
 
     fn note_read(&self, value: &Value, name: &JsStr, site: &mut Site) {
+        // A weak one has the variant of the others but another prototype.
+        if self.is_weak_collection(value) {
+            return;
+        }
         let Some(id) = self.read_home(value) else { return };
         let Some(kind) = self.kind(id) else { return };
         let shapes = self.shapes.borrow();
@@ -274,6 +283,8 @@ impl Heap {
         match entry.found {
             Found::Own { at, .. } => {
                 (site.keys, site.at) = (kind.keys, (at as usize * size_of::<Value>()) as u64);
+                site.kind = if matches!(value, Value::Object(_)) { -1 } else { value.tag() };
+                (site.home, site.epoch) = ((id * size_of::<super::HeapObject>()) as u64, self.chain_epoch);
             }
             Found::Inherited { holder, at } if matches!(value, Value::Object(_)) => {
                 site.above = Inherited {
@@ -385,7 +396,8 @@ impl Heap {
                 self.function_object(true, *index).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
             Value::Map(_) | Value::Set(_) if &**name == "size" => return self.collection_size(value),
-            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) => {
+            Value::String(_) if &**name == "length" => return self.cached_read(value, name),
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => {
                 self.plain_home(value).and_then(|id| self.read_known(id, name)).filter(|v| *v != Value::Undefined)
             }
             _ => return self.cached_read(value, name),
@@ -424,14 +436,15 @@ impl Heap {
             Value::Date(_) => (4, "Date"),
             Value::Promise(_) => (5, "Promise"),
             Value::Int(_) | Value::Number(_) => (6, "Number"),
+            Value::String(_) => (7, "String"),
             Value::Generator(id) => return if self.is_exotic(value) { None } else { self.generator_prototype(*id) },
             _ => return None,
         };
         if self.is_exotic(value) {
             return None;
         }
-        // A number belongs to no realm: it reads from the running one's.
-        if at == 6 && self.realm.number != 0 {
+        // A number or text belongs to no realm: it reads from the running one's.
+        if at >= 6 && self.realm.number != 0 {
             return self.prototype_of(self.realm.number, name);
         }
         if let Some(home) = self.homes[at].get() {
