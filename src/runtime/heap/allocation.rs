@@ -215,15 +215,19 @@ impl Heap {
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        let object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype: super::Parent::new(prototype), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
         self.note_proxy_prototype(prototype);
-        match self.released.pop() {
-            Some(id) => {
-                self.objects[id] = object;
-                id
+        let prototype = super::Parent::new(prototype);
+        if let Some(id) = self.released.pop().or_else(|| self.free.objects.pop()) {
+            let slot = &mut self.objects[id];
+            // A freed slot is an empty object already, unless poisoned.
+            if !slot.extensible || !slot.props.is_empty() {
+                *slot = super::HeapObject::empty();
             }
-            None => place(&mut self.objects, &mut self.free.objects, object),
+            slot.prototype = prototype;
+            return id;
         }
+        super::push(&mut self.objects, super::HeapObject { prototype, ..super::HeapObject::empty() });
+        self.objects.len() - 1
     }
 
     /// Whether reading `key` of the object finds nothing, and runs no script to find out.
@@ -246,7 +250,7 @@ impl Heap {
         if !object.props.is_empty() || object.proxy || object.host_names {
             return;
         }
-        *object = super::HeapObject { props: super::property_map::PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        *object = super::HeapObject::empty();
         self.mem_bytes = self.mem_bytes.saturating_sub(Self::OBJECT_BYTES);
         self.released.push(id);
     }

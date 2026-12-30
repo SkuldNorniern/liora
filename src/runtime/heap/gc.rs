@@ -276,6 +276,9 @@ pub(super) struct Free {
 /// Bytes a heap may allocate between two collections, at least.
 const MIN_GROWTH: usize = 32 << 20;
 
+/// Slots a table keeps when swept: about as many as fill up before the next collection.
+const SPARE_SLOTS: usize = MIN_GROWTH / Heap::OBJECT_BYTES;
+
 impl Heap {
     /// Keeps `value` alive until `remove_root`; returns the handle to release it with.
     pub fn add_root(&mut self, value: &Value) -> RootId {
@@ -676,7 +679,7 @@ impl Heap {
             };
         }
 
-        let empty_object = || super::HeapObject { props: PropertyMap::new(), prototype: super::Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false };
+        let empty_object = super::HeapObject::empty;
         let freed_object = || {
             let mut object = empty_object();
             object.props.insert("\u{1}freed", Value::Bool(true));
@@ -784,8 +787,8 @@ fn poisoning() -> bool {
 fn sweep_with<T>(slots: &mut Vec<T>, live: &Bits, old: &FreeSlots, mut keep: impl FnMut(&mut T), empty: impl Fn() -> T, poison: impl Fn() -> Option<T>) -> FreeSlots {
     let used = live.last().map_or(0, |last| last + 1).min(slots.len());
     slots.truncate(used);
-    if slots.capacity() > used + used / 2 + 4096 {
-        slots.shrink_to(used + used / 8);
+    if slots.capacity() > used + used / 2 + SPARE_SLOTS {
+        slots.shrink_to(used + used / 8 + SPARE_SLOTS);
     }
     let was_free = old.bits(used);
     let mut free = FreeSlots::default();

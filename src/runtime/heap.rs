@@ -71,6 +71,12 @@ struct HeapObject {
     proxy: bool,
 }
 
+impl HeapObject {
+    fn empty() -> Self {
+        Self { props: property_map::PropertyMap::new(), prototype: Parent::default(), extensible: true, on_chain: Default::default(), host_names: false, proxy: false }
+    }
+}
+
 /// Host bindings behind an accessor property, from `Heap::define_host_accessor`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostAccessor {
