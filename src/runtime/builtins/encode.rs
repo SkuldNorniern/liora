@@ -180,7 +180,7 @@ fn is_legacy_escape_unescaped_ascii(b: u8) -> bool {
 }
 
 pub fn escape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let s = args.first().map(Value::text).unwrap_or_default();
+    let s = args.first().map(Value::text).unwrap_or_else(|| JsStr::from("undefined"));
     let mut out = String::with_capacity(s.len() * 3);
 
     for unit in s.to_units() {
@@ -205,13 +205,13 @@ pub fn escape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value
 }
 
 pub fn unescape_builtin(args: &[Value], _heap: &mut crate::runtime::Heap) -> Value {
-    let units = args.first().map(Value::text).unwrap_or_default().to_units();
+    let units = args.first().map(Value::text).unwrap_or_else(|| JsStr::from("undefined")).to_units();
     let digit = |at: usize| units.get(at).and_then(|&unit| u8::try_from(unit).ok()).and_then(hex_digit);
     let mut out_units: Vec<u16> = Vec::with_capacity(units.len());
     let mut i = 0usize;
     while i < units.len() {
         if units[i] == u16::from(b'%') {
-            if matches!(units.get(i + 1), Some(0x75 | 0x55))
+            if units.get(i + 1) == Some(&0x75)
                 && let (Some(a), Some(b), Some(c), Some(d)) = (digit(i + 2), digit(i + 3), digit(i + 4), digit(i + 5))
             {
                 out_units.push((u16::from(a) << 12) | (u16::from(b) << 8) | (u16::from(c) << 4) | u16::from(d));

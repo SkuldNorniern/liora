@@ -2232,12 +2232,12 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         category: "Global",
         name: "escape",
-        entry: BuiltinEntry::Normal(encode::escape_builtin),
+        entry: BuiltinEntry::Coerced(Method::Plain(encode::escape_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Global",
         name: "unescape",
-        entry: BuiltinEntry::Normal(encode::unescape_builtin),
+        entry: BuiltinEntry::Coerced(Method::Plain(encode::unescape_builtin), &[Arg::Text], false),
     },
     BuiltinDef {
         category: "Function",
