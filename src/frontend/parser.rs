@@ -418,6 +418,8 @@ pub struct Parser {
     /// Arrow functions parsed so far; a function body that moved it contains one.
     arrow_count: u32,
     eval_calls: u32,
+    /// The direct evals the parameters of the arrow function about to be read held.
+    param_evals: u32,
     /// While above zero, passed tokens may be read again and are kept.
     token_pins: u32,
     /// How many functions are around what is being read.
@@ -517,6 +519,7 @@ impl Parser {
             paren_matches: None,
             arrow_count: 0,
             eval_calls: 0,
+            param_evals: 0,
             token_pins: 0,
             function_depth: 0,
             later_from: u32::MAX,
@@ -2340,10 +2343,12 @@ impl Parser {
 
     fn try_arrow_params(&mut self) -> Option<Vec<Param>> {
         let saved = (self.pos, self.next_id, self.recursion_depth, self.links);
+        let evals_before = self.eval_calls;
         if let Ok((params, _)) = self.parse_pinned_params()
             && matches!(self.current().map(|t| &t.token_type), Some(TokenType::Arrow))
             && !self.line_break_before(self.pos)
         {
+            self.param_evals = self.eval_calls - evals_before;
             return Some(params);
         }
         (self.pos, self.next_id, self.recursion_depth, self.links) = saved;
@@ -2375,7 +2380,7 @@ impl Parser {
         at_once: bool,
     ) -> Result<(Expression, Span), ParseError> {
         self.arrow_count += 1;
-        let evals_before = self.eval_calls;
+        let evals_before = self.eval_calls - std::mem::take(&mut self.param_evals);
         let body = if matches!(
             self.current().map(|t| &t.token_type),
             Some(TokenType::LeftBrace)
