@@ -10098,6 +10098,15 @@ mod tests {
     }
 
     #[test]
+    fn function_own_undefined_property_hides_the_inherited_one() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { var f = function () {}; Object.defineProperty(f, 'toString', { value: undefined }); var key = 'toString'; return typeof f.toString + typeof f[key] + typeof Reflect.get(f, key); }",
+        )
+        .expect("run");
+        assert_eq!(result, "undefinedundefinedundefined");
+    }
+
+    #[test]
     fn labelled_break_leaves_nested_loops_of_the_same_kind() {
         for (outer, inner) in [("while (1)", "while (1)"), ("while (1)", "do"), ("do", "do")] {
             let tail = |kind: &str| if kind == "do" { " while (0);" } else { "" };

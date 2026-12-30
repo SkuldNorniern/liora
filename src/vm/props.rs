@@ -292,6 +292,9 @@ pub(crate) fn resolve_get_prop(
         Value::Function(i) => {
             let own = heap.get_function_prop(*i, key);
             // `name` and `length` are the function's own, even when Function.prototype has its own.
+            if own == Value::Undefined && key != "name" && key != "length" && heap.function_has_own_property(*i, key) {
+                return Value::Undefined;
+            }
             let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(false, *i, key) } else { own };
             if own != Value::Undefined {
                 own
@@ -305,6 +308,9 @@ pub(crate) fn resolve_get_prop(
         }
         Value::DynamicFunction(dyn_idx) => {
             let own = heap.get_dynamic_function_prop(*dyn_idx, key);
+            if own == Value::Undefined && key != "name" && key != "length" && heap.dynamic_function_has_own_property(*dyn_idx, key) {
+                return Value::Undefined;
+            }
             let own = if own == Value::Undefined && key != "name" && key != "length" { heap.inherited_function_prop(true, *dyn_idx, key) } else { own };
             if own != Value::Undefined {
                 own
