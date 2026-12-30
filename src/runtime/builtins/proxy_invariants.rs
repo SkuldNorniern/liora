@@ -132,6 +132,13 @@ pub(crate) fn check(trap: &str, trap_args: &[Value], result: Value, heap: &mut H
                         let wants_configurable = heap.object_has_own_property(wanted, "configurable") && is_truthy(&heap.get_prop(wanted, "configurable"));
                         let wants_enumerable_change = heap.object_has_own_property(wanted, "enumerable") && is_truthy(&heap.get_prop(wanted, "enumerable")) != desc.enumerable;
                         let wants_other_kind = if desc.accessor { heap.object_has_own_property(wanted, "value") || heap.object_has_own_property(wanted, "writable") } else { heap.object_has_own_property(wanted, "get") || heap.object_has_own_property(wanted, "set") };
+                        let differs = |name: &str, current: &Value, heap: &Heap| heap.object_has_own_property(wanted, name) && !same(&heap.get_prop(wanted, name), current);
+                        let wants_other_kind = wants_other_kind
+                            || if desc.accessor {
+                                differs("get", &desc.getter, heap) || differs("set", &desc.setter, heap)
+                            } else {
+                                !desc.writable && (differs("value", &desc.value, heap) || is_truthy(&heap.get_prop(wanted, "writable")))
+                            };
                         if wants_configurable || wants_enumerable_change || wants_other_kind {
                             return violation(heap, trap, "the descriptor is not compatible with the target's");
                         }
@@ -271,7 +278,9 @@ fn own_keys(target: &Value, result: Value, heap: &mut Heap) -> NativeStep {
     if closed && keys.len() > own.iter().filter(|key| keys.contains(*key)).count() {
         return violation(heap, "ownKeys", "the result must not add keys to a non-extensible target");
     }
-    NativeStep::Done(result)
+    let array = heap.alloc_array();
+    heap.array_push_values(array, &listed);
+    NativeStep::Done(Value::Array(array))
 }
 
 fn own_key_list(target: &Value, heap: &mut Heap) -> Vec<String> {
