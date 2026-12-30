@@ -486,4 +486,9 @@ mod tests {
             "true,got,true,got,true,got,true,got"
         );
     }
+
+    #[test]
+    fn loose_equality_of_two_functions_is_identity() {
+        assert_eq!(run("function main() { const a = Int8Array, b = Float32Array; return [a == b, a != b, a == a, a == 'x'].join(); }"), "false,true,true,false");
+    }
 }

@@ -2256,7 +2256,7 @@ fn run_frames(
             0x2a | 0x2b
                 if state.stack.len() >= 2 && {
                     let (l, r) = (&state.stack[state.stack.len() - 2], &state.stack[state.stack.len() - 1]);
-                    let primitive = |v: &Value| !matches!(v, Value::Object(_) | Value::Array(_) | Value::Undefined | Value::Null);
+                    let primitive = |v: &Value| !builtins::native_call::is_object(v) && !matches!(v, Value::Undefined | Value::Null);
                     (needs_to_primitive(l, heap) && primitive(r)) || (needs_to_primitive(r, heap) && primitive(l))
                 } =>
             {
