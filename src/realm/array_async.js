@@ -1,5 +1,5 @@
 // liora:self-hosted
-// Array.fromAsync, self-hosted.
+// Array.fromAsync and Date.prototype.toTemporalInstant, self-hosted.
 (function () {
   'use strict';
   function isConstructor(value) {
@@ -23,7 +23,13 @@
   Object.defineProperty(Array, 'fromAsync', {
     writable: true, enumerable: false, configurable: true,
     value: {
-      async fromAsync(items, mapper = undefined, thisArg = undefined) {
+      fromAsync(items, mapper = undefined, thisArg = undefined) {
+        return call(walk, this, items, mapper, thisArg);
+      }
+    }.fromAsync
+  });
+  var walk = {
+      async walk(items, mapper, thisArg) {
         if (mapper !== undefined && typeof mapper !== 'function') throw new TypeError('Array.fromAsync: the mapper is not a function');
         var later = method(items, Symbol.asyncIterator);
         var now = later === undefined ? method(items, Symbol.iterator) : undefined;
@@ -49,6 +55,14 @@
         list.length = index;
         return list;
       }
-    }.fromAsync
+  }.walk;
+  var getTime = Date.prototype.getTime;
+  Object.defineProperty(Date.prototype, 'toTemporalInstant', {
+    writable: true, enumerable: false, configurable: true,
+    value: {
+      toTemporalInstant() {
+        return Temporal.Instant.fromEpochMilliseconds(call(getTime, this));
+      }
+    }.toTemporalInstant
   });
 })();

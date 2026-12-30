@@ -495,12 +495,14 @@ pub(super) static INTL: Table = Table {
 };
 
 pub(super) static ARRAY_ASYNC: Table = Table {
-    hash: 14978608240762876754,
+    hash: 4199142391862246963,
     bodies: &[
-        Body { start: 117, end: 243, lines: 7, column: 4, ids: 15, has_arrow: false, strict: false, written_strict: false, free: "Object Reflect" },
-        Body { start: 274, end: 506, lines: 5, column: 4, ids: 27, has_arrow: false, strict: false, written_strict: false, free: "TypeError undefined" },
-        Body { start: 542, end: 659, lines: 2, column: 4, ids: 12, has_arrow: false, strict: false, written_strict: false, free: "Object" },
-        Body { start: 916, end: 2232, lines: 25, column: 8, ids: 183, has_arrow: false, strict: false, written_strict: false, free: "Array Math Number Object Symbol TypeError call isConstructor method put undefined" },
+        Body { start: 154, end: 280, lines: 7, column: 4, ids: 15, has_arrow: false, strict: false, written_strict: false, free: "Object Reflect" },
+        Body { start: 311, end: 543, lines: 5, column: 4, ids: 27, has_arrow: false, strict: false, written_strict: false, free: "TypeError undefined" },
+        Body { start: 579, end: 696, lines: 2, column: 4, ids: 12, has_arrow: false, strict: false, written_strict: false, free: "Object" },
+        Body { start: 947, end: 1013, lines: 2, column: 8, ids: 9, has_arrow: false, strict: false, written_strict: false, free: "call undefined walk" },
+        Body { start: 1092, end: 2408, lines: 25, column: 8, ids: 183, has_arrow: false, strict: false, written_strict: false, free: "Array Math Number Object Symbol TypeError call isConstructor method put undefined" },
+        Body { start: 2620, end: 2705, lines: 2, column: 8, ids: 10, has_arrow: false, strict: false, written_strict: false, free: "Temporal call getTime" },
     ],
 };
 
