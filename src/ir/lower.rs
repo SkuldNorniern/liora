@@ -7372,12 +7372,24 @@ fn compile_identifier_with(e: &IdentifierExpr, ctx: &mut LowerCtx<'_>) -> Result
         ctx.current_block = found_block as usize;
         let still_exists_slot = emit_with_has_property_check(*with_slot, &e.name, e.span, ctx);
         let read_block = new_block(ctx, e.span);
+        let check_block = ctx.current_block;
+        let deleted_block = if ctx.strict {
+            miss_block
+        } else {
+            let gone = new_block(ctx, e.span);
+            ctx.current_block = gone as usize;
+            op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: e.span });
+            op(ctx, HirOp::StoreLocal { id: result_slot, span: e.span });
+            set_term(ctx, HirTerminator::Jump { target: merge_block });
+            gone
+        };
+        ctx.current_block = check_block;
         set_term(
             ctx,
             HirTerminator::Branch {
                 cond: still_exists_slot,
                 then_block: read_block,
-                else_block: miss_block,
+                else_block: deleted_block,
             },
         );
 
@@ -10104,6 +10116,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "undefinedundefinedundefined");
+    }
+
+    #[test]
+    fn with_binding_deleted_before_the_read_gives_undefined() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { var env = { binding: 0, get [Symbol.unscopables]() { delete env.binding; return null; } }; var result = 1; with (env) { result = binding; } return String(result); }",
+        )
+        .expect("run");
+        assert_eq!(result, "undefined");
     }
 
     #[test]
