@@ -393,6 +393,7 @@ fn collect_class_body_fes<'a>(
             id: class_id,
             span,
             name: None,
+            inferred_name: false,
             superclass: if has_superclass {
                 use crate::frontend::ast::{LiteralExpr, LiteralValue};
                 Some(Box::new(Expression::Literal(LiteralExpr {
@@ -411,7 +412,7 @@ fn collect_class_body_fes<'a>(
             },
         };
         let default_ctor = make_default_ctor(&synthetic_ce, span);
-        let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, superclass: synthetic_ce.superclass.clone(), body: keyed_body(class_id, body) }, span);
+        let default_ctor = with_instance_fields(default_ctor, &ClassExprData { id: class_id, span, name: None, inferred_name: false, superclass: synthetic_ce.superclass.clone(), body: keyed_body(class_id, body) }, span);
         out.push((default_ctor.id, in_class(false, CollectedFn::Owned(default_ctor))));
     }
     // The constructor the pre-scan registers must be the one compile_class_expr
@@ -420,6 +421,7 @@ fn collect_class_body_fes<'a>(
         id: class_id,
         span,
         name: None,
+        inferred_name: false,
         superclass: if has_superclass {
             Some(Box::new(Expression::Literal(crate::frontend::ast::LiteralExpr {
                 id: NodeId(0),
@@ -4446,6 +4448,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 id: c.id,
                 span: c.span,
                 name: Some(c.name.clone()),
+                inferred_name: false,
                 superclass: c.superclass.clone(),
                 body: c.body.clone(),
             };
@@ -5239,9 +5242,6 @@ fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
     }
 }
 
-fn compile_super_call(
-    args: &[CallArg],
-    span: Span,
 /// Pushes what `super(...)` calls: the prototype of the running constructor.
 fn emit_super_constructor(ctx: &mut LowerCtx<'_>, span: Span) {
     if ctx.derived_ctor && !ctx.is_arrow && !ctx.eval_wrapper {
@@ -5252,6 +5252,9 @@ fn emit_super_constructor(ctx: &mut LowerCtx<'_>, span: Span) {
     }
 }
 
+fn compile_super_call(
+    args: &[CallArg],
+    span: Span,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if args_has_spread(args) {
@@ -5383,7 +5386,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     }
 
     // A class with a name binds it inside its own body, over any outer binding.
-    let self_slot = ce.name.as_ref().map(|name| {
+    let self_slot = ce.name.as_ref().filter(|_| !ce.inferred_name).map(|name| {
         ctx.locals.push_scope();
         let slot = alloc_slot(ctx);
         ctx.locals.bind_scoped(name, slot);
@@ -5444,7 +5447,7 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     let mut ctor_fe = with_instance_fields(ctor_fe, ce, span);
     ctor_fe.name = ce.name.clone();
     ctor_fe.inferred_name = true;
-    if let Some(name) = &ce.name {
+    if let Some(name) = ce.name.as_ref().filter(|_| !ce.inferred_name) {
         note_initialized(name, ctx);
     }
 
@@ -9965,6 +9968,24 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "undefined,42");
+    }
+
+    #[test]
+    fn default_constructor_calls_the_current_prototype_of_the_class() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { class A { constructor() { this.v = 1; } } class B { constructor() { this.v = 2; } } class D extends A {} Object.setPrototypeOf(D, B); return String(new D().v); }",
+        )
+        .expect("run");
+        assert_eq!(result, "2");
+    }
+
+    #[test]
+    fn class_named_by_assignment_does_not_bind_its_name_inside() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { class A {} let c = class extends A {}; c = class extends c {}; return String(c.name) + (new c() instanceof A); }",
+        )
+        .expect("run");
+        assert_eq!(result, "ctrue");
     }
 
     #[test]

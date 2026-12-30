@@ -166,7 +166,7 @@ impl GlobalCode {
     /// `class A {}` as `A = class A {}`.
     fn class_assignment(&mut self, class: ClassDeclStmt) -> Statement {
         let ClassDeclStmt { id, span, name, superclass, body } = class;
-        let value = Expression::ClassExpr(ClassExprData { id, span, name: Some(name.clone()), superclass, body });
+        let value = Expression::ClassExpr(ClassExprData { id, span, name: Some(name.clone()), inferred_name: false, superclass, body });
         let assignment = self.assign(&name, value, span, true);
         self.expression_statement(assignment, span)
     }

@@ -529,6 +529,8 @@ pub struct ClassExprData {
     pub id: NodeId,
     pub span: Span,
     pub name: Option<String>,
+    /// The name came from the binding the class is assigned to, which the class body does not see.
+    pub inferred_name: bool,
     pub superclass: Option<Box<Expression>>,
     pub body: ClassBody,
 }
@@ -604,7 +606,10 @@ pub fn name_anonymous_function(expr: &mut Expression, name: &str) {
             f.name = Some(name.to_string());
             f.inferred_name = true;
         }
-        Expression::ClassExpr(c) if c.name.is_none() => c.name = Some(name.to_string()),
+        Expression::ClassExpr(c) if c.name.is_none() => {
+            c.name = Some(name.to_string());
+            c.inferred_name = true;
+        }
         Expression::ArrowFunction(a) if a.name.is_none() => a.name = Some(name.to_string()),
         _ => {}
     }

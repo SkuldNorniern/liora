@@ -2293,6 +2293,7 @@ impl Parser {
             id,
             span,
             name,
+            inferred_name: false,
             superclass,
             body,
         })
