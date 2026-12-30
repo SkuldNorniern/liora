@@ -631,7 +631,10 @@ pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut
                 move_value(at.add(place), at.add(place + 1));
             }
             at.write(Value::Object(object));
-            match code.enter(context, at, count) {
+            (*context).constructs = i64::from(code.reads_target);
+            let out = code.enter(context, at, count);
+            (*context).constructs = 0;
+            match out {
                 super::RETURNED => {
                     if (*at).is_primitive() {
                         let_go(at);

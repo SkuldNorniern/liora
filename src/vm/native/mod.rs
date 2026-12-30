@@ -41,6 +41,8 @@ pub(super) struct Context {
     pub new_target: *const Value,
     /// Whether a generator goes on to return, not after its `yield`.
     pub returning: i64,
+    /// The function about to be entered directly is one that reads `new.target`, for a `new`.
+    pub constructs: i64,
     /// The code is a generator's that runs for a loop: it has no frame to call anything from.
     pub within_generator: bool,
     pub cells: *const Value,
@@ -128,6 +130,8 @@ pub(super) struct Code {
     pub captures: bool,
     /// The code can be entered with [`Code::enter`].
     pub direct: bool,
+    /// Of `direct` code: it wants [`Context::constructs`].
+    pub reads_target: bool,
     /// A call needs nothing but its arguments in the first locals.
     pub plain_call: bool,
     /// The same for `new`.
@@ -135,6 +139,9 @@ pub(super) struct Code {
     /// The chunk's constants as values; the code has their addresses.
     _constants: Box<[Value]>,
 }
+
+/// The `new.target` of a call.
+const NOTHING: &Value = &Value::Undefined;
 
 /// What directly entered code gives when it returned, with its value where `this` was.
 pub(super) const RETURNED: i64 = 3 << 56;

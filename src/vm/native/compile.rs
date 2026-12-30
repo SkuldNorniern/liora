@@ -63,6 +63,8 @@ const LOCALS: u32 = 1;
 const ENTRY: u32 = 2;
 const THIS: u32 = 3;
 const CELLS: u32 = 4;
+/// Where `new.target` is, in code that reads it.
+const TARGET: u32 = 5;
 const FIRST_FREE: u32 = 8;
 
 const NEW_TARGET_AT: i16 = std::mem::offset_of!(super::Context, new_target) as i16;
@@ -72,6 +74,7 @@ const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
 const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
 const ARRAYS_AT: i16 = std::mem::offset_of!(super::Context, arrays) as i16;
 const HEAP_AT: i16 = std::mem::offset_of!(super::Context, heap) as i16;
+const CONSTRUCTS_AT: i16 = std::mem::offset_of!(super::Context, constructs) as i16;
 const LEVELS_AT: i16 = std::mem::offset_of!(super::Context, levels) as i16;
 const END_AT: i16 = std::mem::offset_of!(super::Context, end) as i16;
 const PROGRAM_AT: i16 = std::mem::offset_of!(super::Context, program) as i16;
@@ -125,6 +128,7 @@ struct Direct {
     /// The local of each cell the function captured.
     captures: Vec<usize>,
     reads_this: bool,
+    reads_target: bool,
 }
 
 impl Direct {
@@ -139,15 +143,9 @@ impl Direct {
             true => Vec::new(),
             false => chunk.capture_slots.get()?.iter().map(|(_, slot)| *slot as usize).collect(),
         };
-        let mut reads_this = false;
-        for (pc, op) in chunk.code.iter().enumerate().filter(|(pc, _)| layout.depth[*pc].is_some()) {
-            // The code reads `new.target` where a frame would have it.
-            if *op == 0x67 && pc < chunk.code.len() {
-                return None;
-            }
-            reads_this |= *op == 0x05;
-        }
-        captures.iter().all(|slot| (params..locals).contains(slot)).then_some(Self { params, captures, reads_this })
+        let reads = |wanted: u8| chunk.code.iter().zip(&layout.depth).any(|(op, depth)| *op == wanted && depth.is_some());
+        let (reads_this, reads_target) = (reads(0x05), reads(0x67));
+        captures.iter().all(|slot| (params..locals).contains(slot)).then_some(Self { params, captures, reads_this, reads_target })
     }
 }
 
@@ -377,6 +375,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
     let max_depth = layout.max_depth;
     let direct = Direct::of(chunk, &layout);
     let is_direct = direct.is_some();
+    let reads_target = direct.as_ref().is_some_and(|direct| direct.reads_target);
     let entries: Vec<(u32, u32)> = layout.entries.iter().map(|pc| (*pc as u32, layout.depth[*pc].unwrap_or(0))).collect();
     let mut labels = Emit::new(&[], Label(0));
     let first = labels.label();
@@ -432,6 +431,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         params: (chunk.param_slots as usize).min(locals),
         captures: !chunk.captured_names.is_empty(),
         direct: is_direct,
+        reads_target,
         plain_call: plain && !chunk.class_constructor,
         plain_construct: plain && !chunk.no_construct && !chunk.derived_constructor,
         _constants: constants,
@@ -475,6 +475,7 @@ impl Compiler<'_> {
             self.take_registers();
         }
         self.emit.load(I64, THIS, CONTEXT, THIS_AT);
+        self.emit.load(I64, TARGET, CONTEXT, NEW_TARGET_AT);
         let entries = self.layout.entries.clone();
         self.enter_among(&entries);
         // `running`: the code before falls through to here.
@@ -608,6 +609,17 @@ impl Compiler<'_> {
         self.emit.jump(given);
         self.emit.start(given);
         self.emit.int(IntBinOp::Add, THIS, Int::Reg(LOCALS), Int::Is(DIRECT_THIS.into()));
+        if direct.reads_target {
+            let (constructs, begun) = (self.emit.label(), self.emit.label());
+            self.emit.load(I64, is, CONTEXT, CONSTRUCTS_AT);
+            self.emit.copy(TARGET, Int::Is(&raw const *super::NOTHING as i64));
+            self.emit.branch(is, constructs, begun);
+            self.emit.start(constructs);
+            self.emit.store(Int::Is(0), CONTEXT, CONSTRUCTS_AT);
+            self.emit.int(IntBinOp::Add, TARGET, Int::Reg(LOCALS), Int::Is(DIRECT_CALLEE.into()));
+            self.emit.jump(begun);
+            self.emit.start(begun);
+        }
         let begin = self.label_at(0);
         if direct.reads_this && !self.chunk.is_strict {
             let none = self.emit.label();
@@ -2139,10 +2151,8 @@ impl Compiler<'_> {
                 self.push(Operand::Flag(returning));
             }
             0x67 => {
-                let from = self.int();
-                self.emit.load(I64, from, CONTEXT, NEW_TARGET_AT);
                 let home = self.home(self.state.stack.len());
-                self.copy_value((from, 0), (LOCALS, home), ANY);
+                self.copy_value((TARGET, 0), (LOCALS, home), ANY);
                 self.push(Operand::Home(ANY));
             }
             0x3d => self.defining = Some(self.bail()),
