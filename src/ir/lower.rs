@@ -5242,6 +5242,16 @@ fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
 fn compile_super_call(
     args: &[CallArg],
     span: Span,
+/// Pushes what `super(...)` calls: the prototype of the running constructor.
+fn emit_super_constructor(ctx: &mut LowerCtx<'_>, span: Span) {
+    if ctx.derived_ctor && !ctx.is_arrow && !ctx.eval_wrapper {
+        op(ctx, HirOp::LoadCallee { span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superConstructor"), argc: 1, span });
+    } else {
+        load_super(ctx, span);
+    }
+}
+
     ctx: &mut LowerCtx<'_>,
 ) -> Result<(), LowerError> {
     if args_has_spread(args) {
@@ -5255,12 +5265,7 @@ fn compile_super_call(
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
     // We need: super as receiver, super.call as callee, then this + user args
     let super_slot = alloc_slot(ctx);
-    if ctx.derived_ctor && !ctx.is_arrow && !ctx.eval_wrapper {
-        op(ctx, HirOp::LoadCallee { span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superConstructor"), argc: 1, span });
-    } else {
-        load_super(ctx, span);
-    }
+    emit_super_constructor(ctx, span);
     op(
         ctx,
         HirOp::StoreLocal {
@@ -9369,7 +9374,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             compile_class_expr(&ce.clone(), ctx)?;
         }
         Expression::Super(s) => {
-            load_super(ctx, s.span);
+            emit_super_constructor(ctx, s.span);
         }
         Expression::NewTarget(new_target) => {
             // An arrow reads its enclosing function's `new.target` (bound as
