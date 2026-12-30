@@ -414,6 +414,11 @@ pub fn revoke(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
     Ok(Value::Undefined)
 }
 
+/// `Reflect.defineProperty` of a proxy once its descriptor has been read.
+pub fn define_trapped(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    trapped_call(args, ctx, "defineProperty", &|a, c| super::reflect::reflect_define_property(a, c))
+}
+
 /// `Reflect.set` that throws a TypeError when the store is refused, as strict code does.
 pub fn strict_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let set = crate::runtime::builtins::resolve("Reflect", "set").expect("Reflect.set builtin");

@@ -558,8 +558,8 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                 receiver = behind;
             }
             let stored = match &receiver {
-                Value::Object(id) => {
                 Value::Object(id) if !heap.assignment_allowed(*id, &key) => false,
+                Value::Object(id) => {
                     heap.set_prop(*id, &key, value);
                     true
                 }
@@ -607,7 +607,13 @@ pub fn reflect_define_property(args: &[Value], ctx: &mut BuiltinContext) -> Resu
         )));
     }
     if super::generic::is_proxy(&target, ctx.heap) {
-        return super::proxy::trapped_call(args, ctx, "defineProperty", &|a, c| reflect_define_property(a, c));
+        let key = key_argument(key, ctx.heap);
+        let step = super::property_descriptor::read(descriptor, vec![target.clone(), key.clone()], ctx.heap, Box::new(move |desc, heap| {
+            let fresh = super::property_descriptor::to_object(&desc, heap);
+            let call = super::resolve("Proxy", "defineTrapped").unwrap_or_default();
+            NativeStep::Call { callee: Value::Builtin(call), this_arg: Value::Undefined, args: vec![target, key, fresh], then: Box::new(|answer, _| NativeStep::Done(answer)) }
+        }));
+        return native_call::run(step, ctx.heap);
     }
     let step = native_call::to_property_key(
         key,

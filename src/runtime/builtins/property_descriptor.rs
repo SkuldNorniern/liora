@@ -5,6 +5,30 @@ use crate::runtime::heap::Slot;
 use super::{error, is_callable_value, is_truthy};
 use crate::runtime::{Heap, JsStr, Value};
 
+/// `FromPropertyDescriptor`: a fresh object with the present fields in specification order.
+pub(crate) fn to_object(descriptor: &Descriptor, heap: &mut Heap) -> Value {
+    let id = heap.alloc_object();
+    if let Some(value) = &descriptor.value {
+        heap.set_prop(id, "value", value.clone());
+    }
+    if let Some(writable) = descriptor.writable {
+        heap.set_prop(id, "writable", Value::Bool(writable));
+    }
+    if let Some(get) = &descriptor.get {
+        heap.set_prop(id, "get", get.clone());
+    }
+    if let Some(set) = &descriptor.set {
+        heap.set_prop(id, "set", set.clone());
+    }
+    if let Some(enumerable) = descriptor.enumerable {
+        heap.set_prop(id, "enumerable", Value::Bool(enumerable));
+    }
+    if let Some(configurable) = descriptor.configurable {
+        heap.set_prop(id, "configurable", Value::Bool(configurable));
+    }
+    Value::Object(id)
+}
+
 /// The fields a property descriptor object gives.
 #[derive(Default)]
 pub(crate) struct Descriptor {
@@ -97,30 +121,6 @@ struct Reading {
 }
 
 impl Reading {
-    fn advance(mut self, heap: &mut Heap) -> NativeStep {
-        while self.field < FIELDS.len() {
-            let key = FIELDS[self.field];
-            let slot = match &self.source {
-                Value::Object(id) => heap.find_slot(*id, key),
-                other => has_property(other, key, heap).then(|| match getter(other, key, heap) {
-                    Some(found) => Slot::Getter(found),
-                    None => Slot::Data(crate::vm::props::resolve_get_prop(other, key, None, heap)),
-                }),
-            };
-            let Some(slot) = slot else {
-                self.field += 1;
-                continue;
-            };
-            if let Slot::Getter(found) = slot {
-                let field = self.field;
-                self.field += 1;
-                if matches!(found, Value::Undefined) {
-                    self.descriptor.store(field, Value::Undefined);
-                    continue;
-                }
-                let mut held = Vec::new();
-                self.kept.extend_into(&mut held);
-                held.push(self.source.clone());
     fn through_proxy(mut self, heap: &mut Heap) -> NativeStep {
         let field = self.field;
         self.field += 1;
@@ -156,12 +156,36 @@ impl Reading {
         )
     }
 
-                self.descriptor.held(&mut held);
-                let this = self.source.clone();
-                return NativeStep::call_held(
+    fn advance(mut self, heap: &mut Heap) -> NativeStep {
+        while self.field < FIELDS.len() {
+            let key = FIELDS[self.field];
             if matches!(&self.source, Value::Object(id) if heap.is_proxy_object(*id)) {
                 return self.through_proxy(heap);
             }
+            let slot = match &self.source {
+                Value::Object(id) => heap.find_slot(*id, key),
+                other => has_property(other, key, heap).then(|| match getter(other, key, heap) {
+                    Some(found) => Slot::Getter(found),
+                    None => Slot::Data(crate::vm::props::resolve_get_prop(other, key, None, heap)),
+                }),
+            };
+            let Some(slot) = slot else {
+                self.field += 1;
+                continue;
+            };
+            if let Slot::Getter(found) = slot {
+                let field = self.field;
+                self.field += 1;
+                if matches!(found, Value::Undefined) {
+                    self.descriptor.store(field, Value::Undefined);
+                    continue;
+                }
+                let mut held = Vec::new();
+                self.kept.extend_into(&mut held);
+                held.push(self.source.clone());
+                self.descriptor.held(&mut held);
+                let this = self.source.clone();
+                return NativeStep::call_held(
                     found,
                     this,
                     Vec::new(),
@@ -203,6 +227,9 @@ fn type_error(heap: &mut Heap, message: String) -> NativeStep {
 /// Reads a descriptor from a plain object without script: `None` when a getter is in the way.
 pub(super) fn read_plain(source: &Value, heap: &Heap) -> Option<Result<Descriptor, String>> {
     let Value::Object(id) = source else { return None };
+    if heap.is_proxy_object(*id) {
+        return None;
+    }
     let mut descriptor = Descriptor::default();
     for (field, key) in FIELDS.iter().enumerate() {
         match heap.find_slot(*id, key) {
@@ -227,9 +254,6 @@ mod tests {
     use super::*;
 
     #[test]
-    if heap.is_proxy_object(*id) {
-        return None;
-    }
     fn inherited_fields_are_read() {
         let mut heap = Heap::new();
         let parent = heap.alloc_object();
