@@ -234,6 +234,28 @@ fn adopt_prototype(made: Value, read: Option<&Value>, heap: &mut crate::runtime:
     Ok(made)
 }
 
+fn adopt_after(builtin_id: u32, made: Value, new_target: &Value, read: Option<&Value>, heap: &mut crate::runtime::Heap) -> Result<Value, BuiltinError> {
+    if read.is_none()
+        && (super::temporal::owns(builtin_id) || super::weakref::owns(builtin_id))
+        && let Some(getter) = prototype_getter(new_target, heap)
+    {
+        let step = NativeStep::call_held(
+            getter,
+            new_target.clone(),
+            Vec::new(),
+            vec![made.clone()],
+            Box::new(move |read, heap| {
+                if let (Value::Object(prototype), Value::Object(id)) = (&read, &made) {
+                    heap.set_prototype(*id, Some(*prototype));
+                }
+                NativeStep::Done(made)
+            }),
+        );
+        return native_call::run(step, heap);
+    }
+    adopt_prototype(made, read, heap)
+}
+
 fn prototype_getter(new_target: &Value, heap: &crate::runtime::Heap) -> Option<Value> {
     let holder = heap.property_holder(new_target)?;
     let (getter, _) = heap.js_accessor(holder, "prototype")?;
@@ -326,7 +348,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             let key = ctx.heap.property_key_value("prototype");
             Some(NativeStep::call_with(Value::Builtin(get), Value::Undefined, vec![trapped.clone(), key], state, construct_with_prototype))
         } else {
-            getter.clone().map(|getter| NativeStep::call_with(getter, new_target.clone(), Vec::new(), state, construct_with_prototype))
+            getter.clone().filter(|_| matches!(first, Value::Function(_))).map(|getter| NativeStep::call_with(getter, new_target.clone(), Vec::new(), state, construct_with_prototype))
         };
         if let Some(step) = step {
             return native_call::run(step, ctx.heap);
@@ -379,7 +401,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                                 ctx.heap.install_wrapped_primitive(new_object, result.clone());
                             }
                             let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
-                            adopt_prototype(made, accessor_read.as_ref(), ctx.heap)
+                            adopt_after(builtin_id, made, &new_target, accessor_read.as_ref(), ctx.heap)
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
                         Err(invoke @ BuiltinError::Invoke { .. }) => Err(invoke),
@@ -431,7 +453,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             Ok(result) => {
                 let use_result = is_object_result(&result);
                 let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
-                adopt_prototype(made, accessor_read.as_ref(), ctx.heap)
+                adopt_after(*builtin_id, made, &new_target, accessor_read.as_ref(), ctx.heap)
             }
             Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
             Err(BuiltinError::Invoke { .. }) => Err(BuiltinError::Throw(Value::String(
