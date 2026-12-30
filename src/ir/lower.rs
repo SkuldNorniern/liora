@@ -10718,7 +10718,7 @@ mod tests {
             "function main() { var reads = 0; var k = 'foo'; var src = { get foo() { reads++; return 1; }, bar: 2, baz: 3 }; var b, rest; ({ [k]: b, ...rest } = src); return reads * 100 + (rest.foo === undefined && !('foo' in rest) ? 10 : 0) + Object.keys(rest).length; }",
         )
         .expect("run");
-        assert_eq!(result, 122);
+        assert_eq!(result, 112);
     }
 
     #[test]
