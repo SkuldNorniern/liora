@@ -1442,3 +1442,26 @@ mod assign_tests {
         assert!(matches!(strict_store(&Value::Object(id), "g", Value::Int(1), &mut heap), Stored::Refused(_)));
     }
 }
+
+#[cfg(test)]
+mod typed_integrity_tests {
+    fn run(source: &str) -> String {
+        crate::driver::Driver::run_to_string(source).expect("run")
+    }
+
+    #[test]
+    fn freezing_typed_array_with_elements_closes_it_then_throws() {
+        assert_eq!(
+            run("function main() { const view = new Int32Array(2); let threw = false; try { Object.freeze(view); } catch (e) { threw = e instanceof TypeError; } return [threw, Object.isExtensible(view), Object.isFrozen(view), Object.isSealed(view), Object.isFrozen(Object.preventExtensions(new Int32Array(0)))].join(); }"),
+            "true,false,false,false,true"
+        );
+    }
+
+    #[test]
+    fn typed_array_over_resizable_buffer_cannot_be_closed() {
+        assert_eq!(
+            run("function main() { const rab = new ArrayBuffer(4, { maxByteLength: 8 }); const fixed = new Uint8Array(new ArrayBuffer(4)); let threw = 0; try { Object.preventExtensions(new Uint8Array(rab, 0, 4)); } catch (e) { threw = e instanceof TypeError ? 1 : 0; } return [threw, Reflect.preventExtensions(new Uint8Array(rab)), Reflect.preventExtensions(fixed)].join(); }"),
+            "1,false,true"
+        );
+    }
+}
