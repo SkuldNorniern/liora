@@ -384,9 +384,11 @@ fn ser_step(mut stack: Vec<Ser>, filter: Rc<Filter>, heap: &mut Heap) -> NativeS
                     let key = keys[*next].clone();
                     // An accessor member is read by calling its getter; the
                     // serializer resumes with the value it returns.
-                    if let Value::Object(id) = source
-                        && let Some(getter) = heap.accessor_getter(*id, &key).filter(|g| !matches!(g, Value::Undefined))
-                    {
+                    let getter = match source {
+                        Value::Object(id) => heap.accessor_getter(*id, &key),
+                        _ => heap.array_index_accessor(source, &key).map(|(getter, _)| getter),
+                    };
+                    if let Some(getter) = getter.filter(|g| !matches!(g, Value::Undefined)) {
                         let holder = source.clone();
                         let resume_key = key.clone();
                         let this_arg = source.clone();
@@ -545,6 +547,19 @@ function main() {
   var want = '[{},{},{"name":"n"},["k"],"1970-01-01T00:00:00.000Z",{},{"a":1}]';
   if (got !== want) throw new Error(got);
   return JSON.stringify(new Map()) === '{}' ? 1 : 0;
+}"#;
+        assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
+    }
+
+    #[test]
+    fn json_stringify_reads_array_getters_once() {
+        let source = r#"
+function main() {
+  var count = 0;
+  var list = Object.defineProperty([], '0', { get() { count++; return list; }, enumerable: true });
+  try { JSON.stringify(list); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+  var nested = Object.defineProperty([], '1', { get() { count++; return 7; }, enumerable: true });
+  return count === 1 && JSON.stringify({ key: nested }) === '{"key":[null,7]}' && count === 2 ? 1 : 0;
 }"#;
         assert_eq!(Driver::run(source).map_err(|error| error.to_string()), Ok(1));
     }

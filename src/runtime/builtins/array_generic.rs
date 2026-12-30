@@ -73,6 +73,7 @@ fn list_position(index: usize, at: usize) -> bool {
     match (BUILTINS[index].category, BUILTINS[index].name) {
         ("Function", "apply") | ("Reflect", "apply") => at == 2,
         ("Reflect", "construct") => at == 1,
+        ("Json", "stringify") => at == 1,
         _ => true,
     }
 }
