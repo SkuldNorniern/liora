@@ -211,6 +211,19 @@ fn is_object_result(value: &Value) -> bool {
 }
 
 /// The getter behind `newTarget.prototype`, when it is an accessor.
+/// Gives a result made for an accessor `newTarget.prototype` the prototype that read gave.
+fn adopt_prototype(made: Value, read: Option<&Value>, heap: &mut crate::runtime::Heap) -> Result<Value, BuiltinError> {
+    if let Some(Value::Object(prototype)) = read {
+        match &made {
+            Value::Object(id) => heap.set_prototype(*id, Some(*prototype)),
+            other => {
+                heap.set_exotic_prototype(other, *prototype);
+            }
+        }
+    }
+    Ok(made)
+}
+
 fn prototype_getter(new_target: &Value, heap: &crate::runtime::Heap) -> Option<Value> {
     let holder = heap.property_holder(new_target)?;
     let (getter, _) = heap.js_accessor(holder, "prototype")?;
@@ -277,21 +290,26 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         _ => {}
     }
     let trapped = super::proxy::behind_plain_proxies(&new_target, ctx.heap);
+    let getter = prototype_getter(&new_target, ctx.heap);
     if ctx.heap.prefetched_prototype.is_none()
-        && super::proxy::is_proxy_object(&trapped, ctx.heap)
-        && let (Some(get), Some(construct)) = (super::resolve("Reflect", "get"), super::resolve("Reflect", "construct"))
+        && let Some(construct) = super::resolve("Reflect", "construct")
     {
-        let key = ctx.heap.property_key_value("prototype");
         let state = vec![Value::Builtin(construct), first.clone(), a.get(1).cloned().unwrap_or(Value::Undefined), new_target.clone()];
-        let step = NativeStep::call_with(Value::Builtin(get), Value::Undefined, vec![trapped, key], state, |state, prototype, heap| {
-            heap.prefetched_prototype = Some(prototype);
-            let mut state = state.into_iter();
-            let callee = state.next().unwrap_or(Value::Undefined);
-            NativeStep::Call { callee, this_arg: Value::Undefined, args: state.collect(), then: Box::new(|made, _| NativeStep::Done(made)) }
-        });
-        return native_call::run(step, ctx.heap);
+        let step = if super::proxy::is_proxy_object(&trapped, ctx.heap)
+            && let Some(get) = super::resolve("Reflect", "get")
+        {
+            let key = ctx.heap.property_key_value("prototype");
+            Some(NativeStep::call_with(Value::Builtin(get), Value::Undefined, vec![trapped.clone(), key], state, construct_with_prototype))
+        } else {
+            getter.clone().map(|getter| NativeStep::call_with(getter, new_target.clone(), Vec::new(), state, construct_with_prototype))
+        };
+        if let Some(step) = step {
+            return native_call::run(step, ctx.heap);
+        }
     }
-    let new_target_proto = match ctx.heap.prefetched_prototype.take() {
+    let prefetched = ctx.heap.prefetched_prototype.take();
+    let accessor_read = if getter.is_some() { prefetched.clone() } else { None };
+    let new_target_proto = match prefetched {
         Some(Value::Object(id)) => Some(id),
         Some(_) => None,
         None => match crate::vm::props::resolve_get_prop(&trapped, "prototype", None, ctx.heap) {
@@ -336,24 +354,7 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                                 ctx.heap.install_wrapped_primitive(new_object, result.clone());
                             }
                             let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
-                            match prototype_getter(&new_target, ctx.heap) {
-                                Some(getter) if super::temporal::owns(builtin_id) || super::weakref::owns(builtin_id) => {
-                                    let step = NativeStep::call_held(
-                                        getter,
-                                        new_target.clone(),
-                                        Vec::new(),
-                                        vec![made.clone()],
-                                        Box::new(move |read, heap| {
-                                            if let (Value::Object(prototype), Value::Object(id)) = (&read, &made) {
-                                                heap.set_prototype(*id, Some(*prototype));
-                                            }
-                                            NativeStep::Done(made)
-                                        }),
-                                    );
-                                    native_call::run(step, ctx.heap)
-                                }
-                                _ => Ok(made),
-                            }
+                            adopt_prototype(made, accessor_read.as_ref(), ctx.heap)
                         }
                         Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
                         Err(invoke @ BuiltinError::Invoke { .. }) => Err(invoke),
@@ -404,7 +405,8 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
         Value::Builtin(builtin_id) => match super::dispatch(*builtin_id, &construct_args, ctx) {
             Ok(result) => {
                 let use_result = is_object_result(&result);
-                Ok(if use_result { adopt(result, ctx.heap) } else { new_obj_value })
+                let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
+                adopt_prototype(made, accessor_read.as_ref(), ctx.heap)
             }
             Err(BuiltinError::Throw(v)) => Err(BuiltinError::Throw(v)),
             Err(BuiltinError::Invoke { .. }) => Err(BuiltinError::Throw(Value::String(
@@ -421,6 +423,13 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             ctx.heap,
         ))),
     }
+}
+
+fn construct_with_prototype(state: Vec<Value>, prototype: Value, heap: &mut crate::runtime::Heap) -> NativeStep {
+    heap.prefetched_prototype = Some(prototype);
+    let mut state = state.into_iter();
+    let callee = state.next().unwrap_or(Value::Undefined);
+    NativeStep::Call { callee, this_arg: Value::Undefined, args: state.collect(), then: Box::new(|made, _| NativeStep::Done(made)) }
 }
 
 /// What a write does to a receiver that is a proxy: a new property gets every attribute, an existing one its value only.
