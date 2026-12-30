@@ -150,6 +150,7 @@ impl Heap {
         match value {
             Value::Builtin(_) => false,
             Value::BoundFunction(bound) => self.assignment_allowed(bound.object, key),
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => self.exotic_object(value).is_none_or(|holder| self.assignment_allowed(holder, key)),
             _ => true,
         }
     }

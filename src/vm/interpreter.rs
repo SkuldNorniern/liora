@@ -4002,7 +4002,7 @@ fn run_frames(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
+                        Value::Builtin(_) | Value::BoundFunction(_) | Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
@@ -4252,7 +4252,7 @@ fn run_frames(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
+                        Value::Builtin(_) | Value::BoundFunction(_) | Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",
@@ -4500,7 +4500,7 @@ fn run_frames(
                         }
                         // Builtin constructors keep no own writable slots, so the
                         // store is refused: strict code throws (`Number.MAX_VALUE = 1`).
-                        Value::Builtin(_) | Value::BoundFunction(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
+                        Value::Builtin(_) | Value::BoundFunction(_) | Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) if chunk.is_strict && !heap.exotic_store_allowed(&obj, &key_str) => {
                             let thrown = create_native_error(
                                 heap,
                                 "TypeError",

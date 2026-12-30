@@ -19,13 +19,15 @@ pub fn keys(args: &[Value], heap: &mut Heap) -> Value {
     };
     let mut nearer = match &value {
         Value::Object(id) => vec![*id],
+        Value::BoundFunction(bound) => vec![bound.object],
         _ => Vec::new(),
     };
     let mut current = match &value {
         Value::Object(id) => heap.get_proto(*id),
         Value::Array(_) => heap.setter_holder(&value, ""),
         Value::Function(_) | Value::DynamicFunction(_) => heap.function_holder(&value).and_then(|id| heap.get_proto(id)),
-        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => heap.exotic_prototype(&value),
+        Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => heap.exotic_prototype(&value).or_else(|| heap.built_in_prototype(&value)),
+        Value::BoundFunction(bound) => heap.get_proto(bound.object),
         _ => None,
     };
     while let Some(id) = current {
