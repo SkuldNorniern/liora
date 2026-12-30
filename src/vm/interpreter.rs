@@ -309,6 +309,36 @@ impl<'a> RunState<'a> {
         }
     }
 
+    /// Fills the locals of a function that collects arguments: in an array, in its `arguments`, or both.
+    #[inline(never)]
+    fn collect_arguments(
+        &mut self,
+        heap: &mut Heap,
+        at: usize,
+        num_locals: usize,
+        callee: &Value,
+        (rest, arguments, params, is_strict): (Option<u32>, Option<u32>, u32, bool),
+    ) {
+        let first = at + 2;
+        let local = |slot: Option<u32>| slot.map(|slot| slot as usize).filter(|slot| *slot < num_locals);
+        let array = local(rest).map(|slot| {
+            let array = heap.alloc_array();
+            if let Some(values) = self.stack.get(first + slot..) {
+                heap.array_push_values(array, values);
+            }
+            (slot, Value::Array(array))
+        });
+        let object = local(arguments).map(|slot| {
+            (slot, Value::Object(heap.alloc_arguments_object(&self.stack[first..], Some(callee.clone()), is_strict)))
+        });
+        let taken = rest.unwrap_or(params) as usize;
+        self.stack.truncate(first + taken.min(num_locals));
+        self.make_room(at, first, num_locals);
+        for (slot, value) in [array, object].into_iter().flatten() {
+            self.stack[at + slot] = value;
+        }
+    }
+
     /// The frame of an enterable function at `at + 1`, whose arguments are above it.
     #[inline(always)]
     fn enter(&mut self, program: &Program, heap: &mut Heap, at: usize, this_value: Value, new_object: Option<usize>) {
@@ -327,22 +357,12 @@ impl<'a> RunState<'a> {
         };
         let (num_locals, is_async) = (chunk.num_locals as usize, chunk.is_async);
         let first = at + 2;
-        // What collects the arguments, in the slots they have.
-        let rest = chunk.rest_param_index.map(|slot| slot as usize).filter(|slot| *slot < num_locals).map(|slot| {
-            let array = heap.alloc_array();
-            if let Some(values) = self.stack.get(first + slot..) {
-                heap.array_push_values(array, values);
-            }
-            (slot, Value::Array(array))
-        });
-        let arguments = chunk.arguments_slot.map(|slot| slot as usize).filter(|slot| *slot < num_locals).map(|slot| {
-            (slot, Value::Object(heap.alloc_arguments_object(&self.stack[first..], Some(callee.clone()), chunk.is_strict)))
-        });
-        let taken = chunk.rest_param_index.map_or(chunk.param_slots as usize, |slot| slot as usize).min(num_locals);
-        self.stack.truncate(first + taken);
-        self.make_room(at, first, num_locals);
-        for (slot, value) in [rest, arguments].into_iter().flatten() {
-            self.stack[at + slot] = value;
+        if chunk.rest_param_index.is_some() || chunk.arguments_slot.is_some() {
+            let shape = (chunk.rest_param_index, chunk.arguments_slot, chunk.param_slots, chunk.is_strict);
+            self.collect_arguments(heap, at, num_locals, &callee, shape);
+        } else {
+            self.stack.truncate(first + (chunk.param_slots as usize).min(num_locals));
+            self.make_room(at, first, num_locals);
         }
         if let Some(function) = function {
             self.place_captures(at, num_locals, function, heap);
