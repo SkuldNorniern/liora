@@ -440,6 +440,8 @@ impl<'a> RunState<'a> {
             fuel: self.call_fuel,
             this: this_arg,
             new_target: &Value::Undefined,
+            returning: 0,
+            within_generator: false,
             chunk,
             cells: heap.capture_cells.as_ptr(),
             objects: heap.objects_place(),
@@ -1617,6 +1619,8 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             fuel: *fuel,
             this: &frame.this_value,
             new_target: &frame.new_target,
+            returning: i64::from(state.resume_return),
+            within_generator: false,
             chunk,
             cells: heap.capture_cells.as_ptr(),
             objects: heap.objects_place(),
@@ -1637,6 +1641,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             state.stack.set_len(floor + depth);
             (stop, pc)
         };
+        state.resume_return = context.returning != 0;
         *fuel = context.fuel;
         let (stopped, asked) = (context.stopped, context.asked);
         let mut chunk: *const BytecodeChunk = chunk;
@@ -2671,6 +2676,11 @@ fn run_frames(
                         // Generator function body completed: return {value, done: true}
                         if let Some(gs) = heap.get_generator_mut(gen_id) {
                             gs.status = crate::runtime::GeneratorStatus::Completed;
+                            if std::mem::take(&mut gs.stepping) {
+                                state.stack.truncate(callee_stack_base);
+                                state.stack.extend([Value::Bool(true), Value::Bool(false)]);
+                                continue;
+                            }
                         }
                         let obj_id = heap.alloc_object();
                         heap.set_prop(obj_id, "value", val);
@@ -3711,6 +3721,16 @@ fn run_frames(
             }
             0x5b => {
                 let iterator = state.stack.pop().ok_or_else(underflow)?;
+                if let Value::Generator(id) = iterator
+                    && builtins::generator::steps(id, heap)
+                {
+                    state.frames[frame_idx].pc = pc;
+                    let _ = resume_generator(heap, &mut state, id, Value::Undefined, false);
+                    if let Some(generator) = heap.get_generator_mut(id) {
+                        generator.stepping = true;
+                    }
+                    continue;
+                }
                 let (value, stepped) = builtins::iterator::loop_step(&iterator, heap);
                 state.stack.push(value);
                 state.stack.push(Value::Bool(stepped));
@@ -4538,21 +4558,15 @@ fn run_frames(
                     let frame = &state.frames[frame_idx];
                     let stack_base = frame.stack_base;
                     let num_locals = frame.num_locals;
-                    let locals: Vec<Value> = state
-                        .stack
-                        .get(stack_base..stack_base + num_locals)
-                        .unwrap_or(&[])
-                        .to_vec();
-                    let operand: Vec<Value> = state
-                        .stack
-                        .get(stack_base + num_locals..)
-                        .unwrap_or(&[])
-                        .to_vec();
+                    let mut stepping = false;
                     if let Some(gs) = heap.get_generator_mut(gen_id) {
                         gs.pc = pc;
-                        gs.locals = locals;
-                        gs.operand_stack = operand;
+                        gs.operand_stack.clear();
+                        gs.operand_stack.extend(state.stack.drain((stack_base + num_locals).min(state.stack.len())..));
+                        gs.locals.clear();
+                        gs.locals.extend(state.stack.drain(stack_base.min(state.stack.len())..));
                         gs.status = crate::runtime::GeneratorStatus::Suspended;
+                        stepping = std::mem::take(&mut gs.stepping);
                     }
                     let frame_id = state.frames[frame_idx].id;
                     let frame_dynamic = state.frames[frame_idx].is_dynamic;
@@ -4561,6 +4575,17 @@ fn run_frames(
                     state.stack.truncate(stack_base);
                     if frame_dynamic {
                         state.chunks_stack.pop();
+                    }
+                    if stepping {
+                        if raw && matches!(yielded, Value::Object(_)) {
+                            if let Some(gs) = heap.get_generator_mut(gen_id) {
+                                gs.held = Some(yielded);
+                            }
+                            state.stack.extend([Value::Bool(false), Value::Bool(false)]);
+                        } else {
+                            state.stack.extend([yielded, Value::Bool(true)]);
+                        }
+                        continue;
                     }
                     if heap.get_generator(gen_id).is_some_and(|gs| gs.async_requests.is_some()) {
                         builtins::generator::settle_request(gen_id, heap, Ok(yielded), false);
@@ -5580,6 +5605,9 @@ fn create_generator_state_static(
         busy: false,
         return_pending: false,
         starting: chunk.binds_first,
+        stepping: false,
+        midway: false,
+        held: None,
         prototype,
     };
     heap.alloc_generator(gs)
@@ -5616,6 +5644,9 @@ fn create_generator_state(
         busy: false,
         return_pending: false,
         starting: chunk.binds_first,
+        stepping: false,
+        midway: false,
+        held: None,
         prototype,
     };
     heap.alloc_generator(gs)
@@ -5641,6 +5672,11 @@ fn resume_generator(
         return Err(());
     };
     let returning = std::mem::take(&mut gs.return_pending);
+    gs.stepping = false;
+    if let Some(held) = gs.held.take() {
+        state.stack.push(held);
+        return Ok(None);
+    }
     if matches!(gs.status, crate::runtime::GeneratorStatus::Running) {
         state.pending_throw = Some(create_native_error(heap, "TypeError", "Generator is already running".to_string()));
         return Ok(None);
@@ -5669,7 +5705,7 @@ fn resume_generator(
             state.stack.append(&mut gs.operand_stack);
             if throwing {
                 state.pending_throw = Some(sent_value);
-            } else if matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
+            } else if !std::mem::take(&mut gs.midway) && matches!(gs.status, crate::runtime::GeneratorStatus::Suspended) {
                 state.stack.push(sent_value);
             }
             let is_async = !gs.starting && (gs.async_promise.is_some() || gs.async_requests.is_some());
@@ -5764,6 +5800,9 @@ fn suspend_async(
                 busy: false,
                 return_pending: false,
                 starting: false,
+                stepping: false,
+                midway: false,
+                held: None,
                 prototype: None,
             })
         }

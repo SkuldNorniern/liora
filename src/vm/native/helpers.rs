@@ -7,6 +7,7 @@ use super::super::ops::{
 };
 use super::{Asked, Code, Context, Stop, Stopped};
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::{GeneratorState, GeneratorStatus};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
@@ -301,10 +302,83 @@ pub(super) unsafe extern "C" fn type_of(context: *mut Context, value: *mut Value
     1
 }
 
-/// Whether the iterator gave its next value, which goes to `out`.
-pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value) -> i64 {
+/// Runs a generator that waits up to its next `yield` or its end, with its locals at `room`:
+/// what a loop's step gives. `None` when it needs a frame; it waits where it got to then.
+unsafe fn step_generator(context: *mut Context, id: usize, room: *mut Value) -> Option<(Value, bool)> {
     unsafe {
-        let (value, stepped) = builtins::iterator::loop_step(&*iterator, &mut *(*context).heap);
+        let heap = (*context).heap;
+        let generator: *mut GeneratorState = (*heap).get_generator_mut(id)?;
+        let chunk: *const BytecodeChunk = &*(*generator).chunk;
+        let code = (*chunk).native.code()?;
+        let (locals, operands) = ((*generator).locals.len(), (*generator).operand_stack.len());
+        let takes_value = (*generator).status == GeneratorStatus::Suspended && !(*generator).midway;
+        let end = room as usize + (code.num_locals + code.max_depth) * size_of::<Value>();
+        if (*context).levels == 0 && !(*context).within_generator
+            || (*context).fuel <= 1
+            || (*heap).has_realms()
+            || end > (*context).end as usize
+            || locals != code.num_locals
+            || code.depth_at((*generator).pc) != Some(operands + usize::from(takes_value))
+        {
+            return None;
+        }
+        let above = room.add(locals);
+        std::ptr::copy_nonoverlapping((*generator).locals.as_ptr(), room, locals);
+        (*generator).locals.set_len(0);
+        std::ptr::copy_nonoverlapping((*generator).operand_stack.as_ptr(), above, operands);
+        (*generator).operand_stack.set_len(0);
+        if takes_value {
+            above.add(operands).write(Value::Undefined);
+        }
+        (*generator).midway = false;
+        (*generator).status = GeneratorStatus::Running;
+        let this_value = match &(*generator).this_value {
+            Value::Undefined | Value::Null if !(*chunk).is_strict => Value::Object((*heap).global_object()),
+            this => this.clone(),
+        };
+        let outer = ((*context).this, (*context).new_target, (*context).chunk, (*context).levels, (*context).within_generator);
+        (*context).this = &this_value;
+        (*context).new_target = &Value::Undefined;
+        (*context).chunk = chunk;
+        (*context).levels = 0;
+        (*context).within_generator = true;
+        (*context).fuel -= 1;
+        let (stop, pc, depth) = code.run(&mut *context, room, (*generator).pc);
+        ((*context).this, (*context).new_target, (*context).chunk, (*context).levels, (*context).within_generator) = outer;
+        (*context).cells = (*heap).capture_cells.as_ptr();
+        let generator: *mut GeneratorState = (*heap).get_generator_mut(id)?;
+        if stop == Stop::Return {
+            for place in 0..locals + depth {
+                room.add(place).drop_in_place();
+            }
+            (*generator).status = GeneratorStatus::Completed;
+            return Some((Value::Bool(true), false));
+        }
+        let yields = stop == Stop::Interpret && (*chunk).code[pc] == 0x60 && depth > 0;
+        let left = depth - usize::from(yields);
+        let yielded = yields.then(|| (above.add(left).read(), true));
+        (*generator).locals.extend((0..locals).map(|place| room.add(place).read()));
+        (*generator).operand_stack.extend((0..left).map(|place| above.add(place).read()));
+        (*generator).pc = pc + usize::from(yields);
+        (*generator).midway = !yields;
+        (*generator).status = GeneratorStatus::Suspended;
+        yielded
+    }
+}
+
+/// The step needs a frame for the iterator's code: nothing was taken.
+pub(super) const NEEDS_FRAME: i64 = 2;
+
+/// Whether the iterator gave its next value, which goes to `out`.
+pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *mut Value, owned: i64, out: *mut Value, room: *mut Value) -> i64 {
+    unsafe {
+        let (value, stepped) = match *iterator {
+            Value::Generator(id) if builtins::generator::steps(id, &*(*context).heap) => match step_generator(context, id, room) {
+                Some(step) => step,
+                None => return NEEDS_FRAME,
+            },
+            _ => builtins::iterator::loop_step(&*iterator, &mut *(*context).heap),
+        };
         release(iterator, iterator, owned);
         out.write(value);
         grew(context);
@@ -345,6 +419,9 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
         let count = count as usize;
         let heap = &mut *(*context).heap;
         let Value::Builtin(mut id) = *at.add(1) else { return 0 };
+        if (*context).within_generator {
+            return 0;
+        }
         if id == builtins::ARRAY_PUSH_BUILTIN_ID && count == 1 {
             let Value::Array(array) = *at else { return 0 };
             if heap.array_restricted(array) {
@@ -388,6 +465,9 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
 /// A call the compiler made of a builtin: `at` holds its arguments and gets the result.
 pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value, id: i64, count: i64) -> i64 {
     unsafe {
+        if (*context).within_generator {
+            return 0;
+        }
         let (id, heap) = (id as u32, &*(*context).heap);
         let operands = std::slice::from_raw_parts_mut(at, count as usize);
         if let Some(receiver) = operands.first()

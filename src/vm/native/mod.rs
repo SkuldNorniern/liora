@@ -39,6 +39,10 @@ pub(super) struct Context {
     pub fuel: i64,
     pub this: *const Value,
     pub new_target: *const Value,
+    /// Whether a generator goes on to return, not after its `yield`.
+    pub returning: i64,
+    /// The code is a generator's that runs for a loop: it has no frame to call anything from.
+    pub within_generator: bool,
     pub cells: *const Value,
     /// The place that holds the address of the heap's objects.
     pub objects: *const *const u8,

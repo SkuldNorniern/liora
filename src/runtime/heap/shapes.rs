@@ -360,6 +360,7 @@ impl Heap {
             Value::Date(_) => (4, "Date"),
             Value::Promise(_) => (5, "Promise"),
             Value::Int(_) | Value::Number(_) => (6, "Number"),
+            Value::Generator(id) => return if self.is_exotic(value) { None } else { self.generator_prototype(*id) },
             _ => return None,
         };
         if self.is_exotic(value) {

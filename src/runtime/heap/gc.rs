@@ -540,6 +540,9 @@ impl Heap {
     fn visit_generator(&self, state: &GeneratorState, marks: &mut Marks) {
         state.locals.iter().chain(&state.operand_stack).for_each(|value| marks.push(value));
         marks.push(&state.this_value);
+        if let Some(held) = &state.held {
+            marks.push(held);
+        }
         if let Some(prototype) = state.prototype {
             marks.push(&Value::Object(prototype));
         }

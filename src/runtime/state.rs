@@ -85,6 +85,12 @@ pub struct GeneratorState {
     pub return_pending: bool,
     /// It only binds its parameters so far, for its caller; then it waits for the first `next`.
     pub starting: bool,
+    /// A loop runs it and takes its next value as it is, not in a result object.
+    pub stepping: bool,
+    /// Compiled code left it between two instructions, not at a `yield` that takes a value.
+    pub midway: bool,
+    /// The result object of a `yield*` a loop asked for, which its `next` gives.
+    pub held: Option<Value>,
     /// The generator's prototype: its function's `prototype` when it was made, once that exists.
     pub prototype: Option<usize>,
 }
@@ -107,6 +113,9 @@ impl GeneratorState {
             busy: false,
             return_pending: false,
             starting: false,
+            stepping: false,
+            midway: false,
+            held: None,
             prototype: None,
         }
     }

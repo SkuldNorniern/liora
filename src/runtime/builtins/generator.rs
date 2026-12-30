@@ -1,6 +1,6 @@
 use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError};
-use crate::runtime::{AsyncGenKind, AsyncGenRequest, GeneratorStatus, Heap, PromiseState, Value};
+use crate::runtime::{JsStr, AsyncGenKind, AsyncGenRequest, GeneratorStatus, Heap, PromiseState, Value};
 
 /// The generator that `next`, `return` or `throw` was called on.
 fn generator_of(args: &[Value], heap: &mut Heap) -> Result<usize, BuiltinError> {
@@ -181,4 +181,21 @@ pub fn async_gen_drain(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
         }
         _ => Ok(Value::Undefined),
     }
+}
+
+/// Whether a loop can run the generator itself instead of calling its `next`.
+pub(crate) fn steps(id: usize, heap: &Heap) -> bool {
+    thread_local! {
+        static NEXT: (JsStr, Option<u32>) = (crate::runtime::heap::shapes::name("next"), super::resolve("Generator", "next"));
+    }
+    let ready = heap.get_generator(id).is_some_and(|state| {
+        matches!(state.status, GeneratorStatus::NotStarted | GeneratorStatus::Suspended)
+            && state.async_requests.is_none()
+            && state.held.is_none()
+            && !state.starting
+    });
+    ready
+        && NEXT.with(|(name, next)| {
+            heap.plain_home(&Value::Generator(id)).is_some_and(|home| matches!(heap.quick_method(&Value::Object(home), name), Some(Value::Builtin(found)) if Some(found) == *next))
+        })
 }

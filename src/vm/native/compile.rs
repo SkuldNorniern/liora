@@ -64,6 +64,7 @@ const CELLS: u32 = 4;
 const FIRST_FREE: u32 = 8;
 
 const NEW_TARGET_AT: i16 = std::mem::offset_of!(super::Context, new_target) as i16;
+const RETURNING_AT: i16 = std::mem::offset_of!(super::Context, returning) as i16;
 const FUEL_AT: i16 = std::mem::offset_of!(super::Context, fuel) as i16;
 const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
 const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
@@ -195,7 +196,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
         0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a..=0x5c => false,
-        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x70 => false,
+        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x6f | 0x70 => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
@@ -1898,6 +1899,12 @@ impl Compiler<'_> {
                 }
                 self.push(Operand::This);
             }
+            0x6f => {
+                let returning = self.int();
+                self.emit.load(I64, returning, CONTEXT, RETURNING_AT);
+                self.emit.store(Int::Is(0), CONTEXT, RETURNING_AT);
+                self.push(Operand::Flag(returning));
+            }
             0x67 => {
                 let from = self.int();
                 self.emit.load(I64, from, CONTEXT, NEW_TARGET_AT);
@@ -2024,12 +2031,18 @@ impl Compiler<'_> {
             }
             0x5b => {
                 let depth = self.state.stack.len() - 1;
+                let out = self.bail();
                 let iterator = self.pop()?;
                 let kinds = self.kinds(iterator);
                 let from = self.pointer(iterator, depth);
                 let (to, stepped) = (self.result(), self.int());
                 let owned = Int::Is(owned(iterator, kinds, helpers::OWNS_FIRST));
-                self.emit.call(helpers::step_iterator as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to], stepped);
+                let room = self.address(LOCALS, self.home(self.layout.max_depth + 2));
+                self.emit.call(helpers::step_iterator as *const () as usize, &[Int::Reg(CONTEXT), from, owned, to, room], stepped);
+                self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+                let ran = self.int();
+                self.emit.compare(IntCmpOp::Ne, ran, Int::Reg(stepped), Int::Is(helpers::NEEDS_FRAME));
+                self.need(ran, out);
                 self.push(Operand::Flag(stepped));
             }
             0x4a..=0x4c => {
