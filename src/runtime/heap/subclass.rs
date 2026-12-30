@@ -87,6 +87,12 @@ impl Heap {
                 }
                 return result;
             }
+            Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_) => {
+                if let Value::Object(id) = current {
+                    self.install_wrapped_primitive(*id, result.clone());
+                }
+                return current.clone();
+            }
             _ => return current.clone(),
         }
         if let Some(proto) = self.explicit_prototype(current) {

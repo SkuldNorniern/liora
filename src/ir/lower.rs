@@ -10848,6 +10848,15 @@ mod tests {
     }
 
     #[test]
+    fn builtin_subclasses_wrap_primitive_made_by_super() {
+        let result = crate::driver::Driver::run(
+            "function main() { class N extends Number {} class S extends String {} class B extends Boolean {} var f = Reflect.construct(Number, [7], N); return new N(40).valueOf() + f.valueOf() + new S('abc').length + (new B(true).valueOf() ? 100 : 0); }",
+        )
+        .expect("run");
+        assert_eq!(result, 150);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {

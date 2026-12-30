@@ -325,6 +325,9 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
                     match outcome {
                         Ok(result) => {
                             let use_result = is_object_result(&result);
+                            if matches!(result, Value::String(_) | Value::Number(_) | Value::Int(_) | Value::Bool(_)) && super::category(builtin_id) == "Type" {
+                                ctx.heap.install_wrapped_primitive(new_object, result.clone());
+                            }
                             let made = if use_result { adopt(result, ctx.heap) } else { new_obj_value };
                             match prototype_getter(&new_target, ctx.heap) {
                                 Some(getter) if super::temporal::owns(builtin_id) => {
