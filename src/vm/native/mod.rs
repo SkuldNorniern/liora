@@ -43,6 +43,24 @@ pub(super) struct Context {
     /// What a builtin asked for instead of giving a value: the code stopped at its call, whose
     /// operands are still there.
     pub asked: Option<Asked>,
+    /// Calls that may still nest inside the code, none when each has to be a frame at once.
+    pub levels: u32,
+    /// Where the room of the interpreter's stack ends.
+    pub end: *const Value,
+    /// Calls inside the code that stopped before they returned, the innermost first.
+    pub stopped: Vec<Stopped>,
+}
+
+/// A call compiled code made itself and that did not return: it needs a frame after all.
+pub(super) struct Stopped {
+    pub callee: Value,
+    pub chunk: *const BytecodeChunk,
+    pub this_value: Value,
+    pub new_object: Option<usize>,
+    pub locals: *const Value,
+    pub stop: Stop,
+    pub pc: usize,
+    pub depth: usize,
 }
 
 /// How a builtin called by compiled code ended when it gave no value.
@@ -60,6 +78,8 @@ pub(super) enum Stop {
     Fuel,
     Call,
     Return,
+    /// A call in the code stopped. The place is the one after it, without its operands.
+    Nested,
 }
 
 type Entry = unsafe extern "C" fn(*mut Context, *mut Value, i64) -> i64;
@@ -70,6 +90,12 @@ pub(super) struct Code {
     /// Where the code can be entered: `(pc, operands on the stack there)`, by pc.
     entries: Vec<(u32, u32)>,
     pub max_depth: usize,
+    pub num_locals: usize,
+    pub params: usize,
+    /// A call needs nothing but its arguments in the first locals.
+    pub plain_call: bool,
+    /// The same for `new`.
+    pub plain_construct: bool,
     /// The chunk's constants as values; the code has their addresses.
     _constants: Box<[Value]>,
 }
@@ -97,7 +123,8 @@ impl Code {
             0 => Stop::Interpret,
             1 => Stop::Fuel,
             2 => Stop::Call,
-            _ => Stop::Return,
+            3 => Stop::Return,
+            _ => Stop::Nested,
         };
         (stop, (out & 0xffff_ffff) as usize, ((out >> 32) & 0xff_ffff) as usize)
     }

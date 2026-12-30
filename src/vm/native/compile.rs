@@ -355,7 +355,18 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
     };
     // SAFETY: the function was built with exactly this signature.
     let entry = unsafe { std::mem::transmute::<*const u8, super::Entry>(memory.code_start()) };
-    Some(Code { _memory: memory, entry, entries, max_depth: max_depth + 2, _constants: constants })
+    let plain = !chunk.is_async && !chunk.is_generator && chunk.rest_param_index.is_none() && chunk.arguments_slot.is_none();
+    Some(Code {
+        _memory: memory,
+        entry,
+        entries,
+        max_depth: max_depth + 2,
+        num_locals: locals,
+        params: (chunk.param_slots as usize).min(locals),
+        plain_call: plain && !chunk.class_constructor,
+        plain_construct: plain && !chunk.no_construct && !chunk.derived_constructor,
+        _constants: constants,
+    })
 }
 
 fn local_at(slot: usize) -> i16 {
@@ -458,6 +469,7 @@ impl Compiler<'_> {
             Stop::Fuel => 1,
             Stop::Call => 2,
             Stop::Return => 3i64,
+            Stop::Nested => 4,
         };
         self.emit.ret(Int::Is(why << 56 | (depth as i64) << 32 | pc as i64));
     }
@@ -1516,7 +1528,11 @@ impl Compiler<'_> {
                     let after = self.label_at(next);
                     self.emit.branch(is, after, call);
                     self.emit.start(call);
-                    self.stop(Stop::Call, pc, depth);
+                    self.call_script(next, count, count + 2, helpers::call_script as *const () as usize);
+                }
+                0x44 if next < code.len() => {
+                    let count = operand(code, pc + 1, 1);
+                    self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize);
                 }
                 0x42 | 0x44 => self.stop(Stop::Call, pc, depth),
                 0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u16) => {
@@ -1743,6 +1759,26 @@ impl Compiler<'_> {
             return Some(true);
         }
         Some(runs_on)
+    }
+
+    /// Calls a script function from the code; the interpreter does it when `helper` cannot.
+    fn call_script(&mut self, next: usize, count: usize, operands: usize, helper: usize) {
+        let depth = self.state.stack.len();
+        let left = depth - operands;
+        let base = self.address(LOCALS, self.home(left));
+        let (result, is) = (self.int(), self.int());
+        self.emit.call(helper, &[Int::Reg(CONTEXT), base, Int::Is(count as i64)], result);
+        self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
+        let (after, other, call, nested) = (self.label_at(next), self.emit.label(), self.emit.label(), self.emit.label());
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(result), Int::Is(helpers::CALLED));
+        self.emit.branch(is, after, other);
+        self.emit.start(other);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(result), Int::Is(helpers::STOPPED));
+        self.emit.branch(is, nested, call);
+        self.emit.start(nested);
+        self.stop(Stop::Nested, next, left);
+        self.emit.start(call);
+        self.stop(Stop::Call, self.pc, depth);
     }
 
     fn swap(&mut self) -> Option<()> {

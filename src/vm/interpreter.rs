@@ -385,6 +385,44 @@ impl<'a> RunState<'a> {
         });
     }
 
+    /// The frame of a call that compiled code made itself, whose locals and operands are in place.
+    fn add_frame(&mut self, heap: &Heap, call: super::native::Stopped) {
+        let function = match call.callee {
+            Value::DynamicFunction(function) => Some(function),
+            _ => None,
+        };
+        let chunk_index = match call.callee {
+            Value::Function(function) => function,
+            _ => {
+                self.chunks_stack.extend(function.map(|function| Rc::clone(&heap.dynamic_chunks[function])));
+                self.chunks_stack.len() - 1
+            }
+        };
+        // SAFETY: the locals are in the stack's room, and the code left `depth` operands above them.
+        let (stack_base, num_locals) = unsafe {
+            let base = call.locals.offset_from(self.stack.as_ptr()) as usize;
+            let num_locals = (*call.chunk).num_locals as usize;
+            self.stack.set_len(base + num_locals + call.depth);
+            (base, num_locals)
+        };
+        let id = self.allocate_frame_id();
+        self.frames.push(Frame {
+            id,
+            chunk_index,
+            is_dynamic: function.is_some(),
+            pc: call.pc,
+            stack_base,
+            num_locals,
+            this_value: call.this_value,
+            rethrow_after_finally: false,
+            new_object: call.new_object,
+            new_target: if call.new_object.is_some() { call.callee } else { Value::Undefined },
+            dynamic_function_id: function,
+            generator_id: None,
+            is_async: false,
+        });
+    }
+
     /// Returns from a frame entered by a plain call: its value goes to the caller's operands.
     /// `false`, with nothing changed, for any other frame.
     #[inline(always)]
@@ -1422,6 +1460,11 @@ fn settle_builtin(
     Ok(None)
 }
 
+/// Calls inside compiled code that wait for each other before they become frames.
+const MOST_NESTED: usize = 64;
+/// Room for the locals and operands of those calls.
+const NESTED_ROOM: usize = 2_048;
+
 /// Runs compiled code from the top frame's place, through its calls and returns, for as long as
 /// the frame on top has any.
 #[inline(always)]
@@ -1452,7 +1495,9 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
         if state.stack.len() != floor + depth || frame.num_locals != chunk.num_locals as usize {
             return end;
         }
-        state.stack.reserve(code.max_depth);
+        state.stack.reserve(code.max_depth + NESTED_ROOM);
+        // A `new.target` that waits goes to the next call, which must see it.
+        let nests = state.tiering.is_off() && state.pending_new_target.is_none();
         let mut context = super::native::Context {
             heap,
             fuel: *fuel,
@@ -1461,10 +1506,14 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             cells: heap.capture_cells.as_ptr(),
             program,
             asked: None,
+            levels: if nests { MOST_NESTED.min(MAX_CALL_DEPTH.saturating_sub(state.frames.len())) as u32 } else { 0 },
+            // SAFETY: the end of the vector's room.
+            end: unsafe { state.stack.as_ptr().add(state.stack.capacity()) },
+            stopped: Vec::new(),
         };
         // SAFETY: the frame's locals are at `base` and `depth` operands above them, with room for
         // more; the vector lets go of the operands until the code says how many there are.
-        let (stop, pc) = unsafe {
+        let (mut stop, mut pc) = unsafe {
             state.stack.set_len(floor);
             let locals = state.stack.as_mut_ptr().add(base);
             let (stop, pc, depth) = code.run(&mut context, locals, pc);
@@ -1472,6 +1521,14 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             (stop, pc)
         };
         *fuel = context.fuel;
+        let mut chunk: *const BytecodeChunk = chunk;
+        for call in context.stopped.into_iter().rev() {
+            state.frames.last_mut().expect("the code ran in a frame").pc = pc;
+            (stop, pc, chunk) = (call.stop, call.pc, call.chunk);
+            state.add_frame(heap, call);
+        }
+        // SAFETY: the program, or the frame on top through `chunks_stack`, keeps the chunk.
+        let chunk = unsafe { &*chunk };
         let (op, asked) = (chunk.code.get(pc).copied(), context.asked);
         let count = if stop == super::native::Stop::Call { chunk.code[pc + 1] as usize } else { 0 };
         let at = state.frames.len() - 1;
@@ -1511,6 +1568,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
                     return NativeRun::Stopped;
                 }
             }
+            super::native::Stop::Nested => unreachable!("the innermost call stopped for itself"),
         }
     }
 }
@@ -5610,6 +5668,48 @@ mod tests {
     fn an_error_keeps_its_position_out_of_enumeration() {
         let (printed, _) = crate::realm::probe::run("try { throw new Error('x'); } catch (e) { return Object.keys(e).includes('lineNumber') + Object.keys(e).includes('columnNumber') + typeof e.lineNumber; }");
         assert_eq!(printed, "0number");
+    }
+
+    #[test]
+    fn nested_calls_of_compiled_code_unwind_like_frames() {
+        let (printed, _) = crate::realm::probe::run(
+            "const out = [];
+            function deep(n) { return n === 0 ? 0 : 1 + deep(n - 1); }
+            out.push(deep(5000));
+            let depth = 0;
+            function endless() { depth++; return endless() + 1; }
+            try { endless(); } catch (e) { out.push(e.name, depth > 1000); }
+            function fail(n) { if (n === 0) throw new Error('x'); return fail(n - 1) + 1; }
+            let caught = 0;
+            for (let i = 0; i < 500; i++) { try { fail(i % 150); } catch (e) { caught += e.message === 'x'; } }
+            let left = 0;
+            function leave(n) { try { if (n === 0) throw 1; return leave(n - 1); } finally { left++; } }
+            for (let i = 0; i < 100; i++) { try { leave(20); } catch {} }
+            out.push(caught, left);
+            return out.join();",
+        );
+        assert_eq!(printed, "5000,RangeError,true,500,2100");
+    }
+
+    #[test]
+    fn compiled_calls_pass_receiver_target_and_arguments() {
+        let (printed, _) = crate::realm::probe::run(
+            "class A { constructor(x) { this.x = x; if (x < 0) return { neg: 1 }; } m(y) { return new A(this.x + y); } }
+            class B extends A { constructor(x) { super(x * 2); this.own = new.target === B; } }
+            function target() { return new.target === undefined; }
+            function few(a, b, c) { return [a, b, c].length + (c === undefined); }
+            function none() { return 7; }
+            function shared(n) { let s = n; const f = () => s++; f(); f(); return s; }
+            let o = new A(1), sum = 0, right = 0;
+            for (let i = 0; i < 1500; i++) {
+                o = o.m(1);
+                const b = new B(i);
+                right += b.x === i * 2 && b.own && target() && !(new target() === true);
+                sum += few(i) + none(1, 's', {}) + shared(i) - i;
+            }
+            return [o.x, o instanceof A, JSON.stringify(new A(-1)), right, sum].join();",
+        );
+        assert_eq!(printed, "1501,true,{\"neg\":1},1500,19500");
     }
 
     #[test]

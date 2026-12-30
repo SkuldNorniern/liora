@@ -5,8 +5,8 @@ use super::super::ops::{
     add_values, div_values, gt_values, gte_values, is_nullish, is_truthy, loose_eq, lt_values, lte_values, mod_values,
     mul_values, strict_eq, sub_values,
 };
-use super::{Asked, Context};
-use crate::ir::bytecode::ConstEntry;
+use super::{Asked, Code, Context, Stop, Stopped};
+use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
@@ -347,4 +347,139 @@ pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value
 /// Whether [`call_known`] runs builtin `id`.
 pub(super) fn known_runs(id: u16) -> bool {
     stands_alone(id)
+}
+
+/// What a call of a script function came to: nothing was changed, the value is in place, or the
+/// function stopped and [`Context::stopped`] has it.
+const REFUSED: i64 = 0;
+pub(super) const CALLED: i64 = 1;
+pub(super) const STOPPED: i64 = 2;
+
+/// The code of a script function, when it can be entered from here.
+#[inline(always)]
+unsafe fn code_of<'a>(context: *mut Context, callee: &Value, room: *mut Value) -> Option<(&'a BytecodeChunk, &'a Code)> {
+    unsafe {
+        let chunk: &BytecodeChunk = match *callee {
+            Value::DynamicFunction(function) => (&(*(*context).heap).dynamic_chunks).get(function)?,
+            Value::Function(function) => (*(*context).program).chunks.get(function)?,
+            _ => return None,
+        };
+        let code = chunk.native.code()?;
+        let needed = (code.num_locals + code.max_depth) * size_of::<Value>();
+        let fits = (room as usize) + needed <= (*context).end as usize;
+        ((*context).levels > 0 && (*context).fuel > 1 && fits).then_some((chunk, code))
+    }
+}
+
+/// `at` holds `this`, the function and the arguments, and gets the result.
+pub(super) unsafe extern "C" fn call_script(context: *mut Context, at: *mut Value, count: i64) -> i64 {
+    unsafe {
+        let Some((chunk, code)) = code_of(context, &*at.add(1), at) else { return REFUSED };
+        if !code.plain_call {
+            return REFUSED;
+        }
+        let (this_value, callee) = (take(at), take(at.add(1)));
+        enter(context, chunk, code, callee, this_value, None, at, at.add(2), count as usize)
+    }
+}
+
+/// `new`: `at` holds the function and the arguments, and gets the object.
+pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut Value, count: i64) -> i64 {
+    unsafe {
+        let Some((chunk, code)) = code_of(context, &*at, at) else { return REFUSED };
+        if !code.plain_construct {
+            return REFUSED;
+        }
+        let heap = &mut *(*context).heap;
+        let prototype = match *at {
+            Value::DynamicFunction(function) => heap.ensure_dynamic_function_prototype(function),
+            Value::Function(function) => heap.ensure_function_prototype(function),
+            _ => return REFUSED,
+        };
+        let object = heap.alloc_object_with_prototype(Some(prototype));
+        grew(context);
+        enter(context, chunk, code, at.read(), Value::Object(object), Some(object), at, at.add(1), count as usize)
+    }
+}
+
+/// Moves a value by halves, as compiled code writes them: the processor has to wait for both to
+/// reach memory when they are read as one.
+#[inline(always)]
+unsafe fn move_value(from: *const Value, to: *mut Value) {
+    type Half = std::mem::MaybeUninit<u64>;
+    const _: () = assert!(size_of::<Value>() == 2 * size_of::<Half>());
+    let (from, to) = (from.cast::<Half>(), to.cast::<Half>());
+    unsafe {
+        let (first, second) = (from.read_volatile(), from.add(1).read_volatile());
+        to.write_volatile(first);
+        to.add(1).write_volatile(second);
+    }
+}
+
+#[inline(always)]
+unsafe fn take(from: *const Value) -> Value {
+    let mut value = std::mem::MaybeUninit::uninit();
+    unsafe {
+        move_value(from, value.as_mut_ptr());
+        value.assume_init()
+    }
+}
+
+/// Runs a function's code on locals that begin at `locals`, with `count` arguments from `first` on.
+#[inline(always)]
+unsafe fn enter(
+    context: *mut Context,
+    chunk: &BytecodeChunk,
+    code: &Code,
+    callee: Value,
+    this_value: Value,
+    new_object: Option<usize>,
+    locals: *mut Value,
+    first: *mut Value,
+    count: usize,
+) -> i64 {
+    unsafe {
+        let taken = count.min(code.params);
+        for extra in taken..count {
+            first.add(extra).drop_in_place();
+        }
+        for slot in 0..taken {
+            move_value(first.add(slot), locals.add(slot));
+        }
+        for slot in taken..code.num_locals {
+            locals.add(slot).write(Value::Undefined);
+        }
+        if let Value::DynamicFunction(function) = callee {
+            for (slot, cell) in (*(*context).heap).captures(function) {
+                if slot < code.num_locals {
+                    let local = locals.add(slot);
+                    local.drop_in_place();
+                    local.write(Value::Cell(cell));
+                }
+            }
+        }
+        let (outer_this, outer_chunk) = ((*context).this, (*context).chunk);
+        (*context).this = &this_value;
+        (*context).chunk = chunk;
+        (*context).levels -= 1;
+        (*context).fuel -= 1;
+        let (stop, pc, depth) = code.run(&mut *context, locals, 0);
+        (*context).levels += 1;
+        (*context).this = outer_this;
+        (*context).chunk = outer_chunk;
+        if stop != Stop::Return {
+            (*context).stopped.push(Stopped { callee, chunk, this_value, new_object, locals, stop, pc, depth });
+            return STOPPED;
+        }
+        let operands = locals.add(code.num_locals);
+        let value = if depth > 0 { take(operands.add(depth - 1)) } else { Value::Undefined };
+        for place in 0..code.num_locals + depth.saturating_sub(1) {
+            locals.add(place).drop_in_place();
+        }
+        locals.write(match new_object {
+            Some(object) if value.is_primitive() => Value::Object(object),
+            _ => value,
+        });
+        CALLED
+    }
 }
