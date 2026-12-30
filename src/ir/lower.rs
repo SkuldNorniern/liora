@@ -773,7 +773,6 @@ fn compile_init_block(
         switch_break_stack: Vec::new(),
         construct_exits: Vec::new(),
         finally_frames: Vec::new(),
-        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
@@ -1129,6 +1128,8 @@ struct FinallyFrame {
     /// For a `for-of` loop's close frame: the loop's own continue block, which
     /// a continue to the loop itself does not leave.
     continue_target: Option<HirBlockId>,
+    /// Where a `return` routed through this `try` keeps its value until the `finally` has run.
+    return_slot: Option<u32>,
 }
 
 struct LowerCtx<'a> {
@@ -1183,8 +1184,6 @@ struct LowerCtx<'a> {
     construct_exits: Vec<HirBlockId>,
     /// The `try` statements with a `finally` around the code being lowered.
     finally_frames: Vec<FinallyFrame>,
-    /// The slot a `return` that leaves a `finally` keeps its value in.
-    return_slot: Option<u32>,
     exception_regions: Vec<ExceptionRegion>,
     current_loop_label: Option<String>,
     label_map: HashMap<String, (HirBlockId, HirBlockId)>,
@@ -1321,11 +1320,13 @@ fn finally_rethrow_block(ctx: &mut LowerCtx<'_>, exception_slot: u32, span: Span
 }
 /// The slot a return that leaves a `finally` keeps its value in.
 fn finally_return_slot(ctx: &mut LowerCtx<'_>) -> u32 {
-    if let Some(slot) = ctx.return_slot {
+    if let Some(slot) = ctx.finally_frames.last().and_then(|frame| frame.return_slot) {
         return slot;
     }
     let slot = alloc_slot(ctx);
-    ctx.return_slot = Some(slot);
+    if let Some(frame) = ctx.finally_frames.last_mut() {
+        frame.return_slot = Some(slot);
+    }
     slot
 }
 
@@ -1467,6 +1468,7 @@ fn dispatch_finally_exits(
     }
     let saved = ctx.current_block;
     let mut next = normal_next;
+    let held = frame.return_slot;
     for exit in frame.exits.into_iter().rev() {
         let route_id = ctx.blocks.len() as HirBlockId;
         ctx.blocks.push(HirBlock { id: route_id, ops: Vec::new(), terminator: HirTerminator::Jump { target: 0 } });
@@ -1484,12 +1486,17 @@ fn dispatch_finally_exits(
         ctx.blocks[route_id as usize].ops.push(HirOp::StoreLocal { id: exit.flag, span });
         match exit.kind {
             ExitKind::Return => {
-                if !route_through_finally(ctx, ExitKind::Return, 0, 0, span) {
-                    let slot = finally_return_slot(ctx);
+                let value = held.expect("a routed return has a slot");
+                if ctx.finally_frames.is_empty() {
                     let block = ctx.current_block;
-                    ctx.blocks[block].ops.push(HirOp::LoadLocal { id: slot, span });
+                    ctx.blocks[block].ops.push(HirOp::LoadLocal { id: value, span });
                     derived_return(span, ctx);
                     ctx.blocks[block].terminator = HirTerminator::Return { span };
+                } else {
+                    let outer = finally_return_slot(ctx);
+                    op(ctx, HirOp::LoadLocal { id: value, span });
+                    op(ctx, HirOp::StoreLocal { id: outer, span });
+                    route_through_finally(ctx, ExitKind::Return, 0, 0, span);
                 }
             }
             ExitKind::Break | ExitKind::Continue => {
@@ -2421,6 +2428,7 @@ fn compile_binding_from_slot(
                 depth: ctx.construct_exits.len(),
                 exits: Vec::new(),
                 continue_target: None,
+                return_slot: None,
             });
             for (position, elem) in elems.iter().enumerate() {
                 let prepared = match &elem.binding {
@@ -3334,7 +3342,6 @@ fn compile_function(
         switch_break_stack: Vec::new(),
         construct_exits: Vec::new(),
         finally_frames: Vec::new(),
-        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
@@ -4020,7 +4027,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
                 // Each handler block is created after the code it guards, so a
                 // region covers exactly its guarded blocks in code order.
-                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None });
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None, return_slot: None });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -4120,7 +4127,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 let finally_body = t.finally_body.as_ref().expect("finally body");
                 // The body is lowered before its finally block exists, so the
                 // region covers exactly the body's blocks in code order.
-                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None });
+                ctx.finally_frames.push(FinallyFrame { depth: ctx.construct_exits.len(), exits: Vec::new(), continue_target: None, return_slot: None });
                 ctx.current_block = try_entry_id as usize;
                 let try_exits = compile_statement(&t.body, ctx)?;
                 let try_end_block = ctx.current_block;
@@ -4936,6 +4943,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
                 depth: ctx.construct_exits.len(),
                 exits: Vec::new(),
                 continue_target: Some(loop_id),
+                return_slot: None,
             });
             compile_for_in_of_left_from_slot(&f.left, iter_value_slot, "for-of", f.span, ctx)?;
             let body_exits = compile_statement(&f.body, ctx)?;
@@ -6034,7 +6042,6 @@ fn compile_function_expr_to_hir(
         switch_break_stack: Vec::new(),
         construct_exits: Vec::new(),
         finally_frames: Vec::new(),
-        return_slot: None,
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
@@ -10059,6 +10066,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "a|");
+    }
+
+    #[test]
+    fn return_waiting_in_a_finally_survives_a_cancelled_inner_return() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { function f() { try { return 42; } finally { do try { return 43; } finally { break; } while (0); } } function g() { try { try { return 1; } finally { } } finally { } } return f() + ',' + g(); }",
+        )
+        .expect("run");
+        assert_eq!(result, "42,1");
     }
 
     #[test]
