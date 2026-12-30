@@ -41,7 +41,7 @@ pub(crate) mod iterator;
 mod iterator_from;
 mod iterator_helpers;
 mod json;
-mod math;
+pub(crate) mod math;
 pub mod native_call;
 mod number;
 mod object;

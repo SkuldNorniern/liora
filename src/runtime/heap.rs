@@ -263,6 +263,8 @@ pub struct Heap {
     pub(crate) array_prototype_id: Option<usize>,
     /// The state of each built-in iterator object.
     pub(crate) iterators: HashMap<usize, builtins::iterator::BuiltinIterator>,
+    /// For each kind of iterator, the epochs its `next` was found built-in at.
+    pub(crate) known_next: [std::cell::Cell<Option<[u64; 4]>>; 5],
     /// The object holding a function's own properties, made on first
     /// use, by (closure?, index).
     function_objects: HashMap<(bool, usize), usize>,
@@ -378,6 +380,7 @@ impl Default for Heap {
             wrapped_primitives: HashMap::default(),
             array_prototype_id: None,
             iterators: HashMap::default(),
+            known_next: Default::default(),
             function_objects: HashMap::default(),
             function_holders: HashMap::default(),
             deleted_builtin_props: HashMap::default(),

@@ -441,6 +441,84 @@ unsafe fn run_builtin(context: *mut Context, id: u32, arguments: &mut [Value], o
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Quick {
+    No,
+    Floor,
+    Ceil,
+    Sqrt,
+    Abs,
+    Min,
+    Max,
+    CharCodeAt,
+    MapGet,
+    MapHas,
+    SetHas,
+}
+
+/// Calls of these with plain arguments.
+#[inline(always)]
+unsafe fn quick_builtin(id: u32, this: &Value, arguments: &[Value], heap: &crate::runtime::Heap) -> Option<Value> {
+    static KINDS: std::sync::LazyLock<Vec<Quick>> = std::sync::LazyLock::new(|| {
+        let known = [
+            ("Math", "floor", Quick::Floor),
+            ("Math", "ceil", Quick::Ceil),
+            ("Math", "sqrt", Quick::Sqrt),
+            ("Math", "abs", Quick::Abs),
+            ("Math", "min", Quick::Min),
+            ("Math", "max", Quick::Max),
+            ("String", "charCodeAt", Quick::CharCodeAt),
+            ("Map", "get", Quick::MapGet),
+            ("Map", "has", Quick::MapHas),
+            ("Set", "has", Quick::SetHas),
+        ];
+        let mut kinds = Vec::new();
+        for (category, name, kind) in known {
+            let Some(id) = builtins::resolve(category, name) else { continue };
+            let id = id as usize;
+            kinds.resize(kinds.len().max(id + 1), Quick::No);
+            kinds[id] = kind;
+        }
+        kinds
+    });
+    let kind = *KINDS.get(id as usize)?;
+    let number = |at: usize| match arguments.get(at) {
+        Some(Value::Int(value)) => Some(f64::from(*value)),
+        Some(Value::Number(value)) => Some(*value),
+        _ => None,
+    };
+    let rounded = |round: fn(f64) -> f64| match arguments.first()? {
+        Value::Int(value) => Some(Value::Int(*value)),
+        Value::Number(value) => Some(builtins::number_to_value(round(*value))),
+        _ => None,
+    };
+    match kind {
+        Quick::No => None,
+        Quick::Floor => rounded(f64::floor),
+        Quick::Ceil => rounded(f64::ceil),
+        Quick::Sqrt => Some(builtins::number_to_value(number(0)?.sqrt())),
+        Quick::Abs => Some(builtins::number_to_value(number(0)?.abs())),
+        Quick::Min if arguments.len() == 2 => Some(builtins::number_to_value(builtins::math::js_min2(number(0)?, number(1)?))),
+        Quick::Max if arguments.len() == 2 => Some(builtins::number_to_value(builtins::math::js_max2(number(0)?, number(1)?))),
+        Quick::CharCodeAt => match (this, arguments) {
+            (Value::String(text), [Value::Int(at)]) => text.unit_at(usize::try_from(*at).ok()?).map(|unit| Value::Int(unit.into())),
+            _ => None,
+        },
+        Quick::MapGet | Quick::MapHas => match (this, arguments.first()) {
+            (Value::Map(map), Some(key)) if !heap.map_table(*map)?.weak => Some(match kind {
+                Quick::MapGet => heap.map_get(*map, key),
+                _ => Value::Bool(heap.map_has(*map, key)),
+            }),
+            _ => None,
+        },
+        Quick::SetHas => match (this, arguments.first()) {
+            (Value::Set(set), Some(value)) if !heap.set_table(*set)?.weak => Some(Value::Bool(heap.set_has(*set, value))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Builtins that look at the frames above them are the interpreter's.
 fn stands_alone(id: u32) -> bool {
     builtins::traits(id) & (builtins::ERROR | builtins::READS_SCOPE) == 0
@@ -464,6 +542,11 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
             heap.array_push(array, at.add(2).read());
             grew(context);
             at.write(Value::Int(heap.array_len(array) as i32));
+            return 1;
+        }
+        if let Some(value) = quick_builtin(id, &*at, std::slice::from_raw_parts(at.add(2), count), heap) {
+            std::ptr::drop_in_place(std::slice::from_raw_parts_mut(at, count + 2));
+            at.write(value);
             return 1;
         }
         // `slice.call(list, 1)`: the function is where a receiver goes, and the receiver the first argument.

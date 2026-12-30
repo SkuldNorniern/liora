@@ -177,6 +177,11 @@ impl Heap {
         Some(Kind { keys: object.props.keys_id(), count: object.props.len(), prototype: object.prototype })
     }
 
+    /// The prototype of an object without own properties, as a number.
+    pub(crate) fn bare_prototype(&self, id: usize) -> Option<u64> {
+        self.objects.get(id).filter(|object| object.props.len() == 0).map(|object| object.prototype.bits())
+    }
+
     /// What reading `name` of an object gives, when that is remembered for its kind.
     #[inline(always)]
     fn read_known(&self, id: usize, name: &JsStr) -> Option<Value> {
@@ -219,21 +224,39 @@ impl Heap {
         {
             return self.objects.get(up.holder as usize / size_of::<super::HeapObject>())?.props.at(up.at as usize / size_of::<Value>()).cloned();
         }
+        if site.keys != 0
+            && let Some(object) = self.read_home(value).and_then(|id| self.objects.get(id))
+            && object.props.keys_id() == site.keys
+            && let Some(found) = object.props.at(site.at as usize / size_of::<Value>())
+            && (matches!(value, Value::Object(_)) || *found != Value::Undefined)
+        {
+            return Some(found.clone());
+        }
         let found = self.quick_read(value, name)?;
         self.note_read(value, name, site);
         Some(found)
     }
 
+    /// The object whose own properties a read looks at first.
+    #[inline(always)]
+    fn read_home(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Object(id) => Some(*id),
+            Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Int(_) | Value::Number(_) => self.plain_home(value),
+            _ => None,
+        }
+    }
+
     fn note_read(&self, value: &Value, name: &JsStr, site: &mut Site) {
-        let Value::Object(id) = value else { return };
-        let Some((kind, object)) = self.kind(*id).zip(self.objects.get(*id)) else { return };
+        let Some(id) = self.read_home(value) else { return };
+        let Some(kind) = self.kind(id) else { return };
         let shapes = self.shapes.borrow();
         let Some(entry) = shapes.get(kind.keys, name, false) else { return };
         match entry.found {
-            Found::Own { at, .. } if object.props.is_shared() => {
+            Found::Own { at, .. } => {
                 (site.keys, site.at) = (kind.keys, (at as usize * size_of::<Value>()) as u64);
             }
-            Found::Inherited { holder, at } => {
+            Found::Inherited { holder, at } if matches!(value, Value::Object(_)) => {
                 site.above = Inherited {
                     keys: kind.keys,
                     count: kind.count as u64,

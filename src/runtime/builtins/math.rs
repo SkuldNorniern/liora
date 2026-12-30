@@ -79,7 +79,7 @@ pub fn min(args: &[Value], _heap: &mut Heap) -> Value {
 }
 
 // NaN wins, and -0 is smaller than +0.
-fn js_min2(a: f64, b: f64) -> f64 {
+pub(crate) fn js_min2(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
     } else if a == 0.0 && b == 0.0 {
@@ -89,7 +89,7 @@ fn js_min2(a: f64, b: f64) -> f64 {
     }
 }
 
-fn js_max2(a: f64, b: f64) -> f64 {
+pub(crate) fn js_max2(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
     } else if a == 0.0 && b == 0.0 {

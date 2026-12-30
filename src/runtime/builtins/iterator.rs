@@ -274,7 +274,19 @@ fn next_is_intrinsic(iterator: &Value, kind: IteratorKind, heap: &Heap) -> bool 
         static NEXT: (JsStr, [Option<u32>; 5]) =
             (crate::runtime::heap::shapes::name("next"), IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name)));
     }
-    NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]))
+    let Value::Object(id) = iterator else { return false };
+    let now = heap.bare_prototype(*id).map(|prototype| {
+        let (bucket, all) = heap.prop_epochs_for_hash(crate::runtime::heap::prop_key_hash("next"));
+        [prototype, heap.chain_epoch, bucket, all]
+    });
+    if now.is_some() && heap.known_next[kind as usize].get() == now {
+        return true;
+    }
+    let is = NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]));
+    if is {
+        heap.known_next[kind as usize].set(now);
+    }
+    is
 }
 
 fn shaped(yields: Yields, at: usize, element: impl FnOnce(&mut Heap) -> Value, heap: &mut Heap) -> Value {

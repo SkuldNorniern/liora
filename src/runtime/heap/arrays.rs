@@ -155,6 +155,7 @@ impl Heap {
         let (id, index) = match (obj, key) {
             (Value::Array(id), Value::Int(index)) => (id, index),
             (Value::Object(id), Value::Int(index)) => return self.typed_element(*id, *index),
+            (Value::String(text), Value::Int(index)) => return text.char_at(usize::try_from(*index).ok()?).map(Value::String),
             _ => return None,
         };
         if !self.array_attrs.is_empty() && self.array_has_accessors(*id) {
