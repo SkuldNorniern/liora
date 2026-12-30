@@ -986,6 +986,7 @@ pub fn getter_of(target: &Value, key: &str, heap: &mut Heap) -> Option<Value> {
         Value::DynamicFunction(index) => heap.function_object(true, *index),
         Value::Array(_) => heap.property_holder(target).or_else(|| heap.exotic_prototype(target)).or(heap.array_prototype_id()),
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => heap.property_holder(target),
+        Value::String(_) | Value::Int(_) | Value::Number(_) | Value::Bool(_) | Value::Symbol(_) | Value::BigInt(_) => heap.primitive_prototype(target),
         _ => None,
     }?;
     let (getter, _) = heap.js_accessor(holder, key).unwrap_or((Value::Undefined, Value::Undefined));
