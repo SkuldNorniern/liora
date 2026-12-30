@@ -414,6 +414,25 @@ pub fn revoke(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
     Ok(Value::Undefined)
 }
 
+/// `Reflect.set` that throws a TypeError when the store is refused, as strict code does.
+pub fn strict_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let set = crate::runtime::builtins::resolve("Reflect", "set").expect("Reflect.set builtin");
+    let key = args.get(1).map(|key| to_prop_key_with_heap(key, ctx.heap)).unwrap_or_default();
+    let step = native_call::NativeStep::Call {
+        callee: Value::Builtin(set),
+        this_arg: Value::Undefined,
+        args: args.to_vec(),
+        then: Box::new(move |answer, heap| {
+            if is_truthy_value(&answer) {
+                native_call::NativeStep::Done(answer)
+            } else {
+                native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("'set' on proxy: trap returned falsish for property '{key}'")))], heap))
+            }
+        }),
+    };
+    native_call::run(step, ctx.heap)
+}
+
 /// Calling a proxy whose target is a function: the `apply` trap, else the target.
 pub fn apply_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     // Called as `__call__` with the proxy, the receiver, then the call arguments.
@@ -708,6 +727,20 @@ mod tests {
             }",
         );
         assert_eq!(result.unwrap(), "gopd:a,define:a|12");
+    }
+
+    #[test]
+    fn strict_store_refused_through_proxy_receiver_throws() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const y = new Proxy({}, { getOwnPropertyDescriptor() { return { configurable: true, get() {} }; } });
+                let r = '';
+                try { (function () { 'use strict'; y.a = 1; })(); r += 'no'; } catch (e) { r += e.name; }
+                (function () { y.a = 1; r += ',sloppy'; })();
+                return r;
+            }",
+        );
+        assert_eq!(result.unwrap(), "TypeError,sloppy");
     }
 
     #[test]

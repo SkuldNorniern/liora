@@ -6318,7 +6318,12 @@ fn proxy_operation_checked(
                 None => ProxyOutcome::Handled,
             })
         }
-        ProxyRoute::Trap { callee, this_arg, target } => {
+        ProxyRoute::Trap { mut callee, this_arg, target } => {
+            let mut strict_failure = strict_failure;
+            if trap == "set" && strict_failure.is_some() && matches!(callee, Value::Builtin(id) if Some(id) == builtins::resolve("Reflect", "set")) {
+                callee = Value::Builtin(builtins::resolve("Proxy", "strictSet").expect("Proxy.strictSet builtin"));
+                strict_failure = None;
+            }
             let mut trap_args = vec![target];
             trap_args.extend(args);
             let (frames, depth) = (state.frames.len(), state.stack.len());
