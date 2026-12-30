@@ -776,6 +776,7 @@ fn compile_init_block(
         current_loop_label: None,
         label_map: HashMap::default(),
         label_alias: HashMap::default(),
+        update_old: None,
         allow_function_captures: false,
         captured_names: Vec::new(),
         outer_binding_names: OuterNames::default(),
@@ -1187,6 +1188,8 @@ struct LowerCtx<'a> {
     label_map: HashMap<String, (HirBlockId, HirBlockId)>,
     /// Labels of a label set that name the loop through its innermost label.
     label_alias: HashMap<String, String>,
+    /// The update expression whose operand is saved, and the slot that takes it.
+    update_old: Option<(NodeId, u32)>,
     allow_function_captures: bool,
     captured_names: Vec<String>,
     outer_binding_names: OuterNames,
@@ -3333,6 +3336,7 @@ fn compile_function(
         current_loop_label: None,
         label_map: HashMap::default(),
         label_alias: HashMap::default(),
+        update_old: None,
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),
@@ -5995,6 +5999,7 @@ fn compile_function_expr_to_hir(
         current_loop_label: None,
         label_map: HashMap::default(),
         label_alias: HashMap::default(),
+        update_old: None,
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),
@@ -6851,7 +6856,7 @@ fn compile_update_as_assignment(
     let unary = |op: UnaryOp, argument: Expression| {
         Expression::Unary(UnaryExpr { id: p.id, span: p.span, op, argument: Box::new(argument) })
     };
-    let (forward, back) = if inc { (UnaryOp::Increment, UnaryOp::Decrement) } else { (UnaryOp::Decrement, UnaryOp::Increment) };
+    let forward = if inc { UnaryOp::Increment } else { UnaryOp::Decrement };
     let updated = unary(forward, crate::frontend::parser::held_by(&p.argument, p.id));
     let assign = Expression::Assign(AssignExpr {
         id: p.id,
@@ -6859,8 +6864,17 @@ fn compile_update_as_assignment(
         left: p.argument.clone(),
         right: Box::new(updated),
     });
-    let expression = if prefix { assign } else { unary(back, assign) };
-    compile_expression(&expression, ctx)
+    if prefix {
+        return compile_expression(&assign, ctx);
+    }
+    let old = alloc_slot(ctx);
+    let outer = ctx.update_old.replace((p.id, old));
+    let compiled = compile_expression(&assign, ctx);
+    ctx.update_old = outer;
+    compiled?;
+    op(ctx, HirOp::Pop { span: p.span });
+    op(ctx, HirOp::LoadLocal { id: old, span: p.span });
+    Ok(())
 }
 
 fn compile_identifier_default(
@@ -8511,6 +8525,11 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
             UnaryOp::Increment | UnaryOp::Decrement => {
                 compile_expression(&e.argument, ctx)?;
+                if let Some((_, old)) = ctx.update_old.take_if(|(id, _)| *id == e.id) {
+                    op(ctx, HirOp::ToNumeric { span: e.span });
+                    op(ctx, HirOp::Dup { span: e.span });
+                    op(ctx, HirOp::StoreLocal { id: old, span: e.span });
+                }
                 op(ctx, if e.op == UnaryOp::Increment { HirOp::Increment { span: e.span } } else { HirOp::Decrement { span: e.span } });
             }
             UnaryOp::LogicalNot => {
@@ -9497,6 +9516,14 @@ mod tests {
             "var s = Symbol('s'); class C { static method() {} static length() {} static 2() {} static 1() {} static [s]() {} static z() {} } print(Reflect.ownKeys(C).map(String).join(), Object.getOwnPropertySymbols(C).length);",
         );
         assert_eq!(out, ["1,2,length,name,prototype,method,z,Symbol(s) 1"]);
+    }
+
+    #[test]
+    fn postfix_update_gives_back_the_old_number_exactly() {
+        let out = printed(
+            "var x = -0.1; var y = x++; var o = { p: -0.1, s: '5' }; var q = o.p--; var t = o.s++; var i = 0, a = [10]; var r = a[i++]++; print(y, x, q, o.p, t, o.s, r, a[0], i);",
+        );
+        assert_eq!(out, ["-0.1 0.9 -0.1 -1.1 5 6 10 11 1"]);
     }
 
     #[test]
