@@ -851,6 +851,17 @@ fn typed_array_with_elements(target: Option<&Value>, heap: &Heap) -> bool {
     matches!(target, Some(Value::Object(id)) if heap.typed_view(*id).is_some_and(|view| heap.typed_length(view) > 0))
 }
 
+/// Whether `[[PreventExtensions]]` of a typed array answers false: its length can still change.
+pub(crate) fn typed_array_variable_length(target: Option<&Value>, heap: &Heap) -> bool {
+    let Some(Value::Object(id)) = target else { return false };
+    let Some(view) = heap.typed_view(*id) else { return false };
+    view.tracking || heap.array_buffer_data(view.buffer).is_some_and(|data| data.max_length.is_some() && !data.shared)
+}
+
+pub(crate) fn variable_length_error(heap: &mut Heap) -> BuiltinError {
+    BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from("Cannot prevent extensions of array buffer views over resizable buffers"))], heap))
+}
+
 fn refuse_typed_elements(args: &[Value], ctx: &mut BuiltinContext, what: &str) -> Result<(), BuiltinError> {
     if typed_array_with_elements(args.first(), ctx.heap) {
         return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("Cannot {what} array buffer views with elements")))], ctx.heap)));

@@ -607,7 +607,12 @@ pub fn object_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result<
 }
 
 pub fn object_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    trapped_status(args, ctx, "preventExtensions", Outcome::ObjectOrThrow, &|a, c| Ok(super::object::prevent_extensions(a, c.heap)))
+    trapped_status(args, ctx, "preventExtensions", Outcome::ObjectOrThrow, &|a, c| {
+        if super::object::typed_array_variable_length(a.first(), c.heap) {
+            return Err(super::object::variable_length_error(c.heap));
+        }
+        Ok(super::object::prevent_extensions(a, c.heap))
+    })
 }
 
 pub fn reflect_own_keys(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {

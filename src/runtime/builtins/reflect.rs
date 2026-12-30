@@ -696,6 +696,9 @@ pub fn reflect_is_extensible(args: &[Value], ctx: &mut BuiltinContext) -> Result
 pub fn reflect_prevent_extensions(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     require_object(args.first().unwrap_or(&Value::Undefined), "preventExtensions", ctx.heap)?;
     super::proxy::reflect_prevent_extensions_trapped(args, ctx, &|a, c| {
+        if super::object::typed_array_variable_length(a.first(), c.heap) {
+            return Ok(Value::Bool(false));
+        }
         super::object::prevent_extensions(a, c.heap);
         Ok(Value::Bool(true))
     })
