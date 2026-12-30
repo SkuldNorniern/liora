@@ -263,7 +263,7 @@ fn is_iteration(stmt: &Statement) -> bool {
             | Statement::DoWhile(_)
             | Statement::ForIn(_)
             | Statement::ForOf(_)
-    )
+    ) || matches!(stmt, Statement::Labeled(l) if is_iteration(&l.body))
 }
 
 fn is_forbidden_single_statement_declaration(

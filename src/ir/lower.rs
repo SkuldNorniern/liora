@@ -775,6 +775,7 @@ fn compile_init_block(
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
+        label_alias: HashMap::default(),
         allow_function_captures: false,
         captured_names: Vec::new(),
         outer_binding_names: OuterNames::default(),
@@ -1184,6 +1185,8 @@ struct LowerCtx<'a> {
     exception_regions: Vec<ExceptionRegion>,
     current_loop_label: Option<String>,
     label_map: HashMap<String, (HirBlockId, HirBlockId)>,
+    /// Labels of a label set that name the loop through its innermost label.
+    label_alias: HashMap<String, String>,
     allow_function_captures: bool,
     captured_names: Vec<String>,
     outer_binding_names: OuterNames,
@@ -3329,6 +3332,7 @@ fn compile_function(
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
+        label_alias: HashMap::default(),
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),
@@ -3579,12 +3583,27 @@ fn compile_statement(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, L
     result
 }
 
+/// The innermost label of a label set whose statement is a loop.
+fn loop_label_of_set(body: &Statement) -> Option<String> {
+    let Statement::Labeled(inner) = body else { return None };
+    match inner.body.as_ref() {
+        Statement::For(_) | Statement::While(_) | Statement::DoWhile(_) | Statement::ForIn(_) | Statement::ForOf(_) => Some(inner.label.clone()),
+        other => loop_label_of_set(other),
+    }
+}
+
 fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool, LowerError> {
     match stmt {
         Statement::Labeled(l) => {
             if let Some(wrapped_body) = wrap_annex_b_function_clause(&l.body, ctx.strict) {
                 ctx.plain_block = true;
                 return compile_statement(&wrapped_body, ctx);
+            }
+            if let Some(inner) = loop_label_of_set(&l.body) {
+                ctx.label_alias.insert(l.label.clone(), inner);
+                let hit = compile_statement(&l.body, ctx);
+                ctx.label_alias.remove(&l.label);
+                return hit;
             }
             let is_loop = matches!(
                 l.body.as_ref(),
@@ -5043,6 +5062,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
         }
         Statement::Break(b) => {
             let exit = if let Some(ref label) = b.label {
+                let label = ctx.label_alias.get(label).unwrap_or(label);
                 ctx.label_map.get(label).map(|(_, e)| *e).ok_or_else(|| {
                     LowerError::Unsupported(format!("unknown label '{}'", label), Some(b.span))
                 })?
@@ -5080,6 +5100,7 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
         }
         Statement::Continue(c) => {
             let (cont, exit) = if let Some(ref label) = c.label {
+                let label = ctx.label_alias.get(label).unwrap_or(label);
                 ctx.label_map.get(label).copied().ok_or_else(|| {
                     LowerError::Unsupported(format!("unknown label '{}'", label), Some(c.span))
                 })?
@@ -5973,6 +5994,7 @@ fn compile_function_expr_to_hir(
         exception_regions: Vec::new(),
         current_loop_label: None,
         label_map: HashMap::default(),
+        label_alias: HashMap::default(),
         allow_function_captures: true,
         captured_names: Vec::new(),
         outer_binding_names: outer_binding_names.unwrap_or_default(),
@@ -9451,6 +9473,14 @@ mod tests {
             "var n = 0; function f() { n++; return {}; } try { for (f() in [1]) {} } catch (e) { print(e instanceof ReferenceError, n); } try { for (f() of [1]) {} } catch (e) { print(e instanceof ReferenceError, n); }",
         );
         assert_eq!(out, ["true 1", "true 2"]);
+    }
+
+    #[test]
+    fn continue_reaches_loop_through_any_label_of_its_set() {
+        let out = printed(
+            "var c = 0; a: b: for (var i = 0; i < 3; i++) { c++; continue a; } var d = 0; x: y: z: while (d < 3) { d++; continue x; } print(c, d);",
+        );
+        assert_eq!(out, ["3 3"]);
     }
 
     #[test]
