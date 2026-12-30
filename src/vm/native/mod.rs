@@ -17,6 +17,7 @@ use lamina::runtime::ExecutableMemory;
 
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::heap::layout::{GlobalSite, Site};
 use crate::runtime::{Heap, Value};
 
 /// Calls and loop turns after which a function is compiled.
@@ -37,6 +38,8 @@ pub(super) struct Context {
     pub fuel: i64,
     pub this: *const Value,
     pub cells: *const Value,
+    /// The place that holds the address of the heap's objects.
+    pub objects: *const *const u8,
     pub program: *const Program,
     /// The running function's code.
     pub chunk: *const BytecodeChunk,
@@ -84,8 +87,28 @@ pub(super) enum Stop {
 
 type Entry = unsafe extern "C" fn(*mut Context, *mut Value, i64) -> i64;
 
+#[derive(Default)]
+pub(super) struct Sites {
+    properties: Vec<Box<std::cell::UnsafeCell<Site>>>,
+    globals: Vec<Box<std::cell::UnsafeCell<GlobalSite>>>,
+}
+
+impl Sites {
+    fn property(&mut self) -> i64 {
+        self.properties.push(Box::default());
+        self.properties.last().map_or(0, |site| site.get() as i64)
+    }
+
+    fn global(&mut self) -> i64 {
+        self.globals.push(Box::default());
+        self.globals.last().map_or(0, |site| site.get() as i64)
+    }
+}
+
 pub(super) struct Code {
     _memory: ExecutableMemory,
+    /// What the code remembers of its reads; it has their addresses.
+    _sites: Sites,
     entry: Entry,
     /// Where the code can be entered: `(pc, operands on the stack there)`, by pc.
     entries: Vec<(u32, u32)>,

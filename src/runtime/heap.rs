@@ -25,6 +25,7 @@ pub(crate) use callable::refuses_function_write;
 pub mod collections;
 mod diagnostics;
 mod execution;
+pub(crate) mod layout;
 mod objects;
 pub(crate) use objects::Slot;
 mod subclass;

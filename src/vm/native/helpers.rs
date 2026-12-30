@@ -10,6 +10,7 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
+use crate::runtime::heap::layout::{GlobalSite, Site};
 use crate::runtime::{JsStr, Value};
 
 /// Bits for the operands a helper takes over; it drops them when it succeeds.
@@ -105,19 +106,21 @@ pub(super) unsafe extern "C" fn compare(op: i64, a: *mut Value, b: *mut Value, o
     i64::from(result)
 }
 
-pub(super) unsafe extern "C" fn get_property(context: *mut Context, object: *mut Value, name: *const JsStr, owned: i64, out: *mut Value) -> i64 {
+pub(super) unsafe extern "C" fn get_property(context: *mut Context, object: *mut Value, name: *const JsStr, owned: i64, out: *mut Value, site: *mut Site) -> i64 {
     unsafe {
-        let Some(value) = (*(*context).heap).quick_read(&*object, &*name) else { return 0 };
+        let heap = &*(*context).heap;
+        let Some(value) = heap.quick_read(&*object, &*name) else { return 0 };
+        heap.note_read(&*object, &*name, &mut *site);
         release(object, object, owned);
         out.write(value);
     }
     1
 }
 
-pub(super) unsafe extern "C" fn get_global(context: *mut Context, name: *const JsStr, defined: i64, out: *mut Value) -> i64 {
+pub(super) unsafe extern "C" fn get_global(context: *mut Context, name: *const JsStr, defined: i64, out: *mut Value, site: *mut GlobalSite) -> i64 {
     unsafe {
         let heap = &*(*context).heap;
-        match heap.quick_global(&*name) {
+        match heap.global_at(&*name, &mut *site) {
             Some(Value::Undefined) if defined != 0 => 0,
             Some(value) => {
                 out.write(value);

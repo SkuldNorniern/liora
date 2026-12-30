@@ -240,7 +240,9 @@ impl OwnKeys {
     }
 }
 
+/// Laid out as a 64-bit number for the kind and the pointer after it.
 #[derive(Clone, Debug, Default)]
+#[repr(u64)]
 enum Keys {
     #[default]
     None,
@@ -252,6 +254,58 @@ enum Keys {
 pub struct PropertyMap {
     keys: Keys,
     values: Vec<Value>,
+}
+
+/// The number of [`Keys::Shared`].
+pub(crate) const SHARED_KEYS: u64 = 1;
+
+/// Which words of a vector are its pointer and its length.
+pub(crate) fn vec_words<T>() -> (usize, usize) {
+    let vec: std::mem::ManuallyDrop<Vec<T>> = std::mem::ManuallyDrop::new(Vec::new());
+    const { assert!(size_of::<Vec<T>>() == 3 * size_of::<usize>()) };
+    // SAFETY: a vector is three words, and an empty one of dangling address 8 or more only has
+    // that address in the pointer's; the numbers stand for a length and a capacity never used.
+    unsafe {
+        let mut vec = vec;
+        let words = (&raw mut *vec).cast::<usize>();
+        let address = vec.as_ptr() as usize;
+        let pointer = (0..3).find(|word| *words.add(*word) == address).expect("a vector has a pointer");
+        let count = (0..3)
+            .find(|word| {
+                let old = words.add(*word).replace(1);
+                let found = *word != pointer && vec.len() == 1;
+                words.add(*word).write(old);
+                found
+            })
+            .expect("a vector has a length");
+        (pointer, count)
+    }
+}
+
+/// Byte offsets in a [`PropertyMap`], and of the id from what the pointer to shared keys points at.
+pub(crate) struct MapLayout {
+    pub keys: usize,
+    pub table: usize,
+    pub table_id: usize,
+    pub values: usize,
+    pub count: usize,
+}
+
+impl MapLayout {
+    pub(crate) fn probe() -> Self {
+        let shared = Rc::new(KeyTable::new());
+        // SAFETY: an `Rc` is one pointer.
+        let pointer = unsafe { std::mem::transmute_copy::<Rc<KeyTable>, usize>(&shared) };
+        let (keys, values) = (std::mem::offset_of!(PropertyMap, keys), std::mem::offset_of!(PropertyMap, values));
+        let (first, count) = vec_words::<Value>();
+        Self {
+            keys,
+            table: keys + size_of::<u64>(),
+            table_id: Rc::as_ptr(&shared) as usize - pointer + std::mem::offset_of!(KeyTable, id),
+            values: values + first * size_of::<usize>(),
+            count: values + count * size_of::<usize>(),
+        }
+    }
 }
 
 impl PropertyMap {

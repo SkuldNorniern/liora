@@ -143,6 +143,26 @@ impl Heap {
         }
     }
 
+    /// The keys of an object and the position of its own property `name`, when that is remembered.
+    pub(super) fn own_place(&self, id: usize, name: &JsStr) -> Option<(u64, usize)> {
+        let keys = self.objects.get(id)?.props.keys_id();
+        match self.shapes.borrow().get(keys, name, false)?.found {
+            Found::Own { at, .. } => Some((keys, at as usize)),
+            _ => None,
+        }
+    }
+
+    /// Has the site remember where the property it just read was, if objects share those keys.
+    #[inline]
+    pub(crate) fn note_read(&self, value: &Value, name: &JsStr, site: &mut super::layout::Site) {
+        if let Value::Object(id) = value
+            && self.objects.get(*id).is_some_and(|object| object.props.is_shared())
+            && let Some((keys, at)) = self.own_place(*id, name)
+        {
+            *site = super::layout::Site { keys, at: (at * size_of::<Value>()) as u64 };
+        }
+    }
+
     /// Remembers that `length` of typed arrays of this kind is the built-in one.
     #[cold]
     fn learn_typed_length(&self, id: usize, name: &JsStr) -> Option<Value> {

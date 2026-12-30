@@ -13,6 +13,7 @@ use lamina::target::Target;
 use super::emit::{Emit, F64, I8, I32, I64, Int, Label};
 use super::{Code, Stop, helpers};
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
+use crate::runtime::heap::layout::{SHARED_KEYS, Site, object_layout};
 use crate::runtime::{JsStr, Value};
 
 const SIZE: usize = std::mem::size_of::<Value>();
@@ -61,6 +62,7 @@ const FIRST_FREE: u32 = 8;
 
 const FUEL_AT: i16 = std::mem::offset_of!(super::Context, fuel) as i16;
 const THIS_AT: i16 = std::mem::offset_of!(super::Context, this) as i16;
+const OBJECTS_AT: i16 = std::mem::offset_of!(super::Context, objects) as i16;
 const CELLS_AT: i16 = std::mem::offset_of!(super::Context, cells) as i16;
 
 /// Integers up to here are exact as doubles.
@@ -275,6 +277,7 @@ struct Compiler<'a> {
     /// What is known where a block begins, from the jumps there so far.
     waiting: HashMap<usize, State>,
     exits: Vec<Exit>,
+    sites: super::Sites,
     pc: usize,
     /// The way out of the running instruction as it started.
     way_out: Option<Label>,
@@ -331,12 +334,13 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
         labels: HashMap::new(),
         waiting: HashMap::new(),
         exits: Vec::new(),
+        sites: super::Sites::default(),
         pc: 0,
         way_out: None,
         ints_taken: Vec::new(),
         doubles_taken: Vec::new(),
     };
-    let Some(function) = compiler.run(first) else {
+    let Some((function, sites)) = compiler.run(first) else {
         super::log(|| "no picture of the stack".to_string());
         return None;
     };
@@ -358,6 +362,7 @@ pub(super) fn compile(chunk: &BytecodeChunk, captured: &dyn Fn(&ConstEntry) -> O
     let plain = !chunk.is_async && !chunk.is_generator && chunk.rest_param_index.is_none() && chunk.arguments_slot.is_none();
     Some(Code {
         _memory: memory,
+        _sites: sites,
         entry,
         entries,
         max_depth: max_depth + 2,
@@ -391,7 +396,7 @@ impl Compiler<'_> {
         self.layout.entries.binary_search(&pc).is_ok()
     }
 
-    fn run(mut self, first: Label) -> Option<lamina::mir::Function> {
+    fn run(mut self, first: Label) -> Option<(lamina::mir::Function, super::Sites)> {
         self.emit.start(first);
         self.emit.load(I64, THIS, CONTEXT, THIS_AT);
         self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
@@ -443,7 +448,7 @@ impl Compiler<'_> {
             }
             self.stop(Stop::Interpret, exit.pc, self.state.stack.len());
         }
-        Some(self.emit.finish())
+        Some((self.emit.finish(), self.sites))
     }
 
     /// Jumps to the entry whose pc was asked for.
@@ -1409,20 +1414,74 @@ impl Compiler<'_> {
         let object = self.pop()?;
         let kinds = self.kinds(object);
         let from = self.pointer(object, depth);
+        let site = self.sites.property();
         let (to, ok) = (self.result(), self.int());
+        let inline = match (from, to) {
+            (Int::Reg(from), Int::Reg(to)) if kinds & (1 << tag::OBJECT) != 0 => Some((from, to)),
+            _ => None,
+        };
+        let (slow, done) = (self.emit.label(), self.emit.label());
+        if let Some((from, to)) = inline {
+            self.own_property(from, site, to, slow);
+            self.emit.jump(done);
+            self.emit.start(slow);
+        }
         self.emit.call(
             helpers::get_property as *const () as usize,
-            &[Int::Reg(CONTEXT), from, name, Int::Is(owned(object, kinds, helpers::OWNS_FIRST)), to],
+            &[Int::Reg(CONTEXT), from, name, Int::Is(owned(object, kinds, helpers::OWNS_FIRST)), to, Int::Is(site)],
             ok,
         );
         self.need(ok, out);
+        if inline.is_some() {
+            self.emit.jump(done);
+            self.emit.start(done);
+        }
         Some(())
+    }
+
+    /// Copies the property that `site` remembers from the object at `from` to `to`. Goes to `slow`,
+    /// with nothing changed, for another kind of object and for a value whose uses are counted.
+    fn own_property(&mut self, from: u32, site: i64, to: u32, slow: Label) {
+        let layout = object_layout();
+        let is = self.int();
+        let tag = self.tag_of(from, 0);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::OBJECT));
+        self.need(is, slow);
+        let (object, objects) = (self.int(), self.int());
+        self.emit.load(I64, object, from, 8);
+        self.emit.int(IntBinOp::Mul, object, Int::Reg(object), Int::Is(layout.size as i64));
+        self.emit.load(I64, objects, CONTEXT, OBJECTS_AT);
+        self.emit.load(I64, objects, objects, 0);
+        self.emit.int(IntBinOp::Add, object, Int::Reg(object), Int::Reg(objects));
+        let word = objects;
+        self.emit.load(I64, word, object, layout.keys as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Is(SHARED_KEYS as i64));
+        self.need(is, slow);
+        let (known, at) = (self.int(), self.int());
+        self.emit.copy(known, Int::Is(site));
+        self.emit.load(I64, word, object, layout.table as i16);
+        self.emit.load(I64, word, word, layout.table_id as i16);
+        self.emit.load(I64, at, known, std::mem::offset_of!(Site, keys) as i16);
+        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Reg(at));
+        self.need(is, slow);
+        self.emit.load(I64, at, known, std::mem::offset_of!(Site, at) as i16);
+        self.emit.load(I64, word, object, layout.count as i16);
+        self.emit.int(IntBinOp::Mul, word, Int::Reg(word), Int::Is(SIZE as i64));
+        self.emit.compare(IntCmpOp::ULt, is, Int::Reg(at), Int::Reg(word));
+        self.need(is, slow);
+        self.emit.load(I64, word, object, layout.values as i16);
+        self.emit.int(IntBinOp::Add, at, Int::Reg(at), Int::Reg(word));
+        let tag = self.tag_of(at, 0);
+        self.emit.compare(IntCmpOp::SLt, is, Int::Reg(tag), Int::Is(tag::STRING));
+        self.need(is, slow);
+        self.copy_bytes((at, 0), (to, 0));
     }
 
     fn get_global(&mut self, name: Int, defined: bool) {
         let out = self.bail();
+        let site = Int::Is(self.sites.global());
         let (to, ok) = (self.result(), self.int());
-        self.emit.call(helpers::get_global as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(i64::from(defined)), to], ok);
+        self.emit.call(helpers::get_global as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(i64::from(defined)), to, site], ok);
         self.need(ok, out);
     }
 
