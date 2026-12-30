@@ -81,7 +81,7 @@ fn has_instance(state: Vec<Value>, method: Value, heap: &mut crate::runtime::Hea
     native_call::get_with(constructor, "prototype", heap, vec![value, target], with_prototype, |_, thrown, _| NativeStep::Throw(thrown))
 }
 
-fn with_prototype(state: Vec<Value>, prototype: Value, heap: &mut crate::runtime::Heap) -> NativeStep {
+pub(super) fn with_prototype(state: Vec<Value>, prototype: Value, heap: &mut crate::runtime::Heap) -> NativeStep {
     let [value, target] = <[Value; 2]>::try_from(state).unwrap_or_else(|_| unreachable!("instanceof holds two values"));
     let Value::Object(prototype) = prototype else {
         if native_call::is_object(&prototype) || crate::vm::ops::has_data_prototype(&target, heap) {

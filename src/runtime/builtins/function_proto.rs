@@ -103,14 +103,19 @@ pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result
     if !native_call::is_object(&value) {
         return Ok(Value::Bool(false));
     }
-    let prototype = crate::vm::props::resolve_get_prop(&constructor, "prototype", None, ctx.heap);
-    if !native_call::is_object(&prototype) {
-        return Err(type_error(ctx.heap, "Function has non-object prototype in instanceof check"));
+    let step = native_call::get_with(constructor.clone(), "prototype", ctx.heap, vec![value, constructor], after_prototype, |_, thrown, _| native_call::NativeStep::Throw(thrown));
+    native_call::run(step, ctx.heap)
+}
+
+fn after_prototype(state: Vec<Value>, prototype: Value, heap: &mut crate::runtime::Heap) -> native_call::NativeStep {
+    if super::proxy::is_proxy_object(&state[0], heap) {
+        if !native_call::is_object(&prototype) {
+            return native_call::NativeStep::Throw(super::error::type_error(&[Value::String(JsStr::from("Function has non-object prototype in instanceof check"))], heap));
+        }
+        let value = state.into_iter().next().unwrap_or(Value::Undefined);
+        return super::instanceof::on_chain(value, prototype);
     }
-    if super::proxy::is_proxy_object(&value, ctx.heap) {
-        return native_call::run(super::instanceof::on_chain(value, prototype), ctx.heap);
-    }
-    Ok(Value::Bool(crate::vm::ops::instanceof_check(&value, &constructor, ctx.heap)))
+    super::instanceof::with_prototype(state, prototype, heap)
 }
 
 /// The `caller` and `arguments` accessors of `Function.prototype`: a TypeError for strict and
