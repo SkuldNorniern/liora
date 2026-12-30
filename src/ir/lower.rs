@@ -3672,6 +3672,7 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
             }
             return Ok(hit);
         }
+        Statement::Block(b) if b.id == BASE_FIELD_INITS => return Ok(false),
         Statement::Block(b) if b.id == FIELD_INITS => {
             ctx.field_inits = Some(std::rc::Rc::new(b.body.clone()));
             return Ok(false);
@@ -5757,6 +5758,9 @@ const COMPUTED_KEY_PREFIX: &str = "__liora_key_";
 /// Marks the block that carries a constructor's instance fields to its `super(...)`.
 const FIELD_INITS: NodeId = NodeId(u32::MAX - 1);
 
+/// Marks the block of a base class constructor's fields, which run before its parameters are bound.
+const BASE_FIELD_INITS: NodeId = NodeId(u32::MAX - 3);
+
 /// Instance fields (`x = 1;`, `#y;`) become assignments to `this` at the
 /// start of the constructor, or right after `super(...)` in a subclass.
 fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Span) -> FunctionExprData {
@@ -5807,6 +5811,7 @@ fn with_instance_fields(mut ctor: FunctionExprData, ce: &ClassExprData, span: Sp
             Some(0)
         };
         match own_statement {
+            Some(0) => block.body.insert(0, Statement::Block(BlockStmt { id: BASE_FIELD_INITS, span, body: assignments })),
             Some(at) => {
                 block.body.splice(at..at, assignments);
             }
@@ -6150,6 +6155,14 @@ fn compile_function_expr_to_hir(
         ctx.locals.flag(&slot_name, FIXED);
         ctx.blocks[ctx.current_block].ops.push(HirOp::LoadCallee { span });
         ctx.blocks[ctx.current_block].ops.push(HirOp::StoreLocal { id: slot, span });
+    }
+    if let Statement::Block(body) = fe.body.as_ref()
+        && let Some(Statement::Block(inits)) = body.body.first()
+        && inits.id == BASE_FIELD_INITS
+    {
+        for init in &inits.body {
+            compile_statement(init, &mut ctx)?;
+        }
     }
     emit_param_preamble(&fe.params, &param_names, &pattern_params, span, &mut ctx)?;
     if body_after_parameters {
@@ -11159,6 +11172,14 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 1, "Set add, has, size");
+    }
+
+    #[test]
+    fn base_class_fields_run_before_parameter_defaults() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { var log = []; class A { x = log.push('field'); constructor(a = log.push('param')) { log.push('body'); } } new A; class B { y = 5; constructor(a = this.y) { this.z = a; } } return log.join() + new B().z; }",
+        );
+        assert_eq!(result.unwrap(), "field,param,body5");
     }
 
     #[test]
