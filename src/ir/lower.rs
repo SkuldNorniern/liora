@@ -2188,6 +2188,15 @@ fn store_value_to_target(
             }
         }
         Expression::Identifier(id) => store_identifier_from_slot_default(id, effective_slot, span, ctx)?,
+        Expression::Call(_) => {
+            compile_expression(expr, ctx)?;
+            op(ctx, HirOp::Pop { span });
+            op(ctx, HirOp::LoadConst { value: HirConst::String("Invalid left-hand side in assignment".to_string()), span });
+            op(ctx, HirOp::CallBuiltin { builtin: b("Error", "ReferenceError"), argc: 1, span });
+            set_term(ctx, HirTerminator::Throw { span });
+            let rest = new_block(ctx, span);
+            ctx.current_block = rest as usize;
+        }
         _ => {
             return Err(LowerError::Unsupported(
                 "object pattern target must be identifier or member expression".to_string(),
@@ -9434,6 +9443,14 @@ mod tests {
     fn parenthesized_target_does_not_name_function() {
         let out = printed("var f, g; (f) = function () {}; g = function () {}; print(f.name === '', g.name);");
         assert_eq!(out, ["true g"]);
+    }
+
+    #[test]
+    fn call_as_for_head_target_throws_reference_error_in_sloppy_code() {
+        let out = printed(
+            "var n = 0; function f() { n++; return {}; } try { for (f() in [1]) {} } catch (e) { print(e instanceof ReferenceError, n); } try { for (f() of [1]) {} } catch (e) { print(e instanceof ReferenceError, n); }",
+        );
+        assert_eq!(out, ["true 1", "true 2"]);
     }
 
     #[test]

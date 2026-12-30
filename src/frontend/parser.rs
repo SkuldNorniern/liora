@@ -3230,7 +3230,7 @@ impl Parser {
             }
             Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => crate::frontend::ast::ForInOfLeft::Pattern(self.assignment_pattern(&expr)?),
             _ => {
-                self.check_simple_target(&expr, false)?;
+                self.check_simple_target(&expr, true)?;
                 crate::frontend::ast::ForInOfLeft::Pattern(Binding::Target(Box::new(expr.clone())))
             }
         };

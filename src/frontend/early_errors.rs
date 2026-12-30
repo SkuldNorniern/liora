@@ -1005,6 +1005,9 @@ fn check_for_in_of_left(left: &ForInOfLeft, span: Span, scope: &mut Scope, ctx: 
         }
         ForInOfLeft::Identifier(name) => check_assigned_names(&Binding::Ident(name.clone()), span, ctx, errors),
         ForInOfLeft::Pattern(binding) => {
+            if let Binding::Target(target) = binding {
+                check_call_target_strict(target, ctx.strict, errors);
+            }
             check_assigned_names(binding, span, ctx, errors);
             check_binding_exprs(binding, scope, ctx, errors);
         }
