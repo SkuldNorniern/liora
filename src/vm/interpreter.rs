@@ -107,6 +107,12 @@ struct RunState<'a> {
     strict_traps: HashMap<usize, TrapCheck>,
     /// Native continuations waiting on a frame's return, innermost last.
     native_chains: Chains,
+    /// Whether compiled code may run.
+    native: bool,
+    /// What is left of the calls builtins make in compiled code before interrupts are looked at.
+    call_fuel: i64,
+    /// What a builtin run by the top frame's compiled code left to do.
+    asked: Option<builtins::BuiltinError>,
     /// Set when a call threw instead of producing a value.
     call_threw: bool,
     /// While a waiting chain can catch, a builtin's synchronous throw is
@@ -383,6 +389,93 @@ impl<'a> RunState<'a> {
             generator_id: None,
             is_async,
         });
+    }
+
+    /// Lets go of the operands of the builtin called at `pc`, which left `asked` to the interpreter.
+    fn take_asked(&mut self, chunk: &BytecodeChunk, pc: usize, asked: super::native::Asked) -> builtins::BuiltinError {
+        let operands = match chunk.code[pc] {
+            0x41 => chunk.code[pc + 2] as usize,
+            0x45 => chunk.code[pc + 3] as usize,
+            _ => chunk.code[pc + 1] as usize + 2,
+        };
+        self.stack.truncate(self.stack.len().saturating_sub(operands));
+        match asked {
+            super::native::Asked::Error(error) => error,
+            super::native::Asked::Panic(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    /// Calls a script function for a builtin when it has compiled code.
+    fn call_compiled(&mut self, program: &Program, heap: &mut Heap, callee: &Value, this_arg: &Value, mut args: Vec<Value>) -> Compiled {
+        let ready = self.native
+            && self.call_fuel > 1
+            && self.pending_new_target.is_none()
+            && !self.define_next
+            && self.tiering.is_off()
+            && self.frames.len() < MAX_CALL_DEPTH
+            && heap.remaining_steps.is_none()
+            && !heap.over_limit();
+        if !ready {
+            return Compiled::Refused(args);
+        }
+        let chunk: *const BytecodeChunk = match *callee {
+            Value::DynamicFunction(function) => heap.dynamic_chunks.get(function).map_or(std::ptr::null(), |chunk| &**chunk),
+            Value::Function(function) => program.chunks.get(function).map_or(std::ptr::null(), |chunk| chunk),
+            _ => std::ptr::null(),
+        };
+        // SAFETY: the callee keeps its chunk.
+        let Some(code) = (unsafe { chunk.as_ref() }).and_then(|chunk| chunk.native.code()).filter(|code| code.plain_call) else {
+            return Compiled::Refused(args);
+        };
+        let (at, count) = (self.stack.len(), args.len());
+        self.stack.reserve(count + 2 + code.num_locals + code.max_depth + NESTED_ROOM);
+        self.stack.extend([this_arg.clone(), callee.clone()]);
+        self.stack.append(&mut args);
+        let mut context = super::native::Context {
+            heap,
+            fuel: self.call_fuel,
+            this: this_arg,
+            chunk,
+            cells: heap.capture_cells.as_ptr(),
+            program,
+            asked: None,
+            levels: MOST_NESTED.min(MAX_CALL_DEPTH - self.frames.len()) as u32,
+            // SAFETY: the end of the vector's room.
+            end: unsafe { self.stack.as_ptr().add(self.stack.capacity()) },
+            stopped: Vec::new(),
+        };
+        // SAFETY: the operands are at `at`, with room for the function's locals and operands.
+        let called = unsafe {
+            self.stack.set_len(at);
+            let operands = self.stack.as_mut_ptr().add(at);
+            super::native::call(&mut context, operands, count)
+        };
+        self.call_fuel = context.fuel;
+        let (stopped, asked) = (context.stopped, context.asked);
+        match called {
+            super::native::Called::Value(value) => Compiled::Value(value),
+            super::native::Called::Refused => {
+                // SAFETY: nothing took the operands.
+                unsafe { self.stack.set_len(at + 2 + count) };
+                args.extend(self.stack.drain(at + 2..));
+                self.stack.truncate(at);
+                Compiled::Refused(args)
+            }
+            super::native::Called::Stopped => {
+                let frame = self.next_frame_id;
+                let mut top = (chunk, 0);
+                for call in stopped.into_iter().rev() {
+                    top = (call.chunk, call.pc);
+                    self.add_frame(heap, call);
+                }
+                if let Some(asked) = asked {
+                    // SAFETY: as above.
+                    let error = self.take_asked(unsafe { &*top.0 }, top.1, asked);
+                    self.asked = Some(error);
+                }
+                Compiled::Entered { frame }
+            }
+        }
     }
 
     /// The frame of a call that compiled code made itself, whose locals and operands are in place.
@@ -1460,6 +1553,14 @@ fn settle_builtin(
     Ok(None)
 }
 
+/// What a builtin's call of a script function came to.
+enum Compiled {
+    Value(Value),
+    /// The function goes on in frames, of which this is the first.
+    Entered { frame: usize },
+    Refused(Vec<Value>),
+}
+
 /// Calls inside compiled code that wait for each other before they become frames.
 const MOST_NESTED: usize = 64;
 /// Room for the locals and operands of those calls.
@@ -1521,30 +1622,22 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
             (stop, pc)
         };
         *fuel = context.fuel;
+        let (stopped, asked) = (context.stopped, context.asked);
         let mut chunk: *const BytecodeChunk = chunk;
-        for call in context.stopped.into_iter().rev() {
+        for call in stopped.into_iter().rev() {
             state.frames.last_mut().expect("the code ran in a frame").pc = pc;
             (stop, pc, chunk) = (call.stop, call.pc, call.chunk);
             state.add_frame(heap, call);
         }
         // SAFETY: the program, or the frame on top through `chunks_stack`, keeps the chunk.
         let chunk = unsafe { &*chunk };
-        let (op, asked) = (chunk.code.get(pc).copied(), context.asked);
+        let op = chunk.code.get(pc).copied();
         let count = if stop == super::native::Stop::Call { chunk.code[pc + 1] as usize } else { 0 };
         let at = state.frames.len() - 1;
         state.frames[at].pc = pc;
         end = NativeRun::Moved;
         if let Some(asked) = asked {
-            let operands = match op {
-                Some(0x41) => chunk.code[pc + 2] as usize,
-                Some(0x45) => chunk.code[pc + 3] as usize,
-                _ => count + 2,
-            };
-            state.stack.truncate(state.stack.len().saturating_sub(operands));
-            match asked {
-                super::native::Asked::Error(error) => return NativeRun::Asked(error),
-                super::native::Asked::Panic(panic) => std::panic::resume_unwind(panic),
-            }
+            return NativeRun::Asked(state.take_asked(chunk, pc, asked));
         }
         match stop {
             super::native::Stop::Interpret => return NativeRun::Stopped,
@@ -1643,6 +1736,9 @@ fn run_frames(
         discard_returns: HashSet::default(),
         strict_traps: HashMap::default(),
         native_chains: Chains::default(),
+        native: false,
+        call_fuel: super::native::FUEL,
+        asked: None,
         call_threw: false,
         pending_new_target: None,
         define_next: false,
@@ -1659,6 +1755,7 @@ fn run_frames(
     let watched = instructions_watched();
     let simple_loop = !trace && !watched;
     let native = simple_loop && !enable_infinite_loop_detection && super::native::allowed();
+    state.native = native;
     let mut fuel = super::native::FUEL;
     // Compiled code left the next instruction to the interpreter.
     let mut stopped_here = false;
@@ -1685,6 +1782,22 @@ fn run_frames(
                     continue;
                 }
                 active = Some(now);
+            }
+            if let Some(error) = state.asked.take() {
+                // The frame that called may be one that compiled code entered.
+                let at = state.frames.len() - 1;
+                let call_pc = state.frames[at].pc;
+                let (index, dynamic) = (state.frames[at].chunk_index, state.frames[at].is_dynamic);
+                let caller = resolve_active_chunk(program, &state, index, dynamic)?;
+                let next = call_pc + if caller.as_chunk().code[call_pc] == 0x42 { 2 } else { usize::from(caller.as_chunk().code[call_pc] == 0x45) + 3 };
+                if let Some(completion) = settle_builtin(program, heap, &mut state, caller.as_chunk(), call_pc, error.into())? {
+                    return Ok(completion);
+                }
+                // Unless a handler took over.
+                if at < state.frames.len() && state.frames[at].pc == call_pc {
+                    state.frames[at].pc = next;
+                }
+                continue;
             }
             if let Some(thrown) = state.pending_throw.take() {
                 let top = state.frames.last().ok_or(VmError::StackUnderflow { chunk_index: 0, pc: 0, opcode: 0, stack_len: 0 })?;
@@ -1726,6 +1839,10 @@ fn run_frames(
         let mut frame_pc = frame_pc;
         let mut pc = frame_pc;
 
+        if state.call_fuel <= 1 {
+            state.call_fuel = super::native::FUEL;
+            loop_counter |= CHECK_INTERVAL_MASK;
+        }
         loop_counter = loop_counter.wrapping_add(1);
         if (loop_counter & CHECK_INTERVAL_MASK) == 0 {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
@@ -1811,19 +1928,7 @@ fn run_frames(
                         continue;
                     }
                     NativeRun::Asked(error) => {
-                        // The frame that called may be one that compiled code entered.
-                        let at = state.frames.len() - 1;
-                        let call_pc = state.frames[at].pc;
-                        let (index, dynamic) = (state.frames[at].chunk_index, state.frames[at].is_dynamic);
-                        let caller = resolve_active_chunk(program, &state, index, dynamic)?;
-                        let next = call_pc + if caller.as_chunk().code[call_pc] == 0x42 { 2 } else { usize::from(caller.as_chunk().code[call_pc] == 0x45) + 3 };
-                        if let Some(completion) = settle_builtin(program, heap, &mut state, caller.as_chunk(), call_pc, error.into())? {
-                            return Ok(completion);
-                        }
-                        // Unless a handler took over.
-                        if at < state.frames.len() && state.frames[at].pc == call_pc {
-                            state.frames[at].pc = next;
-                        }
+                        state.asked = Some(error);
                         continue;
                     }
                     NativeRun::Moved => {
@@ -4830,6 +4935,17 @@ fn continue_chain(
                 (callee, this_arg, args)
             }
         };
+        let args = match state.call_compiled(program, heap, &callee, &this_arg, args) {
+            Compiled::Value(result) => {
+                next = Next::Value(result);
+                continue;
+            }
+            Compiled::Entered { frame } => {
+                state.native_chains.insert(frame, chain);
+                return Ok(None);
+            }
+            Compiled::Refused(args) => args,
+        };
         match invoke_for_chain(program, heap, state, current_chunk, call_pc, callee, this_arg, args, None, &mut chain)? {
             ChainCall::Finished(completion) => return Ok(completion),
             ChainCall::Value(result) => next = Next::Value(result),
@@ -5689,6 +5805,30 @@ mod tests {
             return out.join();",
         );
         assert_eq!(printed, "5000,RangeError,true,500,2100");
+    }
+
+    #[test]
+    fn callbacks_in_compiled_code_throw_nest_and_leave() {
+        let (printed, _) = crate::realm::probe::run(
+            "const all = Array.from({ length: 1200 }, (_, i) => i), out = [];
+            try { all.forEach(x => { if (x === 1100) throw new Error('stop' + x); }); } catch (e) { out.push(e.message); }
+            try { all.map(x => x === 1100 ? null.f : x); } catch (e) { out.push(e.name); }
+            try { all.slice().sort((a, b) => { if (a === 700) throw 7; return a - b; }); } catch (e) { out.push(e); }
+            let parsed = 0;
+            for (let i = 0; i < 1200; i++) {
+                try { [0, 1].forEach(x => { if (i > 1000 && x) JSON.parse('{'); }); } catch (e) { parsed += e instanceof SyntaxError; }
+            }
+            let depth = 0;
+            function endless() { depth++; return [1].map(endless); }
+            try { endless(); } catch (e) { out.push(e.name, depth > 500); }
+            let left = 0;
+            all.forEach(x => { try { if (x % 2) throw x; left++; } catch { left += 2; } finally { left += 3; } });
+            out.push(parsed, left, all.map(x => () => x)[1000](), all.map(function (x) { return this.k + x; }, { k: 5 })[1199]);
+            const sorted = all.slice().sort((a, b) => (b % 7) - (a % 7) || a - b);
+            out.push(sorted[0], sorted[1199]);
+            return out.join();",
+        );
+        assert_eq!(printed, "stop1100,TypeError,7,RangeError,true,199,5400,1000,1204,6,1197");
     }
 
     #[test]

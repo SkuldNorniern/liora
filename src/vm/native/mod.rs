@@ -205,3 +205,21 @@ pub(super) fn allowed() -> bool {
             && std::env::var_os("LIORA_JIT").is_none_or(|value| value != "0")
     })
 }
+
+pub(super) enum Called {
+    Value(Value),
+    Stopped,
+    Refused,
+}
+
+/// Calls the script function at `at + 1`, with its receiver before it and `count` arguments after.
+/// SAFETY: they are followed by the room that `context.end` tells of.
+pub(super) unsafe fn call(context: &mut Context, at: *mut Value, count: usize) -> Called {
+    unsafe {
+        match helpers::call_script(context, at, count as i64) {
+            helpers::CALLED => Called::Value(at.read()),
+            helpers::STOPPED => Called::Stopped,
+            _ => Called::Refused,
+        }
+    }
+}
