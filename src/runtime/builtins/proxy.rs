@@ -81,6 +81,9 @@ pub(crate) fn ordinary_delete(target: &Value, key: &str, heap: &mut Heap) -> boo
         Value::String(text) => key != "length" && !key.parse::<usize>().is_ok_and(|index| index < text.units() && index.to_string() == key),
         Value::Builtin(id) | Value::BoundBuiltin(id, _, _) if matches!(target, Value::Builtin(_)) || super::is_anonymous_function(*id) => {
             if key == "length" || key == "name" {
+                if super::is_thrower(*id) {
+                    return false;
+                }
                 heap.delete_builtin_prop(*id, key);
             }
             true

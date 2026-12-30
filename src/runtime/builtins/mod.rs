@@ -3003,11 +3003,16 @@ pub(crate) fn is_anonymous_function(id: u16) -> bool {
     })
 }
 
+/// Whether `id` is `%ThrowTypeError%`, whose `length` and `name` cannot be deleted.
+pub(crate) fn is_thrower(id: u16) -> bool {
+    resolve("Arguments", "throwTypeError") == Some(id)
+}
+
 pub fn name(id: u16) -> &'static str {
     if temporal::owns(id) {
         return temporal::name(id);
     }
-    if is_anonymous_function(id) {
+    if is_anonymous_function(id) || is_thrower(id) {
         return "";
     }
     index_for(id)

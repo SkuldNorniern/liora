@@ -179,10 +179,10 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 Value::Undefined
             } else if key == "length" {
                 let len = builtins::length(*id);
-                create_data_descriptor(Value::Int(len), false, false, true, heap)
+                create_data_descriptor(Value::Int(len), false, false, !builtins::is_thrower(*id), heap)
             } else if key == "name" {
                 let name = builtins::name(*id);
-                create_data_descriptor(Value::String(JsStr::from_carrier(&name)), false, false, true, heap)
+                create_data_descriptor(Value::String(JsStr::from_carrier(&name)), false, false, !builtins::is_thrower(*id), heap)
             } else {
                 Value::Undefined
             }
