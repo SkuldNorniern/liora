@@ -585,7 +585,7 @@ fn parse_iso(s: &str) -> Option<f64> {
     })
 }
 
-/// Parses "+HHMM" or "-HHMM" into minutes east of UTC.
+/// Parses "+HHMM", "+HH:MM" or "+HH" (a sign first) into minutes east of UTC.
 fn parse_offset(s: &str) -> Option<i64> {
     let sign = match *s.as_bytes().first()? {
         b'+' => 1,
@@ -593,29 +593,84 @@ fn parse_offset(s: &str) -> Option<i64> {
         _ => return None,
     };
     let digits: String = s[1..].chars().filter(|c| *c != ':').collect();
-    if digits.len() != 4 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+    if !matches!(digits.len(), 2 | 4) || !digits.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let h: i64 = digits[..2].parse().ok()?;
-    let m: i64 = digits[2..].parse().ok()?;
+    let m: i64 = if digits.len() == 4 { digits[2..].parse().ok()? } else { 0 };
     Some(sign * (h * 60 + m))
 }
 
+/// `+001997-3-8`: the signed six-digit year and the rest of the date.
+fn expanded_year_prefix(token: &str) -> Option<(i64, &str)> {
+    let bytes = token.as_bytes();
+    let sign = match *bytes.first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    let digits = token.get(1..7)?;
+    if !digits.bytes().all(|c| c.is_ascii_digit()) || bytes.get(7) != Some(&b'-') {
+        return None;
+    }
+    Some((sign * digits.parse::<i64>().ok()?, &token[8..]))
+}
+
+/// A year written with one or two digits stands for 1950 to 2049.
+fn expand_year(value: i64, digits: usize) -> i64 {
+    match value {
+        0..=49 if digits <= 2 => 2000 + value,
+        50..=99 if digits <= 2 => 1900 + value,
+        _ => value,
+    }
+}
+
+/// A clock `h:m`, `h:m:s` or `h:m:s.f`, with its zone offset when one is attached.
+fn parse_clock(token: &str) -> Option<((i64, i64, i64, i64), Option<i64>)> {
+    let sign_at = token.rfind(['+', '-']).filter(|at| *at > 0);
+    let (clock, zone) = match sign_at {
+        Some(at) => (&token[..at], Some(parse_offset(&token[at..])?)),
+        None => (token, None),
+    };
+    let parts: Vec<&str> = clock.split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let whole = |text: &str| text.bytes().all(|c| c.is_ascii_digit()).then(|| text.parse::<i64>().ok()).flatten();
+    let hours = whole(parts[0])?;
+    let minutes = whole(parts[1])?;
+    let (seconds, millis) = match parts.get(2) {
+        Some(text) => match text.split_once('.') {
+            Some((whole_part, fraction)) => {
+                let fraction = fraction.get(..fraction.len().min(3))?;
+                let scale = 10_i64.pow(3 - fraction.len() as u32);
+                (whole(whole_part)?, whole(fraction)? * scale)
+            }
+            None => (whole(text)?, 0),
+        },
+        None => (0, 0),
+    };
+    Some(((hours, minutes, seconds, millis), zone))
+}
+
 /// Parses the toString ("Thu Jan 01 1970 00:00:00 GMT+0000 (...)") and
-/// toUTCString ("Thu, 01 Jan 1970 00:00:00 GMT") formats.
+/// toUTCString ("Thu, 01 Jan 1970 00:00:00 GMT") formats, and the common
+/// written forms: "1/2/99 3:45 PM", "may 1 2000", "1997-3-8 11:19:10-07".
 fn parse_legacy(s: &str) -> Option<f64> {
     let s = s.split('(').next()?;
     let mut month: Option<i64> = None;
-    let mut numbers: Vec<i64> = Vec::new();
-    let mut time: Option<(i64, i64, i64)> = None;
+    let mut numbers: Vec<(i64, usize)> = Vec::new();
+    let mut time: Option<(i64, i64, i64, i64)> = None;
     let mut has_zone = false;
     let mut zone_minutes: i64 = 0;
     let mut numeric: Option<(i64, i64, i64)> = None;
+    let mut meridiem: Option<bool> = None;
 
     for tok in s
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|t| !t.is_empty())
     {
+        let lower = tok.to_ascii_lowercase();
         if let Some(rest) = tok.strip_prefix("GMT").or_else(|| tok.strip_prefix("UTC")) {
             has_zone = true;
             if !rest.is_empty() {
@@ -623,33 +678,41 @@ fn parse_legacy(s: &str) -> Option<f64> {
             }
         } else if tok == "Z" {
             has_zone = true;
-        } else if tok.contains(['-', '/']) && !tok.starts_with(['+', '-']) {
+        } else if lower == "am" || lower == "pm" {
+            meridiem = Some(lower == "pm");
+        } else if let Some((year, rest)) = expanded_year_prefix(tok) {
+            let (_, month, day) = numeric_date(&format!("2000-{rest}"))?;
+            numeric = Some((year, month, day));
+        } else if tok.contains(['-', '/']) && !tok.contains(':') && !tok.starts_with(['+', '-']) {
             numeric = Some(numeric_date(tok)?);
-        } else if tok.starts_with('+') || tok.starts_with('-') {
-            if numeric.is_some() {
+        } else if (tok.starts_with('+') || tok.starts_with('-')) && !tok.contains(':') || tok.starts_with(['+', '-']) && time.is_some() {
+            if numeric.is_some() && time.is_none() {
                 return None;
             }
             has_zone = true;
             zone_minutes = parse_offset(tok)?;
         } else if tok.contains(':') {
-            let clock = match tok.strip_suffix('Z') {
-                Some(clock) => {
-                    has_zone = true;
-                    clock
+            let clock = match lower.strip_suffix("am").map(|rest| (rest, false)).or_else(|| lower.strip_suffix("pm").map(|rest| (rest, true))) {
+                Some((rest, pm)) => {
+                    meridiem = Some(pm);
+                    &tok[..rest.len()]
                 }
                 None => tok,
             };
-            let parts: Vec<&str> = clock.split(':').collect();
-            if parts.len() < 2 || parts.len() > 3 {
-                return None;
+            let (clock, zone) = match clock.strip_suffix('Z') {
+                Some(clock) => {
+                    has_zone = true;
+                    (parse_clock(clock)?.0, None)
+                }
+                None => parse_clock(clock)?,
+            };
+            if let Some(offset) = zone {
+                has_zone = true;
+                zone_minutes = offset;
             }
-            let nums: Vec<i64> = parts
-                .iter()
-                .map(|p| p.parse::<i64>().ok())
-                .collect::<Option<_>>()?;
-            time = Some((nums[0], nums[1], nums.get(2).copied().unwrap_or(0)));
+            time = Some(clock);
         } else if tok.bytes().all(|c| c.is_ascii_digit()) {
-            numbers.push(tok.parse().ok()?);
+            numbers.push((tok.parse().ok()?, tok.len()));
         } else {
             let head = tok.get(..3)?;
             if let Some(idx) = MONTH_NAMES.iter().position(|m| m.eq_ignore_ascii_case(head)) {
@@ -664,15 +727,25 @@ fn parse_legacy(s: &str) -> Option<f64> {
         (Some(_), Some(_)) => return None,
         (Some((year, month, day)), None) if numbers.is_empty() => (month, day, year),
         (None, Some(month)) => match numbers.as_slice() {
-            [d, y] => (month, *d, *y),
+            [(first, first_digits), (second, _)] if *first > 31 || *first_digits > 2 => (month, *second, expand_year(*first, *first_digits)),
+            [(first, _), (second, second_digits)] => (month, *first, expand_year(*second, *second_digits)),
             _ => return None,
         },
         _ => return None,
     };
-    let (h, mi, sec) = time.unwrap_or((0, 0, 0));
+    if !(1..=31).contains(&day) {
+        return None;
+    }
+    let (mut h, mi, sec, ms) = time.unwrap_or((0, 0, 0, 0));
+    if let Some(pm) = meridiem {
+        if !(1..=12).contains(&h) {
+            return None;
+        }
+        h = h % 12 + if pm { 12 } else { 0 };
+    }
     let date = make_date(
         make_day(year as f64, (month - 1) as f64, day as f64),
-        make_time(h as f64, mi as f64, sec as f64, 0.0),
+        make_time(h as f64, mi as f64, sec as f64, ms as f64),
     );
     Some(if has_zone {
         date - zone_minutes as f64 * MS_PER_MINUTE
@@ -681,7 +754,7 @@ fn parse_legacy(s: &str) -> Option<f64> {
     })
 }
 
-/// `2020-1-1`, `2020/1/1`, `2020-1` and `1-1-2020`: year, month and day.
+/// `2020-1-1`, `2020/1/1`, `2020-1`, `1-1-2020` and `1/2/99`: year, month and day.
 fn numeric_date(token: &str) -> Option<(i64, i64, i64)> {
     let parts: Vec<&str> = token.split(['-', '/']).collect();
     if parts.iter().any(|part| part.is_empty() || part.len() > 4 || !part.bytes().all(|c| c.is_ascii_digit())) {
@@ -690,8 +763,8 @@ fn numeric_date(token: &str) -> Option<(i64, i64, i64)> {
     let numbers: Vec<i64> = parts.iter().map(|part| part.parse().ok()).collect::<Option<_>>()?;
     let (year, month, day) = match (parts.as_slice(), numbers.as_slice()) {
         ([first, ..], [y, m]) if first.len() == 4 => (*y, *m, 1),
-        ([first, ..], [y, m, d]) if first.len() == 4 => (*y, *m, *d),
-        (_, [m, d, y]) => (*y, *m, *d),
+        ([first, ..], [y, m, d]) if first.len() == 4 || *y > 31 => (expand_year(*y, first.len()), *m, *d),
+        ([_, _, last], [m, d, y]) if *m <= 12 => (expand_year(*y, last.len()), *m, *d),
         _ => return None,
     };
     ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((year, month, day))
@@ -989,4 +1062,22 @@ mod tests {
         assert_eq!(parse_legacy("2020-13-1"), None);
         assert_eq!(parse_legacy("2020-1-32"), None);
     }
+
+    #[test]
+    fn short_years_meridiems_and_offsets_parse() {
+        assert_eq!(parse_legacy("1/2/99 10:00Z"), parse_legacy("1/2/1999 10:00Z"));
+        assert_eq!(parse_legacy("1/2/05 10:00Z"), parse_legacy("1/2/2005 10:00Z"));
+        assert_eq!(parse_legacy("99/1/2 10:00Z"), parse_legacy("1/2/1999 10:00Z"));
+        assert_eq!(parse_legacy("12/25/1999 3:45 PM Z"), parse_legacy("12/25/1999 15:45Z"));
+        assert_eq!(parse_legacy("12/25/1999 12:05am Z"), parse_legacy("12/25/1999 00:05Z"));
+        assert_eq!(parse_legacy("1997-3-8 11:19:10-07"), parse_legacy("1997-03-08 11:19:10-0700"));
+        assert_eq!(parse_legacy("1997-3-8 1:1:1.01Z"), parse_legacy("1997-03-08 01:01:01.010Z"));
+        assert_eq!(parse_legacy("1997-03-08 01:01:01.010Z").map(|t| t % 1000.0), Some(10.0));
+        assert_eq!(parse_legacy("may 1 2000 Z"), parse_legacy("5/1/2000 Z"));
+        assert_eq!(parse_legacy("1 2000 may Z"), parse_legacy("5/1/2000 Z"));
+        assert_eq!(parse_legacy("13/13/13"), None);
+        assert_eq!(parse_legacy("may 0 0"), None);
+        assert_eq!(parse_legacy("+001997-3-8 Z"), parse_legacy("1997-03-08 Z"));
+    }
 }
+
