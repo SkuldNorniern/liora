@@ -222,7 +222,7 @@ impl Heap {
         {
             return None;
         }
-        let Value::Array(id) = value else { return self.property_holder(value) };
+        let Value::Array(id) = value else { return self.property_holder(value).or_else(|| self.primitive_prototype(value)) };
         if let Some(holder) = self.array_accessor_holder(*id)
             && self.own_js_accessor(holder, key).is_some()
         {
@@ -232,6 +232,25 @@ impl Heap {
             return None;
         }
         self.exotic_prototype(value).or(self.array_prototype_id)
+    }
+
+    /// The prototype a primitive reads and writes through.
+    pub(crate) fn primitive_prototype(&self, value: &Value) -> Option<usize> {
+        let wrapper = match value {
+            Value::String(_) => "String",
+            Value::Number(_) | Value::Int(_) => "Number",
+            Value::Bool(_) => "Boolean",
+            Value::Symbol(_) => "Symbol",
+            Value::BigInt(_) => "BigInt",
+            _ => return None,
+        };
+        match self.intrinsic(wrapper) {
+            Value::Object(ctor) => match self.get_prop(ctor, "prototype") {
+                Value::Object(proto) => Some(proto),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The array `object_id` stands in for.

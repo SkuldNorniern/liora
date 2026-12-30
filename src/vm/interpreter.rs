@@ -742,27 +742,15 @@ fn operate(op: u8, a: &Value, b: &Value, heap: &mut Heap, run: impl FnOnce(&Valu
 /// Where the prototype chain of an array or primitive read starts, when the
 /// key is not an own property of the value (`None` for other values).
 fn inherited_accessor_holder(heap: &Heap, value: &Value, key: &str) -> Option<usize> {
-    let wrapper = match value {
-        Value::Array(id) if !heap.array_has_own_property(*id, key) => {
-            return heap.exotic_prototype(value).or_else(|| heap.array_prototype_value().as_object_id());
-        }
+    match value {
+        Value::Array(id) if !heap.array_has_own_property(*id, key) => heap.exotic_prototype(value).or_else(|| heap.array_prototype_value().as_object_id()),
         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) => {
             if heap.exotic_object(value).is_some_and(|own| heap.object_has_own_property(own, key)) {
                 return None;
             }
-            return heap.exotic_prototype(value).or_else(|| heap.plain_home(value));
+            heap.exotic_prototype(value).or_else(|| heap.plain_home(value))
         }
-        Value::String(_) => "String",
-        Value::Number(_) | Value::Int(_) => "Number",
-        Value::Bool(_) => "Boolean",
-        _ => return None,
-    };
-    match heap.intrinsic(wrapper) {
-        Value::Object(ctor) => match heap.get_prop(ctor, "prototype") {
-            Value::Object(proto) => Some(proto),
-            _ => None,
-        },
-        _ => None,
+        _ => heap.primitive_prototype(value),
     }
 }
 
