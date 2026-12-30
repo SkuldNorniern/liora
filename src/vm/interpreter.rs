@@ -1068,6 +1068,12 @@ fn primitive_store_error(heap: &mut Heap, key: &str) -> Value {
 
 #[cold]
 #[inline(never)]
+fn nullish_store_error(heap: &mut Heap, base: &Value, key: &str) -> Value {
+    create_native_error(heap, "TypeError", format!("Cannot set properties of {base} (setting '{key}')"))
+}
+
+#[cold]
+#[inline(never)]
 fn delete_error(heap: &mut Heap, key: &str) -> Value {
     create_native_error(heap, "TypeError", format!("Cannot delete property '{key}' of object"))
 }
@@ -3986,6 +3992,13 @@ fn run_frames(
                             }
                             continue;
                         }
+                        Value::Undefined | Value::Null => {
+                            let thrown = nullish_store_error(heap, &obj, &key_str);
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         _ => {}
                     }
                     state.stack.push(value);
@@ -4220,6 +4233,13 @@ fn run_frames(
                             }
                             continue;
                         }
+                        Value::Undefined | Value::Null => {
+                            let thrown = nullish_store_error(heap, &obj, &key_str);
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
                         _ => {}
                     }
                     state.stack.push(value);
@@ -4449,6 +4469,13 @@ fn run_frames(
                         Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
                             let thrown = primitive_store_error(heap, &key_str);
+                            if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
+                                return Ok(completion);
+                            }
+                            continue;
+                        }
+                        Value::Undefined | Value::Null => {
+                            let thrown = nullish_store_error(heap, &obj, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                 return Ok(completion);
                             }
