@@ -9535,6 +9535,20 @@ mod tests {
     }
 
     #[test]
+    fn new_takes_tagged_template_and_shorthand_proto_defines() {
+        let out = printed(
+            "var arg = null; function K(x) { arg = x; } var tag = function (x) { return K; }; var i = new tag`a`; var j = new tag`b`('c'); var __proto__ = 2; var o = { __proto__, }; print(i instanceof K, arg, Object.prototype.hasOwnProperty.call(o, '__proto__'), o.__proto__);",
+        );
+        assert_eq!(out, ["true c true 2"]);
+    }
+
+    #[test]
+    fn async_before_function_on_next_line_is_a_name() {
+        let out = printed("try { (function () { async\nfunction foo() {} })(); print('no'); } catch (e) { print(e instanceof ReferenceError); }");
+        assert_eq!(out, ["true"]);
+    }
+
+    #[test]
     fn parameter_closures_do_not_see_body_variables() {
         let out = printed(
             "var x = 'outer', probe; (function (a = probe = function () { return x; }) { var x = 'inner'; })(); print(probe());",

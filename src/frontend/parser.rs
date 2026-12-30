@@ -1428,7 +1428,7 @@ impl Parser {
         match &token.token_type {
             TokenType::Function => self.parse_function_decl(),
             TokenType::Async => {
-                if matches!(self.peek(), Some(TokenType::Function)) {
+                if matches!(self.peek(), Some(TokenType::Function)) && !self.line_break_before(self.pos + 1) {
                     self.advance();
                     self.parse_function_decl_with_async(true)
                 } else {
@@ -4250,6 +4250,13 @@ impl Parser {
                     property: MemberProperty::Expression(Box::new(index)),
                     optional: false,
                 });
+            } else if let Some(template) = self.current().filter(|t| t.token_type == TokenType::TemplateLiteral).cloned() {
+                self.advance();
+                let args = self.tagged_template_args(&template.lexeme, template.span)?;
+                let span = callee.span().merge(template.span);
+                let call_id = self.next_id();
+                self.mark_tagged(call_id);
+                callee = Expression::Call(CallExpr { id: call_id, span, callee: Box::new(callee), args, optional: false });
             } else {
                 break;
             }
@@ -4779,7 +4786,7 @@ impl Parser {
                 if matches!(
                     self.current().map(|t| &t.token_type),
                     Some(TokenType::Function)
-                ) {
+                ) && !self.line_break_before(self.pos) {
                     let fe = self.parse_function_expr_with_async(true)?;
                     let sp = fe.span;
                     (Expression::FunctionExpr(fe), sp)
@@ -4987,6 +4994,7 @@ impl Parser {
                             });
                         }
 
+                        let mut shorthand = false;
                         let value = if matches!(
                             self.current().map(|t| &t.token_type),
                             Some(TokenType::LeftParen)
@@ -5020,6 +5028,7 @@ impl Parser {
                                 right: Box::new(default_expr),
                             })
                         } else if is_identifier_key {
+                            shorthand = true;
                             Expression::Identifier(IdentifierExpr {
                                 id: self.next_id(),
                                 span: key_span,
@@ -5034,8 +5043,19 @@ impl Parser {
                             });
                         };
 
+                        // A shorthand `__proto__` defines a property, as a computed key does.
+                        let key = if shorthand && key == "__proto__" {
+                            ObjectPropertyKey::Computed(Expression::Literal(LiteralExpr {
+                                id: self.next_id(),
+                                span: key_span,
+                                value: LiteralValue::String(key),
+                                legacy_octal: false,
+                            }))
+                        } else {
+                            ObjectPropertyKey::Static(key)
+                        };
                         properties.push(ObjectPropertyOrSpread::Property(ObjectProperty {
-                            key: ObjectPropertyKey::Static(key),
+                            key,
                             value,
                             kind: ObjectPropertyKind::Data,
                         }));
