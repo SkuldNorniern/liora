@@ -217,6 +217,13 @@ pub(crate) fn check(trap: &str, trap_args: &[Value], result: Value, heap: &mut H
         }
         "setPrototypeOf" => {
             let accepted = is_truthy(&result);
+            if accepted
+                && matches!(&target, Value::Object(id) if heap.is_proxy_object(*id))
+                && let Some(is_extensible) = super::resolve("Object", "isExtensible")
+            {
+                let wanted = trap_args.get(1).cloned().unwrap_or(Value::Undefined);
+                return NativeStep::call_with(Value::Builtin(is_extensible), Value::Undefined, vec![target.clone()], vec![target, wanted], proto_after_extensible);
+            }
             if accepted && !extensible(&target, heap) {
                 let actual = super::object::get_prototype_of(&[target], heap);
                 if !same(&actual, trap_args.get(1).unwrap_or(&Value::Undefined)) {
@@ -242,6 +249,21 @@ pub(crate) fn check(trap: &str, trap_args: &[Value], result: Value, heap: &mut H
         "ownKeys" => own_keys(&target, result, heap),
         _ => NativeStep::Done(result),
     }
+}
+
+fn proto_after_extensible(state: Vec<Value>, answer: Value, _heap: &mut Heap) -> NativeStep {
+    if is_truthy(&answer) {
+        return NativeStep::Done(Value::Bool(true));
+    }
+    let Some(get_prototype) = super::resolve("Object", "getPrototypeOf") else { return NativeStep::Done(Value::Bool(true)) };
+    let target = state[0].clone();
+    NativeStep::call_with(Value::Builtin(get_prototype), Value::Undefined, vec![target], state, |state, actual, heap| {
+        if same(&actual, &state[1]) {
+            NativeStep::Done(Value::Bool(true))
+        } else {
+            violation(heap, "setPrototypeOf", "cannot change the prototype of a non-extensible target")
+        }
+    })
 }
 
 fn own_keys(target: &Value, result: Value, heap: &mut Heap) -> NativeStep {

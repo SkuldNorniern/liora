@@ -701,6 +701,25 @@ mod tests {
     }
 
     #[test]
+    fn set_prototype_of_checks_a_proxy_target_through_its_traps() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const calls = [], proto = {};
+                const target = new Proxy(Object.create(proto), { isExtensible() { calls.push('extensible'); return false; }, getPrototypeOf() { calls.push('prototype'); return proto; } });
+                Object.preventExtensions(target);
+                const proxy = new Proxy(target, { setPrototypeOf() { calls.push('trap'); return true; } });
+                calls.length = 0;
+                const done = Reflect.setPrototypeOf(proxy, proto);
+                const thrower = new Proxy(new Proxy({}, { isExtensible() { throw new RangeError('x'); } }), { setPrototypeOf() { return true; } });
+                let caught = 'none';
+                try { Object.setPrototypeOf(thrower, {}); } catch (e) { caught = e.name; }
+                return [done, calls.join('>'), caught].join();
+            }",
+        );
+        assert_eq!(result.unwrap(), "true,trap>extensible>prototype,RangeError");
+    }
+
+    #[test]
     fn any_number_of_nested_proxies_and_any_claimed_length_are_handled() {
         let result = crate::driver::Driver::run_to_string(
             "function main() {
