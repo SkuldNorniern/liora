@@ -1032,6 +1032,9 @@ fn check_statement(
         }
         Statement::Labeled(l) => {
             check_single_statement_context(&l.body, !ctx.strict, errors);
+            if l.label == "enum" {
+                error(errors, ErrorCode::EarlyStrictReserved, l.span, "'enum' is a reserved word");
+            }
             if ctx.strict && matches!(l.label.as_str(), "yield" | "let" | "implements" | "interface" | "package" | "private" | "protected" | "public" | "static") {
                 error(
                     errors,
