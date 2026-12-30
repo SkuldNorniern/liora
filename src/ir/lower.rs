@@ -10857,6 +10857,15 @@ mod tests {
     }
 
     #[test]
+    fn class_constructors_refuse_caller_and_arguments() {
+        let result = crate::driver::Driver::run(
+            "function main() { class B {} class S extends B {} var n = 0; try { B.caller; } catch (e) { n += e instanceof TypeError ? 1 : 0; } try { S.arguments = 1; } catch (e) { n += e instanceof TypeError ? 10 : 0; } return n; }",
+        )
+        .expect("run");
+        assert_eq!(result, 11);
+    }
+
+    #[test]
     fn lower_recursion_depth_cap() {
         let src = r#"
 function recurse(n) {

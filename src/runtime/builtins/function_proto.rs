@@ -118,8 +118,8 @@ pub fn function_has_instance(args: &[Value], ctx: &mut BuiltinContext) -> Result
 pub fn restricted_property(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let this = args.first().cloned().unwrap_or(Value::Undefined);
     let restricted = match &this {
-        Value::Function(index) => ctx.program.and_then(|program| program.chunks.get(*index)).is_none_or(|chunk| chunk.is_strict || chunk.no_construct || chunk.is_async || chunk.is_generator),
-        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index).is_none_or(|chunk| chunk.is_strict || chunk.no_construct || chunk.is_async || chunk.is_generator),
+        Value::Function(index) => ctx.program.and_then(|program| program.chunks.get(*index)).is_none_or(|chunk| chunk.is_strict || chunk.class_constructor || chunk.no_construct || chunk.is_async || chunk.is_generator),
+        Value::DynamicFunction(index) => ctx.heap.dynamic_chunks.get(*index).is_none_or(|chunk| chunk.is_strict || chunk.class_constructor || chunk.no_construct || chunk.is_async || chunk.is_generator),
         Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => true,
         _ => true,
     };
