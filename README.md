@@ -27,19 +27,19 @@ liora --help
 
 Memory is mostly lower than Node. Speed is not there yet, calls and tight loops are the slow part because locals still live in memory. Working on it.
 
-| | Liora | Node | Bun | Liora mem | Node mem |
-|---|---|---|---|---|---|
-| sort 300k numbers with comparator | 0.07s | 0.09s | 0.12s | | |
-| 200k `try`, half of them throw | 0.27s | 0.33s | 0.15s | | |
-| regex replace and match | 0.03s | 0.03s | 0.02s | | |
-| 1M generator steps | 0.09s | 0.04s | 0.03s | | |
-| n-body | 0.10s | 0.03s | 0.02s | | |
-| JSON parse and stringify | 0.64s | 0.36s | 0.23s | 30MB | 51MB |
-| make 1M objects and keep them | 0.39s | 0.18s | 0.16s | 173MB | 206MB |
-| split, map and join text | 0.32s | 0.11s | 0.11s | 68MB | 52MB |
-| 2M class method calls | 0.43s | 0.02s | 0.02s | 12MB | 50MB |
+| | Liora | Node | Bun | Liora mem | Node mem | Bun mem |
+|---|---|---|---|---|---|---|
+| sort 300k numbers with comparator | 0.07s | 0.09s | 0.12s | 35MB | 63MB | 55MB |
+| 200k `try`, half of them throw | 0.27s | 0.33s | 0.15s | 38MB | 59MB | 182MB |
+| regex replace and match | 0.03s | 0.03s | 0.02s | 13MB | 45MB | 38MB |
+| 1M generator steps | 0.09s | 0.04s | 0.03s | 13MB | 51MB | 66MB |
+| n-body | 0.10s | 0.03s | 0.02s | 14MB | 51MB | 43MB |
+| JSON parse and stringify | 0.64s | 0.36s | 0.23s | 30MB | 51MB | 88MB |
+| make 1M objects and keep them | 0.39s | 0.18s | 0.16s | 173MB | 204MB | 164MB |
+| split, map and join text | 0.32s | 0.11s | 0.11s | 68MB | 52MB | 106MB |
+| 2M class method calls | 0.43s | 0.02s | 0.02s | 12MB | 50MB | 43MB |
 
-Best of 3 with startup, on Ryzen 7 5800X and Linux. Node 24.14, Bun 1.3.10.
+Best of 3 with startup, memory is the peak, on Ryzen 7 5800X and Linux. Node 24.14, Bun 1.3.10.
 
 ## License
 
