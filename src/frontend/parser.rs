@@ -3224,7 +3224,10 @@ impl Parser {
             });
         }
         let left = match &expr {
-            Expression::Identifier(e) => crate::frontend::ast::ForInOfLeft::Identifier(e.name.clone()),
+            Expression::Identifier(e) => {
+                self.check_simple_target(&expr, false)?;
+                crate::frontend::ast::ForInOfLeft::Identifier(e.name.clone())
+            }
             Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) => crate::frontend::ast::ForInOfLeft::Pattern(self.assignment_pattern(&expr)?),
             _ => {
                 self.check_simple_target(&expr, false)?;
@@ -3682,22 +3685,7 @@ impl Parser {
 
     /// Early error: only identifiers and member expressions can be assigned to.
     fn check_assign_target(&self, target: &Expression, calls_allowed: bool) -> Result<(), ParseError> {
-        // How `import(...)` and `import.meta` are read.
-        let imports = |e: &Expression| matches!(e, Expression::Identifier(id) if matches!(id.name.as_str(), "__liora_dynamic_import" | "__liora_import_defer" | "__liora_import_source" | "__liora_meta"));
-        match target {
-            Expression::Call(call) if imports(&call.callee) => Err(self.not_a_target(target)),
-            Expression::Identifier(_) if imports(target) => Err(self.not_a_target(target)),
-            // A call target is an early error only in strict code (checked by early_errors).
-            _ => self.check_simple_target(target, calls_allowed),
-        }
-    }
-
-    fn not_a_target(&self, target: &Expression) -> ParseError {
-        ParseError {
-            code: ErrorCode::EarlyInvalidAssignmentTarget,
-            message: "invalid assignment target".to_string(),
-            span: Some(target.span()),
-        }
+        self.check_simple_target(target, calls_allowed)
     }
 
     fn parse_expression_allow_in(&mut self) -> Result<Expression, ParseError> {
@@ -5084,6 +5072,13 @@ impl Parser {
                     let meta = self.expect(TokenType::Identifier)?;
                     match meta.lexeme.as_str() {
                         "meta" => {
+                            if self.module_floor == 0 || self.token_is_escaped(&meta) {
+                                return Err(ParseError {
+                                    code: ErrorCode::ParseUnexpectedToken,
+                                    message: "import.meta is only valid in module code".to_string(),
+                                    span: Some(meta.span),
+                                });
+                            }
                             let span = Span::new(start.start, meta.span.end);
                             meta_expression = Some((Expression::Identifier(IdentifierExpr { id: self.next_id(), span, name: "__liora_meta".to_string() }), span));
                         }
@@ -5171,10 +5166,24 @@ mod tests {
 
     #[test]
     fn import_calls_take_a_trailing_comma_and_cannot_be_constructed() {
-        parse_ok("import(a); import(a,); import(a, b); import(a, b,); import.defer(a); import.source(a, b,); new import.meta.x;");
+        parse_ok("import(a); import(a,); import(a, b); import(a, b,); import.defer(a); import.source(a, b,);");
         for source in ["new import(a)", "new import.defer(a)", "import.defer", "import.source", "import.other(a)", "import()", "import(a, b, c)", "import(...a)"] {
             assert!(Parser::new(source).parse().is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn import_meta_belongs_to_modules() {
+        for source in ["import.meta;", "function f() { import.meta }", "import.m\\u0065ta;"] {
+            assert!(Parser::new(source).parse().is_err(), "{source}");
+        }
+        assert!(Parser::new_module("new import.meta.x; function f() { import.meta }").parse_module().is_ok());
+        assert!(module_error("import.meta = 1;"));
+        assert!(module_error("import.meta++;"));
+        for source in ["[import.meta] = [];", "({ a: import.meta } = {});", "[...import.meta] = [];", "for (import.meta in null) ;", "for (import.meta of []) ;", "import(a) = 1;"] {
+            assert!(module_error(source), "{source}");
+        }
+        assert!(module_error("import.m\\u0065ta;"));
     }
 
     #[test]
@@ -5187,7 +5196,7 @@ mod tests {
 
     #[test]
     fn update_operators_need_a_reference_to_write() {
-        for source in ["1++;", "++1;", "(a, b)--;", "'x'++;", "import.meta++;"] {
+        for source in ["1++;", "++1;", "(a, b)--;", "'x'++;"] {
             assert!(Parser::new(source).parse().is_err(), "{source}");
         }
         parse_ok("a++; --a.b; c[0]++; (d)--;");
@@ -5215,7 +5224,7 @@ mod tests {
 
     #[test]
     fn invalid_assignment_targets_are_early_errors() {
-        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;", "a + b = 1;", "a || b = 1;", "-a = 1;", "import('') = 1;", "import(a) += 1;", "import.meta = 1;"] {
+        for source in ["this = 1;", "1 = 2;", "(a + b) += 1;", "'s' = 1;", "a + b = 1;", "a || b = 1;", "-a = 1;", "import('') = 1;", "import(a) += 1;"] {
             let err = Parser::new(source).parse().err().expect(source);
             assert_eq!(err.code, ErrorCode::EarlyInvalidAssignmentTarget, "{source}");
         }

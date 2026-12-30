@@ -78,6 +78,8 @@ impl Marks {
     /// A simple assignment target: a name, a property, or a call that fails when run.
     pub(crate) fn check_simple_target(&self, expr: &Expression, calls_allowed: bool) -> Result<(), ParseError> {
         match expr {
+            Expression::Identifier(id) if is_import_name(&id.name) => Err(bad_target(expr)),
+            Expression::Call(call) if matches!(&*call.callee, Expression::Identifier(id) if is_import_name(&id.name)) => Err(bad_target(expr)),
             Expression::Identifier(_) => Ok(()),
             Expression::Member(_) if !self.has_optional_link(expr) => Ok(()),
             Expression::Call(_) if calls_allowed && !self.has_optional_link(expr) && !self.is_tagged_call(expr) => Ok(()),
@@ -99,6 +101,7 @@ impl Marks {
 
     fn target(&self, expr: &Expression) -> Result<Binding, ParseError> {
         match expr {
+            Expression::Identifier(identifier) if is_import_name(&identifier.name) => Err(bad_target(expr)),
             Expression::Identifier(identifier) => Ok(Binding::Ident(identifier.name.clone())),
             Expression::Member(_) if !self.has_optional_link(expr) => Ok(Binding::Target(Box::new(expr.clone()))),
             literal if is_literal(literal) => self.assignment_pattern(literal),
@@ -179,6 +182,10 @@ impl Marks {
         Ok(Binding::ObjectPattern(props))
     }
 
+}
+
+fn is_import_name(name: &str) -> bool {
+    matches!(name, "__liora_dynamic_import" | "__liora_import_defer" | "__liora_import_source" | "__liora_meta")
 }
 
 /// The pattern an assignment's left side stands for, for code that has no marks of parentheses.
