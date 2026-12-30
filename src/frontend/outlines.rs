@@ -495,14 +495,14 @@ pub(super) static INTL: Table = Table {
 };
 
 pub(super) static ARRAY_ASYNC: Table = Table {
-    hash: 4199142391862246963,
+    hash: 10747548344638188488,
     bodies: &[
         Body { start: 154, end: 280, lines: 7, column: 4, ids: 15, has_arrow: false, strict: false, written_strict: false, free: "Object Reflect" },
         Body { start: 311, end: 543, lines: 5, column: 4, ids: 27, has_arrow: false, strict: false, written_strict: false, free: "TypeError undefined" },
         Body { start: 579, end: 696, lines: 2, column: 4, ids: 12, has_arrow: false, strict: false, written_strict: false, free: "Object" },
         Body { start: 947, end: 1013, lines: 2, column: 8, ids: 9, has_arrow: false, strict: false, written_strict: false, free: "call undefined walk" },
-        Body { start: 1092, end: 2408, lines: 25, column: 8, ids: 183, has_arrow: false, strict: false, written_strict: false, free: "Array Math Number Object Symbol TypeError call isConstructor method put undefined" },
-        Body { start: 2620, end: 2705, lines: 2, column: 8, ids: 10, has_arrow: false, strict: false, written_strict: false, free: "Temporal call getTime" },
+        Body { start: 1283, end: 3371, lines: 44, column: 6, ids: 274, has_arrow: false, strict: false, written_strict: false, free: "Array TypeError asyncIteratorSymbol call isConstructor iteratorSymbol max method min objectOf put safe trunc undefined" },
+        Body { start: 3583, end: 3668, lines: 2, column: 8, ids: 10, has_arrow: false, strict: false, written_strict: false, free: "Temporal call getTime" },
     ],
 };
 

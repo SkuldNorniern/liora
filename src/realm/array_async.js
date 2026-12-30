@@ -28,33 +28,54 @@
       }
     }.fromAsync
   });
+  var asyncIteratorSymbol = Symbol.asyncIterator, iteratorSymbol = Symbol.iterator;
+  var objectOf = Object, min = Math.min, max = Math.max, trunc = Math.trunc, safe = Number.MAX_SAFE_INTEGER;
   var walk = {
-      async walk(items, mapper, thisArg) {
-        if (mapper !== undefined && typeof mapper !== 'function') throw new TypeError('Array.fromAsync: the mapper is not a function');
-        var later = method(items, Symbol.asyncIterator);
-        var now = later === undefined ? method(items, Symbol.iterator) : undefined;
-        var list, index = 0;
-        if (later !== undefined || now !== undefined) {
-          list = isConstructor(this) ? new this() : [];
-          var walked = later !== undefined
-            ? { [Symbol.asyncIterator]: function () { return call(later, items); } }
-            : { [Symbol.iterator]: function () { return call(now, items); } };
-          for await (var item of walked) {
-            put(list, index, mapper === undefined ? item : await call(mapper, thisArg, item, index));
-            index++;
+    async walk(items, mapper, thisArg) {
+      if (mapper !== undefined && typeof mapper !== 'function') throw new TypeError('Array.fromAsync: the mapper is not a function');
+      var later = method(items, asyncIteratorSymbol);
+      var now = later === undefined ? method(items, iteratorSymbol) : undefined;
+      var list, index = 0;
+      if (later !== undefined || now !== undefined) {
+        list = isConstructor(this) ? new this() : [];
+        var iterator = call(later === undefined ? now : later, items);
+        if (iterator === null || typeof iterator !== 'object' && typeof iterator !== 'function') throw new TypeError('Array.fromAsync: the iterator is not an object');
+        var next = iterator.next;
+        for (;;) {
+          var step = call(next, iterator);
+          if (later !== undefined) step = await step;
+          if (step === null || typeof step !== 'object' && typeof step !== 'function') throw new TypeError('Array.fromAsync: the iterator result is not an object');
+          if (step.done) break;
+          var value = step.value;
+          try {
+            if (later === undefined) value = await value;
+            if (mapper !== undefined) value = await call(mapper, thisArg, value, index);
+            put(list, index, value);
+          } catch (error) {
+            try {
+              var close = iterator.return;
+              if (close !== undefined && close !== null) {
+                var closed = call(close, iterator);
+                if (later !== undefined) await closed;
+              }
+            } catch (ignored) {}
+            throw error;
           }
-        } else {
-          var source = Object(items);
-          var length = Math.min(Math.max(Math.trunc(Number(source.length)) || 0, 0), Number.MAX_SAFE_INTEGER);
-          list = isConstructor(this) ? new this(length) : Array(length);
-          for (; index < length; index++) {
-            var value = await source[index];
-            put(list, index, mapper === undefined ? value : await call(mapper, thisArg, value, index));
-          }
+          index++;
         }
-        list.length = index;
-        return list;
+      } else {
+        var source = objectOf(items);
+        var length = +source.length;
+        length = length !== length ? 0 : min(max(trunc(length), 0), safe);
+        list = isConstructor(this) ? new this(length) : Array(length);
+        for (; index < length; index++) {
+          var value = await source[index];
+          put(list, index, mapper === undefined ? value : await call(mapper, thisArg, value, index));
+        }
       }
+      list.length = index;
+      return list;
+    }
   }.walk;
   var getTime = Date.prototype.getTime;
   Object.defineProperty(Date.prototype, 'toTemporalInstant', {
