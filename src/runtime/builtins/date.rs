@@ -326,6 +326,7 @@ date_getters! {
     get_seconds => SECONDS, false;
     get_milliseconds => MILLIS, false;
     get_month => MONTH, false;
+    get_full_year => YEAR, false;
     get_utc_full_year => YEAR, true;
     get_utc_month => MONTH, true;
     get_utc_date => DATE, true;
@@ -884,15 +885,15 @@ fn json_after_primitive(state: Vec<Value>, primitive: Value, heap: &mut Heap) ->
         return NativeStep::Done(Value::Null);
     }
     let object = state[0].clone();
-    let method = match &object {
-        Value::Object(id) => heap.get_prop(*id, "toISOString"),
-        other => crate::vm::props::resolve_get_prop(other, "toISOString", None, heap),
-    };
+    native_call::get_with(object.clone(), "toISOString", heap, vec![object], json_call_iso, |_, thrown, _| NativeStep::Throw(thrown))
+}
+
+fn json_call_iso(state: Vec<Value>, method: Value, heap: &mut Heap) -> NativeStep {
     if !super::is_callable_value(&method, heap) {
         let message = Value::String(JsStr::from("toISOString is not a function".to_string()));
         return NativeStep::Throw(super::error::type_error(&[message], heap));
     }
-    NativeStep::call_with(method, object, Vec::new(), Vec::new(), |_, result, _| NativeStep::Done(result))
+    NativeStep::call_with(method, state[0].clone(), Vec::new(), Vec::new(), |_, result, _| NativeStep::Done(result))
 }
 
 fn locale_date(f: &Fields) -> String {
@@ -930,34 +931,12 @@ pub fn to_locale_time_string(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 pub fn get_year(args: &[Value], heap: &mut Heap) -> Value {
-    let id = match args.first().and_then(Value::as_date_id) {
-        Some(i) => i,
-        None => return Value::Number(f64::NAN),
-    };
-    let ms = heap.date_timestamp(id);
-    if !ms.is_finite() {
-        return Value::Number(f64::NAN);
+    match get_part(args, heap, YEAR, false) {
+        Value::Number(year) => Value::Number(year - 1900.0),
+        other => other,
     }
-    let secs = (ms / 1000.0) as i64;
-    let days = secs / 86400;
-    let (y, _, _) = days_to_ymd(days);
-    Value::Number((y - 1900) as f64)
 }
 
-pub fn get_full_year(args: &[Value], heap: &mut Heap) -> Value {
-    let id = match args.first().and_then(Value::as_date_id) {
-        Some(i) => i,
-        None => return Value::Number(f64::NAN),
-    };
-    let ms = heap.date_timestamp(id);
-    if !ms.is_finite() {
-        return Value::Number(f64::NAN);
-    }
-    let secs = (ms / 1000.0) as i64;
-    let days = secs / 86400;
-    let (y, _, _) = days_to_ymd(days);
-    Value::Number(y as f64)
-}
 
 pub fn set_year(args: &[Value], heap: &mut Heap) -> Value {
     let id = match args.first().and_then(Value::as_date_id) {

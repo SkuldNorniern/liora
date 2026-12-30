@@ -830,6 +830,7 @@ impl Heap {
         for &name in builtins::DATE_PROTOTYPE_METHODS {
             self.set_prop(date_proto_id, name, Value::Builtin(b("Date", name)));
         }
+        self.set_prop(date_proto_id, "toGMTString", Value::Builtin(b("Date", "toUTCString")));
         self.define_own_data(date_proto_id, "Symbol.toPrimitive", Value::Builtin(b("Date", "toPrimitive")), super::property_map::attr::CONFIGURABLE);
         self.set_prop(date_id, "prototype", Value::Object(date_proto_id));
         self.set_prop(date_id, "__call__", Value::Builtin(b("Date", "create")));
