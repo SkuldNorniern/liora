@@ -1747,6 +1747,7 @@ fn compile_finally_body(body: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bool
     let kept = alloc_slot(ctx);
     op(ctx, HirOp::LoadLocal { id, span });
     op(ctx, HirOp::StoreLocal { id: kept, span });
+    reset_completion(span, ctx);
     let exits = compile_statement(body, ctx)?;
     if !exits {
         op(ctx, HirOp::LoadLocal { id: kept, span });
@@ -9950,6 +9951,15 @@ mod tests {
         )
         .expect("run");
         assert!(result.contains("outside"), "got {result}");
+    }
+
+    #[test]
+    fn break_in_finally_without_value_completes_with_undefined() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { return String(eval('99; do { try { 39 } finally { break; } } while (false);')) + ',' + eval('1; do { try { 39 } finally { 42; break; } } while (false);'); }",
+        )
+        .expect("run");
+        assert_eq!(result, "undefined,42");
     }
 
     #[test]
