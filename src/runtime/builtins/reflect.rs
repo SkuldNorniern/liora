@@ -524,12 +524,13 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
                         Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
                         Err(_) => None,
                     };
-                    if let Some(define) = define {
-                        let describe = match super::proxy::get_trap(heap, handler_id, "getOwnPropertyDescriptor") {
-                            Ok(trap) => trap,
-                            Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
-                            Err(_) => None,
-                        };
+                    let describe = match super::proxy::get_trap(heap, handler_id, "getOwnPropertyDescriptor") {
+                        Ok(trap) => trap,
+                        Err(BuiltinError::Throw(thrown)) => return NativeStep::Throw(thrown),
+                        Err(_) => None,
+                    };
+                    if define.is_some() || describe.is_some() {
+                        let define = define.unwrap_or_else(|| Value::Builtin(super::resolve("Reflect", "defineProperty").unwrap_or_default()));
                         let key_value = heap.property_key_value(&key);
                         let Some(describe) = describe else {
                             let existing = super::proxy::ordinary_has(&behind, &key, heap);
