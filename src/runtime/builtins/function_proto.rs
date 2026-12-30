@@ -140,8 +140,8 @@ pub fn prototype_call(_args: &[Value], _ctx: &mut BuiltinContext) -> Result<Valu
 }
 
 /// `call` and `apply`, which `super(...)` goes through to its parent constructor.
-pub(crate) fn calls_its_target(builtin: u16) -> bool {
-    static IDS: std::sync::LazyLock<[Option<u16>; 3]> = std::sync::LazyLock::new(|| [("Function", "call"), ("Function", "apply"), ("Reflect", "apply")].map(|(category, name)| super::resolve(category, name)));
+pub(crate) fn calls_its_target(builtin: u32) -> bool {
+    static IDS: std::sync::LazyLock<[Option<u32>; 3]> = std::sync::LazyLock::new(|| [("Function", "call"), ("Function", "apply"), ("Reflect", "apply")].map(|(category, name)| super::resolve(category, name)));
     IDS.contains(&Some(builtin))
 }
 

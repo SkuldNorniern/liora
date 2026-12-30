@@ -261,7 +261,7 @@ impl<'a> RunState<'a> {
     /// Whether `super(...)` is calling this builtin as its parent constructor, which asks for `new.target` itself.
     /// A proxy or host function passes `new.target` on to what it wraps.
     #[inline]
-    fn takes_super_construct(&mut self, builtin: u16, passes_on: bool, heap: &mut Heap) -> bool {
+    fn takes_super_construct(&mut self, builtin: u32, passes_on: bool, heap: &mut Heap) -> bool {
         if passes_on || self.pending_new_target.is_none() || builtins::function_proto::calls_its_target(builtin) {
             return false;
         }
@@ -364,6 +364,9 @@ impl<'a> RunState<'a> {
         let (num_locals, is_async) = (chunk.num_locals as usize, chunk.is_async);
         let first = at + 2;
         if chunk.rest_param_index.is_some() || chunk.arguments_slot.is_some() {
+            if heap.has_realms() {
+                heap.enter_realm(heap.function_realm(&callee));
+            }
             let shape = (chunk.rest_param_index, chunk.arguments_slot, chunk.param_slots, chunk.is_strict);
             self.collect_arguments(heap, at, num_locals, &callee, shape);
         } else {
@@ -414,7 +417,8 @@ impl<'a> RunState<'a> {
             && self.tiering.is_off()
             && self.frames.len() < MAX_CALL_DEPTH
             && heap.remaining_steps.is_none()
-            && !heap.over_limit();
+            && !heap.over_limit()
+            && !heap.has_realms();
         if !ready {
             return Compiled::Refused(args);
         }
@@ -889,10 +893,15 @@ fn setup_dynamic_function_locals(
     dynamic_index: usize,
     heap: &mut Heap,
 ) -> Vec<Value> {
+    let callee = Value::DynamicFunction(dynamic_index);
+    if heap.has_realms() {
+        // The main loop goes back when the call does not happen.
+        heap.enter_realm(heap.function_realm(&callee));
+    }
     setup_callee_locals(
         chunk,
         args,
-        Some(Value::DynamicFunction(dynamic_index)),
+        Some(callee),
         heap,
     )
 }
@@ -1354,7 +1363,7 @@ fn value_fingerprint(value: &Value) -> u64 {
         Value::Function(id) => 0x7000_0000_0000_0000 | (*id as u64),
         Value::DynamicFunction(id) => 0x7100_0000_0000_0000 | (*id as u64),
         Value::Builtin(id) => 0x7200_0000_0000_0000 | (*id as u64),
-        Value::BoundBuiltin(id, append_target, _) => {
+        Value::BoundBuiltin(append_target, id, _) => {
             0x7300_0000_0000_0000 | (*id as u64) | (u64::from(*append_target) << 8)
         }
         Value::BoundFunction(bound) => 0x7400_0000_0000_0000 | (bound.object as u64),
@@ -1454,7 +1463,7 @@ fn execute_builtin_in(
     state: &mut RunState,
     waiting: &[Link],
     ctx: &mut builtins::BuiltinContext,
-    builtin_id: u16,
+    builtin_id: u32,
     argc: usize,
 ) -> Result<BuiltinResult, VmError> {
     let nests = builtins::traits(builtin_id) & builtins::NESTS != 0;
@@ -1496,7 +1505,9 @@ fn run_entry(
     jit_report: Option<&mut JitTieringStats>,
 ) -> Result<Completion, VmError> {
     heap.run_depth += 1;
+    let realm = heap.realm.number;
     let result = run_frames(program, heap, entry, nested, trace, cancel, enable_jit, enable_infinite_loop_detection, jit_report);
+    heap.enter_realm(realm);
     heap.run_depth -= 1;
     result
 }
@@ -1587,7 +1598,7 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
         }
         state.stack.reserve(code.max_depth + NESTED_ROOM);
         // A `new.target` that waits goes to the next call, which must see it.
-        let nests = state.tiering.is_off() && state.pending_new_target.is_none();
+        let nests = state.tiering.is_off() && state.pending_new_target.is_none() && !heap.has_realms();
         let mut context = super::native::Context {
             heap,
             fuel: *fuel,
@@ -1628,6 +1639,10 @@ fn run_native(program: &Program, heap: &mut Heap, state: &mut RunState, fuel: &m
         end = NativeRun::Moved;
         if let Some(asked) = asked {
             return NativeRun::Asked(state.take_asked(chunk, pc, asked));
+        }
+        // Another realm is entered and left by the main loop.
+        if heap.has_realms() && matches!(stop, super::native::Stop::Call | super::native::Stop::Return) {
+            return NativeRun::Stopped;
         }
         match stop {
             super::native::Stop::Interpret => return NativeRun::Stopped,
@@ -1756,8 +1771,17 @@ fn run_frames(
     // control moves between frames.
     let mut active: Option<(usize, usize)> = state.frames.last().map(|f| (state.frames.len(), f.id));
 
+    let first_realm = heap.realm.number;
+
     loop {
         if let Some(top) = state.frames.last() {
+            if heap.has_realms() {
+                heap.enter_realm(match top.dynamic_function_id {
+                    Some(function) => heap.function_realm(&Value::DynamicFunction(function)),
+                    None if top.is_dynamic => first_realm,
+                    None => 0,
+                });
+            }
             let now = (state.frames.len(), top.id);
             if active != Some(now) {
                 if now.0 > MAX_CALL_DEPTH {
@@ -2581,7 +2605,16 @@ fn run_frames(
                     && !builtins::native_call::is_object(returned)
                 {
                     state.frames[frame_idx].pc = pc;
-                    let thrown = create_native_error(heap, "TypeError", "Derived constructors may only return object or undefined".into());
+                    let missing = matches!(returned, Value::Uninit);
+                    if heap.has_realms() {
+                        let caller = frame_idx.checked_sub(1).and_then(|below| state.frames[below].dynamic_function_id);
+                        heap.enter_realm(caller.map_or(first_realm, |function| heap.function_realm(&Value::DynamicFunction(function))));
+                    }
+                    let thrown = if missing {
+                        create_native_error(heap, "ReferenceError", "Must call super constructor in derived class before returning from it".into())
+                    } else {
+                        create_native_error(heap, "TypeError", "Derived constructors may only return object or undefined".into())
+                    };
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                         return Ok(completion);
                     }
@@ -2845,11 +2878,11 @@ fn run_frames(
             // ---- CallBuiltin ----
             0x41 | 0x45 => {
                 let builtin_id = if op == 0x45 {
-                    let id = read_u16(code, pc);
+                    let id = u32::from(read_u16(code, pc));
                     pc += 2;
                     id
                 } else {
-                    let id = u16::from(read_u8(code, pc));
+                    let id = u32::from(read_u8(code, pc));
                     pc += 1;
                     id
                 };
@@ -2880,6 +2913,15 @@ fn run_frames(
                 let mut eval_scope_writeback_targets: Option<HashMap<String, usize>> = None;
                 let is_direct_eval_call = builtins::category(builtin_id) == "Global"
                     && builtins::name(builtin_id) == "eval";
+                let replaced = is_direct_eval_call.then(|| heap.get_prop(heap.realm.global_object_id, "eval")).filter(|now| !matches!(now, Value::Undefined) && *now != Value::Builtin(builtin_id | heap.realm_tag()));
+                if let Some(callee) = replaced {
+                    let args = pop_args(&mut state.stack, argc)?;
+                    state.frames[frame_idx].pc = pc;
+                    if let Some(completion) = handle_apply_invoke(program, heap, &mut state, chunk, call_pc, callee, Value::Undefined, args, None)? {
+                        return Ok(completion);
+                    }
+                    continue;
+                }
                 if is_direct_eval_call {
                     let (eval_scope_bindings, writeback_targets) =
                         collect_eval_scope_bindings(
@@ -2906,7 +2948,8 @@ fn run_frames(
                 }
                 note_error_frames(heap, builtin_id, program, &state, chunk, trace_pc);
                 let mut ctx = builtins::BuiltinContext { heap, program: Some(program) };
-                let builtin_result = execute_builtin_in(&mut state, &[], &mut ctx, builtin_id, argc);
+                let here = builtin_id | ctx.heap.realm_tag();
+                let builtin_result = execute_builtin_in(&mut state, &[], &mut ctx, here, argc);
                 if let Some(writeback_targets) = &eval_scope_writeback_targets {
                     let updated_eval_bindings = heap.eval_scope_bindings();
                     sync_eval_scope_bindings_to_stack(
@@ -2998,8 +3041,8 @@ fn run_frames(
                     continue;
                 }
                 if state.refuses_call(program, heap, &state.stack[at + 1]) {
+                    let thrown = class_call_error(heap, &state.stack[at + 1]);
                     state.stack.truncate(at);
-                    let thrown = create_native_error(heap, "TypeError", "Class constructor cannot be invoked without 'new'".into());
                     if let Some(completion) = propagate_call_throw(program, heap, &mut state, chunk, call_pc, thrown)? {
                         return Ok(completion);
                     }
@@ -3133,7 +3176,7 @@ fn run_frames(
                             return Ok(c);
                         }
                     }
-                    Value::BoundBuiltin(builtin_id, _append_target, bound_val) => {
+                    Value::BoundBuiltin(_append_target, builtin_id, bound_val) => {
                         let mut call_args = Vec::with_capacity(args.len() + 1);
                         call_args.push(bound_val.as_ref().clone());
                         call_args.extend(args);
@@ -4875,7 +4918,10 @@ fn continue_chain(
         let step = match next {
             Next::Step(step) => step,
             Next::Value(value) => match chain.pop() {
-                Some(link) => link.pass(value, heap),
+                Some(link) => {
+                    heap.enter_realm(link.realm);
+                    link.pass(value, heap)
+                }
                 None => {
                     state.stack.push(value);
                     return Ok(None);
@@ -4887,6 +4933,7 @@ fn continue_chain(
                     Some(at) => {
                         chain.truncate(at + 1);
                         let link = chain.pop().expect("link at a valid position");
+                        heap.enter_realm(link.realm);
                         link.recover(thrown, heap)
                     }
                     None => {
@@ -4909,19 +4956,19 @@ fn continue_chain(
                 continue;
             }
             NativeStep::Call { callee, this_arg, args, then } => {
-                chain.push(Link::once(then, None));
+                chain.push(Link::once(then, None).of(heap.realm.number));
                 (callee, this_arg, args)
             }
             NativeStep::Repeat { callee, this_arg, args, then } => {
-                chain.push(Link::turns(then));
+                chain.push(Link::turns(then).of(heap.realm.number));
                 (callee, this_arg, args)
             }
             NativeStep::Try { callee, this_arg, args, then, catch } => {
-                chain.push(Link::once(then, Some(catch)));
+                chain.push(Link::once(then, Some(catch)).of(heap.realm.number));
                 (callee, this_arg, args)
             }
             NativeStep::Frozen { callee, this_arg, args, state, then, catch } => {
-                chain.push(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state });
+                chain.push(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state, realm: heap.realm.number });
                 (callee, this_arg, args)
             }
         };
@@ -5089,8 +5136,12 @@ fn drive_native(
     continue_chain(program, heap, state, current_chunk, call_pc, Vec::new(), Next::Step(step))
 }
 
-fn class_call_error(heap: &mut Heap) -> Value {
-    create_native_error(heap, "TypeError", "Class constructor cannot be invoked without 'new'".into())
+/// The error is made in the realm of the class.
+fn class_call_error(heap: &mut Heap, callee: &Value) -> Value {
+    let from = heap.enter_realm(heap.function_realm(callee));
+    let thrown = create_native_error(heap, "TypeError", "Class constructor cannot be invoked without 'new'".into());
+    heap.enter_realm(from);
+    thrown
 }
 
 /// One call. A builtin's request to invoke something else is followed here;
@@ -5122,7 +5173,7 @@ fn apply_invoke_once(
             && let Some(chunk) = state.enterable(program, heap, &callee)
         {
             if chunk.class_constructor && state.pending_new_target.is_none() {
-                let thrown = class_call_error(heap);
+                let thrown = class_call_error(heap, &callee);
                 return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
             }
             let at = state.stack.len();
@@ -5193,7 +5244,7 @@ fn apply_invoke_once(
             Value::DynamicFunction(heap_idx) => {
                 let callee_chunk = heap.ready_function(*heap_idx).ok_or(VmError::InvalidConstIndex(*heap_idx))?;
                 if callee_chunk.class_constructor && new_object.is_none() && state.pending_new_target.is_none() {
-                    let thrown = class_call_error(heap);
+                    let thrown = class_call_error(heap, &callee);
                 return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
                 }
                 if callee_chunk.is_generator {
@@ -5246,7 +5297,7 @@ fn apply_invoke_once(
             Value::Function(func_idx) => {
                 if let Some(callee_chunk) = program.chunks.get(*func_idx) {
                     if callee_chunk.class_constructor && new_object.is_none() && state.pending_new_target.is_none() {
-                        let thrown = class_call_error(heap);
+                        let thrown = class_call_error(heap, &callee);
                 return propagate_call_throw(program, heap, state, current_chunk, call_pc, thrown);
                     }
                     if callee_chunk.is_generator {
@@ -5315,7 +5366,7 @@ fn apply_invoke_once(
                 return Err(VmError::InvalidConstIndex(*func_idx));
                 return Ok(None);
             }
-            Value::BoundBuiltin(builtin_id, _append_target, bound_val) => {
+            Value::BoundBuiltin(_append_target, builtin_id, bound_val) => {
                 let mut call_args = Vec::with_capacity(args.len() + 1);
                 call_args.push(bound_val.as_ref().clone());
                 call_args.extend(std::mem::take(&mut args));
@@ -6455,6 +6506,10 @@ fn proxy_set(
             Some(proxy) if !matches!(proxy_route(heap, proxy, "set"), ProxyRoute::Forward(_)) => Value::Object(proxy),
             _ => return Ok(ProxyOutcome::NotProxy),
         },
+        primitive if primitive.is_primitive() => match heap.primitive_inherited_proxy(primitive, key) {
+            Some(proxy) if !matches!(proxy_route(heap, proxy, "set"), ProxyRoute::Forward(_)) => Value::Object(proxy),
+            _ => return Ok(ProxyOutcome::NotProxy),
+        },
         _ => return Ok(ProxyOutcome::NotProxy),
     };
     let key_value = heap.property_key_value(key);
@@ -6647,7 +6702,7 @@ fn execution_point(chunk: &BytecodeChunk, pc: usize, depth: usize) -> ExecutionP
 /// Records the frames an error builtin about to run will put in its `stack`.
 fn note_error_frames(
     heap: &mut Heap,
-    builtin_id: u16,
+    builtin_id: u32,
     program: &Program,
     state: &RunState<'_>,
     chunk: &BytecodeChunk,

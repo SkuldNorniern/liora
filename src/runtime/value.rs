@@ -36,7 +36,8 @@ pub enum Value {
     Date(usize),
     Function(usize),
     DynamicFunction(usize),
-    Builtin(u16),
+    /// The builtin in the low half and its realm in the high half.
+    Builtin(u32),
     /// Index into heap.generator_states
     Generator(usize),
     /// Index into heap.promises
@@ -48,10 +49,10 @@ pub enum Value {
     String(JsStr),
     /// Its decimal digits.
     BigInt(JsStr),
-    /// (builtin_id, binds_function_target, bound_value)
+    /// (binds_function_target, builtin_id, bound_value)
     /// binds_function_target=true: call.bind(target) binds Function.prototype.call target
     /// binds_function_target=false: method.bind(this_val) binds normal this receiver
-    BoundBuiltin(u16, bool, Box<Value>),
+    BoundBuiltin(bool, u32, Box<Value>),
     /// What a script's `bind` returned.
     BoundFunction(std::rc::Rc<BoundFunction>),
 }

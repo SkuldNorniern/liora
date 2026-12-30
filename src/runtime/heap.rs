@@ -5,13 +5,14 @@ use crate::ir::bytecode::BytecodeChunk;
 use crate::runtime::builtins;
 use crate::fast_hash::{HashMap, HashSet};
 
-fn b(category: &str, name: &str) -> u16 {
+fn b(category: &str, name: &str) -> u32 {
     builtins::resolve(category, name).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
 }
 
 pub(crate) const MAX_ARRAY_LENGTH: usize = 10_000_000;
 
 mod allocation;
+pub(crate) mod realms;
 mod arrays;
 mod bootstrap;
 pub mod buffers;
@@ -96,14 +97,6 @@ pub struct Heap {
     /// any lookup (prototype changes, function holders, builtin deletes).
     pub(crate) prop_epochs: Vec<u64>,
     pub(crate) prop_epoch_all: u64,
-    /// The epochs of `constructor` and `Symbol.species` when every typed array constructor last
-    /// checked out as the specification has it.
-    pub(crate) species_baseline: std::cell::Cell<Option<[u64; 3]>>,
-    /// The epochs of the keys a RegExp method reads, when `RegExp.prototype` was last found untouched.
-    pub(crate) regexp_baseline: std::cell::Cell<Option<[u64; 19]>>,
-    /// The epochs of the keys an `Array` method reads from the shared prototypes, when they were
-    /// last found as the specification has them.
-    pub(crate) array_baseline: std::cell::Cell<Option<[u64; 5]>>,
     /// Counts the stores of keys that start with a digit.
     pub(crate) index_key_epoch: u64,
     /// Property reads cached by the interpreter. Entries are checked against the epochs
@@ -129,17 +122,8 @@ pub struct Heap {
     /// Typed arrays by object id.
     typed_views: HashMap<usize, buffers::TypedView>,
     data_views: HashMap<usize, buffers::DataViewRecord>,
-    /// Each element kind's prototype, in `ElementKind::ALL` order.
-    typed_prototypes: [Option<usize>; 11],
-    /// The records of `Temporal` objects, and the intrinsics they need.
-    pub(crate) temporal: builtins::temporal::State,
-    data_view_prototype_id: Option<usize>,
-    /// `Object.prototype`, which ordinary objects inherit.
-    object_prototype_id: Option<usize>,
     /// The prototypes of `Map`, `WeakMap`, `Set`, `WeakSet` and `Date`, once used.
     homes: [std::cell::Cell<Option<usize>>; 7],
-    /// The keys of `arguments` objects, by twice the number of values and whether they have a callee.
-    arguments_keys: [Option<property_map::PropertyMap>; 18],
     /// Continuation of a builtin that just asked the VM for a call.
     /// The values of the running script while it is stopped for a collection.
     pub(crate) running: Vec<Value>,
@@ -193,7 +177,6 @@ pub struct Heap {
     list_prototypes: Vec<usize>,
     /// Objects standing in for an array on a prototype chain -> that array.
     array_standins: HashMap<usize, usize>,
-    global_object_id: usize,
     /// Values the embedder keeps alive across script runs (see `Realm::root`).
     pub(crate) roots: HashMap<u64, Value>,
     pub(crate) next_root: u64,
@@ -222,7 +205,6 @@ pub struct Heap {
     pub(crate) prefetched_prototype: Option<Value>,
     /// Set while a builtin runs from a `new` expression (read by `RegExp`).
     pub(crate) constructing_builtin: bool,
-    pub(crate) legacy_regexp: crate::runtime::builtins::LegacyRegExp,
     /// The object `new` made for the builtin constructor now running.
     pub(crate) constructing_receiver: Option<usize>,
     /// `new.target` for the collection constructor about to run.
@@ -249,38 +231,19 @@ pub struct Heap {
     pub(crate) indirect_eval_this: bool,
     /// Builtins reachable as a property of a non-global object: the methods whose
     /// receiver must not be nullish.
-    method_builtins: crate::fast_hash::HashSet<u16>,
+    method_builtins: crate::fast_hash::HashSet<u32>,
     /// String, Number, Boolean, Symbol and BigInt wrapper objects, by id,
     /// with the primitive each wraps.
     wrapped_primitives: HashMap<usize, Value>,
-    array_prototype_id: Option<usize>,
-    /// The prototypes of the built-in iterator objects, by `IteratorKind`,
-    /// and of generator objects, fixed at bootstrap so that a
-    /// script replacing the `Iterator` global does not change them.
-    iterator_prototypes: [Option<usize>; 5],
+    pub(crate) array_prototype_id: Option<usize>,
     /// The state of each built-in iterator object.
     pub(crate) iterators: HashMap<usize, builtins::iterator::BuiltinIterator>,
-    /// What generators and async generators inherit from.
-    generator_prototypes: [Option<usize>; 2],
-    /// What generator, async generator and async functions inherit from (`BytecodeChunk::special_kind`).
-    special_functions: [Option<usize>; 3],
-    /// The object `realm/generic.js` puts its functions on.
-    generic_builtins_id: Option<usize>,
-    /// The built-in globals (constructors and namespaces) as they were after bootstrap,
-    /// by name. Engine lookups of intrinsics use this table, so a script that replaces
-    /// a global does not change how literals, functions or errors behave.
-    intrinsics: HashMap<String, usize>,
-    array_buffer_prototype_id: Option<usize>,
-    typed_array_constructor_id: Option<usize>,
-    typed_array_prototype_id: Option<usize>,
-    string_prototype_id: std::cell::Cell<Option<usize>>,
-    regexp_prototype_id: Option<usize>,
     /// The object holding a function's own properties, made on first
     /// use, by (closure?, index).
     function_objects: HashMap<(bool, usize), usize>,
     /// The same the other way round.
     function_holders: HashMap<usize, (bool, usize)>,
-    deleted_builtin_props: HashMap<u16, HashSet<String>>,
+    deleted_builtin_props: HashMap<u32, HashSet<String>>,
     is_html_dda_object_id: Option<usize>,
     pub dynamic_chunks: Vec<std::rc::Rc<BytecodeChunk>>,
     /// The cells of what each closure captured.
@@ -295,7 +258,6 @@ pub struct Heap {
     /// WebAssembly instances, memories, tables, and globals of this realm.
     pub(crate) wasm: crate::wasm::exec::Store,
     eval_scope_bindings: Vec<(String, Value)>,
-    pub(crate) global_lex: global_lex::GlobalLex,
 }
 
 impl Default for Heap {
@@ -308,9 +270,6 @@ impl Default for Heap {
             free: gc::Free::default(),
             prop_epochs: vec![0; PROP_EPOCH_BUCKETS],
             prop_epoch_all: 0,
-            species_baseline: std::cell::Cell::new(None),
-            regexp_baseline: std::cell::Cell::new(None),
-            array_baseline: std::cell::Cell::new(None),
             index_key_epoch: 0,
             shapes: std::cell::RefCell::new(crate::runtime::heap::shapes::ShapeCache::new()),
             chain_epoch: 0,
@@ -333,10 +292,6 @@ impl Default for Heap {
             array_buffers: HashMap::default(),
             typed_views: HashMap::default(),
             data_views: HashMap::default(),
-            typed_prototypes: [None; 11],
-            data_view_prototype_id: None,
-            object_prototype_id: None,
-            arguments_keys: Default::default(),
             homes: Default::default(),
             js_accessors: HashMap::default(),
             accessor_names: [0; 4],
@@ -359,7 +314,6 @@ impl Default for Heap {
             exotic_objects: HashMap::default(),
             list_prototypes: Vec::new(),
             array_standins: HashMap::default(),
-            global_object_id: 0,
             roots: HashMap::default(),
             next_root: 1,
             static_builtins: Vec::new(),
@@ -372,7 +326,6 @@ impl Default for Heap {
             pending_construct_target: None,
             prefetched_prototype: None,
             constructing_builtin: false,
-            legacy_regexp: Default::default(),
             constructing_receiver: None,
             collection_target: None,
             script_names_by_text: HashMap::default(),
@@ -390,18 +343,7 @@ impl Default for Heap {
             method_builtins: crate::fast_hash::HashSet::default(),
             wrapped_primitives: HashMap::default(),
             array_prototype_id: None,
-            iterator_prototypes: [None; 5],
             iterators: HashMap::default(),
-            generic_builtins_id: None,
-            generator_prototypes: [None; 2],
-            special_functions: [None; 3],
-            intrinsics: HashMap::default(),
-            temporal: Default::default(),
-            array_buffer_prototype_id: None,
-            typed_array_constructor_id: None,
-            typed_array_prototype_id: None,
-            string_prototype_id: std::cell::Cell::new(None),
-            regexp_prototype_id: None,
             function_objects: HashMap::default(),
             function_holders: HashMap::default(),
             deleted_builtin_props: HashMap::default(),
@@ -415,26 +357,30 @@ impl Default for Heap {
             rejection_events: Vec::new(),
             wasm: Default::default(),
             eval_scope_bindings: Vec::new(),
-            global_lex: Default::default(),
         };
-        heap.init_globals();
-        heap.name_global_constructors();
-        heap.add_species();
-        heap.classify_builtins();
-        heap.order_constructor_keys();
-        heap.harden_globals();
-        heap.snapshot_intrinsics();
+        heap.bootstrap();
         heap
     }
 }
 
 impl Heap {
+    /// Makes the running realm's global object and all that hangs off it.
+    fn bootstrap(&mut self) {
+        self.init_globals();
+        self.name_global_constructors();
+        self.add_species();
+        self.classify_builtins();
+        self.order_constructor_keys();
+        self.harden_globals();
+        self.snapshot_intrinsics();
+    }
+
     pub(crate) fn array_prototype_id(&self) -> Option<usize> {
         self.array_prototype_id
     }
 
     pub(crate) fn object_prototype_id(&self) -> Option<usize> {
-        self.object_prototype_id
+        self.realm.object_prototype_id
     }
 
     pub fn new() -> Self {

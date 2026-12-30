@@ -233,12 +233,16 @@ impl Heap {
 
     pub fn alloc_map(&mut self) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        super::place(&mut self.maps, &mut self.free.maps, Table::default())
+        let id = super::place(&mut self.maps, &mut self.free.maps, Table::default());
+        self.note_home(1, id);
+        id
     }
 
     pub fn alloc_set(&mut self) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        super::place(&mut self.sets, &mut self.free.sets, Table::default())
+        let id = super::place(&mut self.sets, &mut self.free.sets, Table::default());
+        self.note_home(2, id);
+        id
     }
 
     pub fn map_table(&self, id: usize) -> Option<&Table> {
@@ -297,7 +301,9 @@ impl Heap {
     }
 
     pub fn alloc_date(&mut self, timestamp_ms: f64) -> usize {
-        super::place(&mut self.dates, &mut self.free.dates, timestamp_ms)
+        let id = super::place(&mut self.dates, &mut self.free.dates, timestamp_ms);
+        self.note_home(3, id);
+        id
     }
 
     pub fn date_timestamp(&self, date_id: usize) -> f64 {

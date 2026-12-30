@@ -332,7 +332,7 @@ impl Heap {
 
     /// `size` of a Map or Set whose prototype still has the built-in getter.
     fn collection_size(&self, value: &Value) -> Option<Value> {
-        static GETTERS: std::sync::OnceLock<[Option<u16>; 2]> = std::sync::OnceLock::new();
+        static GETTERS: std::sync::OnceLock<[Option<u32>; 2]> = std::sync::OnceLock::new();
         let getters = GETTERS.get_or_init(|| [crate::runtime::builtins::resolve("Map", "get_size"), crate::runtime::builtins::resolve("Set", "get_size")]);
         let home = self.plain_home(value)?;
         let (expected, size) = match value {
@@ -365,11 +365,15 @@ impl Heap {
         if self.is_exotic(value) {
             return None;
         }
+        // A number belongs to no realm: it reads from the running one's.
+        if at == 6 && self.realm.number != 0 {
+            return self.prototype_of(self.realm.number, name);
+        }
         if let Some(home) = self.homes[at].get() {
             return Some(home);
         }
         // Their `prototype` cannot be changed.
-        let home = self.get_prop(self.intrinsic(name).as_object_id()?, "prototype").as_object_id()?;
+        let home = self.prototype_of(0, name)?;
         self.homes[at].set(Some(home));
         Some(home)
     }

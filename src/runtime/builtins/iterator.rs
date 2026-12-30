@@ -234,7 +234,7 @@ fn step(args: &[Value], kind: IteratorKind, ctx: &mut BuiltinContext) -> Result<
 /// Whether `next` is the built-in `next` of the array, map, set or string iterators.
 pub(crate) fn is_native_next(next: &Value) -> bool {
     thread_local! {
-        static IDS: [Option<u16>; 5] = IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name));
+        static IDS: [Option<u32>; 5] = IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name));
     }
     matches!(next, Value::Builtin(id) if IDS.with(|ids| ids.contains(&Some(*id))))
 }
@@ -271,7 +271,7 @@ pub(crate) fn quick_step(iterator: &Value, heap: &mut Heap) -> Option<Value> {
 /// Whether calling `next` on the iterator runs the built-in one and nothing else.
 fn next_is_intrinsic(iterator: &Value, kind: IteratorKind, heap: &Heap) -> bool {
     thread_local! {
-        static NEXT: (JsStr, [Option<u16>; 5]) =
+        static NEXT: (JsStr, [Option<u32>; 5]) =
             (crate::runtime::heap::shapes::name("next"), IteratorKind::ALL.map(|(_, name)| super::resolve("Iterator", name)));
     }
     NEXT.with(|(name, ids)| matches!(heap.quick_method(iterator, name), Some(Value::Builtin(found)) if Some(found) == ids[kind as usize]))
@@ -300,6 +300,12 @@ fn advance(id: usize, at: Option<usize>, heap: &mut Heap) {
 
 /// A step of a `matchAll` iterator: native while the RegExp and its prototype are untouched,
 /// the specification's own steps once script changed either.
+/// `matchIterator(matcher, text, global, unicode)`: the iterator of `matchAll`. The matcher may be any object.
+pub(crate) fn matches(args: &[Value], heap: &mut Heap) -> Value {
+    let [Value::Object(matcher), Value::String(text), Value::Bool(global), Value::Bool(unicode)] = args else { return Value::Undefined };
+    make(IteratorKind::RegExpString, Walk::Matches { matcher: *matcher, text: text.clone(), global: *global, unicode: *unicode }, Yields::Values, heap)
+}
+
 fn step_matches(id: usize, matcher: usize, text: JsStr, global: bool, unicode: bool, heap: &mut Heap) -> Result<Value, BuiltinError> {
     if super::generic::is_plain_regexp(matcher, false, heap) {
         let found = super::regexp_ops::match_next(matcher, &text, global, unicode, heap)?;
@@ -507,7 +513,7 @@ pub fn get_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         Value::Generator(_) => Ok(val),
         // An array whose `Symbol.iterator` is not the builtin iterates through
         // that method, a script call whose result is the iterator.
-        Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))) => {
+        Value::Array(arr_id) if !ctx.heap.array_iterates_with_builtin(arr_id, super::resolve("Array", "values").unwrap_or(u32::MAX)) => {
             let method = ctx.heap.get_array_prop(arr_id, "Symbol.iterator");
             if !is_callable_value(&method, ctx.heap) {
                 return Err(not_iterable(ctx.heap, args, "object is not iterable".to_string()));
@@ -604,7 +610,7 @@ fn delegate_made(state: Vec<Value>, iterator: Value, heap: &mut Heap) -> NativeS
 /// string, map or set is the loop's own until `finish` says otherwise.
 pub fn get_loop_iterator(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let direct = match args.first() {
-        Some(Value::Array(array)) => ctx.heap.array_iterates_with_builtin(*array, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))),
+        Some(Value::Array(array)) => ctx.heap.array_iterates_with_builtin(*array, super::resolve("Array", "values").unwrap_or(u32::MAX)),
         Some(Value::String(_) | Value::Map(_) | Value::Set(_)) => true,
         _ => false,
     };
@@ -720,7 +726,7 @@ pub fn is_fast_array(args: &[Value], heap: &mut crate::runtime::heap::Heap) -> V
     let (Some(Value::Array(id)), Some(Value::Int(expected))) = (args.first(), args.get(1)) else {
         return Value::Bool(false);
     };
-    Value::Bool(heap.array_iterates_with_builtin(*id, *expected))
+    Value::Bool(heap.array_iterates_with_builtin(*id, *expected as u32))
 }
 
 #[cfg(test)]

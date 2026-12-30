@@ -278,7 +278,7 @@
   function NumberFormat() {
     var locales = arguments[0], opts = arguments[1];
     var legacy = new.target === undefined && isNumberFormat(this) ? this : undefined;
-    var self = new.target === undefined || !isNumberFormat(this) ? Object.create(NumberFormat.prototype) : this;
+    var self = new.target === undefined ? Object.create(NumberFormat.prototype) : this;
     var requested = localeList(locales);
     var o = options(opts);
     matcherOption(o);
@@ -585,7 +585,7 @@
   }
   function DateTimeFormat() {
     var legacy = new.target === undefined && this !== undefined && this !== null && isDateTimeFormat(this) ? this : undefined;
-    var self = new.target === undefined || !isDateTimeFormat(this) ? Object.create(DateTimeFormat.prototype) : this;
+    var self = new.target === undefined ? Object.create(DateTimeFormat.prototype) : this;
     var s = setup(arguments[0], arguments[1], 'any', 'date');
     apply(wmSet, dtfSlots, [self, s]);
     if (legacy !== undefined) {
@@ -677,7 +677,7 @@
   var collSlots = new WeakMap();
   function isCollator(o) { return apply(hasInstance, Collator, [o]); }
   function Collator() {
-    var self = new.target === undefined || !isCollator(this) ? Object.create(Collator.prototype) : this;
+    var self = new.target === undefined ? Object.create(Collator.prototype) : this;
     var requested = localeList(arguments[0]);
     var o = options(arguments[1]);
     var usage = getOption(o, 'usage', ['sort', 'search'], 'sort');
@@ -743,7 +743,7 @@
 
   function PluralRules() {
     if (new.target === undefined) throw new TypeError("Constructor Intl.PluralRules requires 'new'");
-    var self = this instanceof PluralRules ? this : Object.create(PluralRules.prototype);
+    var self = this;
     var requested = localeList(arguments[0]);
     var o = options(arguments[1]);
     matcherOption(o);

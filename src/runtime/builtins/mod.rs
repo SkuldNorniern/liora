@@ -299,7 +299,7 @@ pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
         (Value::Function(x), Value::Function(y)) => x == y,
         (Value::DynamicFunction(x), Value::DynamicFunction(y)) => x == y,
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
-        (Value::BoundBuiltin(a, e, b), Value::BoundBuiltin(c, f, d)) => a == c && b == d && e == f,
+        (Value::BoundBuiltin(e, a, b), Value::BoundBuiltin(f, c, d)) => a == c && b == d && e == f,
         (Value::BoundFunction(x), Value::BoundFunction(y)) => x == y,
         (Value::Generator(x), Value::Generator(y)) => x == y,
         (Value::Promise(x), Value::Promise(y)) => x == y,
@@ -1434,6 +1434,8 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "WeakSet", name: "delete", entry: BuiltinEntry::Throwing(collections::weak_set_delete) },
     BuiltinDef { category: "Proxy", name: "revocable", entry: BuiltinEntry::Throwing(proxy::revocable) },
     BuiltinDef { category: "Proxy", name: "revoke", entry: BuiltinEntry::Throwing(proxy::revoke) },
+    BuiltinDef { category: "Proxy", name: "homeOf", entry: BuiltinEntry::Normal(proxy::home_of) },
+    BuiltinDef { category: "Proxy", name: "isForeignArray", entry: BuiltinEntry::Normal(proxy::is_foreign_array) },
     BuiltinDef { category: "Proxy", name: "applyCall", entry: BuiltinEntry::Throwing(proxy::apply_call) },
     BuiltinDef { category: "Proxy", name: "defineTrapped", entry: BuiltinEntry::Throwing(proxy::define_trapped) },
     BuiltinDef { category: "Proxy", name: "strictSet", entry: BuiltinEntry::Throwing(proxy::strict_set) },
@@ -2335,6 +2337,7 @@ const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef { category: "Iterator", name: "getLoopIterator", entry: BuiltinEntry::Throwing(iterator::get_loop_iterator) },
     BuiltinDef { category: "Iterator", name: "close", entry: BuiltinEntry::Normal(iterator::close) },
     BuiltinDef { category: "Iterator", name: "requireObject", entry: BuiltinEntry::Throwing(iterator::require_object) },
+    BuiltinDef { category: "Iterator", name: "matches", entry: BuiltinEntry::Normal(iterator::matches) },
     BuiltinDef { category: "Iterator", name: "regExpStringNext", entry: BuiltinEntry::Throwing(iterator::regexp_string_next) },
     BuiltinDef { category: "Symbol", name: "species", entry: BuiltinEntry::Normal(iterator::receiver) },
     BuiltinDef {
@@ -2990,8 +2993,23 @@ const BUILTINS: &[BuiltinDef] = &[
 
 pub const MAX_BUILTIN_ID: usize = BUILTINS.len() - 1;
 
-fn index_for(id: u16) -> Option<usize> {
-    let idx = id as usize;
+/// How many low bits of a builtin's number name it; its realm is above them.
+pub(crate) const REALM_SHIFT: u32 = 16;
+
+/// The builtin's place in the table, whatever its realm.
+#[inline(always)]
+pub(crate) fn local(id: u32) -> usize {
+    (id & ((1 << REALM_SHIFT) - 1)) as usize
+}
+
+/// The builtin `id` of realm 0, whatever its realm.
+#[inline(always)]
+pub(crate) fn plain(id: u32) -> u32 {
+    id & ((1 << REALM_SHIFT) - 1)
+}
+
+fn index_for(id: u32) -> Option<usize> {
+    let idx = local(id);
     if idx < BUILTINS.len() {
         Some(idx)
     } else {
@@ -3000,18 +3018,18 @@ fn index_for(id: u16) -> Option<usize> {
 }
 
 /// The anonymous functions that Promise machinery hands to script: no name, `length` 1.
-pub(crate) fn is_anonymous_function(id: u16) -> bool {
+pub(crate) fn is_anonymous_function(id: u32) -> bool {
     index_for(id).and_then(|i| BUILTINS.get(i)).is_some_and(|def| {
         matches!((def.category, def.name), ("Proxy", "revoke") | ("Promise", "resolve_fn" | "reject_fn" | "finallyStep" | "passOutcome" | "allResolveElement" | "allSettledFulfilled" | "allSettledRejected" | "anyRejectElement"))
     })
 }
 
 /// Whether `id` is `%ThrowTypeError%`, whose `length` and `name` cannot be deleted.
-pub(crate) fn is_thrower(id: u16) -> bool {
-    resolve("Arguments", "throwTypeError") == Some(id)
+pub(crate) fn is_thrower(id: u32) -> bool {
+    resolve("Arguments", "throwTypeError") == Some(plain(id))
 }
 
-pub fn name(id: u16) -> &'static str {
+pub fn name(id: u32) -> &'static str {
     if temporal::owns(id) {
         return temporal::name(id);
     }
@@ -3069,7 +3087,7 @@ pub fn name(id: u16) -> &'static str {
         .unwrap_or("?")
 }
 
-pub fn length(id: u16) -> i32 {
+pub fn length(id: u32) -> i32 {
     if temporal::owns(id) {
         return temporal::length(id);
     }
@@ -3183,14 +3201,14 @@ pub fn length(id: u16) -> i32 {
     }
 }
 
-pub fn category(id: u16) -> &'static str {
+pub fn category(id: u32) -> &'static str {
     index_for(id)
         .and_then(|i| BUILTINS.get(i))
         .map(|b| b.category)
         .unwrap_or("?")
 }
 
-pub fn get(id: u16) -> Option<&'static BuiltinDef> {
+pub fn get(id: u32) -> Option<&'static BuiltinDef> {
     index_for(id).and_then(|i| BUILTINS.get(i))
 }
 
@@ -3198,12 +3216,12 @@ pub fn all() -> &'static [BuiltinDef] {
     BUILTINS
 }
 
-pub fn by_category(cat: &str) -> impl Iterator<Item = (u16, &'static BuiltinDef)> {
+pub fn by_category(cat: &str) -> impl Iterator<Item = (u32, &'static BuiltinDef)> {
     BUILTINS
         .iter()
         .enumerate()
         .filter(move |(_, b)| b.category == cat)
-        .filter_map(|(i, b)| (i <= u16::MAX as usize).then_some((i as u16, b)))
+        .map(|(i, b)| (i as u32, b))
 }
 
 /// `new Function(body)`.
@@ -3216,13 +3234,13 @@ pub(crate) fn eval_text(text: &str, ctx: &mut BuiltinContext) -> Result<Value, B
     eval::eval(&[Value::String(JsStr::from(text))], ctx)
 }
 
-pub const ARRAY_PUSH_BUILTIN_ID: u16 = 1;
+pub const ARRAY_PUSH_BUILTIN_ID: u32 = 1;
 
-pub fn resolve(category: &str, name: &str) -> Option<u16> {
-    type Ids = crate::fast_hash::HashMap<(&'static str, &'static str), u16>;
+pub fn resolve(category: &str, name: &str) -> Option<u32> {
+    type Ids = crate::fast_hash::HashMap<(&'static str, &'static str), u32>;
     static IDS: std::sync::LazyLock<Ids> = std::sync::LazyLock::new(|| {
         let mut ids = Ids::default();
-        for (id, builtin) in (0..=u16::MAX).zip(BUILTINS.iter()) {
+        for (id, builtin) in (0..=u32::MAX).zip(BUILTINS.iter()) {
             // Of two with the same name the first one counts.
             ids.entry((builtin.category, builtin.name)).or_insert(id);
         }
@@ -3231,7 +3249,22 @@ pub fn resolve(category: &str, name: &str) -> Option<u16> {
     IDS.get(&(category, name)).copied()
 }
 
-pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+/// Runs a builtin of another realm there.
+#[cold]
+fn dispatch_abroad(id: u32, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let from = ctx.heap.enter_realm(id >> REALM_SHIFT);
+    let result = dispatch(id, args, ctx);
+    ctx.heap.enter_realm(from);
+    result
+}
+
+pub fn dispatch(id: u32, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    if id >> REALM_SHIFT != ctx.heap.realm.number {
+        // Calling a proxy is no function's own code: it stays in the realm of the caller.
+        if category(id) != "Proxy" || name(id) != "applyCall" {
+            return dispatch_abroad(id, args, ctx);
+        }
+    }
     let result = dispatch_unchecked(id, args, ctx);
     if let Some(message) = crate::runtime::js_str::take_refusal() {
         return Err(BuiltinError::Throw(error::range_error(&[Value::String(JsStr::from(message))], ctx.heap)));
@@ -3239,7 +3272,7 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
     result
 }
 
-fn dispatch_unchecked(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+fn dispatch_unchecked(id: u32, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     if temporal::owns(id) {
         return temporal::dispatch(id, args, ctx);
     }
@@ -3296,7 +3329,7 @@ mod tests {
     fn builtin_ids_cover_the_entire_registry_without_wrapping() {
         for (index, definition) in all().iter().enumerate() {
             let id = resolve(definition.category, definition.name).unwrap();
-            assert_eq!(usize::from(id), index);
+            assert_eq!(id as usize, index);
             assert_eq!(category(id), definition.category);
             assert_eq!(get(id).unwrap().name, definition.name);
         }
@@ -3364,7 +3397,7 @@ mod tests {
 
 /// Whether builtin `id` creates an error object (or captures one's stack), so
 /// the interpreter records the call site's frames before running it.
-pub fn is_error_builtin(id: u16) -> bool {
+pub fn is_error_builtin(id: u32) -> bool {
     traits(id) & ERROR != 0
 }
 
@@ -3384,7 +3417,7 @@ pub(crate) const COERCIBLE: u8 = 128;
 
 /// What the callers of builtin `id` have to know of it, as bits.
 #[inline]
-pub(crate) fn traits(id: u16) -> u8 {
+pub(crate) fn traits(id: u32) -> u8 {
     static TRAITS: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
         BUILTINS
             .iter()
@@ -3405,5 +3438,5 @@ pub(crate) fn traits(id: u16) -> u8 {
             })
             .collect()
     });
-    TRAITS.get(usize::from(id)).copied().unwrap_or(0)
+    TRAITS.get(local(id)).copied().unwrap_or(0)
 }

@@ -48,8 +48,7 @@ impl Heap {
         if !self.is_weak_collection(value) {
             return None;
         }
-        let constructor = self.intrinsic(if matches!(value, Value::Map(_)) { "WeakMap" } else { "WeakSet" }).as_object_id()?;
-        self.get_prop(constructor, "prototype").as_object_id()
+        self.prototype_of(0, if matches!(value, Value::Map(_)) { "WeakMap" } else { "WeakSet" })
     }
 
     /// The prototype a value was created with, when it has its own.
@@ -75,10 +74,7 @@ impl Heap {
             | Value::Promise(_) => {}
             // A function keeps a prototype its maker gave it (callable instances do).
             Value::Function(_) | Value::DynamicFunction(_) | Value::BoundFunction(_) => {
-                let shared = match self.intrinsic("Function") {
-                    Value::Object(function) => self.get_prop(function, "prototype").as_object_id(),
-                    _ => None,
-                };
+                let shared = self.maker_prototype(&result);
                 if let Some(holder) = self.function_holder(&result)
                     && self.get_proto(holder).is_none_or(|proto| Some(proto) == shared)
                     && let Some(proto) = self.explicit_prototype(current)

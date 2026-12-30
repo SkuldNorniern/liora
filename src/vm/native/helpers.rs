@@ -254,7 +254,7 @@ pub(super) unsafe extern "C" fn step_iterator(context: *mut Context, iterator: *
 
 /// Runs builtin `id` and puts its value at `out`. When it has none, that is left for the
 /// interpreter and the result is 0.
-unsafe fn run_builtin(context: *mut Context, id: u16, arguments: &mut [Value], out: &mut Option<Value>) -> i64 {
+unsafe fn run_builtin(context: *mut Context, id: u32, arguments: &mut [Value], out: &mut Option<Value>) -> i64 {
     unsafe {
         let mut wanted = builtins::BuiltinContext { heap: &mut *(*context).heap, program: (*context).program.as_ref() };
         let run = std::panic::AssertUnwindSafe(|| call_in_place(id, arguments, &mut wanted));
@@ -274,7 +274,7 @@ unsafe fn run_builtin(context: *mut Context, id: u16, arguments: &mut [Value], o
 }
 
 /// Builtins that look at the frames above them are the interpreter's.
-fn stands_alone(id: u16) -> bool {
+fn stands_alone(id: u32) -> bool {
     builtins::traits(id) & (builtins::ERROR | builtins::READS_SCOPE) == 0
 }
 
@@ -328,7 +328,7 @@ pub(super) unsafe extern "C" fn call_builtin(context: *mut Context, at: *mut Val
 /// A call the compiler made of a builtin: `at` holds its arguments and gets the result.
 pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value, id: i64, count: i64) -> i64 {
     unsafe {
-        let (id, heap) = (id as u16, &*(*context).heap);
+        let (id, heap) = (id as u32, &*(*context).heap);
         let operands = std::slice::from_raw_parts_mut(at, count as usize);
         if let Some(receiver) = operands.first()
             && is_nullish(receiver)
@@ -337,7 +337,7 @@ pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value
             return 0;
         }
         let mut out = None;
-        let done = run_builtin(context, id, operands, &mut out);
+        let done = run_builtin(context, id | heap.realm_tag(), operands, &mut out);
         if let Some(value) = out {
             std::ptr::drop_in_place(operands);
             at.write(value);
@@ -347,7 +347,7 @@ pub(super) unsafe extern "C" fn call_known(context: *mut Context, at: *mut Value
 }
 
 /// Whether [`call_known`] runs builtin `id`.
-pub(super) fn known_runs(id: u16) -> bool {
+pub(super) fn known_runs(id: u32) -> bool {
     stands_alone(id)
 }
 

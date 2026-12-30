@@ -222,7 +222,7 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
         && let Some(position) = args.iter().enumerate().position(|(at, arg)| list_position(index, at) && matches!(arg, Value::Array(array) if ctx.heap.array_has_accessors(*array)))
         && let Value::Array(array) = args[position]
     {
-        let (method, mut call_args, receiver) = (index as u16, args.to_vec(), ctx.heap.builtin_takes_receiver(index as u16));
+        let (method, mut call_args, receiver) = (index as u32, args.to_vec(), ctx.heap.builtin_takes_receiver(index as u32));
         let step = read_accessor_array(array, 0, ctx.heap.array_len(array), None, Vec::new(), ctx.heap, Box::new(move |temp, _| {
             call_args[position] = temp;
             let this_arg = if receiver { call_args.remove(0) } else { Value::Undefined };
@@ -245,7 +245,7 @@ pub(super) fn call(index: usize, args: &[Value], ctx: &mut BuiltinContext) -> Op
         && kind_of(index) == Some(Kind::Reads)
     {
         let array = *array;
-        let method = index as u16;
+        let method = index as u32;
         let rest = args[1..].to_vec();
         let skip = (BUILTINS[index].name == "with").then(|| {
             let length = ctx.heap.array_len(array) as f64;
@@ -274,7 +274,7 @@ fn run(index: usize, object: usize, kind: Kind, args: &[Value], ctx: &mut Builti
     if kind == Kind::Reads {
         // Read the elements through the property protocol (getters included), then
         // run the same method on a temporary array: the continuation is a call to it.
-        let method = index as u16;
+        let method = index as u32;
         let rest = args[1..].to_vec();
         let step = read_array_like(
             object,

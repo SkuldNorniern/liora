@@ -78,12 +78,12 @@ fn plain_subarray(id: usize, args: &[Value], heap: &Heap) -> bool {
         return false;
     }
     let epochs = heap.species_epochs();
-    if heap.species_baseline.get() == Some(epochs) {
+    if heap.realm.species_baseline.get() == Some(epochs) {
         return true;
     }
     let pristine = typed_species_pristine(heap);
     if pristine {
-        heap.species_baseline.set(Some(epochs));
+        heap.realm.species_baseline.set(Some(epochs));
     }
     pristine
 }
@@ -122,11 +122,11 @@ fn watched_epochs(heap: &Heap) -> [u64; 19] {
 /// Whether `RegExp.prototype` still has the methods and accessors the engine made.
 fn regexp_prototype_untouched(heap: &Heap) -> bool {
     let epochs = watched_epochs(heap);
-    if heap.regexp_baseline.get() == Some(epochs) {
+    if heap.realm.regexp_baseline.get() == Some(epochs) {
         return true;
     }
     let Some(prototype) = heap.regexp_prototype_id() else { return false };
-    let native = |category: &str, name: &str| super::resolve(category, name).map(Value::Builtin);
+    let native = |category: &str, name: &str| super::resolve(category, name).map(|id| Value::Builtin(id | heap.realm_tag()));
     let methods = [
         ("exec", "exec"),
         ("Symbol.match", "symbol_match"),
@@ -152,7 +152,7 @@ fn regexp_prototype_untouched(heap: &Heap) -> bool {
         && heap.get_prop(prototype, "constructor") == heap.intrinsic("RegExp")
         && species_untouched(heap);
     if intact {
-        heap.regexp_baseline.set(Some(epochs));
+        heap.realm.regexp_baseline.set(Some(epochs));
     }
     intact
 }
@@ -183,7 +183,7 @@ pub(super) fn array_world_pristine(heap: &Heap) -> bool {
     let hashes = HASHES.get_or_init(|| ["constructor", "Symbol.species", "Symbol.isConcatSpreadable"].map(crate::runtime::heap::prop_key_hash));
     let all = heap.prop_epochs_for_hash(0).1;
     let epochs = [heap.prop_epochs_for_hash(hashes[0]).0, heap.prop_epochs_for_hash(hashes[1]).0, heap.prop_epochs_for_hash(hashes[2]).0, all, heap.index_key_epoch];
-    if heap.array_baseline.get() == Some(epochs) {
+    if heap.realm.array_baseline.get() == Some(epochs) {
         return true;
     }
     let array = heap.intrinsic("Array");
@@ -196,7 +196,7 @@ pub(super) fn array_world_pristine(heap: &Heap) -> bool {
         && !heap.object_has_index_key(prototype)
         && !heap.object_has_index_key(object_prototype);
     if intact {
-        heap.array_baseline.set(Some(epochs));
+        heap.realm.array_baseline.set(Some(epochs));
     }
     intact
 }
@@ -273,7 +273,7 @@ pub(crate) fn promise_untouched(promise: &Value, heap: &mut Heap) -> bool {
 
 /// Whether `Promise.prototype.then` is still the built-in one.
 fn then_untouched(heap: &mut Heap) -> bool {
-    static THEN: OnceLock<Option<u16>> = OnceLock::new();
+    static THEN: OnceLock<Option<u32>> = OnceLock::new();
     let then = *THEN.get_or_init(|| super::resolve("Promise", "then"));
     let Some(prototype) = heap.intrinsic("Promise").as_object_id().and_then(|constructor| heap.get_prop(constructor, "prototype").as_object_id()) else { return false };
     heap.js_accessor(prototype, "then").is_none() && matches!(heap.get_prop(prototype, "then"), Value::Builtin(found) if Some(found) == then)
@@ -283,7 +283,7 @@ fn then_untouched(heap: &mut Heap) -> bool {
 /// not objects or are promises that keep their own `then` and `constructor`.
 fn plain_promise_list(items: &Value, heap: &mut Heap) -> bool {
     let Value::Array(id) = items else { return false };
-    let values = i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX));
+    let values = super::resolve("Array", "values").unwrap_or(u32::MAX);
     if !is_plain_array(*id, heap) || !heap.array_iterates_with_builtin(*id, values) || heap.array_has_holes(*id) {
         return false;
     }
@@ -296,7 +296,7 @@ fn plain_promise_list(items: &Value, heap: &mut Heap) -> bool {
 
 /// Whether `Promise.resolve` is still the built-in one.
 fn resolves_natively(promise: &Value, heap: &mut Heap) -> bool {
-    static RESOLVE: OnceLock<Option<u16>> = OnceLock::new();
+    static RESOLVE: OnceLock<Option<u32>> = OnceLock::new();
     let resolve = *RESOLVE.get_or_init(|| super::resolve("Promise", "resolve_static"));
     matches!(crate::vm::props::resolve_get_prop(promise, "resolve", None, heap), Value::Builtin(found) if Some(found) == resolve)
 }
@@ -399,7 +399,7 @@ pub(super) fn route<'a>(index: usize, args: &'a [Value], ctx: &mut BuiltinContex
         (Kind::ArrayStatic, value) => {
             let own = *value == Value::Undefined || *value == heap.intrinsic("Array");
             own && (BUILTINS[index].name == "of" || {
-                let values = i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX));
+                let values = super::resolve("Array", "values").unwrap_or(u32::MAX);
                 let items = match args.get(1) {
                     Some(Value::Array(array)) => is_plain_array(*array, heap) && heap.array_iterates_with_builtin(*array, values),
                     Some(text @ Value::String(_)) => {

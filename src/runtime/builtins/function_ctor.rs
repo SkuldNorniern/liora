@@ -85,6 +85,7 @@ fn keep_functions(funcs: &[crate::ir::HirFunction], chunks: &mut [crate::ir::Byt
         }
         let dynamic_index = heap.dynamic_chunks.len();
         heap.dynamic_chunks.push(std::rc::Rc::new(chunks[index].clone()));
+        heap.note_function(dynamic_index);
         heap.dynamic_captures.resize(dynamic_index + 1, Box::default());
         kept.insert(index, dynamic_index);
         if let Some(name) = &function.name {

@@ -46,15 +46,20 @@ fn arg(args: &[Value], index: usize) -> Value {
 
 /// Whether `builtin` makes a collection, which looks up `set` or `add` on `new.target`'s prototype,
 /// or is the `Iterator` constructor, which refuses to be its own `new.target`.
-pub(crate) fn constructs(builtin: u16) -> bool {
-    static IDS: std::sync::LazyLock<[Option<u16>; 5]> = std::sync::LazyLock::new(|| [("Map", "create"), ("Set", "create"), ("WeakMap", "create"), ("WeakSet", "create"), ("Iterator", "constructor")].map(|(category, name)| super::resolve(category, name)));
-    IDS.contains(&Some(builtin))
+pub(crate) fn constructs(builtin: u32) -> bool {
+    static IDS: std::sync::LazyLock<[Option<u32>; 6]> = std::sync::LazyLock::new(|| [("Promise", "constructor"), ("Map", "create"), ("Set", "create"), ("WeakMap", "create"), ("WeakSet", "create"), ("Iterator", "constructor")].map(|(category, name)| super::resolve(category, name)));
+    IDS.contains(&Some(super::plain(builtin)))
 }
 
-/// Gives a new collection the prototype of the subclass that `super()` or `Reflect.construct` makes.
-fn settle_subclass(made: &Value, heap: &mut Heap) {
-    if let Some(target) = heap.collection_target.take()
-        && let Value::Object(prototype) = crate::vm::props::resolve_get_prop(&target, "prototype", None, heap)
+/// Gives a new collection or promise the prototype of the subclass that `super()` or `Reflect.construct` makes.
+pub(super) fn settle_subclass(made: &Value, heap: &mut Heap) {
+    let Some(target) = heap.collection_target.take() else { return };
+    let prototype = match crate::vm::props::resolve_get_prop(&target, "prototype", None, heap) {
+        Value::Object(prototype) => Some(prototype),
+        _ if matches!(made, Value::Promise(_)) => heap.prototype_of(heap.function_realm(&target), "Promise"),
+        _ => None,
+    };
+    if let Some(prototype) = prototype
         && heap.exotic_prototype(made) != Some(prototype)
     {
         heap.set_exotic_prototype(made, prototype);
@@ -109,6 +114,7 @@ fn construct_map(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if let Some(table) = ctx.heap.map_table_mut(id) {
         table.weak = weak;
     }
+    ctx.heap.note_weak(&Value::Map(id), weak);
     settle_subclass(&Value::Map(id), ctx.heap);
     let source = arg(args, 0);
     if matches!(source, Value::Undefined | Value::Null) {
@@ -142,6 +148,7 @@ fn construct_set(args: &[Value], ctx: &mut BuiltinContext, weak: bool) -> Result
     if let Some(table) = ctx.heap.set_table_mut(id) {
         table.weak = weak;
     }
+    ctx.heap.note_weak(&Value::Set(id), weak);
     settle_subclass(&Value::Set(id), ctx.heap);
     let source = arg(args, 0);
     if matches!(source, Value::Undefined | Value::Null) {

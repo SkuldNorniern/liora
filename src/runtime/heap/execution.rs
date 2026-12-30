@@ -23,6 +23,7 @@ impl Heap {
         let rejected = if let PromiseState::Rejected(reason) = &state { Some(reason.clone()) } else { None };
         let record = PromiseRecord { state, fulfill_reactions: Vec::new(), reject_reactions: Vec::new(), resolved, handled: false };
         let id = super::place(&mut self.promises, &mut self.free.promises, record);
+        self.note_home(4, id);
         if let Some(reason) = rejected {
             // Rejected at creation with no handler yet.
             self.rejection_events.push(crate::runtime::RejectionEvent::Unhandled {

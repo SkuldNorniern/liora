@@ -3,19 +3,12 @@ use crate::runtime::JsStr;
 
 use super::BuiltinContext;
 use crate::runtime::Value;
-use crate::runtime::builtins;
 
-pub fn create_realm(
-    _args: &[Value],
-    ctx: &mut BuiltinContext,
-) -> Result<Value, super::BuiltinError> {
-    let heap = &mut ctx.heap;
-    let global_id = heap.global_object();
-    let eval_id = builtins::resolve("Global", "eval").expect("eval builtin must exist");
-    let realm_id = heap.alloc_object();
-    heap.set_prop(realm_id, "global", Value::Object(global_id));
-    heap.set_prop(realm_id, "evalScript", Value::Builtin(eval_id));
-    Ok(Value::Object(realm_id))
+/// A new realm: the caller gets its `$262`.
+pub fn create_realm(_args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {
+    let realm = ctx.heap.make_realm();
+    let global = ctx.heap.realm_data(realm).global_object_id;
+    Ok(ctx.heap.get_prop(global, "$262"))
 }
 
 pub fn eval_script(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, super::BuiltinError> {

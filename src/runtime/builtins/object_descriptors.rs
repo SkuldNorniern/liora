@@ -174,7 +174,7 @@ pub fn get_own_property_descriptor(args: &[Value], heap: &mut Heap) -> Value {
                 _ => Value::Undefined,
             }
         }
-        Value::Builtin(id) | Value::BoundBuiltin(id, _, _) if matches!(target, Value::Builtin(_)) || builtins::is_anonymous_function(*id) => {
+        Value::Builtin(id) | Value::BoundBuiltin(_, id, _) if matches!(target, Value::Builtin(_)) || builtins::is_anonymous_function(*id) => {
             if heap.builtin_prop_deleted(*id, &key) {
                 Value::Undefined
             } else if key == "length" {
@@ -247,7 +247,7 @@ pub fn get_own_property_names(args: &[Value], heap: &mut Heap) -> Value {
             keys.extend(heap.array_named_keys(*id).into_iter().filter(|key| !internal::is_internal_property_name(key) && !internal::is_symbol_property_key(key) && !key.starts_with("Symbol.")));
             keys
         }
-        Value::Builtin(id) | Value::BoundBuiltin(id, _, _) if matches!(target, Value::Builtin(_)) || builtins::is_anonymous_function(*id) => {
+        Value::Builtin(id) | Value::BoundBuiltin(_, id, _) if matches!(target, Value::Builtin(_)) || builtins::is_anonymous_function(*id) => {
             let mut keys = Vec::new();
             if !heap.builtin_prop_deleted(*id, "length") {
                 keys.push("length".to_string());

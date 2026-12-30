@@ -602,6 +602,10 @@ impl PropertyMap {
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         self.values.iter()
     }
+
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.values.iter_mut()
+    }
 }
 
 impl<'a> IntoIterator for &'a PropertyMap {
@@ -733,6 +737,10 @@ pub struct AccessorMap {
 }
 
 impl AccessorMap {
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut (super::super::Value, super::super::Value)> {
+        self.entries.values_mut()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

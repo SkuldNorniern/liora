@@ -1596,7 +1596,7 @@ impl Compiler<'_> {
                     self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize, Some(site));
                 }
                 0x42 | 0x44 => self.stop(Stop::Call, pc, depth),
-                0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u16) => {
+                0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u32) => {
                     let (id, count) = (operand(code, pc + 1, next - pc - 2), operand(code, next - 1, 1));
                     let (base, done, left) = (self.address(LOCALS, self.home(depth - count)), self.int(), self.emit.label());
                     let arguments = [Int::Reg(CONTEXT), base, Int::Is(id as i64), Int::Is(count as i64)];
@@ -1903,7 +1903,7 @@ mod tests {
             (Value::Uninit, tag::UNINIT),
             (Value::String("a".into()), tag::STRING),
             (Value::BigInt("1".into()), tag::BIGINT),
-            (Value::BoundBuiltin(1, false, Box::new(Value::Null)), 20),
+            (Value::BoundBuiltin(false, 1, Box::new(Value::Null)), 20),
         ];
         for (value, expected) in pairs {
             assert_eq!(tag(value.clone()), expected, "{value:?}");

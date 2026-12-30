@@ -5,7 +5,7 @@
   'use strict';
   var call = Function.prototype.call.bind(Function.prototype.call);
   var apply = Reflect.apply;
-  var define = Object.defineProperty;
+  var define = Object.defineProperty, getPrototypeOf = Object.getPrototypeOf;
   var push = Function.prototype.call.bind(Array.prototype.push);
   var NativePromise = Promise;
   var promiseThen = Promise.prototype.then;
@@ -22,9 +22,7 @@
   }
 
   function SuppressedError(error, suppressed, message) {
-    var target = new.target === undefined ? SuppressedError : new.target;
-    var proto = target.prototype;
-    if (!isObject(proto)) proto = SuppressedError.prototype;
+    var proto = new.target === undefined ? SuppressedError.prototype : getPrototypeOf(this);
     var made = new Error();
     Object.setPrototypeOf(made, proto);
     if (message !== undefined) hide(made, 'message', ''.concat(message));
@@ -180,8 +178,7 @@
     var Shim = function () {};
     var made = function () {
       if (new.target === undefined) throw new TypeError('Constructor ' + name + ' requires \'new\'');
-      var proto = new.target.prototype;
-      Shim.prototype = isObject(proto) ? proto : Impl.prototype;
+      Shim.prototype = getPrototypeOf(this);
       return Reflect.construct(Impl, [], Shim);
     };
     define(made, 'name', { value: name, writable: false, enumerable: false, configurable: true });

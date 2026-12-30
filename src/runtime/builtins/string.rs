@@ -141,7 +141,7 @@ pub(super) fn call_hook(callee: Value, this_arg: Value, args: Vec<Value>, ctx: &
         let mut all = Vec::with_capacity(args.len() + 1);
         all.push(this_arg);
         all.extend(args);
-        return super::dispatch(id, &all, ctx);
+        return super::dispatch(id | ctx.heap.realm_tag(), &all, ctx);
     }
     Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
 }

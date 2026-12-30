@@ -22,5 +22,4 @@ pub(super) fn once(slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
 /// Pushes what the constructor gives back when its code ends or returns nothing.
 pub(super) fn end(slot: u32, span: Span, ctx: &mut LowerCtx<'_>) {
     op(ctx, HirOp::LoadLocal { id: slot, span });
-    op(ctx, HirOp::CheckInit { span });
 }

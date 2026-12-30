@@ -60,6 +60,8 @@ pub struct Link {
     pub then: Then,
     pub catch: Option<Catch>,
     pub state: Vec<Value>,
+    /// The realm of the builtin that waits.
+    pub realm: u32,
 }
 
 pub enum Catch {
@@ -70,13 +72,19 @@ pub enum Catch {
 }
 
 impl Link {
+    /// The same, for a builtin of realm `realm`.
+    pub fn of(mut self, realm: u32) -> Self {
+        self.realm = realm;
+        self
+    }
+
     pub fn once(then: NativeThen, catch: Option<NativeThen>) -> Self {
-        Self { then: Then::Once(then), catch: catch.map(Catch::Once), state: Vec::new() }
+        Self { then: Then::Once(then), catch: catch.map(Catch::Once), state: Vec::new(), realm: 0 }
     }
 
     pub fn turns(then: Box<dyn Turns>) -> Self {
         let catch = then.catches().then_some(Catch::Turns);
-        Self { then: Then::Turns(then), catch, state: Vec::new() }
+        Self { then: Then::Turns(then), catch, state: Vec::new(), realm: 0 }
     }
 
     /// Continues with the call's result.
@@ -270,7 +278,7 @@ pub fn run(step: NativeStep, heap: &mut Heap) -> Result<Value, BuiltinError> {
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
         NativeStep::Frozen { callee, this_arg, args, state, then, catch } => {
-            heap.park_native_then(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state });
+            heap.park_native_then(Link { then: Then::Fixed(then), catch: catch.map(Catch::Fixed), state, realm: 0 });
             Err(BuiltinError::Invoke { callee, this_arg, args, new_object: None })
         }
     }
@@ -363,7 +371,7 @@ pub fn needs_to_primitive(value: &Value, heap: &Heap) -> bool {
     }
     let default_to_string = super::resolve("Object", "toString");
     let default_value_of = super::resolve("Object", "valueOf");
-    let is_default = |found: Value, default: Option<u16>| match found {
+    let is_default = |found: Value, default: Option<u32>| match found {
         Value::Undefined => false,
         Value::Builtin(id) => Some(id) == default,
         _ => false,
@@ -735,7 +743,7 @@ pub fn direct_values(iterable: &Value, heap: &mut Heap) -> Option<Vec<Value>> {
         Value::Array(id)
             if (heap.array_attrs_is_empty() || !heap.array_has_accessors(*id))
                 && (!heap.array_has_holes(*id) || super::generic::array_world_pristine(heap))
-                && heap.array_iterates_with_builtin(*id, i32::from(super::resolve("Array", "values").unwrap_or(u16::MAX))) =>
+                && heap.array_iterates_with_builtin(*id, super::resolve("Array", "values").unwrap_or(u32::MAX)) =>
         {
             Some(heap.array_elements(*id).map(<[Value]>::to_vec).unwrap_or_default())
         }

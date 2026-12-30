@@ -14,7 +14,6 @@
   var nativeParse = JSON.parse, objectKeys = Object.keys, reflectDefine = Reflect.defineProperty, reflectDelete = Reflect.deleteProperty, wrapperKind = generic.wrapperKind;
   var NativeRegExp = RegExp, NativePromise = Promise, NativeArray = Array;
   var iteratorSymbol = Symbol.iterator, speciesSymbol = Symbol.species, spreadable = Symbol.isConcatSpreadable;
-  var matchIteratorPrototype = getPrototypeOf(''.matchAll(/a/g));
   var max = Math.max, min = Math.min, trunc = Math.trunc, MAX_LENGTH = Number.MAX_SAFE_INTEGER;
 
   function isObject(value) {
@@ -162,23 +161,9 @@
   generic.symbol_matchAll = function (string) {
     var regexp = receiver(this, '[Symbol.matchAll]'), text = `${string}`;
     var constructor = speciesConstructor(regexp, NativeRegExp), flags = `${regexp.flags}`;
-    var matcher = new constructor(regexp, flags), global = has(flags, 'g'), unicode = isUnicode(flags), done = false;
+    var matcher = new constructor(regexp, flags), global = has(flags, 'g'), unicode = isUnicode(flags);
     matcher.lastIndex = toLength(regexp.lastIndex);
-    var iterator = create(matchIteratorPrototype);
-    defineProperty(iterator, 'next', {
-      writable: true, enumerable: false, configurable: true,
-      value: function next() {
-        var result = done ? null : run(matcher, text);
-        if (result === null) {
-          done = true;
-          return { value: undefined, done: true };
-        }
-        if (!global) done = true;
-        else if (`${result[0]}` === '') matcher.lastIndex = advance(text, toLength(matcher.lastIndex), unicode);
-        return { value: result, done: false };
-      }
-    });
-    return iterator;
+    return generic.matchIterator(matcher, text, global, unicode);
   };
   generic.matchNext = function (matcher, text, global, unicode) {
     var result = run(matcher, text);

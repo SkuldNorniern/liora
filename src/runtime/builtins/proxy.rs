@@ -55,7 +55,7 @@ pub(crate) fn through_handler(heap: &mut Heap, handler: usize, name: &str) -> Va
     heap.array_push(pair, Value::Object(handler));
     heap.array_push(pair, Value::String(JsStr::from(name.to_string())));
     let through = crate::runtime::builtins::resolve("Proxy", "throughHandler").expect("Proxy.throughHandler builtin");
-    Value::BoundBuiltin(through, false, Box::new(Value::Array(pair)))
+    Value::BoundBuiltin(false, through, Box::new(Value::Array(pair)))
 }
 
 /// Reads the trap from the handler proxy, then runs it, or the same operation on the target when there is none.
@@ -125,7 +125,7 @@ pub(crate) fn ordinary_delete(target: &Value, key: &str, heap: &mut Heap) -> boo
             deleted
         }
         Value::String(text) => key != "length" && !key.parse::<usize>().is_ok_and(|index| index < text.units() && index.to_string() == key),
-        Value::Builtin(id) | Value::BoundBuiltin(id, _, _) if matches!(target, Value::Builtin(_)) || super::is_anonymous_function(*id) => {
+        Value::Builtin(id) | Value::BoundBuiltin(_, id, _) if matches!(target, Value::Builtin(_)) || super::is_anonymous_function(*id) => {
             if key == "length" || key == "name" {
                 if super::is_thrower(*id) {
                     return false;
@@ -371,6 +371,20 @@ pub fn is_proxy(args: &[Value], heap: &mut Heap) -> Value {
     )
 }
 
+/// `homeOf(newTarget, prototype)`: the intrinsic `prototype` as the realm of `newTarget` has it.
+pub fn home_of(args: &[Value], heap: &mut Heap) -> Value {
+    let [new_target, Value::Object(prototype)] = args else { return Value::Undefined };
+    let to = heap.function_realm(new_target);
+    Value::Object(heap.counterpart(*prototype, heap.realm.number, to))
+}
+
+/// Whether the value is the `Array` constructor of another realm.
+pub fn is_foreign_array(args: &[Value], heap: &mut Heap) -> Value {
+    let Some(constructor) = args.first().filter(|_| heap.has_realms()) else { return Value::Bool(false) };
+    let realm = heap.function_realm(constructor);
+    Value::Bool(realm != heap.realm.number && *constructor == heap.intrinsic_of(realm, "Array"))
+}
+
 /// Whether the proxy has been revoked (its handler is null).
 fn is_revoked(target: &Value, heap: &Heap) -> bool {
     matches!(target, Value::Object(id) if heap.is_proxy_object(*id) && matches!(heap.proxy_handler_value(*id), Some(Value::Null)))
@@ -395,8 +409,8 @@ pub fn revocable(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Buil
         return Ok(Value::Undefined);
     };
     let revoke = Value::BoundBuiltin(
-        crate::runtime::builtins::resolve("Proxy", "revoke").expect("Proxy.revoke builtin"),
         false,
+        crate::runtime::builtins::resolve("Proxy", "revoke").expect("Proxy.revoke builtin"),
         Box::new(Value::Object(proxy_id)),
     );
     let out = ctx.heap.alloc_object();

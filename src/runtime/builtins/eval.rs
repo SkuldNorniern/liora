@@ -242,6 +242,7 @@ fn run_source(args: &[Value], ctx: &mut BuiltinContext, kind: Kind, strict: bool
             }
             let dynamic_index = ctx.heap.dynamic_chunks.len();
             ctx.heap.dynamic_chunks.push(std::rc::Rc::new(chunks[index].clone()));
+            ctx.heap.note_function(dynamic_index);
             if ctx.heap.dynamic_captures.len() <= dynamic_index {
                 ctx.heap
                     .dynamic_captures

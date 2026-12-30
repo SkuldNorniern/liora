@@ -131,13 +131,17 @@ impl HoleSet {
 impl Heap {
     pub fn alloc_array(&mut self) -> usize {
         self.charge(Self::OBJECT_BYTES);
-        super::place(&mut self.arrays, &mut self.free.arrays, Vec::new())
+        let id = super::place(&mut self.arrays, &mut self.free.arrays, Vec::new());
+        self.note_home(0, id);
+        id
     }
 
     /// An array of these elements.
     pub(crate) fn alloc_array_of(&mut self, elements: Vec<Value>) -> usize {
         self.charge(Self::OBJECT_BYTES + elements.len() * Self::ELEMENT_BYTES);
-        super::place(&mut self.arrays, &mut self.free.arrays, elements)
+        let id = super::place(&mut self.arrays, &mut self.free.arrays, elements);
+        self.note_home(0, id);
+        id
     }
 
     /// Whether `index` of an array is a hole (missing, not an `undefined`).
@@ -304,7 +308,7 @@ impl Heap {
 
     /// Whether iterating `array_id` reaches the builtin `expected` through
     /// `Array.prototype[Symbol.iterator]`: no own or subclass override.
-    pub fn array_iterates_with_builtin(&self, array_id: usize, expected: i32) -> bool {
+    pub fn array_iterates_with_builtin(&self, array_id: usize, expected: u32) -> bool {
         if self.array_props.get(&array_id).is_some_and(|props| props.contains_key("Symbol.iterator")) {
             return false;
         }
@@ -313,7 +317,7 @@ impl Heap {
             return false;
         }
         let Some(proto) = own.or(self.array_prototype_id) else { return false };
-        matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if i32::from(found) == expected) && self.array_iterator_next_is_builtin()
+        matches!(self.get_prop(proto, "Symbol.iterator"), Value::Builtin(found) if found == expected) && self.array_iterator_next_is_builtin()
     }
 
     fn array_iterator_next_is_builtin(&self) -> bool {

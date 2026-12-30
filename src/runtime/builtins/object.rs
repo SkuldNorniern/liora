@@ -74,7 +74,7 @@ pub(super) fn has_own_property_for_target(target: Option<&Value>, key: &str, hea
         Some(Value::Function(function_index)) => {
             ((key == "name" || key == "length") && !heap.function_prop_deleted(false, *function_index, key)) || heap.function_has_own_property(*function_index, key)
         }
-        Some(Value::BoundBuiltin(id, _, _)) if builtins::is_anonymous_function(*id) => (key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key),
+        Some(Value::BoundBuiltin(_, id, _)) if builtins::is_anonymous_function(*id) => (key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key),
         Some(Value::Builtin(id)) => {
             ((key == "length" || key == "name") && !heap.builtin_prop_deleted(*id, key))
                 || (is_typed_array_constructor(*id)
@@ -524,7 +524,7 @@ pub(crate) fn prototype_change_allowed(target: &Value, proto: Option<usize>, hea
 pub fn set_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
     let proto = match args.get(1) {
         Some(Value::Null) => None,
-        Some(value @ (Value::Builtin(_) | Value::BoundBuiltin(..))) => function_prototype_value(heap).as_object_id().or_else(|| heap.chain_object(value)),
+        Some(value @ (Value::Builtin(_) | Value::BoundBuiltin(..))) => function_prototype_value(value, heap).as_object_id().or_else(|| heap.chain_object(value)),
         Some(value) => match heap.chain_object(value) {
             Some(id) => Some(id),
             None => return Value::Bool(false),
@@ -613,7 +613,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
             Some(id) => holder_value(heap, id),
             None => Value::Null,
         },
-        Some(Value::BoundBuiltin(_, _, _)) => function_prototype_value(heap),
+        Some(function @ Value::BoundBuiltin(_, _, _)) => function_prototype_value(function, heap),
         // Maps and Sets are values without an object of their own: their
         // prototype is their constructor's.
         Some(Value::Map(id)) => collection_prototype(heap, if heap.map_table(*id).is_some_and(|t| t.weak) { "WeakMap" } else { "Map" }),
@@ -626,7 +626,7 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
                 typed_array_ctor
             }
         }
-        Some(Value::Builtin(_)) => function_prototype_value(heap),
+        Some(function @ Value::Builtin(_)) => function_prototype_value(function, heap),
         Some(Value::Promise(_)) => collection_prototype(heap, "Promise"),
         Some(Value::Date(_)) => collection_prototype(heap, "Date"),
         _ => Value::Null,
@@ -634,11 +634,8 @@ pub fn get_prototype_of(args: &[Value], heap: &mut Heap) -> Value {
 }
 
 /// `Function.prototype`, the default `[[Prototype]]` of every function.
-fn function_prototype_value(heap: &Heap) -> Value {
-    match heap.intrinsic("Function") {
-        Value::Object(function) => heap.get_prop(function, "prototype"),
-        _ => Value::Null,
-    }
+fn function_prototype_value(function: &Value, heap: &Heap) -> Value {
+    heap.prototype_of(heap.function_realm(function), "Function").map_or(Value::Null, Value::Object)
 }
 
 /// The value a prototype chain id belongs to: a function or array whose
@@ -953,7 +950,7 @@ pub fn has_own(args: &[Value], heap: &mut Heap) -> Value {
     Value::Bool(result)
 }
 
-pub(super) fn is_typed_array_constructor(id: u16) -> bool {
+pub(super) fn is_typed_array_constructor(id: u32) -> bool {
     if crate::runtime::builtins::category(id) != "TypedArray" {
         return false;
     }
@@ -1330,13 +1327,7 @@ mod tests {
 }
 
 fn collection_prototype(heap: &Heap, constructor: &str) -> Value {
-    match heap.intrinsic(constructor) {
-        Value::Object(id) => match heap.get_prop(id, "prototype") {
-            Value::Object(proto) => Value::Object(proto),
-            _ => Value::Null,
-        },
-        _ => Value::Null,
-    }
+    heap.prototype_of(0, constructor).map_or(Value::Null, Value::Object)
 }
 
 /// `Object.create(O, Properties)`: the prototype must be an object or null,

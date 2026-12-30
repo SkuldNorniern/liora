@@ -23,8 +23,8 @@ fn wrapper_prototype(heap: &mut Heap) -> Option<usize> {
     let next = super::resolve("Iterator", "wrapNext")?;
     let ret = super::resolve("Iterator", "wrapReturn")?;
     let attrs = crate::runtime::heap::property_map::attr::WRITABLE | crate::runtime::heap::property_map::attr::CONFIGURABLE;
-    heap.define_own_data(prototype, "next", Value::Builtin(next), attrs);
-    heap.define_own_data(prototype, "return", Value::Builtin(ret), attrs);
+    heap.define_own_data(prototype, "next", Value::Builtin(next | heap.realm_tag()), attrs);
+    heap.define_own_data(prototype, "return", Value::Builtin(ret | heap.realm_tag()), attrs);
     heap.set_prop(constructor, "__wrap_for_valid_iterator_prototype", Value::Object(prototype));
     Some(prototype)
 }

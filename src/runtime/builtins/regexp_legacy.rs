@@ -31,13 +31,13 @@ impl LegacyRegExp {
 
 fn receiver(args: &[Value], heap: &mut Heap) -> Result<(), BuiltinError> {
     match (args.first(), heap.intrinsic("RegExp")) {
-        (Some(Value::Object(this)), Value::Object(regexp)) if *this == regexp && !heap.legacy_regexp.invalid => Ok(()),
+        (Some(Value::Object(this)), Value::Object(regexp)) if *this == regexp && !heap.realm.legacy_regexp.invalid => Ok(()),
         _ => Err(BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("RegExp legacy accessor receiver must be RegExp"))], heap))),
     }
 }
 
 fn span(heap: &Heap, pick: impl Fn(&JsStr, &Captures) -> JsStr) -> Value {
-    Value::String(heap.legacy_regexp.matched.as_ref().map_or_else(JsStr::default, |(text, captures)| pick(text, captures)))
+    Value::String(heap.realm.legacy_regexp.matched.as_ref().map_or_else(JsStr::default, |(text, captures)| pick(text, captures)))
 }
 
 fn paren(args: &[Value], ctx: &mut BuiltinContext, index: usize) -> Result<Value, BuiltinError> {
@@ -57,12 +57,12 @@ parens!(legacy_get_paren1 1, legacy_get_paren2 2, legacy_get_paren3 3, legacy_ge
 
 pub fn legacy_get_input(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     receiver(args, ctx.heap)?;
-    Ok(Value::String(ctx.heap.legacy_regexp.input.clone()))
+    Ok(Value::String(ctx.heap.realm.legacy_regexp.input.clone()))
 }
 
 pub fn legacy_set_input(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     receiver(args, ctx.heap)?;
-    ctx.heap.legacy_regexp.input = args.get(1).unwrap_or(&Value::Undefined).text();
+    ctx.heap.realm.legacy_regexp.input = args.get(1).unwrap_or(&Value::Undefined).text();
     Ok(Value::Undefined)
 }
 
@@ -90,12 +90,12 @@ pub fn legacy_get_right_context(args: &[Value], ctx: &mut BuiltinContext) -> Res
 
 /// The RegExp `id` has matched: updates what the legacy properties show.
 pub(crate) fn matched(id: usize, text: &JsStr, captures: &Captures, heap: &mut Heap) {
-    if heap.legacy_regexp.internal.contains(&id) {
+    if heap.realm.legacy_regexp.internal.contains(&id) {
         return;
     }
     if heap.get_proto(id) == heap.regexp_prototype_id() {
-        heap.legacy_regexp.record(text, captures);
+        heap.realm.legacy_regexp.record(text, captures);
     } else {
-        heap.legacy_regexp.invalidate();
+        heap.realm.legacy_regexp.invalidate();
     }
 }

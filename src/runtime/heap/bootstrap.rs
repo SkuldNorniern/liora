@@ -6,10 +6,10 @@ use crate::runtime::builtins;
 impl Heap {
     pub(super) fn init_globals(&mut self) {
         let global_id = self.alloc_object();
-        self.global_object_id = global_id;
+        self.realm.global_object_id = global_id;
 
         let obj_proto_id = self.alloc_object();
-        self.object_prototype_id = Some(obj_proto_id);
+        self.realm.object_prototype_id = Some(obj_proto_id);
         // The global object inherits from Object.prototype, as `window` does.
         self.set_prototype(global_id, Some(obj_proto_id));
         self.set_prop(
@@ -235,7 +235,10 @@ impl Heap {
             Value::Builtin(b("Array", "toSpliced")),
         );
         self.set_prop(arr_proto_id, "with", Value::Builtin(b("Array", "with")));
-        self.array_prototype_id = Some(arr_proto_id);
+        self.realm.array_prototype_id = Some(arr_proto_id);
+        if self.realm.number == 0 {
+            self.array_prototype_id = Some(arr_proto_id);
+        }
 
         let typed_array_proto_id = self.alloc_object();
         let typed_array_ctor_id = self.alloc_object();
@@ -245,8 +248,8 @@ impl Heap {
             "constructor",
             Value::Object(typed_array_ctor_id),
         );
-        self.typed_array_constructor_id = Some(typed_array_ctor_id);
-        self.typed_array_prototype_id = Some(typed_array_proto_id);
+        self.realm.typed_array_constructor_id = Some(typed_array_ctor_id);
+        self.realm.typed_array_prototype_id = Some(typed_array_proto_id);
         self.set_prop(typed_array_ctor_id, "__call__", Value::Builtin(b("TypedArray", "TypedArrayAbstract")));
         self.define_own_data(typed_array_ctor_id, "name", Value::String(JsStr::from("TypedArray".to_string())), super::property_map::attr::CONFIGURABLE);
         self.define_own_data(typed_array_ctor_id, "length", Value::Int(0), super::property_map::attr::CONFIGURABLE);
@@ -701,7 +704,7 @@ impl Heap {
         }
 
         let regexp_proto_id = self.alloc_object();
-        self.regexp_prototype_id = Some(regexp_proto_id);
+        self.realm.regexp_prototype_id = Some(regexp_proto_id);
         self.set_prop(regexp_proto_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(regexp_proto_id, "toString", Value::Builtin(b("RegExp", "toString")));
         self.set_prop(regexp_proto_id, "test", Value::Builtin(b("RegExp", "test")));
@@ -857,7 +860,7 @@ impl Heap {
         self.set_prop(locale_id, "fields", Value::Builtin(b("Temporal", "fields")));
         self.set_prop(locale_id, "zoneId", Value::Builtin(b("Temporal", "zoneId")));
         self.set_prop(global_id, "liora_temporal", Value::Object(locale_id));
-        self.temporal.helpers = Some(locale_id);
+        self.realm.temporal.helpers = Some(locale_id);
         let intl_id = self.alloc_object();
         for name in ["canon", "make", "part", "maximize", "minimize", "info", "values", "nf", "nfs", "nfr", "pluralSelect", "pluralCategories", "avail", "curdigits", "nuKnown", "nuDefault", "list", "rtf", "dur", "dtf", "dtt", "dtp", "dtr", "dget", "coll", "seg", "dname", "lcase"] {
             self.set_prop(intl_id, name, Value::Builtin(b("Intl", name)));
@@ -868,13 +871,17 @@ impl Heap {
         self.set_prop(generic_id, "performThen", Value::Builtin(b("Promise", "performThen")));
         self.set_prop(generic_id, "isPromise", Value::Builtin(b("Promise", "isPromise")));
         self.set_prop(generic_id, "isProxy", Value::Builtin(b("Proxy", "isProxy")));
+        self.set_prop(generic_id, "matchIterator", Value::Builtin(b("Iterator", "matches")));
+        for name in ["homeOf", "isForeignArray"] {
+            self.set_prop(generic_id, name, Value::Builtin(b("Proxy", name)));
+        }
         self.set_prop(generic_id, "wrapperKind", Value::Builtin(b("Json", "wrapperKind")));
         self.set_prop(generic_id, "exec", Value::Builtin(b("RegExp", "exec")));
         self.set_prop(generic_id, "nativeSort", Value::Builtin(b("ArrayNative", "sort")));
         self.set_prop(generic_id, "nativeJoin", Value::Builtin(b("ArrayNative", "join")));
         self.set_prop(generic_id, "addToGroup", Value::Builtin(b("ArrayNative", "group")));
         self.set_prop(global_id, "liora_generic", Value::Object(generic_id));
-        self.generic_builtins_id = Some(generic_id);
+        self.realm.generic_builtins_id = Some(generic_id);
         let typed_id = self.alloc_object();
         for name in ["taKind", "taLength", "taOffset", "taBuffer", "taTracking", "taNew", "taCopy", "taSort", "taSearch", "taMap", "taFilter", "taSortBy", "taFill", "taReverse", "taJoin", "taFromList", "bufKind", "bufState", "bufLength", "bufMax", "bufNew", "bufResize", "bufCopy", "bufTransfer", "bufFreeze", "dvNew", "dvLength", "dvOffset", "dvBuffer", "atomicRmw", "atomicCompareExchange", "atomicLoad", "atomicStore", "atomicWait", "atomicNotify", "atomicWaitAsync"] {
             self.set_prop(typed_id, name, Value::Builtin(b("TypedKernel", name)));
@@ -885,16 +892,16 @@ impl Heap {
         self.set_prop(global_id, "Infinity", Value::Number(f64::INFINITY));
         self.set_prop(global_id, "globalThis", Value::Object(global_id));
 
-        let sym_match = self.alloc_symbol(Some("Symbol.match".to_string()));
-        let sym_replace = self.alloc_symbol(Some("Symbol.replace".to_string()));
-        let sym_search = self.alloc_symbol(Some("Symbol.search".to_string()));
-        let sym_split = self.alloc_symbol(Some("Symbol.split".to_string()));
-        let sym_iterator = self.alloc_symbol(Some("Symbol.iterator".to_string()));
-        let sym_species = self.alloc_symbol(Some("Symbol.species".to_string()));
-        let sym_to_string_tag = self.alloc_symbol(Some("Symbol.toStringTag".to_string()));
-        let sym_unscopables = self.alloc_symbol(Some("Symbol.unscopables".to_string()));
-        let sym_dispose = self.alloc_symbol(Some("Symbol.dispose".to_string()));
-        let sym_has_instance = self.alloc_symbol(Some("Symbol.hasInstance".to_string()));
+        let sym_match = self.well_known_symbol(Some("Symbol.match".to_string()));
+        let sym_replace = self.well_known_symbol(Some("Symbol.replace".to_string()));
+        let sym_search = self.well_known_symbol(Some("Symbol.search".to_string()));
+        let sym_split = self.well_known_symbol(Some("Symbol.split".to_string()));
+        let sym_iterator = self.well_known_symbol(Some("Symbol.iterator".to_string()));
+        let sym_species = self.well_known_symbol(Some("Symbol.species".to_string()));
+        let sym_to_string_tag = self.well_known_symbol(Some("Symbol.toStringTag".to_string()));
+        let sym_unscopables = self.well_known_symbol(Some("Symbol.unscopables".to_string()));
+        let sym_dispose = self.well_known_symbol(Some("Symbol.dispose".to_string()));
+        let sym_has_instance = self.well_known_symbol(Some("Symbol.hasInstance".to_string()));
         let symbol_id = self.alloc_object();
         self.set_prop(symbol_id, "__call__", Value::Builtin(b("Symbol", "create")));
         let symbol_proto_id = self.alloc_object();
@@ -920,7 +927,7 @@ impl Heap {
         self.set_prop(symbol_id, "dispose", Value::Symbol(sym_dispose));
         self.set_prop(symbol_id, "hasInstance", Value::Symbol(sym_has_instance));
         for name in ["asyncIterator", "toPrimitive", "isConcatSpreadable", "matchAll", "asyncDispose"] {
-            let symbol = self.alloc_symbol(Some(format!("Symbol.{name}")));
+            let symbol = self.well_known_symbol(Some(format!("Symbol.{name}")));
             self.set_prop(symbol_id, name, Value::Symbol(symbol));
         }
         // The well-known symbols never change.
@@ -929,7 +936,7 @@ impl Heap {
             self.set_own_property_attrs(symbol_id, name, 0);
         }
         self.set_prop(global_id, "Symbol", Value::Object(symbol_id));
-        if let Some(array_proto) = self.array_prototype_id {
+        if let Some(array_proto) = self.realm.array_prototype_id {
             let unscopables = self.alloc_object_with_prototype(None);
             for name in ["at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values"] {
                 self.set_prop(unscopables, name, Value::Bool(true));
@@ -1118,8 +1125,8 @@ impl Heap {
         }
         let temporal_id = self.alloc_object();
         self.define_own_data(global_id, "Temporal", Value::Object(temporal_id), super::property_map::attr::HIDDEN);
-        self.temporal.namespace = Some(temporal_id);
-        self.temporal.pending = true;
+        self.realm.temporal.namespace = Some(temporal_id);
+        self.realm.temporal.pending = true;
         self.ask_host_for_names(temporal_id);
         let proxy_id = self.alloc_object();
         self.set_prop(proxy_id, "__call__", Value::Builtin(b("Proxy", "create")));
@@ -1188,7 +1195,7 @@ impl Heap {
             let id = self.alloc_object_with_prototype(Some(iterator_proto_id));
             self.set_prop(id, "next", Value::Builtin(b("Iterator", next)));
             self.define_own_data(id, "Symbol.toStringTag", Value::String(JsStr::from(tag)), super::property_map::attr::CONFIGURABLE);
-            self.iterator_prototypes[index] = Some(id);
+            self.realm.iterator_prototypes[index] = Some(id);
         }
         self.bootstrap_special_functions(iterator_proto_id);
         self.set_prop(global_id, "Iterator", Value::Object(iterator_id));
@@ -1258,7 +1265,7 @@ impl Heap {
     /// each with its own prototype inheriting `%TypedArray%.prototype`.
     fn init_typed_arrays(&mut self, global_id: usize) {
         use super::buffers::ElementKind;
-        let typed_proto = self.typed_array_prototype_id;
+        let typed_proto = self.realm.typed_array_prototype_id;
         if let Some(proto) = typed_proto {
             for (name, method) in [
                 ("subarray", "subarray"),
@@ -1277,7 +1284,7 @@ impl Heap {
         for kind in ElementKind::ALL {
             let proto = self.alloc_object_with_prototype(typed_proto);
             // Each constructor inherits %TypedArray%, as `Object.getPrototypeOf(Int8Array)` shows.
-            let ctor = self.alloc_object_with_prototype(self.typed_array_constructor_id);
+            let ctor = self.alloc_object_with_prototype(self.realm.typed_array_constructor_id);
             self.set_prop(ctor, "__call__", Value::Builtin(b("TypedArray", kind.name())));
             self.define_own_data(ctor, "length", Value::Int(3), super::property_map::attr::CONFIGURABLE);
             self.define_own_data(ctor, "prototype", Value::Object(proto), 0);
@@ -1293,7 +1300,7 @@ impl Heap {
             self.define_js_accessor(buffer_proto, name, Some(Value::Builtin(b("TypedArray", getter))), Some(Value::Undefined));
         }
         self.define_own_data(buffer_proto, "Symbol.toStringTag", Value::String(JsStr::from("ArrayBuffer".to_string())), super::property_map::attr::CONFIGURABLE);
-        self.array_buffer_prototype_id = Some(buffer_proto);
+        self.realm.array_buffer_prototype_id = Some(buffer_proto);
         let buffer_ctor = self.alloc_object();
         self.set_prop(buffer_ctor, "__call__", Value::Builtin(b("TypedArray", "ArrayBuffer")));
         self.set_prop(buffer_ctor, "prototype", Value::Object(buffer_proto));
@@ -1309,7 +1316,7 @@ impl Heap {
             self.set_prop(view_proto, &format!("get{kind}"), Value::Builtin(b("TypedArray", &format!("get{kind}"))));
             self.set_prop(view_proto, &format!("set{kind}"), Value::Builtin(b("TypedArray", &format!("set{kind}"))));
         }
-        self.data_view_prototype_id = Some(view_proto);
+        self.realm.data_view_prototype_id = Some(view_proto);
         let view_ctor = self.alloc_object();
         self.set_prop(view_ctor, "__call__", Value::Builtin(b("TypedArray", "DataView")));
         self.set_prop(view_ctor, "prototype", Value::Object(view_proto));
@@ -1335,7 +1342,7 @@ impl Heap {
 
     /// Built-in constructors are objects with a call slot; their `length` is an own, configurable property.
     fn give_constructors_length(&mut self) {
-        let missing: Vec<(usize, u16)> = (0..self.objects.len())
+        let missing: Vec<(usize, u32)> = (self.realm.first_object..self.objects.len())
             .filter_map(|id| match self.get_prop(id, "__call__") {
                 Value::Builtin(call) if self.own_property_attrs(id, "length").is_none() && self.own_property_attrs(id, "prototype").is_some() => Some((id, call)),
                 _ => None,
@@ -1348,7 +1355,7 @@ impl Heap {
 
     /// `length` and `name` come first among the own keys of a built-in constructor.
     pub(super) fn order_constructor_keys(&mut self) {
-        let global = self.global_object_id;
+        let global = self.realm.global_object_id;
         let constructors: Vec<usize> = match self.objects.get(global) {
             Some(object) => object.props.values().filter_map(|value| value.as_object_id()).collect(),
             None => Vec::new(),
@@ -1364,14 +1371,17 @@ impl Heap {
 
     pub(super) fn classify_builtins(&mut self) {
         self.hide_builtin_methods();
-        if let Some(&Value::Object(proto)) = self.get_prop(self.global_object_id, "Function").as_object_id().map(|f| self.get_prop(f, "prototype")).as_ref() {
+        if let Some(&Value::Object(proto)) = self.get_prop(self.realm.global_object_id, "Function").as_object_id().map(|f| self.get_prop(f, "prototype")).as_ref() {
             self.set_own_property_attrs(proto, "Symbol.hasInstance", 0);
         }
         self.give_constructors_length();
+        if self.realm.number != 0 {
+            return;
+        }
         use crate::fast_hash::HashSet;
-        let global = self.global_object_id;
+        let global = self.realm.global_object_id;
         let mut namespaces: HashSet<usize> = HashSet::default();
-        let mut statics: HashSet<u16> = HashSet::default();
+        let mut statics: HashSet<u32> = HashSet::default();
         if let Some(object) = self.objects.get(global) {
             for value in object.props.values() {
                 match value {
@@ -1398,7 +1408,7 @@ impl Heap {
                 }
             }
         }
-        let mut methods: HashSet<u16> = HashSet::default();
+        let mut methods: HashSet<u32> = HashSet::default();
         for (id, object) in self.objects.iter().enumerate() {
             if id == global || namespaces.contains(&id) {
                 continue;
@@ -1411,7 +1421,7 @@ impl Heap {
         }
         // Constructors whose call hook takes the arguments alone, as their
         // direct calls (`String(x)`, `new Date(0)`) compile to.
-        let receiverless_hooks: HashSet<u16> =
+        let receiverless_hooks: HashSet<u32> =
             [
                 ("Type", "String"),
                 ("Type", "Number"),
@@ -1468,19 +1478,19 @@ impl Heap {
         }
         self.static_builtins = vec![false; builtins::MAX_BUILTIN_ID + 1];
         for id in statics.difference(&methods).copied().chain(receiverless_hooks) {
-            self.static_builtins[usize::from(id)] = !builtins::generic::takes_constructor(usize::from(id));
+            self.static_builtins[builtins::local(id)] = !builtins::generic::takes_constructor(builtins::local(id));
         }
         for name in ["performThen", "isPromise"] {
             self.static_builtins[usize::from(b("Promise", name))] = true;
         }
-        for name in ["strictSet", "defineTrapped"] {
-            self.static_builtins[usize::from(b("Proxy", name))] = true;
+        for name in ["strictSet", "defineTrapped", "homeOf", "isForeignArray"] {
+            self.static_builtins[builtins::local(b("Proxy", name))] = true;
         }
-        self.static_builtins[usize::from(b("ArrayNative", "group"))] = true;
+        self.static_builtins[builtins::local(b("ArrayNative", "group"))] = true;
         for name in ["sort", "join"] {
-            self.static_builtins[usize::from(b("ArrayNative", name))] = false;
+            self.static_builtins[builtins::local(b("ArrayNative", name))] = false;
         }
-        let global = self.global_object_id;
+        let global = self.realm.global_object_id;
         let mut method_builtins = HashSet::default();
         for (id, object) in self.objects.iter().enumerate() {
             if id == global || namespaces.contains(&id) {
@@ -1496,13 +1506,13 @@ impl Heap {
     }
 
     /// Whether `id` is a method of some object: a nullish receiver for it is a TypeError.
-    pub fn builtin_is_method(&self, id: u16) -> bool {
-        self.method_builtins.contains(&id)
+    pub fn builtin_is_method(&self, id: u32) -> bool {
+        self.method_builtins.contains(&builtins::plain(id))
     }
 
     /// The spec-exact version of a builtin, once `realm/generic.js` has run.
     pub(crate) fn generic_builtin(&self, name: &str) -> Option<Value> {
-        match self.get_prop(self.generic_builtins_id?, name) {
+        match self.get_prop(self.realm.generic_builtins_id?, name) {
             Value::Undefined => None,
             found => Some(found),
         }
@@ -1515,17 +1525,17 @@ impl Heap {
 
     /// The RegExp prototype, once bootstrapped.
     pub fn regexp_prototype_id(&self) -> Option<usize> {
-        self.regexp_prototype_id
+        self.realm.regexp_prototype_id
     }
 
     /// Whether a call of this builtin as a value passes `this` first.
     #[inline]
-    pub fn builtin_takes_receiver(&self, id: u16) -> bool {
-        !self.static_builtins.get(usize::from(id)).copied().unwrap_or(false)
+    pub fn builtin_takes_receiver(&self, id: u32) -> bool {
+        !self.static_builtins.get(builtins::local(id)).copied().unwrap_or(false)
     }
 
     pub fn init_compat_globals(&mut self) {
-        let global_id = self.global_object_id;
+        let global_id = self.realm.global_object_id;
         let require_builtin = builtins::resolve("Compat", "require").expect("Compat.require");
         self.set_prop(global_id, "require", Value::Builtin(require_builtin));
         let process_id = self.alloc_object();
@@ -1548,9 +1558,9 @@ impl Heap {
     }
 
     pub fn init_test262_globals(&mut self) {
-        let global_id = self.global_object_id;
+        let global_id = self.realm.global_object_id;
         let dollar262_id = self.alloc_object();
-        let is_html_dda_id = self.alloc_object();
+        let is_html_dda_id = self.is_html_dda_object_id.unwrap_or_else(|| self.alloc_object());
         self.is_html_dda_object_id = Some(is_html_dda_id);
         self.set_prop(dollar262_id, "IsHTMLDDA", Value::Object(is_html_dda_id));
         self.set_prop(dollar262_id, "global", Value::Object(global_id));
@@ -1585,7 +1595,7 @@ impl Heap {
     /// Gives each global constructor object its `name` (`Map`, `Promise`, ...):
     /// they are objects with a `__call__` builtin, so nothing else names them.
     pub(super) fn name_global_constructors(&mut self) {
-        let global = self.global_object_id;
+        let global = self.realm.global_object_id;
         let names: Vec<(String, usize)> = match self.objects.get(global) {
             Some(object) => object
                 .props
@@ -1613,7 +1623,7 @@ impl Heap {
 impl Heap {
     /// Records the object-valued globals as they stand after bootstrap (see `intrinsics`).
     pub(super) fn snapshot_intrinsics(&mut self) {
-        let global = self.global_object_id;
+        let global = self.realm.global_object_id;
         let entries: Vec<(String, usize)> = match self.objects.get(global) {
             Some(object) => object
                 .props
@@ -1625,9 +1635,9 @@ impl Heap {
                 .collect(),
             None => Vec::new(),
         };
-        self.intrinsics.extend(entries);
+        self.realm.intrinsics.extend(entries);
         // A built-in constructor's `prototype` is neither writable, enumerable nor configurable.
-        let constructors: Vec<usize> = self.intrinsics.values().copied().collect();
+        let constructors: Vec<usize> = self.realm.intrinsics.values().copied().collect();
         for id in constructors {
             if self.object_has_own_property(id, "prototype") {
                 self.set_own_property_attrs(id, "prototype", 0);
@@ -1646,7 +1656,7 @@ impl Heap {
     /// no global names.
     fn bootstrap_special_functions(&mut self, iterator_prototype: usize) {
         use super::property_map::attr::{CONFIGURABLE, WRITABLE};
-        let function = self.get_prop(self.global_object_id, "Function").as_object_id();
+        let function = self.get_prop(self.realm.global_object_id, "Function").as_object_id();
         let function_prototype = function.and_then(|id| self.get_prop(id, "prototype").as_object_id());
         let async_iterator_prototype = self.alloc_object();
         self.define_own_data(async_iterator_prototype, "Symbol.asyncIterator", Value::Builtin(b("Generator", "self")), CONFIGURABLE | WRITABLE);
@@ -1664,7 +1674,7 @@ impl Heap {
             self.define_own_data(constructor, "prototype", Value::Object(prototype), 0);
             self.define_own_data(prototype, "constructor", Value::Object(constructor), CONFIGURABLE);
             self.define_own_data(prototype, "Symbol.toStringTag", Value::String(JsStr::from(name)), CONFIGURABLE);
-            self.special_functions[kind] = Some(prototype);
+            self.realm.special_functions[kind] = Some(prototype);
             let Some((tag, parent)) = makes else { continue };
             let made = self.alloc_object_with_prototype(Some(parent));
             for method in ["next", "return", "throw"] {
@@ -1673,18 +1683,18 @@ impl Heap {
             self.define_own_data(made, "constructor", Value::Object(prototype), CONFIGURABLE);
             self.define_own_data(made, "Symbol.toStringTag", Value::String(JsStr::from(tag)), CONFIGURABLE);
             self.define_own_data(prototype, "prototype", Value::Object(made), CONFIGURABLE);
-            self.generator_prototypes[kind] = Some(made);
+            self.realm.generator_prototypes[kind] = Some(made);
         }
     }
 
     /// No property of a built-in object is enumerable.
     fn hide_builtin_keys(&mut self) {
         use super::property_map::attr;
-        let mut objects: Vec<usize> = self.intrinsics.values().copied().filter(|&id| id != self.global_object_id).collect();
+        let mut objects: Vec<usize> = self.realm.intrinsics.values().copied().filter(|&id| id != self.realm.global_object_id).collect();
         let prototypes: Vec<usize> = objects.iter().filter_map(|&id| self.get_prop(id, "prototype").as_object_id()).collect();
         objects.extend(prototypes);
-        objects.extend([self.typed_array_prototype_id, self.typed_array_constructor_id].into_iter().flatten());
-        objects.extend(self.generator_prototypes.into_iter().chain(self.special_functions).flatten());
+        objects.extend([self.realm.typed_array_prototype_id, self.realm.typed_array_constructor_id].into_iter().flatten());
+        objects.extend(self.realm.generator_prototypes.into_iter().chain(self.realm.special_functions).flatten());
         for id in objects {
             let data = self.objects.get(id).into_iter().flat_map(|object| object.props.keys());
             let accessors = self.js_accessors.get(&id).into_iter().flat_map(|keys| keys.keys());
@@ -1707,10 +1717,10 @@ impl Heap {
     /// The built-in global `name` as bootstrap made it, whatever a script has since done
     /// to the global binding. `undefined` for a name that is not a built-in object.
     pub(crate) fn set_intrinsic(&mut self, name: &str, id: usize) {
-        self.intrinsics.insert(name.to_string(), id);
+        self.realm.intrinsics.insert(name.to_string(), id);
     }
 
     pub fn intrinsic(&self, name: &str) -> Value {
-        self.intrinsics.get(name).map(|&id| Value::Object(id)).unwrap_or(Value::Undefined)
+        self.realm.intrinsics.get(name).map(|&id| Value::Object(id)).unwrap_or(Value::Undefined)
     }
 }

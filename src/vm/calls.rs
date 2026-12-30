@@ -30,7 +30,7 @@ pub(crate) fn read_u16(code: &[u8], pc: usize) -> u16 {
 
 /// Calls a builtin on arguments that stay where they are.
 #[inline]
-pub(crate) fn call_builtin(id: u16, args: &mut [Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
+pub(crate) fn call_builtin(id: u32, args: &mut [Value], ctx: &mut builtins::BuiltinContext) -> Result<Value, builtins::BuiltinError> {
     // String and Number (and Boolean) methods work on a wrapper's primitive.
     let unwraps = builtins::traits(id) & (builtins::UNWRAPS_TEXT | builtins::UNWRAPS_NUMBER);
     if unwraps != 0
@@ -45,7 +45,7 @@ pub(crate) fn call_builtin(id: u16, args: &mut [Value], ctx: &mut builtins::Buil
 }
 
 pub(crate) fn execute_builtin(
-    builtin_id: u16,
+    builtin_id: u32,
     argc: usize,
     stack: &mut Vec<Value>,
     ctx: &mut builtins::BuiltinContext,

@@ -276,11 +276,11 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
             }
             x if x == Opcode::CallBuiltin as u8 || x == Opcode::CallBuiltin16 as u8 => {
                 let builtin_id = if x == Opcode::CallBuiltin16 as u8 {
-                    let id = code.get(pc..pc + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+                    let id = code.get(pc..pc + 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
                     pc += 2;
                     id
                 } else {
-                    let id = u16::from(code.get(pc).copied().unwrap_or(0));
+                    let id = u32::from(code.get(pc).copied().unwrap_or(0));
                     pc += 1;
                     id
                 };

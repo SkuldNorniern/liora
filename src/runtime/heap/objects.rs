@@ -402,7 +402,7 @@ impl Heap {
         self.touch_all_props();
         self.chain_epoch += 1;
         use super::property_map::attr;
-        for object in &mut self.objects {
+        for object in &mut self.objects[self.realm.first_object..] {
             let keys: Vec<String> = object
                 .props
                 .iter()
@@ -455,7 +455,8 @@ impl Heap {
 
     /// Parks the continuation of a builtin that returns an invocation; the
     /// VM takes it when it performs that call.
-    pub(crate) fn park_native_then(&mut self, link: crate::runtime::builtins::native_call::Link) {
+    pub(crate) fn park_native_then(&mut self, mut link: crate::runtime::builtins::native_call::Link) {
+        link.realm = self.realm.number;
         self.native_then = Some(crate::runtime::builtins::native_call::Parked(link));
     }
 

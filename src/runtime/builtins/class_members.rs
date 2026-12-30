@@ -34,22 +34,12 @@ pub fn accessor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Built
     define(ctx, target, &key, &[(half, function)])
 }
 
-/// `(value, this)` at a return of a derived constructor: what the construction gives back.
-pub fn derived_return(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+/// `(value, this)` at a return of a derived constructor: what the construction gives back,
+/// which the return itself checks.
+pub fn derived_return(args: &[Value], _: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let value = args.first().cloned().unwrap_or(Value::Undefined);
     let this = args.get(1).cloned().unwrap_or(Value::Undefined);
-    if native_call::is_object(&value) {
-        return Ok(value);
-    }
-    if !matches!(value, Value::Undefined) {
-        let error = super::error::type_error(&[Value::String("Derived constructors may only return object or undefined".into())], ctx.heap);
-        return Err(BuiltinError::Throw(error));
-    }
-    if matches!(this, Value::Uninit) {
-        let error = super::error::reference_error(&[Value::String("Must call super constructor in derived class before accessing 'this' or returning from derived constructor".into())], ctx.heap);
-        return Err(BuiltinError::Throw(error));
-    }
-    Ok(this)
+    Ok(if matches!(value, Value::Undefined) { this } else { value })
 }
 
 /// `(made, result)`: what `super()` in an arrow gives `this`.

@@ -7,6 +7,7 @@
   delete globalThis.liora_typed;
   var generic = globalThis.liora_generic;
   delete globalThis.liora_generic;
+  var homeOf = generic.homeOf;
   var call = Function.prototype.call.bind(Function.prototype.call);
   var defineProperty = Object.defineProperty, getPrototypeOf = Object.getPrototypeOf, setPrototypeOf = Object.setPrototypeOf;
   var getDescriptor = Object.getOwnPropertyDescriptor, ownKeys = Reflect.ownKeys;
@@ -106,7 +107,7 @@
   }
   function prototypeOf(newTarget, fallback) {
     var proto = newTarget.prototype;
-    return isObject(proto) ? proto : fallback;
+    return isObject(proto) ? proto : homeOf(newTarget, fallback);
   }
   function method(object, key) {
     var found = object[key];

@@ -517,7 +517,7 @@ mod tests {
         let id = crate::runtime::builtins::resolve("TypedArray", "isView").unwrap();
         assert!(id > 255, "needs a builtin id beyond one byte");
         function.blocks[0].ops = vec![HirOp::CallBuiltin {
-            builtin: id, argc: 0, span: crate::diagnostics::Span::point(crate::diagnostics::Position::start()),
+            builtin: id as u16, argc: 0, span: crate::diagnostics::Span::point(crate::diagnostics::Position::start()),
         }];
         let compiled = hir_to_bytecode(function);
         assert_eq!(compiled.chunk.code[0], Opcode::CallBuiltin16 as u8);

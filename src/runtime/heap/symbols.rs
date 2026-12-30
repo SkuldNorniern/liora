@@ -24,6 +24,12 @@ impl Heap {
         symbol_id
     }
 
+    /// A symbol all realms share: the first one makes it.
+    pub(super) fn well_known_symbol(&mut self, description: Option<String>) -> usize {
+        let known = if self.realm.number == 0 { None } else { self.symbols.iter().position(|known| *known == description) };
+        known.unwrap_or_else(|| self.alloc_symbol(description))
+    }
+
     /// The symbol a property key stands for (the inverse of `symbol_property_key`),
     /// or `None` for an ordinary string key.
     pub fn symbol_id_for_property_key(&self, key: &str) -> Option<usize> {

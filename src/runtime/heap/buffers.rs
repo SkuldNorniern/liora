@@ -217,7 +217,7 @@ impl Heap {
 
     /// A new `ArrayBuffer` of `bytes`; `max` makes it resizable.
     pub fn alloc_array_buffer_with_max(&mut self, bytes: Vec<u8>, max: Option<usize>) -> usize {
-        self.alloc_buffer(bytes, max, false, self.array_buffer_prototype_id)
+        self.alloc_buffer(bytes, max, false, self.realm.array_buffer_prototype_id)
     }
 
     pub fn alloc_buffer(&mut self, bytes: Vec<u8>, max: Option<usize>, shared: bool, prototype: Option<usize>) -> usize {
@@ -318,11 +318,11 @@ impl Heap {
 
     /// The prototype typed arrays of `kind` get.
     pub fn set_typed_prototype(&mut self, kind: ElementKind, prototype: usize) {
-        self.typed_prototypes[kind.index()] = Some(prototype);
+        self.realm.typed_prototypes[kind.index()] = Some(prototype);
     }
 
     pub fn typed_prototype(&self, kind: ElementKind) -> Option<usize> {
-        self.typed_prototypes[kind.index()]
+        self.realm.typed_prototypes[kind.index()]
     }
 
     /// A new typed array over `buffer`.
@@ -366,7 +366,7 @@ impl Heap {
 
     /// Whether `length` of typed array `id` is what the built-in getter gives.
     pub(super) fn has_builtin_typed_length(&self, id: usize) -> bool {
-        static GETTER: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        static GETTER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
         let expected = *GETTER.get_or_init(|| super::b("TypedArray", "ta_length"));
         matches!(self.accessor_getter(id, "length"), Some(Value::Builtin(found)) if found == expected)
     }
@@ -446,7 +446,7 @@ impl Heap {
     }
 
     pub fn data_view_prototype(&self) -> Option<usize> {
-        self.data_view_prototype_id
+        self.realm.data_view_prototype_id
     }
 
     pub fn alloc_data_view(&mut self, record: DataViewRecord, prototype: Option<usize>) -> usize {

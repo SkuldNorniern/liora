@@ -39,12 +39,12 @@ pub(crate) enum Lex {
 
 impl Heap {
     pub(crate) fn lex_object(&self) -> Option<usize> {
-        self.global_lex.object
+        self.realm.global_lex.object
     }
 
     #[inline(always)]
     pub(crate) fn lex_lookup(&self, name: &JsStr) -> Lex {
-        let Some(id) = self.global_lex.object else { return Lex::Absent };
+        let Some(id) = self.realm.global_lex.object else { return Lex::Absent };
         let Some(object) = self.objects.get(id) else { return Lex::Absent };
         if let Some(found) = self.lex_known(id, name) {
             return found;
@@ -67,7 +67,7 @@ impl Heap {
     /// tell, such as for an uninitialized binding.
     #[inline(always)]
     pub(crate) fn quick_global(&self, name: &JsStr) -> Option<Value> {
-        if self.global_lex.object.is_some() {
+        if self.realm.global_lex.object.is_some() {
             match self.lex_lookup(name) {
                 Lex::Absent => {}
                 Lex::Bound { value, .. } => return Some(value),
@@ -78,17 +78,17 @@ impl Heap {
     }
 
     pub(crate) fn lexical_value(&self, name: &str) -> Option<Value> {
-        let id = self.global_lex.object?;
+        let id = self.realm.global_lex.object?;
         self.objects.get(id)?.props.get(name).cloned()
     }
 
     pub(crate) fn has_lexical_binding(&self, name: &str) -> bool {
-        self.global_lex.object.is_some_and(|id| self.object_has_own_property(id, name))
+        self.realm.global_lex.object.is_some_and(|id| self.object_has_own_property(id, name))
     }
 
     /// Sets a binding the declaration instantiation made.
     pub(crate) fn initialize_lexical(&mut self, name: &str, value: Value) {
-        let Some(id) = self.global_lex.object else { return };
+        let Some(id) = self.realm.global_lex.object else { return };
         let attrs = self.own_property_attrs(id, name).unwrap_or(attr::WRITABLE | attr::ENUMERABLE);
         self.define_own_data(id, name, value, attrs);
     }
@@ -98,10 +98,10 @@ impl Heap {
         let global = self.global_object();
         if mode == 4 {
             if self.has_lexical_binding(name) {
-                return Ok(Value::Object(self.global_lex.object.unwrap_or(global)));
+                return Ok(Value::Object(self.realm.global_lex.object.unwrap_or(global)));
             }
             if self.own_property_attrs(global, name).is_some_and(|attrs| attrs & attr::CONFIGURABLE != 0) {
-                self.global_lex.var_names.remove(&**name);
+                self.realm.global_lex.var_names.remove(&**name);
             }
             return Ok(Value::Object(global));
         }
@@ -110,7 +110,7 @@ impl Heap {
             Lex::Uninit => Err(("ReferenceError", format!("Cannot access '{name}' before initialization"))),
             Lex::Bound { .. } if mode == 3 => Ok(Value::Object(self.alloc_object())),
             Lex::Bound { writable: false, .. } if mode != 2 => Err(("TypeError", "Assignment to constant variable.".to_string())),
-            Lex::Bound { .. } => Ok(Value::Object(self.global_lex.object.unwrap_or(global))),
+            Lex::Bound { .. } => Ok(Value::Object(self.realm.global_lex.object.unwrap_or(global))),
             Lex::Absent if mode == 3 && !self.can_declare_global_var(name) => Ok(Value::Object(self.alloc_object())),
             Lex::Absent if mode == 1 && !self.object_has_property(global, name) && (!self.is_host_named(global, name) || crate::host::named_via_host(global, name, self).is_none()) => {
                 Err(("ReferenceError", format!("{name} is not defined")))
@@ -154,7 +154,7 @@ impl Heap {
         let configurable = if deletable { attr::CONFIGURABLE } else { 0 };
         let global = self.global_object();
         for (name, _) in &declared.lexical {
-            if self.global_lex.var_names.contains(name) || self.has_lexical_binding(name) || self.restricted_global_property(name) {
+            if self.realm.global_lex.var_names.contains(name) || self.has_lexical_binding(name) || self.restricted_global_property(name) {
                 return Err(DeclareError::Syntax(format!("Identifier '{name}' has already been declared")));
             }
         }
@@ -174,11 +174,11 @@ impl Heap {
             }
         }
         if !declared.lexical.is_empty() {
-            let lex = match self.global_lex.object {
+            let lex = match self.realm.global_lex.object {
                 Some(id) => id,
                 None => {
                     let id = self.alloc_bare_object();
-                    self.global_lex.object = Some(id);
+                    self.realm.global_lex.object = Some(id);
                     id
                 }
             };
@@ -193,13 +193,13 @@ impl Heap {
                 let value = if attrs.is_some() { self.get_prop(global, name) } else { Value::Undefined };
                 self.define_own_data(global, name, value, attr::WRITABLE | attr::ENUMERABLE | configurable);
             }
-            self.global_lex.var_names.insert(name.clone());
+            self.realm.global_lex.var_names.insert(name.clone());
         }
         for name in &declared.vars {
             if !self.object_has_own_property(global, name) {
                 self.define_own_data(global, name, Value::Undefined, attr::WRITABLE | attr::ENUMERABLE | configurable);
             }
-            self.global_lex.var_names.insert(name.clone());
+            self.realm.global_lex.var_names.insert(name.clone());
         }
         for name in &declared.annex_b {
             if declared.functions.contains(name) || declared.vars.contains(name) || declared.lexical.iter().any(|(lexical, _)| lexical == name) {
@@ -211,7 +211,7 @@ impl Heap {
             if !self.object_has_own_property(global, name) {
                 self.define_own_data(global, name, Value::Undefined, attr::WRITABLE | attr::ENUMERABLE | configurable);
             }
-            self.global_lex.var_names.insert(name.clone());
+            self.realm.global_lex.var_names.insert(name.clone());
         }
         Ok(())
     }

@@ -2,7 +2,7 @@ use super::Heap;
 use crate::runtime::Value;
 
 impl Heap {
-    pub fn delete_builtin_prop(&mut self, builtin_id: u16, key: &str) {
+    pub fn delete_builtin_prop(&mut self, builtin_id: u32, key: &str) {
         self.touch_all_props();
         self.deleted_builtin_props
             .entry(builtin_id)
@@ -10,7 +10,7 @@ impl Heap {
             .insert(key.to_string());
     }
 
-    pub fn builtin_prop_deleted(&self, builtin_id: u16, key: &str) -> bool {
+    pub fn builtin_prop_deleted(&self, builtin_id: u32, key: &str) -> bool {
         self.deleted_builtin_props
             .get(&builtin_id)
             .is_some_and(|deleted| deleted.contains(key))

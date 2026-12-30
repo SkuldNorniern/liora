@@ -424,10 +424,24 @@ pub(crate) fn gte_values(a: &Value, b: &Value) -> Value {
 /// Where the prototype chain of `value` starts.
 fn chain_start(value: &Value, heap: &Heap) -> Option<usize> {
     match value {
-        Value::Function(index) => heap.function_object(false, *index).and_then(|id| heap.get_proto(id)),
-        Value::DynamicFunction(index) => heap.function_parent(*index),
+        Value::Function(index) => match heap.function_object(false, *index) {
+            Some(id) => heap.get_proto(id),
+            None => heap.maker_prototype(value),
+        },
+        Value::DynamicFunction(index) => heap.function_parent(*index).or_else(|| if heap.function_object(true, *index).is_none() { heap.maker_prototype(value) } else { None }),
         Value::Object(id) => heap.get_proto(*id),
-        _ => heap.exotic_prototype(value),
+        _ => heap.exotic_prototype(value).or_else(|| if heap.has_realms() { default_start(value, heap) } else { None }),
+    }
+}
+
+/// Where the chain starts for a value that no prototype was given to.
+#[cold]
+fn default_start(value: &Value, heap: &Heap) -> Option<usize> {
+    match value {
+        Value::Array(id) if heap.is_list(*id) => None,
+        Value::Array(_) => heap.array_prototype_id,
+        Value::Builtin(_) | Value::BoundBuiltin(..) | Value::BoundFunction(_) => heap.maker_prototype(value),
+        _ => heap.plain_home(value),
     }
 }
 
@@ -446,7 +460,7 @@ pub(crate) fn instanceof_check(value: &Value, constructor: &Value, heap: &Heap) 
     {
         return true;
     }
-    if matches!(constructor, Value::Function(_) | Value::DynamicFunction(_)) {
+    if matches!(constructor, Value::Function(_) | Value::DynamicFunction(_)) || heap.has_realms() {
         return false;
     }
     let constructor_name = get_constructor_name(constructor, heap);
@@ -562,10 +576,7 @@ fn function_has_property(function: &Value, key: &str, heap: &Heap) -> bool {
     if own || matches!(key, "call" | "apply" | "bind" | "name" | "length") {
         return true;
     }
-    let holder = heap.property_holder(function).or_else(|| match heap.intrinsic("Function") {
-        Value::Object(ctor) => heap.get_prop(ctor, "prototype").as_object_id(),
-        _ => None,
-    });
+    let holder = heap.property_holder(function);
     holder.is_some_and(|id| heap.object_has_property(id, key))
 }
 

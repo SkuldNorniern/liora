@@ -12,7 +12,7 @@ pub fn create(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Builtin
         let args = [args[0].clone(), Value::String(JsStr::from(plain.to_string()))];
         let made = super::regexp_create::create(&args, ctx)?;
         if let Value::Object(id) = made {
-            ctx.heap.legacy_regexp.internal.insert(id);
+            ctx.heap.realm.legacy_regexp.internal.insert(id);
         }
         return Ok(made);
     }

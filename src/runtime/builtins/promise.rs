@@ -13,7 +13,7 @@ use super::native_call::{self, NativeStep};
 use super::{BuiltinContext, BuiltinError, error, is_callable_value};
 use crate::runtime::{Heap, Job, PromiseState, Reaction, ReactionKind, Value};
 
-fn b(name: &str) -> u16 {
+fn b(name: &str) -> u32 {
     super::resolve("Promise", name).expect("promise builtins are registered")
 }
 
@@ -47,8 +47,8 @@ fn resolving_functions(heap: &mut Heap, promise: usize) -> (Value, Value) {
     let token = heap.alloc_bare_object();
     let bound = pack(heap, vec![Value::Promise(promise), Value::Object(token)]);
     (
-        Value::BoundBuiltin(b("resolve_fn"), false, Box::new(bound.clone())),
-        Value::BoundBuiltin(b("reject_fn"), false, Box::new(bound)),
+        Value::BoundBuiltin(false, b("resolve_fn"), Box::new(bound.clone())),
+        Value::BoundBuiltin(false, b("reject_fn"), Box::new(bound)),
     )
 }
 
@@ -136,9 +136,11 @@ pub fn promise_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<V
     }
     let executor = args.first().cloned().unwrap_or(Value::Undefined);
     if !is_callable_value(&executor, ctx.heap) {
+        ctx.heap.collection_target = None;
         return Err(type_error(ctx.heap, "Promise resolver is not a function"));
     }
     let promise = ctx.heap.alloc_promise(PromiseState::Pending);
+    super::collections::settle_subclass(&Value::Promise(promise), ctx.heap);
     let (resolve, reject) = resolving_functions(ctx.heap, promise);
     let step = NativeStep::Try {
         callee: executor,
@@ -206,8 +208,8 @@ pub fn promise_finally(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value
     }
     let fulfilled = pack(ctx.heap, vec![on_finally.clone(), Value::Bool(false)]);
     let rejected = pack(ctx.heap, vec![on_finally, Value::Bool(true)]);
-    let then_finally = Value::BoundBuiltin(b("finallyStep"), false, Box::new(fulfilled));
-    let catch_finally = Value::BoundBuiltin(b("finallyStep"), false, Box::new(rejected));
+    let then_finally = Value::BoundBuiltin(false, b("finallyStep"), Box::new(fulfilled));
+    let catch_finally = Value::BoundBuiltin(false, b("finallyStep"), Box::new(rejected));
     Ok(then_on(ctx.heap, id, then_finally, catch_finally))
 }
 
@@ -225,7 +227,7 @@ pub fn finally_step(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, B
         then: Box::new(move |result, heap| {
             let waited = heap.promise_resolve(result);
             let pass = pack(heap, vec![outcome, Value::Bool(rethrow)]);
-            let pass_on = Value::BoundBuiltin(b("passOutcome"), false, Box::new(pass));
+            let pass_on = Value::BoundBuiltin(false, b("passOutcome"), Box::new(pass));
             let waited = Value::Promise(waited);
             let then = crate::vm::props::resolve_get_prop(&waited, "then", None, heap);
             NativeStep::Call { callee: then, this_arg: waited, args: vec![pass_on], then: Box::new(|result, _| NativeStep::Done(result)) }
@@ -364,7 +366,7 @@ fn combine_item(heap: &mut Heap, held: &mut Vec<Value>, item: Value) -> Result<(
     }
     let element = |heap: &mut Heap, name: &str| {
         let bound = pack(heap, vec![Value::Object(state), Value::Int(position)]);
-        Value::BoundBuiltin(b(name), false, Box::new(bound))
+        Value::BoundBuiltin(false, b(name), Box::new(bound))
     };
     let (resolve, reject) = resolving_functions(heap, result);
     let (on_fulfilled, on_rejected) = match kind {
@@ -455,7 +457,7 @@ pub fn run_jobs(heap: &mut Heap, done: Value) -> NativeStep {
                 // An `await` resumes its async function: with the value, or by throwing.
                 let name = if reaction.kind == ReactionKind::Fulfill { "asyncResume" } else { "asyncThrow" };
                 return NativeStep::call_with(
-                    Value::BoundBuiltin(b(name), false, Box::new(Value::Generator(generator))),
+                    Value::BoundBuiltin(false, b(name), Box::new(Value::Generator(generator))),
                     Value::Undefined,
                     vec![argument],
                     vec![done],

@@ -112,8 +112,8 @@ fn helper_prototype(heap: &mut Heap) -> Option<usize> {
     let id = heap.alloc_object_with_prototype(Some(iterator_proto));
     let next = super::resolve("Iterator", "helperNext")?;
     let ret = super::resolve("Iterator", "helperReturn")?;
-    heap.set_prop(id, "next", Value::Builtin(next));
-    heap.set_prop(id, "return", Value::Builtin(ret));
+    heap.set_prop(id, "next", Value::Builtin(next | heap.realm_tag()));
+    heap.set_prop(id, "return", Value::Builtin(ret | heap.realm_tag()));
     heap.set_prop(id, "Symbol.toStringTag", Value::String(JsStr::from("Iterator Helper".to_string())));
     heap.set_prop(iterator_proto, "__ih_proto", Value::Object(id));
     Some(id)

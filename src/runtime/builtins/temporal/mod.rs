@@ -2,7 +2,6 @@
 //!
 //! Records live in a side table of the heap, keyed by object id. The namespace is empty until a
 //! script that names `Temporal` runs (`Heap::note_source`) or reads a property of it.
-use crate::fast_hash::HashMap;
 use crate::runtime::heap::property_map::attr;
 use crate::runtime::{Heap, JsStr, Value};
 
@@ -62,8 +61,7 @@ pub enum Record {
 
 #[derive(Default, Debug)]
 pub struct State {
-    records: HashMap<usize, Record>,
-    protos: [Option<usize>; TYPES],
+    pub(crate) protos: [Option<usize>; TYPES],
     pub namespace: Option<usize>,
     pub helpers: Option<usize>,
     pub pending: bool,
@@ -82,9 +80,6 @@ impl State {
         }
     }
 
-    pub fn sweep(&mut self, live: impl Fn(&usize) -> bool) {
-        self.records.retain(|id, _| live(id));
-    }
 }
 
 pub type Func = fn(&[Value], &mut BuiltinContext) -> Result<Value, BuiltinError>;
@@ -159,12 +154,12 @@ fn offsets() -> [usize; TYPES + 1] {
     offsets
 }
 
-pub fn owns(id: u16) -> bool {
-    usize::from(id) >= BUILTINS.len()
+pub fn owns(id: u32) -> bool {
+    super::local(id) >= BUILTINS.len()
 }
 
-fn definition(id: u16) -> Option<&'static Def> {
-    let mut at = usize::from(id).checked_sub(BUILTINS.len())?;
+fn definition(id: u32) -> Option<&'static Def> {
+    let mut at = super::local(id).checked_sub(BUILTINS.len())?;
     for table in tables() {
         if at < table.len() {
             return Some(&table[at]);
@@ -174,7 +169,7 @@ fn definition(id: u16) -> Option<&'static Def> {
     None
 }
 
-pub fn name(id: u16) -> &'static str {
+pub fn name(id: u32) -> &'static str {
     match definition(id) {
         Some(def) if def.kind == Kind::Constructor => NAMES[def.ty],
         Some(def) => def.display,
@@ -182,11 +177,11 @@ pub fn name(id: u16) -> &'static str {
     }
 }
 
-pub fn length(id: u16) -> i32 {
+pub fn length(id: u32) -> i32 {
     definition(id).map_or(0, |def| i32::from(def.length))
 }
 
-pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+pub fn dispatch(id: u32, args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     match definition(id) {
         Some(def) => (def.run)(args, ctx),
         None => Err(BuiltinError::Throw(Value::String(JsStr::from("invalid builtin id")))),
@@ -195,22 +190,22 @@ pub fn dispatch(id: u16, args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
 
 pub fn record(heap: &Heap, value: &Value) -> Option<Record> {
     match value {
-        Value::Object(id) => heap.temporal.records.get(id).copied(),
+        Value::Object(id) => heap.temporal_records.get(id).copied(),
         _ => None,
     }
 }
 
 pub fn create(heap: &mut Heap, ty: usize, record: Record) -> Value {
-    let prototype = heap.temporal.protos[ty];
+    let prototype = heap.realm.temporal.protos[ty];
     let id = heap.alloc_object_with_prototype(prototype);
-    heap.temporal.records.insert(id, record);
+    heap.temporal_records.insert(id, record);
     Value::Object(id)
 }
 
 /// Gives the object a constructor was called on its record.
 pub fn initialize(heap: &mut Heap, this: &Value, record: Record) -> Value {
     if let Value::Object(id) = this {
-        heap.temporal.records.insert(*id, record);
+        heap.temporal_records.insert(*id, record);
     }
     this.clone()
 }
@@ -221,17 +216,17 @@ fn static_text(text: &str) -> Value {
 
 /// Fills the namespace the global `Temporal` names.
 pub fn realize(heap: &mut Heap) {
-    if !std::mem::take(&mut heap.temporal.pending) {
+    if !std::mem::take(&mut heap.realm.temporal.pending) {
         return;
     }
-    let Some(namespace) = heap.temporal.namespace else { return };
+    let Some(namespace) = heap.realm.temporal.namespace else { return };
     let function_prototype = match heap.intrinsic("Function") {
         Value::Object(function) => heap.get_prop(function, "prototype").as_object_id(),
         _ => None,
     };
     heap.forget_host_names(namespace);
     heap.define_own_data(namespace, "Symbol.toStringTag", static_text("Temporal"), attr::CONFIGURABLE);
-    let base = BUILTINS.len();
+    let base = BUILTINS.len() | heap.realm_tag() as usize;
     let offsets = offsets();
     for (ty, table) in tables().iter().enumerate() {
         if table.is_empty() {
@@ -240,7 +235,7 @@ pub fn realize(heap: &mut Heap) {
         if ty == NOW {
             let now = heap.alloc_object();
             for (index, def) in table.iter().enumerate() {
-                heap.define_own_data(now, def.name, Value::Builtin((base + offsets[ty] + index) as u16), attr::HIDDEN);
+                heap.define_own_data(now, def.name, Value::Builtin((base + offsets[ty] + index) as u32), attr::HIDDEN);
             }
             heap.define_own_data(now, "Symbol.toStringTag", static_text("Temporal.Now"), attr::CONFIGURABLE);
             heap.define_own_data(namespace, NAMES[ty], Value::Object(now), attr::HIDDEN);
@@ -248,9 +243,9 @@ pub fn realize(heap: &mut Heap) {
         }
         let constructor = heap.alloc_object_with_prototype(function_prototype);
         let prototype = heap.alloc_object();
-        heap.temporal.protos[ty] = Some(prototype);
+        heap.realm.temporal.protos[ty] = Some(prototype);
         for (index, def) in table.iter().enumerate() {
-            let id = (base + offsets[ty] + index) as u16;
+            let id = (base + offsets[ty] + index) as u32;
             let (target, key) = match def.kind {
                 Kind::Constructor => {
                     heap.set_prop(constructor, "__call__", Value::Builtin(id));

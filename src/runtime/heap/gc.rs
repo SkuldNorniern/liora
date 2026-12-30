@@ -386,32 +386,17 @@ impl Heap {
     }
 
     fn mark_roots(&self, marks: &mut Marks) {
-        let ids = [
-            Some(self.global_object_id),
-            self.object_prototype_id,
-            self.array_prototype_id,
-            self.generic_builtins_id,
-            self.array_buffer_prototype_id,
-            self.typed_array_constructor_id,
-            self.typed_array_prototype_id,
-            self.string_prototype_id.get(),
-            self.regexp_prototype_id,
-            self.data_view_prototype_id,
-            self.is_html_dda_object_id,
-        ];
-        let intrinsic = ids.into_iter().chain(self.temporal.roots().map(Some)).chain(self.typed_prototypes).chain(self.iterator_prototypes).chain(self.generator_prototypes).chain(self.special_functions).flatten();
+        let realms = std::iter::once(&self.realm).chain(self.parked.iter().flatten().map(|realm| &**realm));
+        let intrinsic = realms.flat_map(|realm| realm.roots()).chain(self.is_html_dda_object_id).chain(self.array_prototype_id);
         let holders = self.function_objects.iter().filter(|((dynamic, _), _)| !dynamic).map(|(_, id)| *id);
         let lists = self.list_prototypes.iter().copied();
         let buffers = self.wasm.memories.iter().map(|memory| memory.buffer);
-        for id in intrinsic.chain(self.intrinsics.values().copied()).chain(holders).chain(lists).chain(buffers) {
+        for id in intrinsic.chain(holders).chain(lists).chain(buffers) {
             marks.push(&Value::Object(id));
         }
         self.agent.iter().flat_map(|local| local.roots()).for_each(|value| marks.push(&value));
         self.template_strings.values().chain(self.roots.values()).chain(&self.running).for_each(|value| marks.push(value));
         self.eval_scope_bindings.iter().for_each(|(_, value)| marks.push(value));
-        if let Some(id) = self.global_lex.object {
-            marks.push(&Value::Object(id));
-        }
         for job in &self.jobs {
             match job {
                 Job::Reaction { reaction, argument } => {
@@ -675,7 +660,9 @@ impl Heap {
         }
         self.released.clear();
         self.iterators.retain(|id, _| marks.objects.has(*id));
-        self.legacy_regexp.internal.retain(|id| marks.objects.has(*id));
+        for realm in std::iter::once(&mut self.realm).chain(self.parked.iter_mut().flatten().map(|realm| &mut **realm)) {
+            realm.legacy_regexp.internal.retain(|id| marks.objects.has(*id));
+        }
         for walk in self.iterators.values().filter_map(|iterator| iterator.walk.as_ref()) {
             use crate::runtime::builtins::iterator::Walk;
             match walk {
@@ -746,6 +733,7 @@ impl Heap {
         self.array_holes.retain(|id, _| marks.arrays.has(*id));
         self.array_attrs.retain(|id, _| marks.arrays.has(*id));
         self.array_accessor_holders.retain(|id, _| marks.arrays.has(*id));
+        self.function_realms.retain(|index, _| marks.functions.has(*index));
         self.function_objects.retain(|(dynamic, index), _| !dynamic || marks.functions.has(*index));
         self.function_holders.retain(|_, (dynamic, index)| !*dynamic || marks.functions.has(*index));
         self.exotic_prototypes.retain(|key, _| marks.is_key_live(*key));

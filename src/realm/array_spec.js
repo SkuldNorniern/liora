@@ -8,7 +8,7 @@
   var shared = globalThis.liora_generic, generic = {};
   var call = Function.prototype.call.bind(Function.prototype.call);
   var construct = Reflect.construct, defineProperty = Object.defineProperty;
-  var isArray = Array.isArray, NativeArray = Array, nativeSort = shared.nativeSort, nativeJoin = shared.nativeJoin;
+  var isArray = Array.isArray, NativeArray = Array, nativeSort = shared.nativeSort, nativeJoin = shared.nativeJoin, isForeignArray = shared.isForeignArray;
   var speciesSymbol = Symbol.species, spreadable = Symbol.isConcatSpreadable, iteratorSymbol = Symbol.iterator;
   var max = Math.max, min = Math.min, trunc = Math.trunc, MAX_LENGTH = Number.MAX_SAFE_INTEGER;
 
@@ -55,6 +55,7 @@
   function speciesCreate(original, length) {
     if (!isArray(original)) return arrayCreate(length);
     var constructor = original.constructor;
+    if (isForeignArray(constructor)) constructor = undefined;
     if (isObject(constructor)) {
       constructor = constructor[speciesSymbol];
       if (constructor === null) constructor = undefined;

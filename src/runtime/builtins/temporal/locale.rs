@@ -67,7 +67,7 @@ pub fn offset(args: &[Value], _heap: &mut Heap) -> Value {
 
 pub async fn format(cx: Cx, args: Vec<Value>, ty: usize) -> R<Value> {
     this_record(cx.heap(), &args, ty)?;
-    let Some(hook) = cx.heap().temporal.hook(cx.heap()) else { return type_error("Intl is not available") };
+    let Some(hook) = cx.heap().realm.temporal.hook(cx.heap()) else { return type_error("Intl is not available") };
     let argument = |index: usize| args.get(index).cloned().unwrap_or(Value::Undefined);
     cx.call_r(hook, Value::Undefined, vec![args[0].clone(), argument(1), argument(2)]).await
 }

@@ -147,6 +147,6 @@ pub fn finalization_registry_unregister(args: &[Value], ctx: &mut BuiltinContext
 }
 
 /// Whether `builtin` is the constructor of `WeakRef` or `FinalizationRegistry`.
-pub fn owns(builtin: u16) -> bool {
+pub fn owns(builtin: u32) -> bool {
     ["WeakRef", "FinalizationRegistry"].iter().any(|category| super::resolve(category, "constructor") == Some(builtin))
 }

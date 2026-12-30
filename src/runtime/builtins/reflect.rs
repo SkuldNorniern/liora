@@ -33,7 +33,7 @@ fn array_like_to_values(arr: &Value, heap: &crate::runtime::Heap) -> Option<Vec<
     Some(out)
 }
 
-fn builtin_prop_value(id: u16, key: &str) -> Option<Value> {
+fn builtin_prop_value(id: u32, key: &str) -> Option<Value> {
     match key {
         "length" => Some(Value::Int(crate::runtime::builtins::length(id))),
         "name" => Some(Value::String(
@@ -299,11 +299,13 @@ pub fn reflect_construct(args: &[Value], ctx: &mut BuiltinContext) -> Result<Val
             _ => None,
         },
     };
-    let new_object = ctx.heap.alloc_object();
-    if let Some(proto) = new_target_proto {
-        ctx.heap.set_prototype(new_object, Some(proto));
-    }
-    let explicit_target = a.len() > 2 && new_target_proto.is_some();
+    let adopts = new_target_proto.is_some() || ctx.heap.has_realms();
+    let prototype = match new_target_proto {
+        Some(_) => new_target_proto,
+        None => ctx.heap.default_prototype(&target, &new_target, ctx.program).ok_or_else(|| BuiltinError::Throw(error::type_error(&[Value::String(JsStr::from("Cannot perform 'get' on a proxy that has been revoked"))], ctx.heap)))?,
+    };
+    let new_object = ctx.heap.alloc_object_with_prototype(prototype);
+    let explicit_target = a.len() > 2 && adopts;
     let new_obj_value = Value::Object(new_object);
     let adopt = move |result: Value, heap: &mut crate::runtime::Heap| {
         if explicit_target {

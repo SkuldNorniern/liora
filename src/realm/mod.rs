@@ -78,6 +78,11 @@ pub(crate) fn install_self_hosted(heap: &mut Heap) {
         let Ok(run) = crate::runtime::builtins::function_from_text(source, &mut ctx) else { continue };
         let global = ctx.heap.global_object();
         ctx.heap.set_prop(global, "liora_run", run);
+        for chunk in &mut ctx.heap.dynamic_chunks[first..] {
+            if let Some(source) = std::rc::Rc::make_mut(chunk).source_span.as_mut() {
+                source.native = true;
+            }
+        }
         let _ = crate::runtime::builtins::eval_text("liora_run()", &mut ctx);
         heap.delete_prop(global, "liora_run");
     }

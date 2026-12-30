@@ -24,6 +24,7 @@ impl Heap {
 
     fn place_function(&mut self, chunk: std::rc::Rc<BytecodeChunk>, captures: Box<[u32]>) -> usize {
         let index = super::place(&mut self.dynamic_chunks, &mut self.free.functions, chunk);
+        self.note_function(index);
         if index < self.dynamic_captures.len() {
             self.dynamic_captures[index] = captures;
         } else {
@@ -111,13 +112,7 @@ impl Heap {
             return *id;
         }
         let id = self.alloc_object();
-        let proto = self.special_function_prototype(dynamic, index).or_else(|| match self.intrinsic("Function") {
-            Value::Object(function) => match self.get_prop(function, "prototype") {
-                Value::Object(proto) => Some(proto),
-                _ => None,
-            },
-            _ => None,
-        });
+        let proto = self.special_function_prototype(dynamic, index).or_else(|| self.plain_function_prototype(dynamic, index));
         if proto.is_some() {
             self.set_prototype(id, proto);
         }
@@ -134,7 +129,32 @@ impl Heap {
     /// The prototype of a generator or async function.
     fn special_function_prototype(&self, dynamic: bool, index: usize) -> Option<usize> {
         let chunk = self.dynamic_chunks.get(index).filter(|_| dynamic)?;
-        self.special_functions[chunk.special_kind()?]
+        self.realm_data(self.function_realm(&Value::DynamicFunction(index))).special_functions[chunk.special_kind()?]
+    }
+
+    /// What a function inherits when nothing else was asked for.
+    pub(crate) fn maker_prototype(&self, function: &Value) -> Option<usize> {
+        match function {
+            Value::DynamicFunction(index) => self.special_function_prototype(true, *index).or_else(|| self.plain_function_prototype(true, *index)),
+            _ => self.prototype_of(self.function_realm(function), "Function"),
+        }
+    }
+
+    fn plain_function_prototype(&self, dynamic: bool, index: usize) -> Option<usize> {
+        let realm = if dynamic { self.function_realm(&Value::DynamicFunction(index)) } else { 0 };
+        self.prototype_of(realm, "Function")
+    }
+
+    /// Runs `work` in the realm of a function, when that is another one.
+    fn in_realm_of<T>(&mut self, function: &Value, work: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let realm = self.function_realm(function);
+        if realm == self.realm.number {
+            return None;
+        }
+        let from = self.enter_realm(realm);
+        let done = work(self);
+        self.enter_realm(from);
+        Some(done)
     }
 
     /// What a closure inherits from, when that is known to differ from other functions.
@@ -155,7 +175,8 @@ impl Heap {
     pub(crate) fn generator_prototype(&self, generator: usize) -> Option<usize> {
         let state = self.generator_states.get(generator)?;
         let own = state.prototype.or_else(|| self.own_function_prototype(state.is_dynamic, state.dyn_index));
-        own.or(self.generator_prototypes[usize::from(state.async_requests.is_some())])
+        let realm = if state.is_dynamic { self.function_realm(&Value::DynamicFunction(state.dyn_index)) } else { 0 };
+        own.or(self.realm_data(realm).generator_prototypes[usize::from(state.async_requests.is_some())])
     }
 
     /// Makes the `prototype` of a generator's function if nothing asked for it so far, before
@@ -190,13 +211,7 @@ impl Heap {
             Value::Array(id) => self.array_accessor_holder(*id),
             Value::Function(index) | Value::DynamicFunction(index) => {
                 let dynamic = matches!(value, Value::DynamicFunction(_));
-                self.function_object(dynamic, *index).or_else(|| match self.intrinsic("Function") {
-                    Value::Object(function) => match self.get_prop(function, "prototype") {
-                        Value::Object(proto) => Some(proto),
-                        _ => None,
-                    },
-                    _ => None,
-                })
+                self.function_object(dynamic, *index).or_else(|| self.plain_function_prototype(dynamic, *index))
             }
             Value::BoundFunction(bound) => Some(bound.object),
             Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) => {
@@ -242,11 +257,14 @@ impl Heap {
     }
 
     pub fn ensure_function_prototype(&mut self, func_index: usize) -> usize {
+        if let Some(made) = self.in_realm_of(&Value::Function(func_index), |heap| heap.ensure_function_prototype(func_index)) {
+            return made;
+        }
         let own = self.get_function_prop(func_index, "prototype");
         if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
-        if let Some(fallback) = self.object_prototype_id.filter(|_| self.function_object(false, func_index).is_some_and(|holder| self.object_has_own_property(holder, "prototype"))) {
+        if let Some(fallback) = self.realm.object_prototype_id.filter(|_| self.function_object(false, func_index).is_some_and(|holder| self.object_has_own_property(holder, "prototype"))) {
             return fallback;
         }
         let prototype_id = self.alloc_object();
@@ -264,17 +282,20 @@ impl Heap {
     }
 
     pub fn ensure_dynamic_function_prototype(&mut self, dynamic_function_index: usize) -> usize {
+        if let Some(made) = self.in_realm_of(&Value::DynamicFunction(dynamic_function_index), |heap| heap.ensure_dynamic_function_prototype(dynamic_function_index)) {
+            return made;
+        }
         let own = self.get_dynamic_function_prop(dynamic_function_index, "prototype");
         if let Some(prototype_id) = self.chain_object(&own) {
             return prototype_id;
         }
-        if let Some(fallback) = self.object_prototype_id.filter(|_| self.dynamic_function_has_own_property(dynamic_function_index, "prototype")) {
+        if let Some(fallback) = self.realm.object_prototype_id.filter(|_| self.dynamic_function_has_own_property(dynamic_function_index, "prototype")) {
             return fallback;
         }
         let kind = self.dynamic_chunks.get(dynamic_function_index).filter(|chunk| chunk.is_generator).and_then(|chunk| chunk.special_kind());
         if let Some(kind) = kind {
             // No constructor: only its generators inherit from it.
-            let prototype_id = self.alloc_object_with_prototype(self.generator_prototypes[kind]);
+            let prototype_id = self.alloc_object_with_prototype(self.realm.generator_prototypes[kind]);
             let holder = self.function_object_mut(true, dynamic_function_index);
             self.define_own_data(holder, "prototype", Value::Object(prototype_id), super::property_map::attr::WRITABLE);
             return prototype_id;

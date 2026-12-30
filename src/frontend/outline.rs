@@ -47,7 +47,7 @@ const fn fitting(script: &str, table: &'static Table) -> &'static [Body] {
 }
 
 #[allow(long_running_const_eval)]
-static SCRIPTS: [(&str, &[Body]); 8] = [
+static SCRIPTS: [(&str, &[Body]); 9] = [
     (HELPERS, const { fitting(HELPERS, &outlines::HELPERS) }),
     (GENERIC, const { fitting(GENERIC, &outlines::GENERIC) }),
     (ARRAY_SPEC, const { fitting(ARRAY_SPEC, &outlines::ARRAY_SPEC) }),

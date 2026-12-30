@@ -3,7 +3,7 @@ use crate::runtime::builtins;
 use crate::runtime::heap::prop_key_hash;
 use crate::runtime::{Heap, Value};
 
-fn b(category: &str, name: &str) -> u16 {
+fn b(category: &str, name: &str) -> u32 {
     builtins::resolve(category, name).expect("primitive method builtins are registered in BUILTINS")
 }
 
@@ -300,7 +300,7 @@ pub(crate) fn resolve_get_prop(
             } else if key == "name" && !heap.function_prop_deleted(false, *i, key) {
                 Value::String(JsStr::from(String::new()))
             } else {
-                or_prototype(|| function_prototype_prop(key), "Function", key, heap)
+                or_function_prototype(|| function_prototype_prop(key), obj, key, heap)
             }
         }
         Value::DynamicFunction(dyn_idx) => {
@@ -313,21 +313,21 @@ pub(crate) fn resolve_get_prop(
             } else if key == "name" && !heap.function_prop_deleted(true, *dyn_idx, key) {
                 Value::String(JsStr::from(String::new()))
             } else {
-                or_prototype(|| function_prototype_prop(key), "Function", key, heap)
+                or_function_prototype(|| function_prototype_prop(key), obj, key, heap)
             }
         }
         // The object of a bound function inherits from its target's prototype.
         Value::BoundFunction(bound) => heap.get_prop(bound.object, key),
-        Value::BoundBuiltin(id, _, _) if builtins::is_anonymous_function(*id) && matches!(key, "length" | "name") => builtin_prop(*id, key, heap),
+        Value::BoundBuiltin(_, id, _) if builtins::is_anonymous_function(*id) && matches!(key, "length" | "name") => builtin_prop(*id, key, heap),
         Value::BoundBuiltin(_, _, _) => {
-            or_prototype(|| function_prototype_prop(key), "Function", key, heap)
+            or_function_prototype(|| function_prototype_prop(key), obj, key, heap)
         }
         // A builtin's own properties come before what it inherits.
         Value::Builtin(id) if !matches!(key, "call" | "apply" | "bind" | "toString") => match builtin_prop(*id, key, heap) {
-            Value::Undefined => or_prototype(|| Value::Undefined, "Function", key, heap),
+            Value::Undefined => or_function_prototype(|| Value::Undefined, obj, key, heap),
             own => own,
         },
-        Value::Builtin(id) => or_prototype(|| builtin_prop(*id, key, heap), "Function", key, heap),
+        Value::Builtin(id) => or_function_prototype(|| builtin_prop(*id, key, heap), obj, key, heap),
         Value::Generator(_) => Value::Undefined,
         Value::Promise(promise_id) => or_prototype(|| promise_prop(*promise_id, key), "Promise", key, heap),
         Value::BigInt(_) => {
@@ -351,12 +351,18 @@ pub(crate) fn resolve_get_prop(
     }
 }
 
+/// What a function inherits from the `Function.prototype` of its realm, else what `builtin` gives.
+fn or_function_prototype(builtin: impl FnOnce() -> Value, function: &Value, key: &str, heap: &Heap) -> Value {
+    let found = heap.prototype_of(heap.function_realm(function), "Function").map_or(Value::Undefined, |proto| heap.get_prop(proto, key));
+    if found == Value::Undefined { builtin() } else { found }
+}
+
 /// What a primitive or function inherits: the property on its constructor's
 /// prototype object (and on up to `Object.prototype`), so methods a script
 /// adds or replaces there are used. `builtin` answers what is not stored there.
 fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, heap: &Heap) -> Value {
-    if let Value::Object(ctor) = heap.intrinsic(constructor)
-        && let Value::Object(proto) = heap.get_prop(ctor, "prototype")
+    let realm = if matches!(constructor, "Map" | "Set" | "Date" | "Promise") { 0 } else { heap.realm.number };
+    if let Some(proto) = heap.prototype_of(realm, constructor)
     {
         let found = heap.get_prop(proto, key);
         if found != Value::Undefined || matches!(constructor, "Map" | "Set" | "Date" | "Promise" | "Number" | "Boolean") || (constructor == "String" && key == "Symbol.iterator") {
@@ -369,9 +375,9 @@ fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, h
 fn promise_prop(promise_id: usize, key: &str) -> Value {
     let id_val = Box::new(Value::Promise(promise_id));
     match key {
-        "then" => Value::BoundBuiltin(b("Promise", "then"), false, id_val),
-        "catch" => Value::BoundBuiltin(b("Promise", "catch"), false, id_val),
-        "finally" => Value::BoundBuiltin(b("Promise", "finally"), false, id_val),
+        "then" => Value::BoundBuiltin(false, b("Promise", "then"), id_val),
+        "catch" => Value::BoundBuiltin(false, b("Promise", "catch"), id_val),
+        "finally" => Value::BoundBuiltin(false, b("Promise", "finally"), id_val),
         _ => Value::Undefined,
     }
 }
@@ -386,7 +392,7 @@ fn function_prototype_prop(key: &str) -> Value {
     }
 }
 
-fn builtin_prop(id: u16, key: &str, heap: &Heap) -> Value {
+fn builtin_prop(id: u32, key: &str, heap: &Heap) -> Value {
     if (key == "length" || key == "name") && heap.builtin_prop_deleted(id, key) {
         return Value::Undefined;
     }
@@ -404,7 +410,7 @@ fn builtin_prop(id: u16, key: &str, heap: &Heap) -> Value {
     }
 }
 
-fn is_typed_array_constructor(id: u16) -> bool {
+fn is_typed_array_constructor(id: u32) -> bool {
     if builtins::category(id) != "TypedArray" {
         return false;
     }

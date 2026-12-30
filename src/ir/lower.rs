@@ -8,7 +8,7 @@ use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
 
 fn b(category: &str, name: &str) -> u16 {
-    builtins::resolve(category, name).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
+    builtins::resolve(category, name).map(|id| id as u16).unwrap_or_else(|| panic!("builtin {}::{}", category, name))
 }
 
 const GLOBAL_NAMES: &[&str] = &[

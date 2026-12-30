@@ -10,20 +10,20 @@ impl Heap {
     }
 
     pub fn typed_array_constructor_value(&self) -> Value {
-        self.typed_array_constructor_id
+        self.realm.typed_array_constructor_id
             .map(Value::Object)
             .unwrap_or(Value::Undefined)
     }
 
     pub fn array_buffer_prototype_value(&self) -> Value {
-        self.array_buffer_prototype_id
+        self.realm.array_buffer_prototype_id
             .map(Value::Object)
             .unwrap_or(Value::Undefined)
     }
 
     /// The prototype of a kind of built-in iterator, if bootstrap has made it.
     pub(crate) fn iterator_prototype(&self, kind: crate::runtime::builtins::iterator::IteratorKind) -> Option<usize> {
-        self.iterator_prototypes[kind as usize]
+        self.realm.iterator_prototypes[kind as usize]
     }
 
     pub fn array_prototype_value(&self) -> Value {
@@ -33,29 +33,29 @@ impl Heap {
     }
 
     pub fn typed_array_prototype_value(&self) -> Value {
-        self.typed_array_prototype_id
+        self.realm.typed_array_prototype_id
             .map(Value::Object)
             .unwrap_or(Value::Undefined)
     }
 
     pub fn get_global(&self, name: &str) -> Value {
-        self.get_prop(self.global_object_id, name)
+        self.get_prop(self.realm.global_object_id, name)
     }
 
     /// `String.prototype`: `String.prototype` itself can never be replaced.
     #[inline(always)]
     pub(crate) fn string_prototype(&self) -> Option<usize> {
-        if self.string_prototype_id.get().is_none()
+        if self.realm.string_prototype_id.get().is_none()
             && let Value::Object(constructor) = self.intrinsic("String")
             && let Value::Object(prototype) = self.get_prop(constructor, "prototype")
         {
-            self.string_prototype_id.set(Some(prototype));
+            self.realm.string_prototype_id.set(Some(prototype));
         }
-        self.string_prototype_id.get()
+        self.realm.string_prototype_id.get()
     }
 
     pub fn global_object(&self) -> usize {
-        self.global_object_id
+        self.realm.global_object_id
     }
 
     /// Bytes charged for one object, array, accessor, property and element.
@@ -113,7 +113,7 @@ impl Heap {
 
     /// An ordinary object, inheriting `Object.prototype` (once it exists).
     pub fn alloc_object(&mut self) -> usize {
-        self.alloc_object_with_prototype(self.object_prototype_id)
+        self.alloc_object_with_prototype(self.realm.object_prototype_id)
     }
 
     /// An object with no prototype (`Object.create(null)`, internal records).
@@ -122,21 +122,21 @@ impl Heap {
     }
 
     pub fn alloc_arguments_object(&mut self, args: &[Value], callee: Option<Value>, strict: bool) -> usize {
-        let id = self.alloc_object_with_prototype(self.object_prototype_id);
+        let id = self.alloc_object_with_prototype(self.realm.object_prototype_id);
         self.charge((args.len() + 4) * Self::PROP_BYTES + args.iter().map(Self::value_bytes).sum::<usize>());
         let callee = callee.filter(|_| !strict);
         let kind = args.len() * 2 + usize::from(callee.is_some());
         let mut values = Vec::with_capacity(args.len() + 4);
         values.extend_from_slice(args);
         let unmapped = if args.len() >= 30 { 0 } else { ((1i32 << 30) - 1) & !((1i32 << args.len()) - 1) };
-        values.extend([Value::Int(args.len() as i32), Value::Int(unmapped), Value::Builtin(array_values_id())]);
+        values.extend([Value::Int(args.len() as i32), Value::Int(unmapped), Value::Builtin(array_values_id() | self.realm_tag())]);
         values.extend(callee);
-        let props = match self.arguments_keys.get(kind) {
+        let props = match self.realm.arguments_keys.get(kind) {
             Some(Some(known)) => known.with_values(values),
             slot => {
                 let props = arguments_props(args.len(), values);
                 if slot.is_some() && props.is_shared() {
-                    self.arguments_keys[kind] = Some(props.with_values(Vec::new()));
+                    self.realm.arguments_keys[kind] = Some(props.with_values(Vec::new()));
                 }
                 props
             }
@@ -147,7 +147,7 @@ impl Heap {
         }
         if strict {
             // A strict function's `arguments.callee` throws on access.
-            let thrower = Value::Builtin(b("Arguments", "throwTypeError"));
+            let thrower = Value::Builtin(b("Arguments", "throwTypeError") | self.realm_tag());
             self.define_js_accessor(id, internal::ARGUMENTS_CALLEE_PROPERTY, Some(thrower.clone()), Some(thrower));
             self.set_own_property_attrs(id, internal::ARGUMENTS_CALLEE_PROPERTY, 0);
         }
@@ -210,7 +210,7 @@ impl Heap {
     }
 
     pub fn alloc_regexp(&mut self) -> usize {
-        self.alloc_object_with_prototype(self.regexp_prototype_id)
+        self.alloc_object_with_prototype(self.realm.regexp_prototype_id)
     }
 
     pub fn alloc_object_with_prototype(&mut self, prototype: Option<usize>) -> usize {
@@ -305,7 +305,7 @@ impl Heap {
 
     /// Makes `Temporal` what it names once a script mentions it.
     pub(crate) fn note_source(&mut self, text: &str) {
-        if self.temporal.pending && text.contains("Temporal") {
+        if self.realm.temporal.pending && text.contains("Temporal") {
             crate::runtime::builtins::temporal::realize(self);
         }
     }
@@ -365,8 +365,8 @@ mod tests {
     }
 }
 
-fn array_values_id() -> u16 {
-    static ID: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| b("Array", "values"));
+fn array_values_id() -> u32 {
+    static ID: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| b("Array", "values"));
     *ID
 }
 
