@@ -350,6 +350,9 @@ pub enum Opcode {
     GlobalTarget = 0x71,
     /// Initializes a global lexical binding: a 32-bit name constant.
     InitGlobal = 0x72,
+    /// An object of the operands on top: how many, and the 32-bit place of the first one's name
+    /// among the constants, where the others' follow.
+    ObjectOf = 0x73,
 }
 
 #[cfg(test)]

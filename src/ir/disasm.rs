@@ -63,6 +63,7 @@ pub fn opcode_name(op: u8) -> &'static str {
         x if x == Opcode::CheckInit as u8 => "CheckInit",
         x if x == Opcode::GlobalTarget as u8 => "GlobalTarget",
         x if x == Opcode::InitGlobal as u8 => "InitGlobal",
+        x if x == Opcode::ObjectOf as u8 => "ObjectOf",
         x if x == Opcode::MakeGenerator as u8 => "MakeGenerator",
         x if x == Opcode::Await as u8 => "Await",
         x if x == Opcode::RenewBinding as u8 => "RenewBinding",
@@ -220,6 +221,11 @@ pub fn disassemble(chunk: &BytecodeChunk) -> String {
                 let taken = code[pc];
                 pc += 3;
                 format!("  {:04}  ArrayOf {}", line_start, taken)
+            }
+            x if x == Opcode::ObjectOf as u8 => {
+                let taken = code[pc];
+                pc += 5;
+                format!("  {:04}  ObjectOf {}", line_start, taken)
             }
             x if x == Opcode::GetProp as u8 => {
                 let idx = code.get(pc).copied().unwrap_or(0) as usize;

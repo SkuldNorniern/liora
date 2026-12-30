@@ -168,6 +168,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
         0x04 => (2, 1, 0),
         0x09 => (3, 1, 0),
         0x5c => (4, byte(pc + 1)?, 1),
+        0x73 => (6, byte(pc + 1)?, 1),
         0x05 | 0x3c | 0x50 | 0x51 | 0x67 | 0x6f => (1, 0, 1),
         0x06 => (1, 1, 2),
         0x07 => (1, 2, 2),
@@ -237,7 +238,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
         0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a..=0x5c => false,
-        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x6f | 0x70 => false,
+        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x6f | 0x70 | 0x73 => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
@@ -2264,6 +2265,18 @@ impl Compiler<'_> {
                 if let Some(top) = self.state.stack.last_mut() {
                     *top = Operand::Home(ANY & !COUNTED & !NUMERIC);
                 }
+            }
+            0x73 => {
+                self.settle_all();
+                let (taken, first) = (operand(code, pc + 1, 1), operand(code, pc + 2, 4));
+                let names = self.constants.get(first..first + taken)?.as_ptr();
+                let depth = self.state.stack.len() - taken;
+                let (at, ok) = (self.address(LOCALS, self.home(depth)), self.int());
+                let form = super::one_more(&mut self.sites.forms);
+                let arguments = [Int::Reg(CONTEXT), at, Int::Is(taken as i64), Int::Is(names as i64), Int::Is(form)];
+                self.emit.call(helpers::object_of as *const () as usize, &arguments, ok);
+                self.state.stack.truncate(depth);
+                self.push(Operand::Home(1 << tag::OBJECT));
             }
             0x5c => {
                 self.settle_all();

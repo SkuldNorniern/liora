@@ -209,6 +209,11 @@ pub enum HirOp {
         total: u16,
         span: Span,
     },
+    /// A new object that has the last operands under `keys`, which are different plain names.
+    ObjectOf {
+        keys: Box<[String]>,
+        span: Span,
+    },
     Append {
         span: Span,
     },
@@ -418,6 +423,7 @@ impl HirOp {
             Self::NewArray { span, .. } |
             Self::Append { span, .. } |
             Self::ArrayOf { span, .. } |
+            Self::ObjectOf { span, .. } |
             Self::StepIterator { span, .. } |
             Self::CheckGlobal { span, .. } |
             Self::GetProp { span, .. } |

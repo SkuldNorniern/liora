@@ -11,6 +11,7 @@ use crate::runtime::{GeneratorState, GeneratorStatus};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
+use crate::runtime::heap::objects::Form;
 use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
@@ -255,6 +256,20 @@ pub(super) unsafe extern "C" fn array_of(context: *mut Context, at: *mut Value, 
         std::ptr::copy_nonoverlapping(at, elements.as_mut_ptr(), count);
         elements.set_len(count);
         at.write(Value::Array((*(*context).heap).alloc_array_of(elements)));
+        grew(context);
+    }
+    1
+}
+
+/// An object of the `count` values from `at` on, which it takes over; the object goes there.
+pub(super) unsafe extern "C" fn object_of(context: *mut Context, at: *mut Value, count: i64, names: *const Value, form: *mut Form) -> i64 {
+    unsafe {
+        let names = std::slice::from_raw_parts(names, count as usize).iter().map(|name| match name {
+            Value::String(name) => name,
+            _ => unreachable!("a name"),
+        });
+        let object = (*(*context).heap).object_of(names, at, Some(&mut *form));
+        at.write(Value::Object(object));
         grew(context);
     }
     1

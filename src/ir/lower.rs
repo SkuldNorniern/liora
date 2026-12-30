@@ -6376,6 +6376,25 @@ fn compile_call_arg(arg: &CallArg, ctx: &mut LowerCtx<'_>, _span: Span) -> Resul
 /// Elements of an array literal that are worked out before the array is made.
 const MOST_WAITING: usize = 16;
 
+/// How many of a literal's first properties are data under different plain names.
+fn plain_members(literal: &ObjectLiteralExpr) -> usize {
+    if literal.properties.iter().any(uses_super) {
+        return 0;
+    }
+    let mut keys: Vec<&str> = Vec::new();
+    for property in literal.properties.iter().take(MOST_WAITING) {
+        match property {
+            ObjectPropertyOrSpread::Property(ObjectProperty { key: ObjectPropertyKey::Static(key), kind: ObjectPropertyKind::Data, .. })
+                if key != "__proto__" && !crate::runtime::heap::shapes::has_own_rules(key) && !keys.contains(&key.as_str()) =>
+            {
+                keys.push(key);
+            }
+            _ => break,
+        }
+    }
+    keys.len()
+}
+
 fn compile_spread_list<'e>(
     items: impl IntoIterator<Item = Option<(bool, &'e Expression)>>,
     ctx: &mut LowerCtx<'_>,
@@ -9109,6 +9128,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             }
         }
         Expression::ObjectLiteral(e) => {
+            let mut plain = 0;
             let proto_prop = e.properties.iter().find_map(|property| {
                 let ObjectPropertyOrSpread::Property(p) = property else {
                     return None;
@@ -9128,9 +9148,23 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                     .ops
                     .push(HirOp::NewObjectWithProto { span: e.span });
             } else {
-                ctx.blocks[ctx.current_block]
-                    .ops
-                    .push(HirOp::NewObject { span: e.span });
+                plain = plain_members(e);
+                if plain == 0 {
+                    op(ctx, HirOp::NewObject { span: e.span });
+                }
+            }
+            if plain > 0 {
+                // Their values wait on the stack: nothing sees the object before it has them.
+                let mut keys = Vec::with_capacity(plain);
+                for property in &e.properties[..plain] {
+                    if let ObjectPropertyOrSpread::Property(property) = property
+                        && let ObjectPropertyKey::Static(key) = &property.key
+                    {
+                        compile_expression(&property.value, ctx)?;
+                        keys.push(key.clone());
+                    }
+                }
+                op(ctx, HirOp::ObjectOf { keys: keys.into(), span: e.span });
             }
             let outer_super_name = ctx.super_name.clone();
             let has_home = e.properties.iter().any(uses_super);
@@ -9151,7 +9185,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
             // Static keys defined as accessors so far: a later data
             // property of that name replaces the accessor.
             let mut accessor_keys: Vec<&str> = Vec::new();
-            for property in &e.properties {
+            for property in &e.properties[plain..] {
                 match property {
                     ObjectPropertyOrSpread::Spread(expr) => {
                         ctx.blocks[ctx.current_block]

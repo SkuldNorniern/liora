@@ -28,7 +28,7 @@ pub mod collections;
 mod diagnostics;
 mod execution;
 pub(crate) mod layout;
-mod objects;
+pub(crate) mod objects;
 pub(crate) use objects::Slot;
 mod subclass;
 mod symbols;

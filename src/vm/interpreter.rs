@@ -4627,6 +4627,23 @@ fn run_frames(
                 state.stack.push(yielded);
             }
 
+            0x73 => {
+                let (taken, first) = (code[pc] as usize, read_u32(code, pc + 1) as usize);
+                pc += 5;
+                let from = state.stack.len().checked_sub(taken).ok_or_else(underflow)?;
+                let names = constants.get(first..first + taken).ok_or(VmError::InvalidConstIndex(first))?;
+                let names = names.iter().map(|name| match name {
+                    ConstEntry::String(name) => name,
+                    _ => unreachable!("a name"),
+                });
+                // SAFETY: the values are the operands on top, which the stack lets go of.
+                let object = unsafe {
+                    state.stack.set_len(from);
+                    let values = state.stack.as_ptr().add(from);
+                    heap.object_of(names, values, None)
+                };
+                state.stack.push(Value::Object(object));
+            }
             0x71 | 0x72 => {
                 let key_idx = read_u32(code, pc) as usize;
                 pc += 4;

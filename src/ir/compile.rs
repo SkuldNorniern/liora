@@ -86,6 +86,10 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
                 1
             }
             HirOp::ArrayOf { .. } => 4,
+            HirOp::ObjectOf { keys, .. } => {
+                idx += keys.len();
+                6
+            }
             HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } => {
                 let n = const_operand_size(idx);
                 idx += 1;
@@ -152,6 +156,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::GetProp { key, .. } | HirOp::SetProp { key, .. } | HirOp::CheckGlobal { key, .. } | HirOp::GlobalTarget { key, .. } | HirOp::InitGlobal { key, .. } => {
                     constants.push(ConstEntry::String(name(key)));
                 }
+                HirOp::ObjectOf { keys, .. } => constants.extend(keys.iter().map(|key| ConstEntry::String(name(key)))),
                 _ => {}
             }
         }
@@ -162,6 +167,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
         for op in &block.ops {
             match op {
                 HirOp::LoadConst { .. } | HirOp::GetProp { .. } | HirOp::SetProp { .. } | HirOp::CheckGlobal { .. } | HirOp::GlobalTarget { .. } | HirOp::InitGlobal { .. } => n += 1,
+                HirOp::ObjectOf { keys, .. } => n += keys.len(),
                 _ => {}
             }
         }
@@ -275,6 +281,11 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::ArrayOf { taken, total, .. } => {
                     code.extend([Opcode::ArrayOf as u8, *taken]);
                     code.extend_from_slice(&total.to_le_bytes());
+                }
+                HirOp::ObjectOf { keys, .. } => {
+                    code.extend([Opcode::ObjectOf as u8, keys.len() as u8]);
+                    code.extend_from_slice(&(const_idx as u32).to_le_bytes());
+                    const_idx += keys.len();
                 }
                 HirOp::StepIterator { .. } => code.push(Opcode::StepIterator as u8),
                 HirOp::CheckGlobal { .. } => {

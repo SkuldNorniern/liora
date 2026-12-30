@@ -366,6 +366,11 @@ impl PropertyMap {
         }
     }
 
+    /// No properties, with room for the values of `count`.
+    pub(crate) fn with_room(count: usize) -> Self {
+        Self { keys: Keys::None, values: Vec::with_capacity(count) }
+    }
+
     /// An object with this one's keys and `values`, one for each key.
     pub(crate) fn with_values(&self, values: Vec<Value>) -> Self {
         Self { keys: self.keys.clone(), values }

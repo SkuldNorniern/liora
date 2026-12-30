@@ -3,6 +3,14 @@ use super::{Heap, HostAccessor};
 use crate::runtime::Value;
 use crate::runtime::builtins::internal;
 
+/// What one place in compiled code remembers of the objects it makes: one with their keys, and what
+/// those are charged with.
+#[derive(Default)]
+pub(crate) struct Form {
+    props: Option<super::property_map::PropertyMap>,
+    bytes: usize,
+}
+
 impl Heap {
     /// Allocate a synchronous, non-constructible host function. The binding is
     /// private heap metadata: scripts cannot forge it by copying properties.
@@ -728,6 +736,46 @@ impl Heap {
         if let Some(object) = self.objects.get_mut(object) {
             object.props = props;
         }
+    }
+
+    /// A new object that has `values`, which it takes, under `names`; `form` remembers its keys.
+    ///
+    /// # Safety
+    /// There are as many values as names, and nothing else owns them after this.
+    pub(crate) unsafe fn object_of<'a>(&mut self, names: impl ExactSizeIterator<Item = &'a crate::runtime::JsStr>, values: *const Value, form: Option<&mut Form>) -> usize {
+        let count = names.len();
+        let id = self.alloc_object();
+        // SAFETY: the caller's.
+        let texts = unsafe { std::slice::from_raw_parts(values, count) }.iter().map(Self::value_bytes).sum::<usize>();
+        let props = match form {
+            Some(Form { props: Some(props), bytes }) => {
+                self.charge(*bytes);
+                let mut own = Vec::with_capacity(count);
+                // SAFETY: the same, and there is room.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(values, own.as_mut_ptr(), count);
+                    own.set_len(count);
+                }
+                props.with_values(own)
+            }
+            form => {
+                let mut props = super::property_map::PropertyMap::with_room(count);
+                let mut bytes = 0;
+                for (index, name) in names.enumerate() {
+                    // SAFETY: the same.
+                    props.append(name, unsafe { values.add(index).read() });
+                    bytes += Self::PROP_BYTES + name.len();
+                }
+                self.charge(bytes);
+                if let Some(form) = form.filter(|_| props.is_shared()) {
+                    *form = Form { props: Some(props.with_values(Vec::new())), bytes };
+                }
+                props
+            }
+        };
+        self.charge(texts);
+        self.fill_object(id, props);
+        id
     }
 
     /// The properties of an object that are all it has: data, with no rules of its own.

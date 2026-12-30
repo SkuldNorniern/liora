@@ -141,7 +141,7 @@ impl ShapeCache {
 }
 
 /// Keys with a meaning of their own on some objects: elements and the engine's internal names.
-fn has_own_rules(key: &str) -> bool {
+pub(crate) fn has_own_rules(key: &str) -> bool {
     key.is_empty() || key.as_bytes()[0].is_ascii_digit() || crate::runtime::builtins::internal::is_internal_key(key) || key == "Symbol.toStringTag"
 }
 
