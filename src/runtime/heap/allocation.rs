@@ -389,7 +389,7 @@ fn arguments_props(count: usize, values: Vec<Value>) -> super::property_map::Pro
                 };
                 continue;
             }
-            Some(0) => (internal::ARGUMENTS_LENGTH_PROPERTY, attr::DEFAULT),
+            Some(0) => (internal::ARGUMENTS_LENGTH_PROPERTY, attr::HIDDEN),
             Some(1) => (internal::ARGUMENTS_OBJECT_MARKER, attr::DEFAULT),
             Some(2) => ("Symbol.iterator", attr::HIDDEN),
             Some(_) => (internal::ARGUMENTS_CALLEE_PROPERTY, attr::HIDDEN),
