@@ -544,6 +544,28 @@ impl PropertyMap {
         found.is_some()
     }
 
+    pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
+        self.position(key)
+    }
+
+    pub(crate) fn insert_at(&mut self, at: usize, key: &str, value: Value, attrs: u8) {
+        let at = at.min(self.values.len());
+        if at == self.values.len() {
+            self.push(key, hash_of(key), value, attrs);
+            return;
+        }
+        let entry = Entry { key: Rc::from(key), hash: hash_of(key), attrs };
+        note_key(key);
+        let mut own = std::mem::take(self.own());
+        own.entries.insert(at, entry);
+        let mut rebuilt = OwnKeys::default();
+        for entry in own.entries {
+            rebuilt.push(entry);
+        }
+        self.keys = Keys::Own(Box::new(rebuilt));
+        self.values.insert(at, value);
+    }
+
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let i = self.position(key)?;
         // Without its last key an object still has the first ones of the same table.
@@ -600,6 +622,10 @@ impl PropertyMap {
         }
     }
 
+    pub(crate) fn keys_by_creation(&self) -> impl Iterator<Item = &str> {
+        (0..self.values.len()).map(move |i| &*self.entry(i).key)
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.order().map(move |i| &*self.entry(i).key)
     }
@@ -648,6 +674,26 @@ mod tests {
     #[test]
     fn keys_follow_the_spec_order() {
         assert_eq!(keys(&with(&["b", "2", "a", "0", "10", "01"])), ["0", "2", "10", "b", "a", "01"]);
+    }
+
+    #[test]
+    fn a_key_inserted_in_the_middle_keeps_the_rest_in_order() {
+        let mut map = with(&["a", "b", "c"]);
+        map.insert_at(1, "x", Value::Int(9), attr::DEFAULT);
+        assert_eq!(keys(&map), ["a", "x", "b", "c"]);
+        assert_eq!(map.get("b"), Some(&Value::Int(1)));
+        assert_eq!(map.index_of("c"), Some(3));
+    }
+
+    #[test]
+    fn accessor_positions_follow_data_removal_and_conversion() {
+        let mut accessors = AccessorMap::default();
+        accessors.get_or_insert("p", 1);
+        accessors.get_or_insert("q", 3);
+        accessors.data_removed_at(0);
+        assert_eq!(accessors.positioned().map(|(_, p)| p).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(accessors.take_for_data("p"), Some(0));
+        assert_eq!(accessors.positioned().map(|(_, p)| p).collect::<Vec<_>>(), [3]);
     }
 
     #[test]
@@ -777,6 +823,33 @@ impl AccessorMap {
 
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.order.iter().map(|(k, _)| k)
+    }
+
+    pub(crate) fn data_removed_at(&mut self, index: usize) {
+        for (_, position) in &mut self.order {
+            if *position > index {
+                *position -= 1;
+            }
+        }
+    }
+
+    /// Takes `key` out and returns the data position it held, shifting the
+    /// accessors after it to make room for a data property there.
+    pub(crate) fn take_for_data(&mut self, key: &str) -> Option<usize> {
+        let at = self.order.iter().position(|(k, _)| k == key)?;
+        let (_, position) = self.order.remove(at);
+        self.entries.remove(key);
+        for (_, later) in &mut self.order[at..] {
+            *later += 1;
+        }
+        Some(position)
+    }
+
+    pub(crate) fn place_at_data(&mut self, key: &str, position: usize) {
+        note_key(key);
+        let at = self.order.iter().position(|(_, p)| *p > position).unwrap_or(self.order.len());
+        self.order.insert(at, (key.to_string(), position));
+        self.entries.insert(key.to_string(), (super::super::Value::Undefined, super::super::Value::Undefined));
     }
 
     /// Each key with its data-property position, in definition order.

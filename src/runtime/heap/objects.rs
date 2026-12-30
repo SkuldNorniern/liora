@@ -128,16 +128,19 @@ impl Heap {
         self.charge(Self::ACCESSOR_BYTES + Self::PROP_BYTES + key.len());
         let (word, bit) = accessor_name_bit(key);
         self.accessor_names[word] |= bit;
-        if let Some(object) = self.objects.get_mut(object_id) {
+        let held = self.objects.get_mut(object_id).and_then(|object| {
+            let index = object.props.index_of(key)?;
             object.props.remove(key);
-        }
+            Some(index)
+        });
         self.keep_apart(object_id);
         let position = self.objects.get(object_id).map_or(0, |object| object.props.len());
-        let entry = self
-            .js_accessors
-            .entry(object_id)
-            .or_default()
-            .get_or_insert(key, position);
+        let accessors = self.js_accessors.entry(object_id).or_default();
+        if let Some(index) = held {
+            accessors.place_at_data(key, index);
+            accessors.data_removed_at(index);
+        }
+        let entry = accessors.get_or_insert(key, position);
         if let Some(get) = get {
             entry.0 = get;
         }
@@ -256,9 +259,16 @@ impl Heap {
     pub fn define_own_data(&mut self, object_id: usize, key: &str, value: Value, attrs: u8) {
         self.touch_prop_key(key);
         self.take_host_accessor(object_id, key);
+        let position = self.js_accessors.get_mut(&object_id).and_then(|keys| keys.take_for_data(key));
+        if position.is_some() {
+            self.keep_apart(object_id);
+        }
         self.delete_js_accessor(object_id, key);
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.props.insert_with_attrs(key, value, attrs);
+            match position {
+                Some(at) => object.props.insert_at(at, key, value, attrs),
+                None => object.props.insert_with_attrs(key, value, attrs),
+            }
         }
         self.reshaped(object_id);
     }
@@ -331,10 +341,11 @@ impl Heap {
     fn own_keys_of_properties(&self, object_id: usize) -> Vec<String> {
         let host = self.host_accessors.get(&object_id);
         let accessors = self.js_accessors.get(&object_id);
-        let mut keys: Vec<String> = self.objects.get(object_id).map(|o| o.props.keys().map(str::to_string).collect()).unwrap_or_default();
+        let Some(object) = self.objects.get(object_id) else { return Vec::new() };
         if host.is_none() && accessors.is_none() {
-            return keys;
+            return object.props.keys().map(str::to_string).collect();
         }
+        let mut keys: Vec<String> = object.props.keys_by_creation().map(str::to_string).collect();
         // Membership through a set: a linear `contains` per accessor made this quadratic.
         let mut present: crate::fast_hash::HashSet<String> = keys.iter().cloned().collect();
         if let Some(host) = host {
@@ -643,7 +654,12 @@ impl Heap {
         self.reshaped(object_id);
         let accessor = self.delete_js_accessor(object_id, key) | self.take_host_accessor(object_id, key).is_some();
         if let Some(object) = self.objects.get_mut(object_id) {
-            object.props.remove(key).is_some() || accessor
+            let index = object.props.index_of(key);
+            let removed = object.props.remove(key).is_some();
+            if let (Some(index), Some(accessors)) = (index, self.js_accessors.get_mut(&object_id)) {
+                accessors.data_removed_at(index);
+            }
+            removed || accessor
         } else {
             accessor
         }
@@ -847,8 +863,14 @@ impl Heap {
         if let Some(view) = self.typed_views.get(&object_id) {
             return (0..self.typed_length(*view)).map(|i| i.to_string()).collect();
         }
-        let mut keys: Vec<String> = self
-            .objects
+        if self.js_accessors.get(&object_id).is_some_and(|keys| !keys.is_empty()) {
+            return self
+                .own_keys_of_properties(object_id)
+                .into_iter()
+                .filter(|key| !internal::is_internal_key(key) && self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::ENUMERABLE != 0))
+                .collect();
+        }
+        self.objects
             .get(object_id)
             .map(|object| {
                 object
@@ -858,23 +880,7 @@ impl Heap {
                     .map(|(key, _, _)| key.to_string())
                     .collect()
             })
-            .unwrap_or_default();
-        if let Some(accessors) = self.js_accessors.get(&object_id) {
-            // Each accessor goes back where it was defined among the data keys.
-            let mut inserted = 0usize;
-            for (key, position) in accessors.positioned() {
-                if !internal::is_internal_key(key)
-                    && self.own_property_attrs(object_id, key).is_some_and(|a| a & attr::ENUMERABLE != 0)
-                    && !keys.contains(key)
-                {
-                    let index = (position + inserted).min(keys.len());
-                    keys.insert(index, key.clone());
-                    inserted += 1;
-                }
-            }
-            index_keys_first(&mut keys);
-        }
-        keys
+            .unwrap_or_default()
     }
 
     /// Every own string key, enumerable or not (`getOwnPropertyNames`).
