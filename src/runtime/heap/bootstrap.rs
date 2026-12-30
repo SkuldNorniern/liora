@@ -841,13 +841,6 @@ impl Heap {
         self.set_prop(date_id, "now", Value::Builtin(b("Date", "now")));
         self.set_prop(date_id, "UTC", Value::Builtin(b("Date", "UTC")));
         self.set_prop(date_id, "parse", Value::Builtin(b("Date", "parse")));
-        self.set_prop(date_id, "getTime", Value::Builtin(b("Date", "getTime")));
-        self.set_prop(date_id, "toString", Value::Builtin(b("Date", "toString")));
-        self.set_prop(
-            date_id,
-            "toISOString",
-            Value::Builtin(b("Date", "toISOString")),
-        );
         self.set_prop(global_id, "Date", Value::Object(date_id));
         // For `realm/intl.js`, which takes it off the global object.
         let zone_id = self.alloc_object();

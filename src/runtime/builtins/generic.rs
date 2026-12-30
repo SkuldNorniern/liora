@@ -488,6 +488,11 @@ mod tests {
     }
 
     #[test]
+    fn date_converts_to_text_like_other_functions() {
+        assert_eq!(run("function main() { return [false == Date, Date.toString === Function.prototype.toString, Object.getOwnPropertyNames(Date).sort().join(' ')].join(); }"), "false,true,UTC length name now parse prototype");
+    }
+
+    #[test]
     fn loose_equality_of_two_functions_is_identity() {
         assert_eq!(run("function main() { const a = Int8Array, b = Float32Array; return [a == b, a != b, a == a, a == 'x'].join(); }"), "false,true,true,false");
     }
