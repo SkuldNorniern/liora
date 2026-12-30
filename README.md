@@ -1,56 +1,16 @@
 # Liora
 
-JavaScript engine written in Rust, on [Lamina](https://github.com/SkuldNorniern/lamina).
+JavaScript engine in Rust. Machine code comes from [Lamina](https://github.com/SkuldNorniern/lamina).
 
-It runs the page scripts of [Celeris](https://github.com/SkuldNorniern/celeris), and it also works alone from the command line. Liora is only the engine. Host APIs like files and network belong to [Shiora](https://github.com/SkuldNorniern/shiora), the runtime planned on top of it.
+[Celeris](https://github.com/SkuldNorniern/celeris) runs its page scripts on it, and it works alone from command line too. This is only the engine. Files, network and other host APIs go to [Shiora](https://github.com/SkuldNorniern/shiora) later.
 
-Status: in development. A full test262 run passes 53,367 of 54,111 tests (98.6 %, December 2026).
+Still in development. Currently passes 53,367 of 54,111 test262 tests (98.6%, December 2026).
 
-## What works
+Most of the language works, also `Temporal`, `Intl`, `using`, `Atomics`, `ShadowRealm` and WebAssembly. Memory is garbage collected.
 
-- Classes, modules, generators, async code, proxies, regular expressions, typed arrays, `using`, and nearly all built-in objects
-- `Temporal` and `Intl`
-- `SharedArrayBuffer`, `Atomics` and `ShadowRealm`
-- WebAssembly modules
-- Garbage collection, mark and sweep
+Code starts in the interpreter, and when a function gets hot the JIT compiles it. If the JIT doesn't know what to do it goes back to the interpreter.
 
-Functions start in an interpreter. Hot ones become machine code through Lamina. Code the JIT cannot handle goes back to the interpreter.
-
-Not there yet:
-
-- TypeScript
-- Module files in `liora run`. They work only through the library and test262
-
-## Speed and memory
-
-Small programs, whole process with startup, best of 3 runs. Ryzen 7 5800X, Linux, Node 24.14, Bun 1.3.10, December 2026.
-
-| Seconds | Liora | Node | Bun |
-|---|---|---|---|
-| Sort 300,000 numbers with a comparator | 0.07 | 0.09 | 0.12 |
-| 200,000 `try` turns, half of them throw | 0.27 | 0.33 | 0.15 |
-| Regex replace and match | 0.03 | 0.03 | 0.02 |
-| 1,000,000 generator steps | 0.09 | 0.04 | 0.03 |
-| JSON parse and stringify | 0.64 | 0.36 | 0.23 |
-| Make and keep 1,000,000 objects | 0.39 | 0.18 | 0.16 |
-| N-body floating point math | 0.10 | 0.03 | 0.02 |
-| 2,000,000 class method calls | 0.43 | 0.02 | 0.02 |
-
-| Peak memory | Liora | Node |
-|---|---|---|
-| Class method calls | 12 MB | 50 MB |
-| JSON parse and stringify | 30 MB | 51 MB |
-| Make and keep 1,000,000 objects | 173 MB | 206 MB |
-| Split, map and join text | 68 MB | 52 MB |
-
-Small programs start with much less memory than Node. Short calls and tight loops are the slowest part, because locals still live in memory and not in registers. That is being worked on.
-
-What keeps it small and quick:
-
-- A value is 16 bytes and an object 48, without its properties
-- Objects with the same keys share one key table
-- Compiled code remembers where it found a property, and which function it called
-- Small blocks are reused per thread, without going to the system allocator
+No TypeScript yet. `liora run` can't run module files yet either, only the library can.
 
 ## Use
 
@@ -58,10 +18,28 @@ What keeps it small and quick:
 cargo build --release
 liora run script.js     # the script needs a main() function
 liora test262 --all
-liora --help            # every command and option
+liora --help
 ```
 
 `tokens`, `ast`, `hir` and `bc` print each step of the compiler.
+
+## Speed and memory
+
+Memory is mostly lower than Node. Speed is not there yet, calls and tight loops are the slow part because locals still live in memory. Working on it.
+
+| | Liora | Node | Bun | Liora mem | Node mem |
+|---|---|---|---|---|---|
+| sort 300k numbers with comparator | 0.07s | 0.09s | 0.12s | | |
+| 200k `try`, half of them throw | 0.27s | 0.33s | 0.15s | | |
+| regex replace and match | 0.03s | 0.03s | 0.02s | | |
+| 1M generator steps | 0.09s | 0.04s | 0.03s | | |
+| n-body | 0.10s | 0.03s | 0.02s | | |
+| JSON parse and stringify | 0.64s | 0.36s | 0.23s | 30MB | 51MB |
+| make 1M objects and keep them | 0.39s | 0.18s | 0.16s | 173MB | 206MB |
+| split, map and join text | 0.32s | 0.11s | 0.11s | 68MB | 52MB |
+| 2M class method calls | 0.43s | 0.02s | 0.02s | 12MB | 50MB |
+
+Best of 3 with startup, on Ryzen 7 5800X and Linux. Node 24.14, Bun 1.3.10.
 
 ## License
 
