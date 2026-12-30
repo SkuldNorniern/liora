@@ -21,7 +21,7 @@ use compile::Note;
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::objects::Form;
-use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite, SuperSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
@@ -109,6 +109,7 @@ pub(super) struct Sites {
     news: Kept<NewSite>,
     elements: Kept<ElementSite>,
     privates: Kept<PrivateSite>,
+    supers: Kept<SuperSite>,
     calls: Kept<CallSite>,
     forms: Kept<Form>,
 }

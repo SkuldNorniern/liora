@@ -21,8 +21,8 @@ pub(crate) struct ObjectLayout {
     pub prototype: usize,
 }
 
-/// `ObjectLayout::keys` of an object with shared keys.
-pub(crate) use super::property_map::SHARED_KEYS;
+/// `ObjectLayout::keys` of an object without keys.
+pub(crate) use super::property_map::NO_KEYS;
 
 pub(crate) fn object_layout() -> &'static ObjectLayout {
     static LAYOUT: std::sync::OnceLock<ObjectLayout> = std::sync::OnceLock::new();
@@ -79,6 +79,14 @@ pub(crate) struct NewSite {
     prototype: usize,
     epoch: u64,
     collections: u64,
+}
+
+/// The class whose method did `super` last at one place, and what it looked in.
+#[derive(Default)]
+pub(crate) struct SuperSite {
+    class: Option<usize>,
+    epochs: (u64, u64),
+    base: usize,
 }
 
 /// Of a vector of vectors: an entry's size, and where in it the address and the count are.
@@ -195,6 +203,24 @@ impl Heap {
         prototype
     }
 
+    /// `super_base`, by what the site remembers.
+    #[inline(always)]
+    pub(crate) fn super_base_at(&mut self, class: &Value, is_static: bool, site: &mut SuperSite) -> Value {
+        let Value::DynamicFunction(closure) = *class else {
+            return crate::runtime::builtins::class_members::super_base(class, is_static, self);
+        };
+        let epochs = (self.prop_epochs[*PROTOTYPE_BUCKET], self.prop_epoch_all);
+        if site.class == Some(closure) && site.epochs == epochs {
+            return Value::Object(site.base);
+        }
+        let base = crate::runtime::builtins::class_members::super_base(class, is_static, self);
+        if let Value::Object(base) = base {
+            let epochs = (self.prop_epochs[*PROTOTYPE_BUCKET], self.prop_epoch_all);
+            *site = SuperSite { class: Some(closure), epochs, base };
+        }
+        base
+    }
+
     /// The place that holds the address of the first object.
     pub(crate) fn objects_place(&self) -> *const *const u8 {
         let pointer = super::property_map::vec_words::<HeapObject>().0;
@@ -272,6 +298,21 @@ mod tests {
     }
 
     #[test]
+    fn super_follows_changed_parent() {
+        let (printed, _) = crate::realm::probe::run(
+            "class A { m() { return 'a'; } } class B extends A { m() { return super.m(); } }
+            const b = new B(), out = [];
+            for (let i = 0; i < 2000; i++) {
+                if (i === 1000) Object.setPrototypeOf(B.prototype, { m() { return 'c'; } });
+                if (i === 999 || i === 1999) out.push(b.m());
+                b.m();
+            }
+            return out.join();",
+        );
+        assert_eq!(printed, "a,c");
+    }
+
+    #[test]
     fn values_are_where_the_layout_says() {
         let mut heap = Heap::new();
         let id = heap.alloc_object();
@@ -282,7 +323,7 @@ mod tests {
         // SAFETY: the object exists and nothing changes it here.
         unsafe {
             let object = (*heap.objects_place()).add(id * layout.size);
-            assert_eq!(object.add(layout.keys).cast::<u64>().read(), SHARED_KEYS);
+            assert_ne!(object.add(layout.keys).cast::<u64>().read(), NO_KEYS);
             assert_eq!(object.add(layout.count).cast::<usize>().read(), 3);
             let table = object.add(layout.table).cast::<*const u8>().read();
             assert_eq!(table.add(layout.table_id).cast::<u64>().read(), heap.objects[id].props.keys_id());

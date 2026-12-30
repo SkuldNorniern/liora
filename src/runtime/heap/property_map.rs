@@ -63,6 +63,7 @@ impl Entry {
 /// Keys shared by objects; an object with `n` values has the first `n`. Entries never change
 /// once written, so a position found stays right.
 #[derive(Debug)]
+#[repr(C)]
 struct KeyTable {
     id: u64,
     len: Cell<usize>,
@@ -198,7 +199,10 @@ pub(crate) fn prune_key_tables() {
 
 /// Keys of one object only.
 #[derive(Clone, Debug, Default)]
+#[repr(C)]
 struct OwnKeys {
+    /// As wide as the counts of an `Rc`: compiled code finds `id` where it is in shared keys.
+    _counts: [usize; 2],
     /// Changes with every change of the keys or their attributes.
     id: u64,
     entries: Vec<Entry>,
@@ -257,7 +261,7 @@ pub struct PropertyMap {
 }
 
 /// The number of [`Keys::Shared`].
-pub(crate) const SHARED_KEYS: u64 = 1;
+pub(crate) const NO_KEYS: u64 = 0;
 
 /// A key table held by what remembers it, so that it stays the one its objects share.
 #[derive(Clone)]
@@ -302,10 +306,12 @@ impl MapLayout {
         let pointer = unsafe { std::mem::transmute_copy::<Rc<KeyTable>, usize>(&shared) };
         let (keys, values) = (std::mem::offset_of!(PropertyMap, keys), std::mem::offset_of!(PropertyMap, values));
         let (first, count) = vec_words::<Value>();
+        let table_id = Rc::as_ptr(&shared) as usize - pointer + std::mem::offset_of!(KeyTable, id);
+        assert_eq!(table_id, std::mem::offset_of!(OwnKeys, id));
         Self {
             keys,
             table: keys + size_of::<u64>(),
-            table_id: Rc::as_ptr(&shared) as usize - pointer + std::mem::offset_of!(KeyTable, id),
+            table_id,
             values: values + first * size_of::<usize>(),
             count: values + count * size_of::<usize>(),
         }

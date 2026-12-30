@@ -313,10 +313,7 @@ impl Heap {
             Some((kind, object)) if object.props.len() == kind.count => {
                 if let Some((at, _)) = object.props.find(name) {
                     let bucket = prop_epoch_bucket(prop_key_hash(name));
-                    let own = match object.props.is_shared() {
-                        true => Site { keys: kind.keys, at: (at * size_of::<Value>()) as u64, ..Site::default() },
-                        false => Site::default(),
-                    };
+                    let own = Site { keys: kind.keys, at: (at * size_of::<Value>()) as u64, ..Site::default() };
                     let written = &raw const self.prop_epochs[bucket] as usize;
                     *site = WriteSite { own, written, way: Way::Own, kind, at, epoch: 0, bucket, after: None };
                 }

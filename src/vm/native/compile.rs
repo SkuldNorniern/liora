@@ -16,7 +16,7 @@ use super::{Code, Stop, Wrong, helpers};
 use crate::runtime::heap::buffers::ElementKind;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::heap::captures::Captures;
-use crate::runtime::heap::layout::{CallSite, ElementSite, SHARED_KEYS, function_layout, list_layout, object_layout};
+use crate::runtime::heap::layout::{CallSite, ElementSite, NO_KEYS, function_layout, list_layout, object_layout};
 use crate::runtime::heap::shapes::{Inherited, Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -2089,7 +2089,7 @@ impl Compiler<'_> {
         self.emit.int(IntBinOp::Add, object, Int::Reg(object), Int::Reg(objects));
         let word = objects;
         self.emit.load(I64, word, object, layout.keys as i16);
-        self.emit.compare(IntCmpOp::Eq, is, Int::Reg(word), Int::Is(SHARED_KEYS as i64));
+        self.emit.compare(IntCmpOp::Ne, is, Int::Reg(word), Int::Is(NO_KEYS as i64));
         self.need(is, slow);
         let (known, at) = (self.int(), self.int());
         self.emit.copy(known, Int::Is(site));
@@ -2639,7 +2639,8 @@ impl Compiler<'_> {
                 let (to, done) = (self.result(), self.int());
                 let owned = Int::Is(owned(value, kinds, helpers::OWNS_FIRST));
                 let helper = if op == 0x75 { helpers::super_base_static as *const () as usize } else { helpers::super_base_instance as *const () as usize };
-                self.emit.call(helper, &[Int::Reg(CONTEXT), from, owned, to], done);
+                let site = Int::Is(super::one_more(&mut self.sites.supers));
+                self.emit.call(helper, &[Int::Reg(CONTEXT), from, owned, to, site], done);
             }
             0x69..=0x6b | 0x6d | 0x6e => self.unary(op)?,
             0x2d => {

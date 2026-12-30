@@ -13,7 +13,7 @@ use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
 use crate::runtime::heap::objects::Form;
-use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite};
+use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, PrivateSite, SuperSite};
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
@@ -319,9 +319,9 @@ pub(super) unsafe extern "C" fn type_of(context: *mut Context, value: *mut Value
 }
 
 /// Where `super.name` looks for a member of the class in `value`, which goes to `out`.
-unsafe fn super_base_of(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value, is_static: bool) -> i64 {
+unsafe fn super_base_of(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value, site: *mut SuperSite, is_static: bool) -> i64 {
     unsafe {
-        let base = builtins::class_members::super_base(&*value, is_static, &mut *(*context).heap);
+        let base = (*(*context).heap).super_base_at(&*value, is_static, &mut *site);
         release(value, value, owned);
         out.write(base);
         grew(context);
@@ -329,12 +329,12 @@ unsafe fn super_base_of(context: *mut Context, value: *mut Value, owned: i64, ou
     1
 }
 
-pub(super) unsafe extern "C" fn super_base_instance(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value) -> i64 {
-    unsafe { super_base_of(context, value, owned, out, false) }
+pub(super) unsafe extern "C" fn super_base_instance(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value, site: *mut SuperSite) -> i64 {
+    unsafe { super_base_of(context, value, owned, out, site, false) }
 }
 
-pub(super) unsafe extern "C" fn super_base_static(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value) -> i64 {
-    unsafe { super_base_of(context, value, owned, out, true) }
+pub(super) unsafe extern "C" fn super_base_static(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value, site: *mut SuperSite) -> i64 {
+    unsafe { super_base_of(context, value, owned, out, site, true) }
 }
 
 /// Runs a generator that waits up to its next `yield` or its end, with its locals at `room`:
