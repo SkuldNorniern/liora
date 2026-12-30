@@ -863,7 +863,11 @@ pub(crate) fn variable_length_error(heap: &mut Heap) -> BuiltinError {
 }
 
 fn refuse_typed_elements(args: &[Value], ctx: &mut BuiltinContext, what: &str) -> Result<(), BuiltinError> {
+    if typed_array_variable_length(args.first(), ctx.heap) {
+        return Err(variable_length_error(ctx.heap));
+    }
     if typed_array_with_elements(args.first(), ctx.heap) {
+        prevent_extensions(args, ctx.heap);
         return Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("Cannot {what} array buffer views with elements")))], ctx.heap)));
     }
     Ok(())
