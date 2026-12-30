@@ -134,7 +134,14 @@ pub(crate) fn ordinary_delete(target: &Value, key: &str, heap: &mut Heap) -> boo
             }
             true
         }
-        other => heap.exotic_object(other).is_none_or(|id| heap.delete_prop(id, key)),
+        other => match heap.exotic_object(other) {
+            Some(id) if heap.deletion_allowed(id, key) => {
+                heap.delete_prop(id, key);
+                true
+            }
+            Some(_) => false,
+            None => true,
+        },
     }
 }
 
