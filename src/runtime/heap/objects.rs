@@ -723,6 +723,40 @@ impl Heap {
             || self.standin_array(id).is_some()
     }
 
+    /// Gives a new object its properties: nothing remembers a lookup on it yet.
+    pub(crate) fn fill_object(&mut self, object: usize, props: super::property_map::PropertyMap) {
+        if let Some(object) = self.objects.get_mut(object) {
+            object.props = props;
+        }
+    }
+
+    /// The properties of an object that are all it has: data, with no rules of its own.
+    pub(crate) fn plain_members(&self, id: usize) -> Option<&super::property_map::PropertyMap> {
+        let object = self.objects.get(id)?;
+        let special = object.proxy
+            || object.host_names
+            || self.typed_views.contains_key(&id)
+            || self.js_accessors.contains_key(&id)
+            || self.host_accessors.contains_key(&id)
+            || self.wrapped_primitives.contains_key(&id)
+            || self.host_function_binding(id).is_some()
+            || self.standin_array(id).is_some();
+        (!special).then_some(&object.props)
+    }
+
+    /// Whether an object or array and its prototypes have no `toJSON`.
+    pub(crate) fn lacks_to_json(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(id) => self.lacks_on_chain(*id, "toJSON"),
+            Value::Array(id) => {
+                (self.array_props.is_empty() || !self.array_props.contains_key(id))
+                    && !self.is_exotic(value)
+                    && self.array_prototype_id.is_some_and(|home| self.lacks_on_chain(home, "toJSON"))
+            }
+            _ => false,
+        }
+    }
+
     /// Copies the enumerable properties of `source` but those `excluded` to `target`, which has
     /// none yet. `false`, with nothing done, when that could run script or needs more care.
     pub(crate) fn copy_plain(&mut self, target: usize, source: usize, excluded: &[Value]) -> bool {

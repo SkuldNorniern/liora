@@ -147,6 +147,12 @@ fn prepared(state: Vec<Value>, result: Value, heap: &mut Heap) -> NativeStep {
 fn begin(arg: Value, replacer: Value, allow: Option<Vec<String>>, space: &Value, heap: &mut Heap) -> NativeStep {
     let replacer = is_callable_value(&replacer, heap).then_some(replacer);
     let filter = Filter { replacer, allow, gap: gap_from_space(space, heap) };
+    if filter.replacer.is_none()
+        && filter.allow.is_none()
+        && let Some(text) = crate::runtime::json::plain_json(&arg, heap)
+    {
+        return NativeStep::Done(Value::String(if filter.gap.is_empty() { text.into() } else { indent_json(&text, &filter.gap) }));
+    }
     let root_id = heap.alloc_object();
     let root = Value::Object(root_id);
     heap.set_prop(root_id, "", arg.clone());

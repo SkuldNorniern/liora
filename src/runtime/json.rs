@@ -1,4 +1,5 @@
 use crate::runtime::js_str::{DEEPEST, JsStr, TextBuilder, refuse_depth};
+use super::heap::property_map::PropertyMap;
 use super::{Heap, Value};
 use crate::fast_hash::HashSet;
 
@@ -40,6 +41,22 @@ fn parse_u16_escape(bytes: &[u8], offset: usize) -> Option<u16> {
     let b2 = hex_nibble(bytes[offset + 2])?;
     let b3 = hex_nibble(bytes[offset + 3])?;
     Some((b0 << 12) | (b1 << 8) | (b2 << 4) | b3)
+}
+
+/// The string at `i` when it is written as it is, without escapes.
+#[inline]
+fn plain_string<'a>(s: &'a JsStr, i: &mut usize) -> Option<&'a str> {
+    let bytes = s.as_bytes();
+    if bytes.get(*i) != Some(&b'"') || s.has_lone() {
+        return None;
+    }
+    let start = *i + 1;
+    let length = bytes[start..].iter().position(|&b| b == b'"' || b == b'\\' || b < 0x20)?;
+    if bytes[start + length] != b'"' {
+        return None;
+    }
+    *i = start + length + 1;
+    Some(&s.as_str()[start..start + length])
 }
 
 fn parse_string(s: &JsStr, i: &mut usize) -> Result<JsStr, JsonParseError> {
@@ -120,6 +137,11 @@ fn parse_string(s: &JsStr, i: &mut usize) -> Result<JsStr, JsonParseError> {
 fn parse_number(s: &JsStr, i: &mut usize) -> Result<Value, JsonParseError> {
     let start = *i;
     let bytes = s.as_bytes();
+    let digits = bytes[start..].iter().take(10).take_while(|byte| byte.is_ascii_digit()).count();
+    if (1..10).contains(&digits) && (digits == 1 || bytes[start] != b'0') && !matches!(bytes.get(start + digits), Some(b'.' | b'e' | b'E')) {
+        *i += digits;
+        return Ok(Value::Int(bytes[start..*i].iter().fold(0, |number, digit| number * 10 + i32::from(digit - b'0'))));
+    }
     if *i >= bytes.len() {
         return Err(JsonParseError {
             message: "expected number".to_string(),
@@ -222,6 +244,9 @@ fn parse_value(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Resul
 
 #[inline(never)]
 fn parse_text(s: &JsStr, i: &mut usize) -> Result<Value, JsonParseError> {
+    if let Some(text) = plain_string(s, i) {
+        return Ok(Value::String(JsStr::from(text)));
+    }
     parse_string(s, i).map(Value::String)
 }
 
@@ -248,44 +273,55 @@ fn is_empty(s: &JsStr, i: &mut usize, close: u8) -> bool {
 }
 
 #[inline(never)]
-fn parse_member(s: &JsStr, i: &mut usize, depth: usize, object: usize, heap: &mut Heap) -> Result<(), JsonParseError> {
+fn parse_member(s: &JsStr, i: &mut usize, depth: usize, members: &mut PropertyMap, heap: &mut Heap) -> Result<(), JsonParseError> {
     skip_ws(s, i);
-    let key = parse_string(s, i)?;
+    let escaped;
+    let key = match plain_string(s, i) {
+        Some(key) => key,
+        None => {
+            escaped = parse_string(s, i)?;
+            &escaped.carrier()
+        }
+    };
     skip_ws(s, i);
     if s.as_bytes().get(*i) != Some(&b':') {
         return fail("expected colon", *i);
     }
     *i += 1;
     let value = parse_value(s, i, depth + 1, heap)?;
-    heap.set_prop(object, &key.carrier(), value);
+    heap.charge(Heap::PROP_BYTES + key.len() + Heap::value_bytes(&value));
+    members.insert(key, value);
     Ok(())
 }
 
 fn parse_object(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
-    let object = heap.alloc_object();
+    let mut members = PropertyMap::new();
     if !is_empty(s, i, b'}') {
         loop {
-            parse_member(s, i, depth, object, heap)?;
+            parse_member(s, i, depth, &mut members, heap)?;
             if !goes_on(s, i, b'}')? {
                 break;
             }
         }
     }
+    let object = heap.alloc_object();
+    heap.fill_object(object, members);
     Ok(Value::Object(object))
 }
 
 fn parse_array(s: &JsStr, i: &mut usize, depth: usize, heap: &mut Heap) -> Result<Value, JsonParseError> {
-    let array = heap.alloc_array();
+    let mut elements = Vec::new();
     if !is_empty(s, i, b']') {
         loop {
             let value = parse_value(s, i, depth + 1, heap)?;
-            heap.array_push(array, value);
+            heap.charge(Heap::value_bytes(&value));
+            elements.push(value);
             if !goes_on(s, i, b']')? {
                 break;
             }
         }
     }
-    Ok(Value::Array(array))
+    Ok(Value::Array(heap.alloc_array_of(elements)))
 }
 
 pub fn json_parse(s: &JsStr, heap: &mut Heap) -> Result<Value, JsonParseError> {
@@ -338,6 +374,18 @@ pub struct JsonStringifyError {
     pub circular: bool,
 }
 
+fn write_scalar(value: &Value, out: &mut TextBuilder) {
+    match value {
+        Value::Bool(true) => out.push("true"),
+        Value::Bool(false) => out.push("false"),
+        Value::Int(n) if (0..10).contains(n) => out.push(&"0123456789"[*n as usize..*n as usize + 1]),
+        Value::Int(n) => out.push(&n.to_string()),
+        Value::Number(n) if n.is_finite() => out.push(&super::value::number_to_js_string(*n)),
+        Value::String(s) => write_quoted(s, out),
+        _ => out.push("null"),
+    }
+}
+
 /// Writes `v`; `false`, with nothing written, for what JSON leaves out.
 fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &mut TextBuilder) -> Result<bool, JsonStringifyError> {
     if seen.len() > DEEPEST {
@@ -345,12 +393,7 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &m
         return Ok(false);
     }
     match v {
-        Value::Null => out.push("null"),
-        Value::Bool(b) => out.push(if *b { "true" } else { "false" }),
-        Value::Int(n) => out.push(&n.to_string()),
-        Value::Number(n) if n.is_finite() => out.push(&super::value::number_to_js_string(*n)),
-        Value::Number(_) => out.push("null"),
-        Value::String(s) => write_quoted(s, out),
+        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => write_scalar(v, out),
         Value::Object(id) if heap.object_has_own_property(*id, "__liora_raw_json") => {
             if let Value::String(text) = heap.get_prop(*id, "rawJSON") {
                 out.push_js(&text);
@@ -408,6 +451,76 @@ fn write_json(v: &Value, heap: &Heap, seen: &mut HashSet<(bool, usize)>, out: &m
 pub fn json_stringify(v: &Value, heap: &Heap) -> Result<Option<String>, JsonStringifyError> {
     let mut out = TextBuilder::default();
     Ok(write_json(v, heap, &mut HashSet::default(), &mut out)?.then(|| out.finish()))
+}
+
+/// Writes a value whose serializing runs no script: `Some(false)` for what JSON leaves out, `None`
+/// for everything that may be more than plain data. `within` has the containers around it.
+fn write_plain(value: &Value, heap: &Heap, within: &mut Vec<Value>, out: &mut TextBuilder) -> Option<bool> {
+    const DEEPEST_PLAIN: usize = 256;
+    match value {
+        Value::Undefined | Value::Symbol(_) => return Some(false),
+        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) => write_scalar(value, out),
+        Value::Array(id) => {
+            let elements = heap.plain_elements(*id)?;
+            enter(value, heap, within, DEEPEST_PLAIN)?;
+            out.push("[");
+            for (index, element) in elements.iter().enumerate() {
+                if index > 0 {
+                    out.push(",");
+                }
+                if !write_plain(element, heap, within, out)? {
+                    out.push("null");
+                }
+            }
+            out.push("]");
+            within.pop();
+        }
+        Value::Object(id) => {
+            let members = heap.plain_members(*id)?;
+            enter(value, heap, within, DEEPEST_PLAIN)?;
+            out.push("{");
+            let mut first = true;
+            for (key, member, attrs) in members.iter_with_attrs() {
+                if crate::runtime::builtins::internal::is_internal_key(key) {
+                    return None;
+                }
+                if attrs & super::heap::property_map::attr::ENUMERABLE == 0 || matches!(member, Value::Undefined | Value::Symbol(_)) {
+                    continue;
+                }
+                if !first {
+                    out.push(",");
+                }
+                first = false;
+                if key.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'"' | b'\\')) {
+                    out.push("\"");
+                    out.push(key);
+                    out.push("\"");
+                } else {
+                    write_quoted(&JsStr::from_carrier(key), out);
+                }
+                out.push(":");
+                write_plain(member, heap, within, out)?;
+            }
+            out.push("}");
+            within.pop();
+        }
+        _ => return None,
+    }
+    (!out.is_full()).then_some(true)
+}
+
+fn enter(value: &Value, heap: &Heap, within: &mut Vec<Value>, deepest: usize) -> Option<()> {
+    if within.len() >= deepest || within.contains(value) || !heap.lacks_to_json(value) {
+        return None;
+    }
+    within.push(value.clone());
+    Some(())
+}
+
+/// The JSON text of plain data: `None` when a walk that can run script has to write it.
+pub(crate) fn plain_json(value: &Value, heap: &Heap) -> Option<String> {
+    let mut out = TextBuilder::default();
+    write_plain(value, heap, &mut Vec::new(), &mut out)?.then(|| out.finish())
 }
 
 #[cfg(test)]
