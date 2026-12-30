@@ -558,6 +558,7 @@ pub fn reflect_set(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
             }
             let stored = match &receiver {
                 Value::Object(id) => {
+                Value::Object(id) if !heap.assignment_allowed(*id, &key) => false,
                     heap.set_prop(*id, &key, value);
                     true
                 }
