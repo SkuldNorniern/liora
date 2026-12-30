@@ -830,4 +830,12 @@ mod inherited_tests {
         let source = "function main() { var v = new DataView(new ArrayBuffer(8)), thrown = 0; for (var m of ['getInt8', 'getBigInt64']) try { v[m](1n); } catch (e) { if (e instanceof TypeError) thrown++; } if (thrown !== 2 || DataView.length !== 1) throw new Error('wrong'); } main();";
         assert!(realm.run_script(&host, source).is_ok());
     }
+
+    #[test]
+    fn typed_array_expando_keys_follow_its_indices() {
+        let mut realm = Realm::new();
+        let host = crate::host::CliHost;
+        let source = "function main() { var t = new Uint8Array(2); t.foo = 1; Object.defineProperty(t, 'hidden', { value: 1 }); var seen = []; for (var k in t) seen.push(k); if (Object.keys(t).join() !== '0,1,foo' || seen.join() !== '0,1,foo') throw new Error('wrong'); } main();";
+        assert!(realm.run_script(&host, source).is_ok());
+    }
 }

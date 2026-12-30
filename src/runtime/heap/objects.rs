@@ -859,10 +859,16 @@ impl Heap {
 
     /// The own enumerable string keys (`Object.keys`, `for-in`, spread).
     pub fn object_keys(&self, object_id: usize) -> Vec<String> {
+        let mut keys: Vec<String> = match self.typed_views.get(&object_id) {
+            Some(view) => (0..self.typed_length(*view)).map(|i| i.to_string()).collect(),
+            None => Vec::new(),
+        };
+        keys.extend(self.named_object_keys(object_id));
+        keys
+    }
+
+    fn named_object_keys(&self, object_id: usize) -> Vec<String> {
         use super::property_map::attr;
-        if let Some(view) = self.typed_views.get(&object_id) {
-            return (0..self.typed_length(*view)).map(|i| i.to_string()).collect();
-        }
         if self.js_accessors.get(&object_id).is_some_and(|keys| !keys.is_empty()) {
             return self
                 .own_keys_of_properties(object_id)
