@@ -765,6 +765,30 @@ mod tests {
     }
 
     #[test]
+    fn define_property_trap_gets_fresh_descriptor_in_specification_order() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { let seen = ''; const p = new Proxy({}, { defineProperty(t, k, d) { seen = Object.getOwnPropertyNames(d).join(); return true; } }); Object.defineProperty(p, 'x', { configurable: true, set() {} }); return seen; }",
+        );
+        assert_eq!(result.unwrap(), "set,configurable");
+    }
+
+    #[test]
+    fn descriptor_that_is_a_proxy_is_read_with_has_and_get_traps() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { const log = []; const d = new Proxy({ value: 1 }, { has(t, k) { log.push('has ' + k); return k in t; }, get(t, k) { log.push('get ' + k); return t[k]; } }); const o = {}; Object.defineProperty(o, 'a', d); return o.a + '|' + log.join(); }",
+        );
+        assert_eq!(result.unwrap(), "1|has enumerable,has configurable,has value,get value,has writable,has get,has set");
+    }
+
+    #[test]
+    fn strict_set_refused_throws_and_plain_set_stores() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { const t = {}; const p = new Proxy(t, {}); (function () { 'use strict'; p.a = 5; })(); const f = Object.freeze({}); const q = new Proxy(f, {}); let r = 'no'; try { (function () { 'use strict'; q.a = 1; })(); } catch (e) { r = e.name; } return t.a + r; }",
+        );
+        assert_eq!(result.unwrap(), "5TypeError");
+    }
+
+    #[test]
     fn lone_surrogate_keys_reach_traps_and_key_lists_unchanged() {
         let (result, _) = crate::realm::probe::run(
             "const k = '\\ud83d', seen = []; const p = new Proxy({}, { get(t, key) { seen.push(key === k); }, has(t, key) { seen.push(key === k); return false; } }); p[k]; k in p; seen.push(Object.keys(Object.groupBy([1], () => k))[0] === k, Object.keys(Object.getOwnPropertyDescriptors({ [k]: 1 }))[0] === k); return seen;",
