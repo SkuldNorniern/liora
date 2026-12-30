@@ -110,7 +110,7 @@ fn record_ready(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
     let own = heap.set_size(this) as f64;
     match method {
         UNION => {
-            let result = copy_of(this, heap);
+            let result = heap.alloc_set();
             SetWalk::new(Mode::Add, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
         }
         INTERSECTION => {
@@ -130,7 +130,7 @@ fn record_ready(state: Vec<Value>, heap: &mut Heap) -> NativeStep {
             }
         }
         SYMMETRIC_DIFFERENCE => {
-            let result = copy_of(this, heap);
+            let result = heap.alloc_set();
             SetWalk::new(Mode::Toggle, this, result, &record, Value::Set(result)).over_keys(record.keys.clone(), heap)
         }
         IS_SUBSET_OF if own > record.size => NativeStep::Done(Value::Bool(false)),
@@ -235,6 +235,14 @@ impl SetWalk {
         })
     }
 
+    fn copy_into_result(&self, heap: &mut Heap) {
+        if matches!(self.mode, Mode::Add | Mode::Toggle) {
+            for value in heap.set_values(self.this) {
+                heap.set_add(self.result, value);
+            }
+        }
+    }
+
     /// Walks this set's own elements, those added and deleted on the way included.
     fn over_snapshot(mut self: Box<Self>, heap: &mut Heap) -> NativeStep {
         self.position = Some(0);
@@ -248,6 +256,7 @@ impl SetWalk {
         {
             self.source = other;
             self.position = Some(0);
+            self.copy_into_result(heap);
             return self.step(heap);
         }
         self.stage = Stage::Keys;
@@ -403,6 +412,7 @@ impl Turns for SetWalk {
                 }
                 self.next = result;
                 self.iterating = true;
+                self.copy_into_result(heap);
                 self.step(heap)
             }
             Stage::Next => {
@@ -525,4 +535,16 @@ pub fn is_superset_of(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value,
 
 pub fn is_disjoint_from(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     run_method(IS_DISJOINT_FROM, "isDisjointFrom", args, ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn union_copies_this_after_reading_next() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { var set = new Set([1, 2, 3]); var like = { size: 0, has() {}, keys() { return { get next() { set.clear(); set.add(4); return function () { return { done: true }; }; } }; } }; return [...set.union(like)].join() + '|' + [...set.symmetricDifference(like)].join(); }",
+        )
+        .expect("run");
+        assert_eq!(result, "4|4");
+    }
 }
