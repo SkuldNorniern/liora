@@ -1015,7 +1015,7 @@ impl Heap {
         self.set_prop(global_id, "Function", Value::Object(func_id));
         self.define_own_data(func_proto_id, "Symbol.hasInstance", Value::Builtin(b("Function", "[Symbol.hasInstance]")), 0);
         super::property_map::clear_has_instance();
-        let thrower = Value::Builtin(b("Function", "restrictedProperty"));
+        let thrower = Value::Builtin(b("Arguments", "throwTypeError") | self.realm_tag());
         for key in ["caller", "arguments"] {
             self.define_js_accessor(func_proto_id, key, Some(thrower.clone()), Some(thrower.clone()));
             self.set_own_property_attrs(func_proto_id, key, super::property_map::attr::CONFIGURABLE);

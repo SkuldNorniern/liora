@@ -2280,11 +2280,6 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "Function",
-        name: "restrictedProperty",
-        entry: BuiltinEntry::Throwing(function_proto::restricted_property),
-    },
-    BuiltinDef {
-        category: "Function",
         name: "prototypeCall",
         entry: BuiltinEntry::Throwing(function_proto::prototype_call),
     },

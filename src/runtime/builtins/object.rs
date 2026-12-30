@@ -1379,9 +1379,12 @@ pub fn create_checked(args: &[Value], ctx: &mut builtins::BuiltinContext) -> Res
 /// `%ThrowTypeError%`: the getter and setter of `callee` on strict
 /// `arguments` objects.
 pub fn throw_type_error(
-    _args: &[Value],
+    args: &[Value],
     ctx: &mut super::BuiltinContext,
 ) -> Result<Value, super::BuiltinError> {
+    if matches!(args.first(), Some(Value::Function(_) | Value::DynamicFunction(_))) {
+        return super::function_proto::restricted_property(args, ctx);
+    }
     Err(super::BuiltinError::Throw(super::error::type_error(
         &[Value::String(
             JsStr::from("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them".to_string(),
