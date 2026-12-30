@@ -42,6 +42,31 @@ pub fn derived_return(args: &[Value], _: &mut BuiltinContext) -> Result<Value, B
     Ok(if matches!(value, Value::Undefined) { this } else { value })
 }
 
+/// `(function)`: the parent constructor that `super(...)` in `function` calls.
+pub fn super_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    Ok(super::object::get_prototype_of(args, ctx.heap))
+}
+
+/// `(parent)`: throws unless `super(...)` can construct with it.
+pub fn require_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let parent = args.first().cloned().unwrap_or(Value::Undefined);
+    if !super::is_constructor(&parent, ctx.program, ctx.heap) {
+        let error = super::error::type_error(&[Value::String("Super constructor is not a constructor".into())], ctx.heap);
+        return Err(BuiltinError::Throw(error));
+    }
+    Ok(Value::Undefined)
+}
+
+/// `(succeeded)`: throws when a store through `super` failed in strict code.
+pub fn require_store(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let succeeded = args.first().cloned().unwrap_or(Value::Undefined);
+    if matches!(succeeded, Value::Bool(false)) {
+        let error = super::error::type_error(&[Value::String("Cannot assign to read only property through super".into())], ctx.heap);
+        return Err(BuiltinError::Throw(error));
+    }
+    Ok(succeeded)
+}
+
 /// `(made, result)`: what `super()` in an arrow gives `this`.
 pub fn bind_super(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     let made = args.first().cloned().unwrap_or(Value::Undefined);

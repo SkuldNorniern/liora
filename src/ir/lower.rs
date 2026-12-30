@@ -790,6 +790,8 @@ fn compile_init_block(
         all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        derived_exits: Vec::new(),
+        derived_value: None,
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
@@ -1207,6 +1209,9 @@ struct LowerCtx<'a> {
     arguments_parameter: bool,
     /// Compiling the constructor of a class with a parent.
     derived_ctor: bool,
+    /// Blocks that return from a derived constructor, and the slot holding their value.
+    derived_exits: Vec<usize>,
+    derived_value: Option<(u32, u32)>,
     completion: Option<u32>,
     typeof_probe: bool,
     /// Direct eval code: its `this` and `new.target` are the caller's.
@@ -3314,6 +3319,8 @@ fn compile_function(
         all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        derived_exits: Vec::new(),
+        derived_value: None,
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
@@ -3640,15 +3647,26 @@ fn compile_statement_in_scope(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Resul
                 route_through_finally(ctx, ExitKind::Return, 0, 0, r.span);
                 return Ok(true);
             }
+            if ctx.derived_ctor && let Some(this) = this_slot(ctx) {
+                match r.argument {
+                    Some(ref expr) => compile_expression(expr, ctx)?,
+                    None => op(ctx, HirOp::LoadConst { value: HirConst::Undefined, span: r.span }),
+                }
+                let slot = match ctx.derived_value {
+                    Some((slot, _)) => slot,
+                    None => {
+                        let slot = alloc_slot(ctx);
+                        ctx.derived_value = Some((slot, this));
+                        slot
+                    }
+                };
+                op(ctx, HirOp::StoreLocal { id: slot, span: r.span });
+                ctx.derived_exits.push(ctx.current_block);
+                ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
+                return Ok(true);
+            }
             if let Some(ref expr) = r.argument {
                 compile_expression(expr, ctx)?;
-            } else if ctx.derived_ctor
-                && let Some(slot) = this_slot(ctx)
-            {
-                derived::end(slot, r.span, ctx);
-            }
-            if r.argument.is_some() {
-                derived_return(r.span, ctx);
             }
             ctx.blocks[ctx.current_block].terminator = HirTerminator::Return { span: r.span };
             return Ok(true);
@@ -5135,7 +5153,19 @@ fn emit_super_store(member: &MemberExpr, value_slot: u32, ctx: &mut LowerCtx<'_>
     op(ctx, HirOp::LoadLocal { id: value_slot, span });
     emit_this(ctx, span)?;
     op(ctx, HirOp::CallBuiltin { builtin: b("Reflect", "set"), argc: 4, span });
+    if ctx.strict {
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "requireStore"), argc: 1, span });
+    }
     op(ctx, HirOp::Pop { span });
+    Ok(())
+}
+
+/// Reads `this` before a computed key of `super[key]` is evaluated.
+fn guard_super_this(property: &MemberProperty, ctx: &mut LowerCtx<'_>, span: Span) -> Result<(), LowerError> {
+    if matches!(property, MemberProperty::Expression(_)) && (ctx.derived_ctor || ctx.is_arrow || ctx.eval_wrapper) {
+        emit_this(ctx, span)?;
+        op(ctx, HirOp::Pop { span });
+    }
     Ok(())
 }
 
@@ -5171,7 +5201,12 @@ fn compile_super_call(
     // CallMethod expects: [this_receiver, callee, arg1, ...] on stack
     // We need: super as receiver, super.call as callee, then this + user args
     let super_slot = alloc_slot(ctx);
-    load_super(ctx, span);
+    if ctx.derived_ctor && !ctx.is_arrow && !ctx.eval_wrapper {
+        op(ctx, HirOp::LoadCallee { span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superConstructor"), argc: 1, span });
+    } else {
+        load_super(ctx, span);
+    }
     op(
         ctx,
         HirOp::StoreLocal {
@@ -5220,6 +5255,9 @@ fn compile_super_call(
     for arg in args {
         compile_call_arg(arg, ctx, span)?;
     }
+    op(ctx, HirOp::LoadLocal { id: super_slot, span });
+    op(ctx, HirOp::CallBuiltin { builtin: b("Class", "requireConstructor"), argc: 1, span });
+    op(ctx, HirOp::Pop { span });
     op(
         ctx,
         HirOp::CallMethod {
@@ -5922,6 +5960,8 @@ fn compile_function_expr_to_hir(
         all_params: Vec::new(),
         arguments_parameter: false,
         derived_ctor: false,
+        derived_exits: Vec::new(),
+        derived_value: None,
         completion: None,
         typeof_probe: false,
         eval_wrapper: false,
@@ -6029,6 +6069,19 @@ fn compile_function_expr_to_hir(
         derived::end(slot, span, &mut ctx);
     }
     ctx.blocks[ctx.current_block].terminator = terminator_for_exit(&ctx);
+    if let Some((slot, this)) = ctx.derived_value
+        && !ctx.derived_exits.is_empty()
+    {
+        let exit = new_block(&mut ctx, span);
+        for block in std::mem::take(&mut ctx.derived_exits) {
+            ctx.blocks[block].terminator = HirTerminator::Jump { target: exit };
+        }
+        ctx.current_block = exit as usize;
+        op(&mut ctx, HirOp::LoadLocal { id: slot, span });
+        op(&mut ctx, HirOp::LoadLocal { id: this, span });
+        op(&mut ctx, HirOp::CallBuiltin { builtin: b("Class", "derivedReturn"), argc: 2, span });
+        ctx.blocks[exit as usize].terminator = HirTerminator::Return { span };
+    }
     settle_declarations(&mut ctx.blocks, &ctx.needs_init);
     Ok(HirFunction {
         // Only declarations are known by name to the program (and become
@@ -8581,6 +8634,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
                 }
             }
             Expression::Member(m) if is_super_member(m) => {
+                guard_super_this(&m.property, ctx, e.span)?;
                 compile_expression(&e.right, ctx)?;
                 let value_slot = alloc_slot(ctx);
                 op(ctx, HirOp::StoreLocal { id: value_slot, span: e.span });
@@ -9166,6 +9220,7 @@ fn compile_expression_inner(expr: &Expression, ctx: &mut LowerCtx<'_>) -> Result
         Expression::Member(e)
             if matches!(e.object.as_ref(), Expression::Super(_)) && !e.optional =>
         {
+            guard_super_this(&e.property, ctx, e.span)?;
             emit_super_base(ctx, e.object.span());
             emit_member_key(&e.property, ctx, e.span)?;
             emit_this(ctx, e.span)?;
@@ -9295,6 +9350,30 @@ mod tests {
     fn classes_check_their_heritage_and_derived_returns() {
         let out = printed(
             "class D extends class {} { constructor() { super(); return 1; } } try { new D(); } catch (e) { print(e instanceof TypeError); } try { class E extends (() => {}) {} } catch (e) { print(e instanceof TypeError); }",
+        );
+        assert_eq!(out, ["true", "true"]);
+    }
+
+    #[test]
+    fn super_call_reads_prototype_of_constructor_and_requires_constructor() {
+        let out = printed(
+            "class A { constructor() { this.k = 'A'; } } class B { constructor() { this.k = 'B'; } } class C extends A { constructor() { super(); } } Object.setPrototypeOf(C, B); print(new C().k); var seen = false, caught; class D extends A { constructor() { try { super(seen = true); } catch (e) { caught = e; } } } Object.setPrototypeOf(D, parseInt); try { new D(); } catch (e) {} print(seen, caught instanceof TypeError);",
+        );
+        assert_eq!(out, ["B", "true true"]);
+    }
+
+    #[test]
+    fn derived_return_is_checked_after_try_blocks_leave() {
+        let out = printed(
+            "class B {} var c = 0; class D extends B { constructor() { try { return 1; } catch (e) { c++; } } } try { new D(); } catch (e) { print(e instanceof TypeError, c); } class E extends B { constructor() { try { return; } catch (e) { c++; } } } try { new E(); } catch (e) { print(e instanceof ReferenceError, c); }",
+        );
+        assert_eq!(out, ["true 0", "true 0"]);
+    }
+
+    #[test]
+    fn super_key_reads_this_first_and_strict_store_may_fail() {
+        let out = printed(
+            "class B { constructor() { throw 1; } } class D extends B { constructor() { super[super()] = 0; } } try { new D(); } catch (e) { print(e instanceof ReferenceError); } var o = { m() { 'use strict'; Object.freeze(o); try { super.y = 1; } catch (e) { return e instanceof TypeError; } } }; print(o.m());",
         );
         assert_eq!(out, ["true", "true"]);
     }
