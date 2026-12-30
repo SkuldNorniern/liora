@@ -324,7 +324,9 @@ pub fn assign(args: &[Value], ctx: &mut super::BuiltinContext) -> Result<Value, 
     }
     let mut pairs: Vec<(Value, String, Option<Value>)> = Vec::new();
     for source in args.iter().skip(1) {
+        let from = pairs.len();
         collect_pairs(source, &[], ctx.heap, &mut pairs);
+        pairs[from..].sort_by_key(|(_, key, _)| internal::is_symbol_property_key(key));
     }
     let step = assign_step(Box::new(Assign { target, pairs: std::rc::Rc::new(pairs), index: 0, key: String::new(), reading: true, define: false }), ctx.heap);
     super::native_call::run(step, ctx.heap)
