@@ -57,6 +57,7 @@ mod regexp;
 mod regexp_create;
 mod regexp_legacy;
 pub(crate) use regexp_legacy::{INTERNAL_REGEXP_FLAG, LegacyRegExp};
+pub(crate) use object::object_descriptors::assign_length_step;
 mod regexp_ops;
 mod string;
 mod string_args;

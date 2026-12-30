@@ -631,6 +631,42 @@ pub(crate) fn define_property_step(target: Value, key: String, descriptor: Value
     }))
 }
 
+fn range_error_step(heap: &mut Heap, message: &str) -> NativeStep {
+    NativeStep::Throw(crate::runtime::builtins::error::range_error(&[Value::String(JsStr::from(message.to_string()))], heap))
+}
+
+/// `array.length = value` for a value that is not a number: it is converted twice, as `ArraySetLength` does.
+pub(crate) fn assign_length_step(target: Value, value: Value, strict: bool, heap: &mut Heap) -> NativeStep {
+    let Value::Array(id) = target else { return NativeStep::Done(Value::Undefined) };
+    if !heap.array_length_writable(id) {
+        return if strict { throw_message(heap, "Cannot assign to read only property 'length' of object".into()) } else { NativeStep::Done(Value::Undefined) };
+    }
+    let state = vec![target, value.clone(), Value::Bool(strict)];
+    native_call::to_primitive_with(value, native_call::Hint::Number, heap, state, |state, first, heap| {
+        let again = state[1].clone();
+        let mut state = state;
+        state.push(first);
+        native_call::to_primitive_with(again, native_call::Hint::Number, heap, state, |state, second, heap| {
+            let first = state[3].clone();
+            if matches!(first, Value::Symbol(_) | Value::BigInt(_)) || matches!(second, Value::Symbol(_) | Value::BigInt(_)) {
+                return throw_message(heap, "Cannot convert the array length to a number".into());
+            }
+            let number = crate::runtime::builtins::to_number(&second);
+            let uint = crate::runtime::builtins::to_number(&first);
+            if crate::runtime::heap::buffers::to_uint32(uint) as f64 != number {
+                return range_error_step(heap, "Invalid array length");
+            }
+            let strict = matches!(state[2], Value::Bool(true));
+            let mut desc = Descriptor::default();
+            desc.value = Some(Value::Number(number));
+            match apply_descriptor(&state[0], "length", desc, heap) {
+                Err(crate::runtime::builtins::BuiltinError::Throw(thrown)) if strict => NativeStep::Throw(thrown),
+                _ => NativeStep::Done(Value::Undefined),
+            }
+        })
+    })
+}
+
 fn is_array_length_object(target: &Value, key: &str, desc: &Descriptor) -> bool {
     matches!(target, Value::Array(_)) && key == "length" && desc.value.as_ref().is_some_and(native_call::is_object)
 }

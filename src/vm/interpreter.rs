@@ -3985,6 +3985,13 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
+                            if &*key_str == "length" && !matches!(value, Value::Int(_) | Value::Number(_)) {
+                                let step = crate::runtime::builtins::assign_length_step(obj.clone(), value.clone(), chunk.is_strict, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
@@ -4228,6 +4235,13 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
+                            if &*key_str == "length" && !matches!(value, Value::Int(_) | Value::Number(_)) {
+                                let step = crate::runtime::builtins::assign_length_step(obj.clone(), value.clone(), chunk.is_strict, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
@@ -4469,6 +4483,13 @@ fn run_frames(
                         Value::Array(id) => {
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, &key_str);
                             heap.getprop_cache.borrow_mut().invalidate(*id, true, "length");
+                            if &*key_str == "length" && !matches!(value, Value::Int(_) | Value::Number(_)) {
+                                let step = crate::runtime::builtins::assign_length_step(obj.clone(), value.clone(), chunk.is_strict, heap);
+                                if let Some(completion) = drive_native(program, heap, &mut state, &chunk, trace_pc, step)? {
+                                    return Ok(completion);
+                                }
+                                continue;
+                            }
                             if let Some(thrown) = array_store_error(heap, *id, &key_str, &value, chunk.is_strict) {
                                 if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
                                     return Ok(completion);
