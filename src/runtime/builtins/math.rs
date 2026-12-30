@@ -457,4 +457,13 @@ mod tests {
         assert_eq!(to_f16_precision(2f64.powi(-24)), 2f64.powi(-24));
         assert_eq!(to_f16_precision(2f64.powi(-26)), 0.0);
     }
+
+    #[test]
+    fn functions_refuse_bigint_and_symbol() {
+        let (printed, _) = crate::realm::probe::run(
+            "const kind = f => { try { return f(); } catch (e) { return e.name; } };
+            return [kind(() => Math.floor(2n)), kind(() => Math.max(1, Symbol())), kind(() => Math.min(1, 2))].join(' ');",
+        );
+        assert_eq!(printed, "TypeError TypeError 1");
+    }
 }

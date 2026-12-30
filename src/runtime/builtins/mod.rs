@@ -3306,6 +3306,14 @@ fn dispatch_unchecked(id: u32, args: &[Value], ctx: &mut BuiltinContext) -> Resu
         let message = Value::String(JsStr::from("Cannot convert undefined or null to object".to_string()));
         return Err(BuiltinError::Throw(error::type_error(&[message], ctx.heap)));
     }
+    if let Some(strange) = args.iter().find(|arg| matches!(arg, Value::BigInt(_) | Value::Symbol(_)))
+        && BUILTINS[idx].category == "Math"
+        && !matches!(BUILTINS[idx].name, "random" | "sumPrecise")
+    {
+        let kind = if matches!(strange, Value::BigInt(_)) { "BigInt" } else { "Symbol" };
+        let message = JsStr::from(format!("Cannot convert a {kind} value to a number"));
+        return Err(BuiltinError::Throw(error::type_error(&[Value::String(message)], ctx.heap)));
+    }
     let args = match generic::route(idx, args, ctx) {
         generic::Route::Native(args) => args,
         generic::Route::Generic(call) => return Err(call),
