@@ -110,10 +110,13 @@ impl Default for WriteSite {
     }
 }
 
+/// The two places an entry may be in: with one, two names could push each other out forever.
 #[inline(always)]
-fn slot(keys: u64, name: &JsStr, adding: bool) -> usize {
+fn places(keys: u64, name: &JsStr, adding: bool) -> [usize; 2] {
     let mixed = (keys.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ name.address() as u64 ^ u64::from(adding)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
-    (mixed >> 48) as usize % ENTRIES
+    let mixed = (mixed ^ (mixed >> 32)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    let first = (mixed >> 48) as usize % ENTRIES;
+    [first, first ^ 1]
 }
 
 impl ShapeCache {
@@ -127,12 +130,14 @@ impl ShapeCache {
 
     #[inline(always)]
     fn get(&self, keys: u64, name: &JsStr, adding: bool) -> Option<&Entry> {
-        self.entries[slot(keys, name, adding)].as_ref().filter(|entry| entry.keys == keys && JsStr::ptr_eq(&entry.name, name))
+        let is_it = |entry: &&Entry| entry.keys == keys && entry.is_adding() == adding && JsStr::ptr_eq(&entry.name, name);
+        let [first, second] = places(keys, name, adding);
+        self.entries[first].as_ref().filter(is_it).or_else(|| self.entries[second].as_ref().filter(is_it))
     }
 
     fn put(&mut self, kind: Kind, name: &JsStr, epoch: u64, found: Found) {
-        let at = slot(kind.keys, name, matches!(found, Found::Addable));
-        self.entries[at] = Some(Entry {
+        let [first, second] = places(kind.keys, name, matches!(found, Found::Addable));
+        let entry = Entry {
             keys: kind.keys,
             count: kind.count as u32,
             bucket: prop_epoch_bucket(prop_key_hash(name)) as u32,
@@ -140,7 +145,21 @@ impl ShapeCache {
             prototype: kind.prototype,
             epoch,
             found,
-        });
+        };
+        match &self.entries[first] {
+            Some(old) if old.keys != entry.keys || old.is_adding() != entry.is_adding() || !JsStr::ptr_eq(&old.name, name) => {
+                self.entries.swap(first, second);
+            }
+            _ => {}
+        }
+        self.entries[first] = Some(entry);
+    }
+}
+
+impl Entry {
+    #[inline(always)]
+    fn is_adding(&self) -> bool {
+        matches!(self.found, Found::Addable)
     }
 }
 
@@ -651,6 +670,21 @@ mod tests {
         let mut realm = crate::realm::Realm::new();
         realm.run_script(&crate::host::CliHost, source).expect("script runs");
         realm.get_global("result").to_string()
+    }
+
+    #[test]
+    fn colliding_names_stay_remembered() {
+        use super::{Found, Kind, ShapeCache, places};
+        let names: Vec<_> = (0..20_000).map(|index| crate::runtime::JsStr::from(index.to_string())).collect();
+        let kind = Kind { keys: 7, count: 1, prototype: crate::runtime::heap::Parent::default() };
+        let twin = names[1..].iter().find(|name| places(7, name, false)[0] == places(7, &names[0], false)[0]).expect("a collision");
+        let mut cache = ShapeCache::new();
+        for (at, name) in [&names[0], twin].into_iter().enumerate() {
+            cache.put(kind, name, 0, Found::Own { at: at as u32, writable: true });
+        }
+        for (at, name) in [&names[0], twin].into_iter().enumerate() {
+            assert!(matches!(cache.get(7, name, false).map(|entry| entry.found), Some(Found::Own { at: found, .. }) if found == at as u32));
+        }
     }
 
     #[test]
