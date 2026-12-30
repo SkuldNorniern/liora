@@ -6719,6 +6719,14 @@ mod tests {
     }
 
     #[test]
+    fn slash_after_yield_divides_outside_generators_and_starts_a_regexp_inside() {
+        let divided = crate::driver::Driver::run("function main() { var yield = 12, a = 3, b = 6, g = 2; return yield / a; }").unwrap();
+        assert_eq!(divided, 4);
+        let matched = crate::driver::Driver::run_to_string("function main() { function* g() { yield /a/.source; } return g().next().value; }").unwrap();
+        assert_eq!(matched, "a");
+    }
+
+    #[test]
     fn parse_try_catch_pattern_binding() {
         let script = parse_ok("function f() { try { throw {}; } catch ({ e }) { return e; } }");
         if let Statement::FunctionDecl(f) = &script.body[0]

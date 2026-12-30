@@ -656,6 +656,8 @@ impl Lexer {
                 | Some(RightBracket)
                 | Some(RightBrace)
                 | Some(Identifier)
+                | Some(Yield)
+                | Some(Await)
                 | Some(Of)
                 | Some(Number)
                 | Some(BigInt)
