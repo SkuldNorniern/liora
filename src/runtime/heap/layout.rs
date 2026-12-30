@@ -3,6 +3,9 @@
 use super::HeapObject;
 use super::property_map::MapLayout;
 use crate::runtime::{Heap, JsStr, Value};
+use std::sync::LazyLock;
+
+static PROTOTYPE_BUCKET: LazyLock<usize> = LazyLock::new(|| super::prop_epoch_bucket(super::prop_key_hash("prototype")));
 
 /// Byte offsets, all but `size` and `table_id` from an object's start.
 pub(crate) struct ObjectLayout {
@@ -35,16 +38,7 @@ pub(crate) fn object_layout() -> &'static ObjectLayout {
     })
 }
 
-/// What one place in compiled code remembers of its last read: objects with the shared keys `keys`
-/// have the property `at` bytes into their values.
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct Site {
-    pub keys: u64,
-    pub at: u64,
-}
-
-/// The same for a global: `at` is a position in the object `holder`.
+/// What one place in compiled code remembers of a global: `at` is a position in the object `holder`.
 #[derive(Default)]
 pub(crate) struct GlobalSite {
     keys: u64,
@@ -54,7 +48,30 @@ pub(crate) struct GlobalSite {
     absent: Option<(u64, usize)>,
 }
 
+/// The `prototype` of the closure one `new` called last.
+#[derive(Default)]
+pub(crate) struct NewSite {
+    /// One more than the closure's number.
+    closure: usize,
+    prototype: usize,
+    epoch: u64,
+    collections: u64,
+}
+
 impl Heap {
+    /// `ensure_dynamic_function_prototype`, by what the site remembers.
+    #[inline(always)]
+    pub(crate) fn prototype_at(&mut self, closure: usize, site: &mut NewSite) -> usize {
+        let epoch = self.prop_epochs[*PROTOTYPE_BUCKET];
+        if site.closure == closure + 1 && site.epoch == epoch && site.collections == self.collections {
+            return site.prototype;
+        }
+        let prototype = self.ensure_dynamic_function_prototype(closure);
+        let epoch = self.prop_epochs[*PROTOTYPE_BUCKET];
+        *site = NewSite { closure: closure + 1, prototype, epoch, collections: self.collections };
+        prototype
+    }
+
     /// The place that holds the address of the first object.
     pub(crate) fn objects_place(&self) -> *const *const u8 {
         let pointer = super::property_map::vec_words::<HeapObject>().0;
@@ -96,6 +113,40 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sites_forget_when_prototypes_and_kinds_change() {
+        let (printed, _) = crate::realm::probe::run(
+            "const out = [];
+            class A { constructor(x) { this.x = x; } m() { return 'A' + this.x; } }
+            const call = v => v.m(), write = (t, v) => { t.k = v; };
+            let r;
+            for (let i = 0; i < 900; i++) r = call(new A(i));
+            A.prototype.m = function () { return 'B' + this.x; };
+            const own = new A(2);
+            own.m = () => 'own';
+            out.push(r, call(new A(1)), call(own));
+            for (let i = 0; i < 900; i++) { const q = {}; write(q, i); write(q, i + 1); r = q.k; }
+            const frozen = Object.freeze({ k: 1 }), closed = Object.preventExtensions({});
+            write(frozen, 5);
+            write(closed, 5);
+            let got = 0;
+            const below = Object.create({ set k(v) { got = v; } });
+            write(below, 9);
+            out.push(r, frozen.k, 'k' in closed, got, Object.keys(below).length);
+            function F() {}
+            const make = () => new F();
+            for (let i = 0; i < 900; i++) make();
+            F.prototype = { z: 1 };
+            out.push(make().z);
+            let right = 0, count = 0;
+            const fresh = n => { class T { n() { return n; } } return new T(); };
+            for (; count < 900; count++) right += fresh(count).n() === count;
+            out.push(right);
+            return out.join();",
+        );
+        assert_eq!(printed, "A899,B1,own,900,1,false,9,0,1,900");
+    }
 
     #[test]
     fn values_are_where_the_layout_says() {

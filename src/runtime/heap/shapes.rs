@@ -57,6 +57,49 @@ pub(crate) struct Kind {
     prototype: super::Parent,
 }
 
+/// What one place in compiled code remembers of its reads: objects with the shared keys `keys`
+/// have the property `at` bytes into their values.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct Site {
+    pub keys: u64,
+    pub at: u64,
+    inherited: Option<Inherited>,
+}
+
+/// Objects of `kind` get the property from `holder`.
+struct Inherited {
+    kind: Kind,
+    epoch: u64,
+    holder: u32,
+    at: u32,
+}
+
+#[derive(PartialEq)]
+enum Way {
+    Unknown,
+    Own,
+    /// The write gives objects of the kind the keys `WriteSite::after`.
+    Added,
+}
+
+/// The same for writes.
+pub(crate) struct WriteSite {
+    way: Way,
+    kind: Kind,
+    at: usize,
+    epoch: u64,
+    bucket: usize,
+    after: Option<super::property_map::SharedKeys>,
+}
+
+impl Default for WriteSite {
+    fn default() -> Self {
+        let kind = Kind { keys: 0, count: 0, prototype: super::Parent::default() };
+        Self { way: Way::Unknown, kind, at: 0, epoch: 0, bucket: 0, after: None }
+    }
+}
+
 #[inline(always)]
 fn slot(keys: u64, name: &JsStr, adding: bool) -> usize {
     let mixed = (keys.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ name.address() as u64 ^ u64::from(adding)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
@@ -152,15 +195,87 @@ impl Heap {
         }
     }
 
-    /// Has the site remember where the property it just read was, if objects share those keys.
-    #[inline]
-    pub(crate) fn note_read(&self, value: &Value, name: &JsStr, site: &mut super::layout::Site) {
+    /// `quick_read` by what the site remembers.
+    #[inline(always)]
+    pub(crate) fn read_at(&self, value: &Value, name: &JsStr, site: &mut Site) -> Option<Value> {
         if let Value::Object(id) = value
-            && self.objects.get(*id).is_some_and(|object| object.props.is_shared())
-            && let Some((keys, at)) = self.own_place(*id, name)
+            && let Some(object) = self.objects.get(*id)
+            && let Some(up) = &site.inherited
+            && object.props.keys_id() == up.kind.keys
+            && object.props.len() == up.kind.count
+            && object.prototype == up.kind.prototype
+            && self.chain_epoch == up.epoch
         {
-            *site = super::layout::Site { keys, at: (at * size_of::<Value>()) as u64 };
+            return self.objects.get(up.holder as usize)?.props.at(up.at as usize).cloned();
         }
+        let found = self.quick_read(value, name)?;
+        self.note_read(value, name, site);
+        Some(found)
+    }
+
+    fn note_read(&self, value: &Value, name: &JsStr, site: &mut Site) {
+        let Value::Object(id) = value else { return };
+        let Some((kind, object)) = self.kind(*id).zip(self.objects.get(*id)) else { return };
+        let shapes = self.shapes.borrow();
+        let Some(entry) = shapes.get(kind.keys, name, false) else { return };
+        match entry.found {
+            Found::Own { at, .. } if object.props.is_shared() => {
+                (site.keys, site.at) = (kind.keys, (at as usize * size_of::<Value>()) as u64);
+            }
+            Found::Inherited { holder, at } => site.inherited = Some(Inherited { kind, epoch: self.chain_epoch, holder, at }),
+            _ => {}
+        }
+    }
+
+    /// `quick_write` by what the site remembers.
+    #[inline(always)]
+    pub(crate) fn write_at(&mut self, target: &Value, name: &JsStr, value: &Value, site: &mut WriteSite) -> bool {
+        if let Value::Object(id) = target
+            && let Some(object) = self.objects.get_mut(*id)
+            && site.way != Way::Unknown
+            && object.props.keys_id() == site.kind.keys
+        {
+            if site.way == Way::Own {
+                if let Some(place) = object.props.at_mut(site.at) {
+                    *place = value.clone();
+                    self.prop_epochs[site.bucket] += 1;
+                    self.charge(Self::value_bytes(value));
+                    return true;
+                }
+            } else if let Some(after) = &site.after
+                && object.props.len() == site.kind.count
+                && object.prototype == site.kind.prototype
+                && self.chain_epoch == site.epoch
+                && object.extensible
+            {
+                object.props.append_known(after, value.clone());
+                if object.on_chain.get() {
+                    self.chain_epoch += 1;
+                }
+                self.prop_epochs[site.bucket] += 1;
+                self.charge(Self::PROP_BYTES + name.len() + Self::value_bytes(value));
+                return true;
+            }
+        }
+        self.write_and_note(target, name, value, site)
+    }
+
+    #[inline(never)]
+    fn write_and_note(&mut self, target: &Value, name: &JsStr, value: &Value, site: &mut WriteSite) -> bool {
+        let before = target.as_object_id().and_then(|id| self.kind(id));
+        if !self.quick_write(target, name, value) {
+            return false;
+        }
+        let Some((kind, object)) = before.zip(target.as_object_id().and_then(|id| self.objects.get(id))) else { return true };
+        let bucket = prop_epoch_bucket(prop_key_hash(name));
+        if object.props.len() == kind.count {
+            if let Some((at, _)) = object.props.find(name) {
+                *site = WriteSite { way: Way::Own, kind, at, epoch: 0, bucket, after: None };
+            }
+        } else if let Some(after) = object.props.shared_keys() {
+            *site = WriteSite { way: Way::Added, kind, at: 0, epoch: self.chain_epoch, bucket, after: Some(after) };
+        }
+        true
     }
 
     /// Remembers that `length` of typed arrays of this kind is the built-in one.

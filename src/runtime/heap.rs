@@ -118,6 +118,8 @@ pub struct Heap {
     /// What `Atomics.wait` and `$262.agent` keep per heap; made when first needed.
     pub(crate) agent: Option<Box<crate::runtime::builtins::agent::Local>>,
     objects: Vec<HeapObject>,
+    /// How many collections ran: after one, numbers may name other things.
+    collections: u64,
     /// Slots of objects given back by `release_object` since the last collection, handed out
     /// before the free ones.
     released: Vec<usize>,
@@ -317,6 +319,7 @@ impl Default for Heap {
             interrupt: None,
             agent: None,
             objects: Vec::new(),
+            collections: 0,
             released: Vec::new(),
             host_functions: HashMap::default(),
             host_accessors: HashMap::default(),

@@ -17,7 +17,8 @@ use lamina::runtime::ExecutableMemory;
 
 use super::types::Program;
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{GlobalSite, Site};
+use crate::runtime::heap::layout::{GlobalSite, NewSite};
+use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
 /// Calls and loop turns after which a function is compiled.
@@ -87,22 +88,22 @@ pub(super) enum Stop {
 
 type Entry = unsafe extern "C" fn(*mut Context, *mut Value, i64) -> i64;
 
+type Kept<T> = Vec<Box<std::cell::UnsafeCell<T>>>;
+
 #[derive(Default)]
 pub(super) struct Sites {
-    properties: Vec<Box<std::cell::UnsafeCell<Site>>>,
-    globals: Vec<Box<std::cell::UnsafeCell<GlobalSite>>>,
+    reads: Kept<Site>,
+    writes: Kept<WriteSite>,
+    globals: Kept<GlobalSite>,
+    news: Kept<NewSite>,
 }
 
-impl Sites {
-    fn property(&mut self) -> i64 {
-        self.properties.push(Box::default());
-        self.properties.last().map_or(0, |site| site.get() as i64)
-    }
-
-    fn global(&mut self) -> i64 {
-        self.globals.push(Box::default());
-        self.globals.last().map_or(0, |site| site.get() as i64)
-    }
+/// The address of one more site.
+fn one_more<T: Default>(sites: &mut Kept<T>) -> i64 {
+    let site = Box::<std::cell::UnsafeCell<T>>::default();
+    let address = site.get() as i64;
+    sites.push(site);
+    address
 }
 
 pub(super) struct Code {

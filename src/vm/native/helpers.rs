@@ -10,7 +10,8 @@ use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
 use crate::runtime::builtins;
 use crate::vm::calls::call_builtin as call_in_place;
 use crate::vm::interpreter::make_closure;
-use crate::runtime::heap::layout::{GlobalSite, Site};
+use crate::runtime::heap::layout::{GlobalSite, NewSite};
+use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{JsStr, Value};
 
 /// Bits for the operands a helper takes over; it drops them when it succeeds.
@@ -108,9 +109,7 @@ pub(super) unsafe extern "C" fn compare(op: i64, a: *mut Value, b: *mut Value, o
 
 pub(super) unsafe extern "C" fn get_property(context: *mut Context, object: *mut Value, name: *const JsStr, owned: i64, out: *mut Value, site: *mut Site) -> i64 {
     unsafe {
-        let heap = &*(*context).heap;
-        let Some(value) = heap.quick_read(&*object, &*name) else { return 0 };
-        heap.note_read(&*object, &*name, &mut *site);
+        let Some(value) = (*(*context).heap).read_at(&*object, &*name, &mut *site) else { return 0 };
         release(object, object, owned);
         out.write(value);
     }
@@ -143,9 +142,9 @@ pub(super) unsafe extern "C" fn global_target(context: *mut Context, name: *cons
     }
 }
 
-pub(super) unsafe extern "C" fn set_property(context: *mut Context, object: *const Value, name: *const JsStr, value: *const Value) -> i64 {
+pub(super) unsafe extern "C" fn set_property(context: *mut Context, object: *const Value, name: *const JsStr, value: *const Value, site: *mut WriteSite) -> i64 {
     unsafe {
-        let written = (*(*context).heap).quick_write(&*object, &*name, &*value);
+        let written = (*(*context).heap).write_at(&*object, &*name, &*value, &mut *site);
         grew(context);
         i64::from(written)
     }
@@ -387,7 +386,7 @@ pub(super) unsafe extern "C" fn call_script(context: *mut Context, at: *mut Valu
 }
 
 /// `new`: `at` holds the function and the arguments, and gets the object.
-pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut Value, count: i64) -> i64 {
+pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut Value, count: i64, site: *mut NewSite) -> i64 {
     unsafe {
         let Some((chunk, code)) = code_of(context, &*at, at) else { return REFUSED };
         if !code.plain_construct {
@@ -395,7 +394,7 @@ pub(super) unsafe extern "C" fn construct_script(context: *mut Context, at: *mut
         }
         let heap = &mut *(*context).heap;
         let prototype = match *at {
-            Value::DynamicFunction(function) => heap.ensure_dynamic_function_prototype(function),
+            Value::DynamicFunction(function) => heap.prototype_at(function, &mut *site),
             Value::Function(function) => heap.ensure_function_prototype(function),
             _ => return REFUSED,
         };

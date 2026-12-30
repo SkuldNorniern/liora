@@ -13,7 +13,8 @@ use lamina::target::Target;
 use super::emit::{Emit, F64, I8, I32, I64, Int, Label};
 use super::{Code, Stop, helpers};
 use crate::ir::bytecode::{BytecodeChunk, ConstEntry};
-use crate::runtime::heap::layout::{SHARED_KEYS, Site, object_layout};
+use crate::runtime::heap::layout::{SHARED_KEYS, object_layout};
+use crate::runtime::heap::shapes::Site;
 use crate::runtime::{JsStr, Value};
 
 const SIZE: usize = std::mem::size_of::<Value>();
@@ -1414,7 +1415,7 @@ impl Compiler<'_> {
         let object = self.pop()?;
         let kinds = self.kinds(object);
         let from = self.pointer(object, depth);
-        let site = self.sites.property();
+        let site = super::one_more(&mut self.sites.reads);
         let (to, ok) = (self.result(), self.int());
         let inline = match (from, to) {
             (Int::Reg(from), Int::Reg(to)) if kinds & (1 << tag::OBJECT) != 0 => Some((from, to)),
@@ -1479,7 +1480,7 @@ impl Compiler<'_> {
 
     fn get_global(&mut self, name: Int, defined: bool) {
         let out = self.bail();
-        let site = Int::Is(self.sites.global());
+        let site = Int::Is(super::one_more(&mut self.sites.globals));
         let (to, ok) = (self.result(), self.int());
         self.emit.call(helpers::get_global as *const () as usize, &[Int::Reg(CONTEXT), name, Int::Is(i64::from(defined)), to, site], ok);
         self.need(ok, out);
@@ -1587,11 +1588,12 @@ impl Compiler<'_> {
                     let after = self.label_at(next);
                     self.emit.branch(is, after, call);
                     self.emit.start(call);
-                    self.call_script(next, count, count + 2, helpers::call_script as *const () as usize);
+                    self.call_script(next, count, count + 2, helpers::call_script as *const () as usize, None);
                 }
                 0x44 if next < code.len() => {
                     let count = operand(code, pc + 1, 1);
-                    self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize);
+                    let site = super::one_more(&mut self.sites.news);
+                    self.call_script(next, count, count + 1, helpers::construct_script as *const () as usize, Some(site));
                 }
                 0x42 | 0x44 => self.stop(Stop::Call, pc, depth),
                 0x41 | 0x45 if next < code.len() && helpers::known_runs(operand(code, pc + 1, next - pc - 2) as u16) => {
@@ -1781,7 +1783,8 @@ impl Compiler<'_> {
                 let (object, value) = (self.pop()?, *self.state.stack.last()?);
                 let (from, target) = (self.pointer(value, depth), self.pointer(object, depth + 1));
                 let ok = self.int();
-                self.emit.call(helpers::set_property as *const () as usize, &[Int::Reg(CONTEXT), target, name, from], ok);
+                let site = Int::Is(super::one_more(&mut self.sites.writes));
+                self.emit.call(helpers::set_property as *const () as usize, &[Int::Reg(CONTEXT), target, name, from, site], ok);
                 self.need(ok, out);
                 // Only an object can have been written to, and those need no letting go.
             }
@@ -1821,12 +1824,14 @@ impl Compiler<'_> {
     }
 
     /// Calls a script function from the code; the interpreter does it when `helper` cannot.
-    fn call_script(&mut self, next: usize, count: usize, operands: usize, helper: usize) {
+    fn call_script(&mut self, next: usize, count: usize, operands: usize, helper: usize, site: Option<i64>) {
         let depth = self.state.stack.len();
         let left = depth - operands;
         let base = self.address(LOCALS, self.home(left));
         let (result, is) = (self.int(), self.int());
-        self.emit.call(helper, &[Int::Reg(CONTEXT), base, Int::Is(count as i64)], result);
+        let mut arguments = vec![Int::Reg(CONTEXT), base, Int::Is(count as i64)];
+        arguments.extend(site.map(Int::Is));
+        self.emit.call(helper, &arguments, result);
         self.emit.load(I64, CELLS, CONTEXT, CELLS_AT);
         let (after, other, call, nested) = (self.label_at(next), self.emit.label(), self.emit.label(), self.emit.label());
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(result), Int::Is(helpers::CALLED));

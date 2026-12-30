@@ -322,6 +322,7 @@ impl Heap {
     /// Frees every value that nothing can reach. A running script must have its values in
     /// `running`; `HostHooks::collect` is called with them there.
     pub fn collect(&mut self, more: MoreRoots<'_>) -> GcStats {
+        self.collections += 1;
         self.native_then = None;
         let mut marks = self.mark(more);
         let bytes = std::mem::take(&mut marks.bytes);

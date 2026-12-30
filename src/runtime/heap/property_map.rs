@@ -259,6 +259,10 @@ pub struct PropertyMap {
 /// The number of [`Keys::Shared`].
 pub(crate) const SHARED_KEYS: u64 = 1;
 
+/// A key table held by what remembers it, so that it stays the one its objects share.
+#[derive(Clone)]
+pub(crate) struct SharedKeys(Rc<KeyTable>);
+
 /// Which words of a vector are its pointer and its length.
 pub(crate) fn vec_words<T>() -> (usize, usize) {
     let vec: std::mem::ManuallyDrop<Vec<T>> = std::mem::ManuallyDrop::new(Vec::new());
@@ -379,6 +383,27 @@ impl PropertyMap {
     /// Whether objects with the same keys share their table.
     pub(crate) fn is_shared(&self) -> bool {
         matches!(self.keys, Keys::Shared(_))
+    }
+
+    pub(crate) fn shared_keys(&self) -> Option<SharedKeys> {
+        match &self.keys {
+            Keys::Shared(table) => Some(SharedKeys(Rc::clone(table))),
+            _ => None,
+        }
+    }
+
+    /// Adds the value of the key that `after` has next. This object's keys must be the first ones
+    /// of `after`, all of them shared.
+    #[inline(always)]
+    pub(crate) fn append_known(&mut self, after: &SharedKeys, value: Value) {
+        debug_assert!(!matches!(self.keys, Keys::Own(_)) && self.values.len() < after.0.len.get());
+        if !matches!(&self.keys, Keys::Shared(table) if Rc::ptr_eq(table, &after.0)) {
+            self.keys = Keys::Shared(Rc::clone(&after.0));
+        }
+        if self.values.capacity() == 0 {
+            self.values.reserve_exact(2);
+        }
+        self.values.push(value);
     }
 
     /// The position and attributes of `key`.
