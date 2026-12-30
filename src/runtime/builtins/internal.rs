@@ -18,17 +18,8 @@ pub fn is_internal_property_name(name: &str) -> bool {
 const INTERNAL_DOUBLE_UNDERSCORE_NAMES: &[&str] = &[
     "__call__",
     "__super__",
-    "__proto__",
     "__test__",
     "__init__",
-    "__push",
-    "__join",
-    "__isArray",
-    "__defineProperty",
-    "__getOwnPropertyDescriptor",
-    "__getOwnPropertyNames",
-    "__hasOwnProperty",
-    "__propertyIsEnumerable",
     "__dirname",
     "__filename",
 ];
