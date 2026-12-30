@@ -3,6 +3,8 @@
 // specification has it, on the byte-level primitives of `builtins/typed_kernel.rs`.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, String = globalThis.String, TypeError = globalThis.TypeError, RangeError = globalThis.RangeError, SyntaxError = globalThis.SyntaxError;
   var t = globalThis.liora_typed;
   delete globalThis.liora_typed;
   var generic = globalThis.liora_generic;

@@ -4,6 +4,8 @@
 // statics of Array and Promise called on a subclass. `builtins/generic.rs` decides which runs.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, String = globalThis.String, Symbol = globalThis.Symbol, Reflect = globalThis.Reflect, TypeError = globalThis.TypeError;
   var generic = globalThis.liora_generic;
   var performThen = generic.performThen, isPromise = generic.isPromise;
   var call = Function.prototype.call.bind(Function.prototype.call);

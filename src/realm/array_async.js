@@ -2,6 +2,8 @@
 // Array.fromAsync and Date.prototype.toTemporalInstant, self-hosted.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, Array = globalThis.Array, Reflect = globalThis.Reflect, TypeError = globalThis.TypeError;
   function isConstructor(value) {
     try {
       Reflect.construct(Object, [], value);

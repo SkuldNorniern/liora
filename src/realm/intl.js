@@ -3,6 +3,8 @@
 // Korean where they differ) conventions.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, Array = globalThis.Array, String = globalThis.String, Number = globalThis.Number, Boolean = globalThis.Boolean, Symbol = globalThis.Symbol, Date = globalThis.Date, TypeError = globalThis.TypeError, RangeError = globalThis.RangeError;
   var define = Object.defineProperty;
   function hidden(target, name, value) {
     define(target, name, { value: value, writable: true, enumerable: false, configurable: true });

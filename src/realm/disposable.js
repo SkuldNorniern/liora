@@ -3,6 +3,8 @@
 // what `using` declarations run.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, Reflect = globalThis.Reflect, Error = globalThis.Error, TypeError = globalThis.TypeError, ReferenceError = globalThis.ReferenceError;
   var call = Function.prototype.call.bind(Function.prototype.call);
   var apply = Reflect.apply;
   var define = Object.defineProperty, getPrototypeOf = Object.getPrototypeOf;

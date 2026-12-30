@@ -5,6 +5,8 @@
 // read-only elements, a changed species, and every receiver that is no plain array.
 (function () {
   'use strict';
+  // A page may replace these later.
+  var Object = globalThis.Object, TypeError = globalThis.TypeError, RangeError = globalThis.RangeError;
   var shared = globalThis.liora_generic, generic = {};
   var call = Function.prototype.call.bind(Function.prototype.call);
   var construct = Reflect.construct, defineProperty = Object.defineProperty;
