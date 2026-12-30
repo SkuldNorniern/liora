@@ -26,7 +26,7 @@ fn is_literal(expr: &Expression) -> bool {
 impl Parser {
     pub(super) fn mark_parenthesized(&mut self, expr: &Expression) {
         let record = match expr {
-            Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) | Expression::Assign(_) => true,
+            Expression::ObjectLiteral(_) | Expression::ArrayLiteral(_) | Expression::Assign(_) | Expression::Identifier(_) => true,
             Expression::Member(_) | Expression::Call(_) => self.has_optional_link(expr),
             _ => false,
         };
