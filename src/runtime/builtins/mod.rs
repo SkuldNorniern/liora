@@ -2477,6 +2477,11 @@ const BUILTINS: &[BuiltinDef] = &[
     },
     BuiltinDef {
         category: "TypedArray",
+        name: "Float16Array",
+        entry: BuiltinEntry::Throwing(typed_array::float16_array),
+    },
+    BuiltinDef {
+        category: "TypedArray",
         name: "Float32Array",
         entry: BuiltinEntry::Throwing(typed_array::float32_array),
     },
@@ -3190,7 +3195,7 @@ pub fn length(id: u32) -> i32 {
         ("Promise", "withResolvers" | "passOutcome") => 0,
         ("Promise", _) => 1,
         ("TypedArray", "Int8Array" | "Uint8Array" | "Uint8ClampedArray" | "Int16Array" | "Uint16Array"
-            | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
+            | "Int32Array" | "Uint32Array" | "Float16Array" | "Float32Array" | "Float64Array" | "BigInt64Array"
             | "BigUint64Array") => 3,
         ("TypedArray", "TypedArrayAbstract" | "ta_buffer" | "ta_byte_length" | "ta_byte_offset" | "ta_length" | "ta_to_string_tag"
             | "ab_byte_length" | "ab_max_byte_length" | "ab_resizable" | "ab_detached" | "dv_buffer" | "dv_byte_length"

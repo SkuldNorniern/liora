@@ -190,111 +190,11 @@ pub(crate) fn element_store(id: usize, key: &str, value: &Value, heap: &mut Heap
     })
 }
 
-/// Rounds to the nearest half-precision value and returns its bits.
-fn f64_to_f16_bits(x: f64) -> u16 {
-    let sign: u16 = if x.is_sign_negative() { 0x8000 } else { 0 };
-    let a = x.abs();
-    if a.is_nan() {
-        return 0x7e00;
-    }
-    if a.is_infinite() || a >= 65520.0 {
-        return sign | 0x7c00;
-    }
-    if a < 6.103_515_625e-5 {
-        // Subnormal: units of 2^-24, rounded half to even.
-        let units = a / 5.960_464_477_539_063e-8;
-        let floor = units.floor();
-        let rounded = if units - floor > 0.5 || (units - floor == 0.5 && floor % 2.0 != 0.0) { floor + 1.0 } else { floor };
-        return sign | rounded as u16;
-    }
-    let mut exponent = a.log2().floor() as i32;
-    while a < 2f64.powi(exponent) {
-        exponent -= 1;
-    }
-    while a >= 2f64.powi(exponent + 1) {
-        exponent += 1;
-    }
-    let fraction = (a / 2f64.powi(exponent) - 1.0) * 1024.0;
-    let floor = fraction.floor();
-    let mut mantissa = if fraction - floor > 0.5 || (fraction - floor == 0.5 && floor % 2.0 != 0.0) { floor + 1.0 } else { floor } as u32;
-    let mut biased = exponent + 15;
-    if mantissa == 1024 {
-        mantissa = 0;
-        biased += 1;
-    }
-    if biased >= 31 {
-        return sign | 0x7c00;
-    }
-    sign | ((biased as u16) << 10) | mantissa as u16
-}
-
-/// The number a half-precision value of `bits` stands for.
-fn f16_bits_to_f64(bits: u16) -> f64 {
-    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exponent = i32::from((bits >> 10) & 0x1f);
-    let fraction = f64::from(bits & 0x3ff);
-    let magnitude = match exponent {
-        0 => fraction * 2f64.powi(-24),
-        31 if fraction == 0.0 => f64::INFINITY,
-        31 => f64::NAN,
-        _ => (1.0 + fraction / 1024.0) * 2f64.powi(exponent - 15),
-    };
-    sign * magnitude
-}
-
 /// The script version of a `DataView` accessor, for a receiver or an argument the native one
 /// cannot take: coercing an object runs script.
 fn data_view_in_script(args: &[Value], write: bool, name: &str, heap: &Heap) -> Option<BuiltinError> {
     let callee = heap.generic_builtin(&format!("{}{name}", if write { "set" } else { "get" }))?;
     Some(BuiltinError::Invoke { callee, this_arg: args.first().cloned().unwrap_or(Value::Undefined), args: args.get(1..).unwrap_or(&[]).to_vec(), new_object: None })
-}
-
-/// `DataView.prototype.getFloat16` and `setFloat16`.
-fn data_view_float16(args: &[Value], ctx: &mut BuiltinContext, write: bool) -> Result<Value, BuiltinError> {
-    let heap = &mut *ctx.heap;
-    let quiet = matches!(args.first(), Some(Value::Object(id)) if heap.data_view(*id).is_some())
-        && !args.iter().skip(1).take(if write { 2 } else { 1 }).any(native_call::is_object);
-    if !quiet && let Some(script) = data_view_in_script(args, write, "Float16", heap) {
-        return Err(script);
-    }
-    let record = data_view_of(args, heap, if write { "setFloat16" } else { "getFloat16" })?;
-    let index = to_index(args.get(1).unwrap_or(&Value::Undefined), heap, "DataView index")?;
-    let value = match args.get(2) {
-        Some(v) if write && matches!(v, Value::Symbol(_)) => return Err(type_error(heap, "Cannot convert a Symbol value to a number")),
-        Some(v) if write => Some(to_number(v)),
-        None if write => Some(f64::NAN),
-        _ => None,
-    };
-    let little = args.get(if write { 3 } else { 2 }).is_some_and(is_truthy);
-    let Some(view_length) = data_view_length(record, heap) else {
-        return Err(type_error(heap, "DataView is out of bounds or its buffer is detached"));
-    };
-    if index.saturating_add(2) > view_length {
-        return Err(range_error(heap, "Offset is outside the bounds of the DataView"));
-    }
-    let start = record.offset + index;
-    if let Some(number) = value {
-        let mut bytes = f64_to_f16_bits(number).to_le_bytes();
-        if !little {
-            bytes.reverse();
-        }
-        heap.edit_buffer_bytes(record.buffer, start, 2, |target| target.copy_from_slice(&bytes));
-        return Ok(Value::Undefined);
-    }
-    let mut bytes = heap.buffer_range(record.buffer, start, 2).map(|b| b.into_owned()).unwrap_or_default();
-    if !little {
-        bytes.reverse();
-    }
-    let bits = u16::from_le_bytes([bytes.first().copied().unwrap_or(0), bytes.get(1).copied().unwrap_or(0)]);
-    Ok(Value::Number(f16_bits_to_f64(bits)))
-}
-
-pub fn get_float16(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    data_view_float16(args, ctx, false)
-}
-
-pub fn set_float16(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    data_view_float16(args, ctx, true)
 }
 
 /// A new typed array of `kind` holding `values`, which are already coerced.
@@ -482,6 +382,9 @@ pub fn int32_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, Bu
 }
 pub fn uint32_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     construct(ElementKind::Uint32, args, ctx)
+}
+pub fn float16_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    construct(ElementKind::Float16, args, ctx)
 }
 pub fn float32_array(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
     construct(ElementKind::Float32, args, ctx)
@@ -708,6 +611,7 @@ data_view_methods! {
     get_uint16, set_uint16 => Uint16;
     get_int32, set_int32 => Int32;
     get_uint32, set_uint32 => Uint32;
+    get_float16, set_float16 => Float16;
     get_float32, set_float32 => Float32;
     get_float64, set_float64 => Float64;
     get_big_int64, set_big_int64 => BigInt64;

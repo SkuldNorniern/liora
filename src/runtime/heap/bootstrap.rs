@@ -1462,6 +1462,7 @@ impl Heap {
                 ("TypedArray", "Uint16Array"),
                 ("TypedArray", "Int32Array"),
                 ("TypedArray", "Uint32Array"),
+                ("TypedArray", "Float16Array"),
                 ("TypedArray", "Float32Array"),
                 ("TypedArray", "Float64Array"),
                 ("TypedArray", "BigInt64Array"),

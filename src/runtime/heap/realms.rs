@@ -27,7 +27,7 @@ pub(crate) struct RealmData {
     pub(crate) typed_array_constructor_id: Option<usize>,
     pub(crate) typed_array_prototype_id: Option<usize>,
     /// Each element kind's prototype, in `ElementKind::ALL` order.
-    pub(crate) typed_prototypes: [Option<usize>; 11],
+    pub(crate) typed_prototypes: [Option<usize>; 12],
     pub(crate) data_view_prototype_id: Option<usize>,
     /// The prototypes of the built-in iterator objects, by `IteratorKind`,
     /// and of generator objects, fixed at bootstrap so that a

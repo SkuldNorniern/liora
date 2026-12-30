@@ -22,6 +22,7 @@ pub enum ElementKind {
     Uint16,
     Int32,
     Uint32,
+    Float16,
     Float32,
     Float64,
     BigInt64,
@@ -29,7 +30,7 @@ pub enum ElementKind {
 }
 
 impl ElementKind {
-    pub const ALL: [ElementKind; 11] = [
+    pub const ALL: [ElementKind; 12] = [
         ElementKind::Int8,
         ElementKind::Uint8,
         ElementKind::Uint8Clamped,
@@ -37,6 +38,7 @@ impl ElementKind {
         ElementKind::Uint16,
         ElementKind::Int32,
         ElementKind::Uint32,
+        ElementKind::Float16,
         ElementKind::Float32,
         ElementKind::Float64,
         ElementKind::BigInt64,
@@ -46,7 +48,7 @@ impl ElementKind {
     pub fn size(self) -> usize {
         match self {
             Self::Int8 | Self::Uint8 | Self::Uint8Clamped => 1,
-            Self::Int16 | Self::Uint16 => 2,
+            Self::Int16 | Self::Uint16 | Self::Float16 => 2,
             Self::Int32 | Self::Uint32 | Self::Float32 => 4,
             Self::Float64 | Self::BigInt64 | Self::BigUint64 => 8,
         }
@@ -61,6 +63,7 @@ impl ElementKind {
             Self::Uint16 => "Uint16Array",
             Self::Int32 => "Int32Array",
             Self::Uint32 => "Uint32Array",
+            Self::Float16 => "Float16Array",
             Self::Float32 => "Float32Array",
             Self::Float64 => "Float64Array",
             Self::BigInt64 => "BigInt64Array",
@@ -85,6 +88,7 @@ impl ElementKind {
                 let v = u32::from_le_bytes([n(0), n(1), n(2), n(3)]);
                 i32::try_from(v).map(Value::Int).unwrap_or(Value::Number(f64::from(v)))
             }
+            Self::Float16 => Value::Number(f16_bits_to_f64(u16::from_le_bytes([n(0), n(1)]))),
             Self::Float32 => Value::Number(f64::from(f32::from_le_bytes([n(0), n(1), n(2), n(3)]))),
             Self::Float64 => Value::Number(f64::from_le_bytes([n(0), n(1), n(2), n(3), n(4), n(5), n(6), n(7)])),
             Self::BigInt64 => {
@@ -118,11 +122,64 @@ impl ElementKind {
             Self::Uint8Clamped => u64::from(clamp_u8(number)),
             Self::Int16 | Self::Uint16 => u64::from(to_uint32(number) as u16),
             Self::Int32 | Self::Uint32 => u64::from(to_uint32(number)),
+            Self::Float16 => u64::from(f64_to_f16_bits(number)),
             Self::Float32 => u64::from((number as f32).to_bits()),
             Self::Float64 => number.to_bits(),
             Self::BigInt64 | Self::BigUint64 => 0,
         }
     }
+}
+
+/// Rounds to the nearest half-precision value and returns its bits.
+fn f64_to_f16_bits(x: f64) -> u16 {
+    let sign: u16 = if x.is_sign_negative() { 0x8000 } else { 0 };
+    let a = x.abs();
+    if a.is_nan() {
+        return 0x7e00;
+    }
+    if a.is_infinite() || a >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    if a < 6.103_515_625e-5 {
+        // Subnormal: units of 2^-24, rounded half to even.
+        let units = a / 5.960_464_477_539_063e-8;
+        let floor = units.floor();
+        let rounded = if units - floor > 0.5 || (units - floor == 0.5 && floor % 2.0 != 0.0) { floor + 1.0 } else { floor };
+        return sign | rounded as u16;
+    }
+    let mut exponent = a.log2().floor() as i32;
+    while a < 2f64.powi(exponent) {
+        exponent -= 1;
+    }
+    while a >= 2f64.powi(exponent + 1) {
+        exponent += 1;
+    }
+    let fraction = (a / 2f64.powi(exponent) - 1.0) * 1024.0;
+    let floor = fraction.floor();
+    let mut mantissa = if fraction - floor > 0.5 || (fraction - floor == 0.5 && floor % 2.0 != 0.0) { floor + 1.0 } else { floor } as u32;
+    let mut biased = exponent + 15;
+    if mantissa == 1024 {
+        mantissa = 0;
+        biased += 1;
+    }
+    if biased >= 31 {
+        return sign | 0x7c00;
+    }
+    sign | ((biased as u16) << 10) | mantissa as u16
+}
+
+/// The number a half-precision value of `bits` stands for.
+pub(crate) fn f16_bits_to_f64(bits: u16) -> f64 {
+    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exponent = i32::from((bits >> 10) & 0x1f);
+    let fraction = f64::from(bits & 0x3ff);
+    let magnitude = match exponent {
+        0 => fraction * 2f64.powi(-24),
+        31 if fraction == 0.0 => f64::INFINITY,
+        31 => f64::NAN,
+        _ => (1.0 + fraction / 1024.0) * 2f64.powi(exponent - 15),
+    };
+    sign * magnitude
 }
 
 /// `ToUint32`: modulo 2^32 of the truncated number; NaN and infinities are 0.
@@ -523,5 +580,14 @@ mod tests {
             assert_eq!(heap.buffer_range(id, 3, 2), None);
             assert_eq!(heap.buffer_range(id, usize::MAX, 2), None);
         }
+    }
+
+    #[test]
+    fn half_floats_round_sort_and_stay_out_of_atomics() {
+        let result = crate::driver::Driver::run(
+            "function main() { var a = new Float16Array([1.0009765625, 1.00048828125, 65519, 65520, -0, 5.960464477539063e-8, NaN, 0.1]), ok = 1; if (a.join() !== '1.0009765625,1,65504,Infinity,0,' + a[5] + ',NaN,0.0999755859375') ok = 0; if (a[5] !== Math.pow(2, -24) || !Object.is(a[4], -0) || a.BYTES_PER_ELEMENT !== 2 || a.byteLength !== 16) ok = 0; a.sort(); if (!Object.is(a[0], -0) || a[7] === a[7] || a[6] !== Infinity) ok = 0; if (new DataView(new Float16Array([1.5]).buffer).getUint16(0, true) !== 0x3e00) ok = 0; try { Atomics.load(a, 0); ok = 0; } catch (e) { if (!(e instanceof TypeError)) ok = 0; } if (Atomics.add(new BigInt64Array(1), 0, 3n) !== 0n) ok = 0; try { new Float16Array([1n]); ok = 0; } catch (e) {} return ok; }",
+        )
+        .expect("run");
+        assert_eq!(result, 1);
     }
 }

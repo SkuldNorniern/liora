@@ -141,6 +141,7 @@ fn element_number(kind: ElementKind, b: &[u8]) -> f64 {
         ElementKind::Uint16 => f64::from(u16::from_le_bytes([b[0], b[1]])),
         ElementKind::Int32 => f64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]])),
         ElementKind::Uint32 => f64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+        ElementKind::Float16 => crate::runtime::heap::buffers::f16_bits_to_f64(u16::from_le_bytes([b[0], b[1]])),
         ElementKind::Float32 => f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
         ElementKind::Float64 => f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
         ElementKind::BigInt64 | ElementKind::BigUint64 => f64::NAN,

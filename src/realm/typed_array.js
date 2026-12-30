@@ -20,9 +20,9 @@
   var arraySort = Array.prototype.sort, arrayToString = Array.prototype.toString;
   var MAX_INDEX = 9007199254740991;
 
-  var KINDS = ['Int8', 'Uint8', 'Uint8Clamped', 'Int16', 'Uint16', 'Int32', 'Uint32', 'Float32', 'Float64', 'BigInt64', 'BigUint64'];
-  var SIZES = [1, 1, 1, 2, 2, 4, 4, 4, 8, 8, 8];
-  var FIRST_BIGINT = 9;
+  var KINDS = ['Int8', 'Uint8', 'Uint8Clamped', 'Int16', 'Uint16', 'Int32', 'Uint32', 'Float16', 'Float32', 'Float64', 'BigInt64', 'BigUint64'];
+  var SIZES = [1, 1, 1, 2, 2, 4, 4, 2, 4, 8, 8, 8];
+  var FIRST_BIGINT = 10;
 
   function isObject(value) {
     return value !== null && (typeof value === 'object' || typeof value === 'function');
@@ -144,7 +144,7 @@
   var DataViewPrototype = DataView.prototype;
   var nativeIsView = ArrayBuffer.isView;
   var dataViewAccess = {};
-  KINDS.concat(['Float16']).forEach(function (name) {
+  KINDS.forEach(function (name) {
     if (name === 'Uint8Clamped') return;
     dataViewAccess[name] = [DataViewPrototype['get' + name], DataViewPrototype['set' + name]];
   });
@@ -985,7 +985,7 @@
   // Atomics, for the one thread there is
   function integerArray(O, waitable) {
     var length = validate(O), kind = t.taKind(O);
-    if (waitable ? kind !== 5 && kind !== 9 : kind === 7 || kind === 8 || kind === 2) throw new TypeError('invalid typed array type for Atomics');
+    if (waitable ? kind !== 5 && kind !== 10 : kind === 7 || kind === 8 || kind === 9 || kind === 2) throw new TypeError('invalid typed array type for Atomics');
     return length;
   }
   function atomicIndex(O, length, requestIndex) {
