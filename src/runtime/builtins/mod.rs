@@ -22,7 +22,7 @@ pub(crate) mod error;
 mod eval;
 mod for_in;
 mod function_ctor;
-mod class_members;
+pub(crate) mod class_members;
 mod eval_env;
 pub mod arguments_map;
 mod function_name;

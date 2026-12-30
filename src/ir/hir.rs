@@ -331,6 +331,11 @@ pub enum HirOp {
     ResumeIsReturn {
         span: Span,
     },
+    /// Pops a class and pushes the object `super.name` looks names up on.
+    SuperBase {
+        is_static: bool,
+        span: Span,
+    },
     YieldResult {
         span: Span,
     },
@@ -447,6 +452,7 @@ impl HirOp {
             Self::CalleeName { span, .. } |
             Self::Yield { span, .. } |
             Self::ResumeIsReturn { span, .. } |
+            Self::SuperBase { span, .. } |
             Self::YieldResult { span, .. } |
             Self::MakeGenerator { span, .. } |
             Self::GlobalTarget { span, .. } |

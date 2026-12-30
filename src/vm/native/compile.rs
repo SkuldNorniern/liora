@@ -174,7 +174,7 @@ fn shape(code: &[u8], pc: usize) -> Option<(usize, usize, usize)> {
         0x07 => (1, 2, 2),
         0x10..=0x17 | 0x19..=0x1c | 0x1e | 0x1f | 0x23..=0x26 | 0x28..=0x2c | 0x54 | 0x5a | 0x6c => (1, 2, 1),
         0x5b => (1, 1, 2),
-        0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e | 0x70 => (1, 1, 1),
+        0x18 | 0x1d | 0x27 | 0x46 | 0x56 | 0x60 | 0x63 | 0x69..=0x6b | 0x6d | 0x6e | 0x70 | 0x74 | 0x75 => (1, 1, 1),
         0x20 => (1, 0, 0),
         0x21 => (1, 1, 0),
         0x22 => (2, 0, 0),
@@ -238,7 +238,7 @@ fn always_stops(chunk: &BytecodeChunk, pc: usize) -> bool {
         0x01 => pushes(operand(code, pc + 1, 1)),
         0x0f => pushes(operand(code, pc + 1, 2)),
         0x02..=0x09 | 0x10..=0x15 | 0x17..=0x1f | 0x23..=0x27 | 0x2a | 0x2b | 0x2d | 0x30..=0x32 | 0x50 | 0x51 | 0x5a..=0x5c => false,
-        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x6f | 0x70 | 0x73 => false,
+        0x54 | 0x55 | 0x64..=0x66 | 0x69..=0x6b | 0x6d | 0x6e | 0x67 | 0x6f | 0x70 | 0x73..=0x75 => false,
         0x52 | 0x53 => named(operand(code, pc + 1, 1)),
         0x57 | 0x58 => named(operand(code, pc + 1, 2)),
         0x48 | 0x49 => named(operand(code, pc + 1, 4)),
@@ -2204,6 +2204,16 @@ impl Compiler<'_> {
                 if let Some(top) = self.state.stack.last_mut() {
                     *top = Operand::Home(STRING);
                 }
+            }
+            0x74 | 0x75 => {
+                let depth = self.state.stack.len() - 1;
+                let value = self.pop()?;
+                let kinds = self.kinds(value);
+                let from = self.pointer(value, depth);
+                let (to, done) = (self.result(), self.int());
+                let owned = Int::Is(owned(value, kinds, helpers::OWNS_FIRST));
+                let helper = if op == 0x75 { helpers::super_base_static as *const () as usize } else { helpers::super_base_instance as *const () as usize };
+                self.emit.call(helper, &[Int::Reg(CONTEXT), from, owned, to], done);
             }
             0x69..=0x6b | 0x6d | 0x6e => self.unary(op)?,
             0x2d => {

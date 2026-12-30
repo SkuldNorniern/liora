@@ -317,6 +317,25 @@ pub(super) unsafe extern "C" fn type_of(context: *mut Context, value: *mut Value
     1
 }
 
+/// Where `super.name` looks for a member of the class in `value`, which goes to `out`.
+unsafe fn super_base_of(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value, is_static: bool) -> i64 {
+    unsafe {
+        let base = builtins::class_members::super_base(&*value, is_static, &mut *(*context).heap);
+        release(value, value, owned);
+        out.write(base);
+        grew(context);
+    }
+    1
+}
+
+pub(super) unsafe extern "C" fn super_base_instance(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value) -> i64 {
+    unsafe { super_base_of(context, value, owned, out, false) }
+}
+
+pub(super) unsafe extern "C" fn super_base_static(context: *mut Context, value: *mut Value, owned: i64, out: *mut Value) -> i64 {
+    unsafe { super_base_of(context, value, owned, out, true) }
+}
+
 /// Runs a generator that waits up to its next `yield` or its end, with its locals at `room`:
 /// what a loop's step gives. `None` when it needs a frame; it waits where it got to then.
 unsafe fn step_generator(context: *mut Context, id: usize, room: *mut Value) -> Option<(Value, bool)> {

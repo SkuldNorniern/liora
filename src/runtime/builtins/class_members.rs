@@ -2,7 +2,7 @@
 
 use super::object::object_descriptors;
 use super::{BuiltinContext, BuiltinError, native_call};
-use crate::runtime::Value;
+use crate::runtime::{Heap, Value};
 
 fn define(ctx: &mut BuiltinContext, target: Value, key: &Value, fields: &[(&str, Value)]) -> Result<Value, BuiltinError> {
     let descriptor = ctx.heap.alloc_object();
@@ -42,9 +42,38 @@ pub fn derived_return(args: &[Value], _: &mut BuiltinContext) -> Result<Value, B
     Ok(if matches!(value, Value::Undefined) { this } else { value })
 }
 
-/// `(function)`: the parent constructor that `super(...)` in `function` calls.
+/// `(function, held)`: the parent constructor that `super(...)` in `function` calls. A bound
+/// function is the prototype only as the object that stands for it, so `held` replaces that.
 pub fn super_constructor(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
-    Ok(super::object::get_prototype_of(args, ctx.heap))
+    let found = super::object::get_prototype_of(&args[..1.min(args.len())], ctx.heap);
+    let held = args.get(1).cloned().unwrap_or(Value::Undefined);
+    Ok(match (&found, &held) {
+        (Value::Object(id), Value::BoundFunction(bound)) if bound.object == *id => held,
+        _ => found,
+    })
+}
+
+/// Where `super.name` looks in a member of `class`: the prototype of its prototype, or of the class itself in a static member.
+pub fn super_base(class: &Value, is_static: bool, heap: &mut Heap) -> Value {
+    if is_static {
+        return match class {
+            Value::Function(index) => super::object::function_holder_prototype(heap, false, *index),
+            Value::DynamicFunction(index) => super::object::function_holder_prototype(heap, true, *index),
+            _ => super::object::get_prototype_of(std::slice::from_ref(class), heap),
+        };
+    }
+    let own = match class {
+        Value::Function(index) => heap.get_function_prop(*index, "prototype"),
+        Value::DynamicFunction(index) => heap.get_dynamic_function_prop(*index, "prototype"),
+        _ => Value::Undefined,
+    };
+    match own {
+        Value::Object(id) => match heap.get_proto(id) {
+            Some(parent) => super::object::holder_value(heap, parent),
+            None => Value::Null,
+        },
+        other => super::object::get_prototype_of(&[other], heap),
+    }
 }
 
 /// `(parent)`: throws unless `super(...)` can construct with it.

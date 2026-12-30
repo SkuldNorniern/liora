@@ -1694,7 +1694,7 @@ fn emit_eval_scope(ctx: &mut LowerCtx<'_>, span: Span) {
         if ctx.super_name.starts_with(HOME_OBJECT_PREFIX) {
             flags |= EVAL_HOME_OBJECT;
         }
-        if ctx.super_name == NO_PARENT_NAME {
+        if is_no_parent(&ctx.super_name) {
             flags |= EVAL_NO_PARENT;
         }
         if ctx.static_home {
@@ -5146,9 +5146,13 @@ fn compile_statement_rest(stmt: &Statement, ctx: &mut LowerCtx<'_>) -> Result<bo
 
 fn load_super(ctx: &mut LowerCtx<'_>, span: Span) {
     let name = ctx.super_name.clone();
-    if let Some(&slot) = ctx.locals.get(&name) {
+    load_binding(&name, ctx, span);
+}
+
+fn load_binding(name: &str, ctx: &mut LowerCtx<'_>, span: Span) {
+    if let Some(&slot) = ctx.locals.get(name) {
         op(ctx, HirOp::LoadLocal { id: slot, span });
-    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, &name) {
+    } else if let Some(slot) = get_or_alloc_capture_slot(ctx, name) {
         op(ctx, HirOp::LoadLocal { id: slot, span });
     } else {
         op(
@@ -5173,7 +5177,12 @@ fn emit_super_base(ctx: &mut LowerCtx<'_>, span: Span) {
         op(ctx, HirOp::CallBuiltin { builtin: b("Object", "getPrototypeOf"), argc: 1, span });
         return;
     }
-    if name != NO_PARENT_NAME {
+    if let Some(home) = class_home_name(&name) {
+        load_binding(&home, ctx, span);
+        op(ctx, HirOp::SuperBase { is_static: ctx.static_home, span });
+        return;
+    }
+    if !is_no_parent(&name) {
         load_super(ctx, span);
         if ctx.static_home {
             return;
@@ -5246,7 +5255,8 @@ fn emit_new_target(ctx: &mut LowerCtx<'_>, span: Span) {
 fn emit_super_constructor(ctx: &mut LowerCtx<'_>, span: Span) {
     if ctx.derived_ctor && !ctx.is_arrow && !ctx.eval_wrapper {
         op(ctx, HirOp::LoadCallee { span });
-        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superConstructor"), argc: 1, span });
+        load_super(ctx, span);
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "superConstructor"), argc: 2, span });
     } else {
         load_super(ctx, span);
     }
@@ -5421,6 +5431,17 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
         ctx.super_name = class_super_name(ce.id, false);
         false
     };
+    let home_slot = class_home_name(&ctx.super_name).map(|name| {
+        let slot = alloc_slot(ctx);
+        ctx.locals.push_scope();
+        if ctx.allow_function_captures {
+            ctx.locals.bind_scoped(&name, slot);
+        } else {
+            ctx.locals.bind_plain(&name, slot);
+        }
+        renew_bindings(&[slot], span, ctx);
+        slot
+    });
 
     let has_keys = ce.body.members.iter().any(|member| matches!(member.key, ClassMemberKey::Computed(_)));
     if has_keys {
@@ -5454,6 +5475,10 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     compile_function_expr(&ctor_fe, ctx)?;
     // Stack: [..., ctor_fn]
     if let Some(slot) = self_slot {
+        op(ctx, HirOp::Dup { span });
+        op(ctx, HirOp::StoreLocal { id: slot, span });
+    }
+    if let Some(slot) = home_slot {
         op(ctx, HirOp::Dup { span });
         op(ctx, HirOp::StoreLocal { id: slot, span });
     }
@@ -5644,6 +5669,9 @@ fn compile_class_expr(ce: &ClassExprData, ctx: &mut LowerCtx<'_>) -> Result<(), 
     op(ctx, HirOp::Pop { span });
 
     if has_keys {
+        ctx.locals.pop_scope();
+    }
+    if home_slot.is_some() {
         ctx.locals.pop_scope();
     }
     if super_scope {
@@ -5945,7 +5973,7 @@ fn compile_function_expr_to_hir(
             if let Some(chunk) = &mut function.sealed {
                 chunk.given_name = fe.name.as_deref().map(Rc::from);
                 chunk.no_construct = fe.is_arrow || fe.is_method;
-                chunk.derived_constructor = fe.class_ctor && super_name.as_deref().is_some_and(|name| name != NO_PARENT_NAME);
+                chunk.derived_constructor = fe.class_ctor && super_name.as_deref().is_some_and(|name| !is_no_parent(name));
                 chunk.class_constructor = fe.class_ctor;
                 if let Some(later) = &mut chunk.later {
                     later.names_itself = fe.name.is_some() && !fe.inferred_name;
@@ -6039,7 +6067,7 @@ fn compile_function_expr_to_hir(
         wrapped_switch: None,
         global_code: false,
     };
-    ctx.derived_ctor = fe.class_ctor && super_name.as_deref().is_some_and(|name| name != NO_PARENT_NAME);
+    ctx.derived_ctor = fe.class_ctor && super_name.as_deref().is_some_and(|name| !is_no_parent(name));
     inherit_outer_aliases(&mut ctx);
     let (param_names, pattern_params) = build_param_names_and_patterns(&fe.params);
     let rest_param_index = fe.params.iter().position(|p| p.is_rest()).map(|i| i as u32);
@@ -6055,7 +6083,7 @@ fn compile_function_expr_to_hir(
     if let Statement::Block(block) = fe.body.as_ref() {
         ctx.body_lexical = lexical_bindings_of(&block.body).into_iter().map(|(name, _)| name).collect();
     }
-    if fe.has_eval && ctx.super_name != SUPER_NAME && ctx.super_name != NO_PARENT_NAME {
+    if fe.has_eval && ctx.super_name != SUPER_NAME && !is_no_parent(&ctx.super_name) {
         load_super(&mut ctx, span);
         let slot = alloc_slot(&mut ctx);
         op(&mut ctx, HirOp::StoreLocal { id: slot, span });
@@ -6181,7 +6209,17 @@ fn compile_function_expr_to_hir(
 /// separately compiled constructors of top-level classes (which capture their
 /// parent by name) never pick up another class's parent.
 fn class_super_name(class: NodeId, has_parent: bool) -> String {
-    if has_parent { format!("{SUPER_NAME}_class{}", class.0) } else { NO_PARENT_NAME.to_string() }
+    if has_parent { format!("{SUPER_NAME}_class{}", class.0) } else { format!("{NO_PARENT_NAME}{}", class.0) }
+}
+
+fn is_no_parent(super_name: &str) -> bool {
+    super_name.starts_with(NO_PARENT_NAME)
+}
+
+/// The binding that holds a class's constructor while its methods run, which `super.name` reads the prototypes of.
+fn class_home_name(super_name: &str) -> Option<String> {
+    let id = super_name.strip_prefix(&format!("{SUPER_NAME}_class")).or_else(|| super_name.strip_prefix(NO_PARENT_NAME))?;
+    (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())).then(|| format!("__liora_class_home{id}"))
 }
 
 /// The name an object literal is bound under while its methods use `super`.
@@ -6548,6 +6586,11 @@ fn compile_call_with_spread(
         id: args_array_slot,
         span,
     });
+    if matches!(callee, Expression::Super(_)) {
+        op(ctx, HirOp::LoadLocal { id: callee_slot, span });
+        op(ctx, HirOp::CallBuiltin { builtin: b("Class", "requireConstructor"), argc: 1, span });
+        op(ctx, HirOp::Pop { span });
+    }
     ctx.blocks[ctx.current_block].ops.push(HirOp::LoadConst {
         value: HirConst::Global("Reflect".to_string()),
         span,
@@ -9986,6 +10029,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, "ctrue");
+    }
+
+    #[test]
+    fn super_property_follows_the_current_prototype_of_the_home() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() { class A { m() { return 1; } static s() { return 1; } } class B extends A { m() { return super.m(); } static s() { return super.s(); } } let b = new B(); let before = [b.m(), B.s()]; Object.setPrototypeOf(B.prototype, { m() { return 2; } }); Object.setPrototypeOf(B, { s() { return 3; } }); return before.concat([b.m(), B.s()]).join(); }",
+        )
+        .expect("run");
+        assert_eq!(result, "1,1,2,3");
     }
 
     #[test]

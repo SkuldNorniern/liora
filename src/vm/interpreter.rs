@@ -4697,6 +4697,13 @@ fn run_frames(
                 }
             }
 
+            // ---- SuperBase ----
+            0x74 | 0x75 => {
+                let home = state.stack.pop().ok_or_else(underflow)?;
+                let base = builtins::class_members::super_base(&home, op == 0x75, heap);
+                state.stack.push(base);
+            }
+
             // ---- ResumeIsReturn ----
             0x6f => {
                 let is_return = std::mem::take(&mut state.resume_return);

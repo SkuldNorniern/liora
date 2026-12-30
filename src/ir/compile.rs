@@ -114,6 +114,7 @@ fn block_bytecode_size(block: &HirBlock, const_start: usize, wide: bool) -> usiz
             HirOp::DefineNext { .. } => 1,
             HirOp::Yield { .. }
             | HirOp::ResumeIsReturn { .. }
+            | HirOp::SuperBase { .. }
             | HirOp::YieldResult { .. }
             | HirOp::MakeGenerator { .. }
             | HirOp::CheckInit { .. }
@@ -378,6 +379,7 @@ pub fn hir_to_bytecode(func: &HirFunction) -> CompiledFunction {
                 HirOp::ResumeIsReturn { .. } => {
                     code.push(Opcode::ResumeIsReturn as u8);
                 }
+                HirOp::SuperBase { is_static, .. } => code.push(if *is_static { Opcode::SuperBaseStatic } else { Opcode::SuperBase } as u8),
                 HirOp::CheckInit { .. } => code.push(Opcode::CheckInit as u8),
                 HirOp::Declare { .. } => {}
                 HirOp::YieldResult { .. } => {

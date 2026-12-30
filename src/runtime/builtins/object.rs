@@ -655,11 +655,11 @@ fn function_prototype_value(function: &Value, heap: &Heap) -> Value {
 
 /// The value a prototype chain id belongs to: a function or array whose
 /// object it is, or that object.
-fn holder_value(heap: &Heap, id: usize) -> Value {
+pub(super) fn holder_value(heap: &Heap, id: usize) -> Value {
     heap.function_for_holder(id).unwrap_or_else(|| heap.chain_value(id))
 }
 
-fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Value {
+pub(super) fn function_holder_prototype(heap: &mut Heap, dynamic: bool, index: usize) -> Value {
     let holder = heap.function_object_mut(dynamic, index);
     match heap.get_proto(holder) {
         Some(parent) => holder_value(heap, parent),

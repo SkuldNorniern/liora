@@ -355,6 +355,10 @@ pub enum Opcode {
     /// An object of the operands on top: how many, and the 32-bit place of the first one's name
     /// among the constants, where the others' follow.
     ObjectOf = 0x73,
+    /// Pops a class and pushes where `super.name` in its instance members looks.
+    SuperBase = 0x74,
+    /// Pops a class and pushes where `super.name` in its static members looks.
+    SuperBaseStatic = 0x75,
 }
 
 #[cfg(test)]
