@@ -4017,8 +4017,12 @@ fn run_frames(
                         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
-                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
+                        Value::Function(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
+                            heap.set_function_prop(*i, &key_str, value.clone())
+                        }
                         Value::DynamicFunction(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
                             heap.set_dynamic_function_prop(*i, &key_str, value.clone())
                         }
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
@@ -4267,8 +4271,14 @@ fn run_frames(
                         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
-                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
-                        Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
+                        Value::Function(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
+                            heap.set_function_prop(*i, &key_str, value.clone())
+                        }
+                        Value::DynamicFunction(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
+                            heap.set_dynamic_function_prop(*i, &key_str, value.clone())
+                        }
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
                             let thrown = primitive_store_error(heap, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {
@@ -4515,8 +4525,14 @@ fn run_frames(
                         Value::Map(_) | Value::Set(_) | Value::Date(_) | Value::Promise(_) | Value::Generator(_) | Value::BoundFunction(_) => {
                             heap.set_exotic_prop(&obj, &key_str, value.clone())
                         }
-                        Value::Function(i) => heap.set_function_prop(*i, &key_str, value.clone()),
-                        Value::DynamicFunction(i) => heap.set_dynamic_function_prop(*i, &key_str, value.clone()),
+                        Value::Function(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
+                            heap.set_function_prop(*i, &key_str, value.clone())
+                        }
+                        Value::DynamicFunction(i) => {
+                            ensure_prototype_for_read(&obj, &key_str, program, heap);
+                            heap.set_dynamic_function_prop(*i, &key_str, value.clone())
+                        }
                         Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::String(_) | Value::Symbol(_) | Value::BigInt(_) if chunk.is_strict => {
                             let thrown = primitive_store_error(heap, &key_str);
                             if let Some(completion) = propagate_call_throw(program, heap, &mut state, &chunk, trace_pc, thrown)? {

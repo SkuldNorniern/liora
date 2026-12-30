@@ -513,6 +513,12 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn assigning_prototype_keeps_it_hidden_and_permanent() {
+        let script = "function F() {}\nF.prototype = { a: 1 };\nvar keys = [];\nfor (var key in F) keys.push(key);\nprint(keys.length, delete F.prototype, JSON.stringify(Object.getOwnPropertyDescriptor(F, 'prototype')).includes('\"configurable\":false'));";
+        assert_eq!(crate::realm::printed_by(script), ["0 false true"]);
+    }
+
+    #[test]
     fn a_deleted_name_or_length_is_gone_from_the_function() {
         let script = "function f(a, b) {}\nprint(delete f.length, f.hasOwnProperty('length'), f.length, Object.getOwnPropertyDescriptor(f, 'length'));\nprint(delete f.name, f.hasOwnProperty('name'), f.name === '');\nObject.defineProperty(f, 'name', { value: 'g', configurable: true });\nprint(f.hasOwnProperty('name'), f.name);";
         assert_eq!(crate::realm::printed_by(script), ["true false 0 undefined", "true false true", "true g"]);
