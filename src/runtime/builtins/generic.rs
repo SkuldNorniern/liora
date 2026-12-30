@@ -488,6 +488,14 @@ mod tests {
     }
 
     #[test]
+    fn a_prototype_set_before_it_is_read_stays_hidden() {
+        assert_eq!(
+            run("function main() { function F() {} function* G() {} const arrow = () => 1; const parts = []; for (const f of [F, G, arrow]) { f.x = 1; f.prototype = { a: 1 }; const d = Object.getOwnPropertyDescriptor(f, 'prototype'); parts.push(Object.keys(f).join(' '), d.writable, d.configurable); } return parts.join() + new F().a; }"),
+            "x,true,false,x,true,false,x prototype,true,true1"
+        );
+    }
+
+    #[test]
     fn date_converts_to_text_like_other_functions() {
         assert_eq!(run("function main() { return [false == Date, Date.toString === Function.prototype.toString, Object.getOwnPropertyNames(Date).sort().join(' ')].join(); }"), "false,true,UTC length name now parse prototype");
     }

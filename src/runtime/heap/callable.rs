@@ -236,8 +236,13 @@ impl Heap {
         if self.js_accessors.get(&id).is_some_and(|keys| keys.contains_key(key)) {
             return;
         }
+        // The function had its `prototype` all along, it is only made when asked for.
+        let implied = key == "prototype"
+            && (!dynamic || self.dynamic_chunks.get(index).is_some_and(|chunk| chunk.has_prototype()));
         if let Some(object) = self.objects.get_mut(id) {
-            if key == "name" {
+            if implied && !object.props.contains_key(key) {
+                object.props.insert_with_attrs(key, value, super::property_map::attr::WRITABLE);
+            } else if key == "name" {
                 // `name` is read-only and not enumerable (but configurable).
                 object.props.insert_with_attrs(key, value, super::property_map::attr::CONFIGURABLE);
             } else {
