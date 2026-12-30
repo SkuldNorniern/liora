@@ -1785,6 +1785,8 @@ impl Compiler<'_> {
         self.emit.compare(IntCmpOp::Eq, is, Int::Reg(tag), Int::Is(tag::ARRAY));
         self.emit.branch(is, list, other);
         self.emit.start(list);
+        // One of them may be longer than its elements.
+        self.heap_field(std::mem::offset_of!(crate::runtime::Heap, arrays_restricted), Int::Is(0), slow);
         let vector = self.list(from, 0);
         self.emit.load(I64, length, vector, list_layout().count as i16);
         self.store_int(Int::Reg(length), place, 0);
@@ -2622,5 +2624,19 @@ mod tests {
             return out.join();",
         );
         assert_eq!(printed, "175,255,true,1,7000");
+    }
+
+    #[test]
+    fn functions_entered_directly_act_like_framed_ones() {
+        let (printed, _) = crate::realm::probe::run(
+            "const len = a => a.length, two = (a, b) => a + ',' + b, who = function () { return typeof this; };
+            class P { constructor(a) { const f = () => new.target === P; this.a = a; this.f = f(); } }
+            const stop = i => { if (i % 7 === 3) throw i; return i; }, deep = i => { try { return stop(i) + stop(i + 1); } catch (e) { return 'e' + e; } };
+            const far = new Array(4e9), out = [];
+            for (let i = 0; i < 900; i++) { out.length = 0; let n = i; const next = () => ++n; next();
+                out.push(len([1, 2]), len(far), two(1), two(1, 2, 3), who.call(5), new P(i).f, next() - i, deep(i)); }
+            return out.join(' ');",
+        );
+        assert_eq!(printed, "2 4000000000 1,undefined 1,2 object true 2 e899");
     }
 }
