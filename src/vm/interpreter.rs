@@ -6255,10 +6255,14 @@ enum ProxyOutcome {
     Finished(Completion),
 }
 
-fn proxy_route(heap: &Heap, proxy_id: usize, trap: &str) -> ProxyRoute {
+fn proxy_route(heap: &mut Heap, proxy_id: usize, trap: &str) -> ProxyRoute {
     let target = heap.proxy_target_value(proxy_id).unwrap_or(Value::Undefined);
     match heap.proxy_handler_value(proxy_id) {
         Some(Value::Null) => ProxyRoute::Revoked,
+        Some(handler @ Value::Object(handler_id)) if heap.is_proxy_object(handler_id) => {
+            let callee = builtins::proxy::through_handler(heap, handler_id, trap);
+            ProxyRoute::Trap { callee, this_arg: handler, target }
+        }
         Some(handler @ Value::Object(handler_id)) => {
             let callee = heap.get_prop(handler_id, trap);
             if builtins::is_callable_value(&callee, heap) {
@@ -6365,7 +6369,7 @@ fn proxy_operation_checked(
 
 /// The innermost proxy that `object` passes the operation to when the outer
 /// ones have no `trap`, and the plain object behind it if it has none either.
-fn forwarded_proxy(heap: &Heap, object: &Value, trap: &str) -> (Value, Option<usize>) {
+fn forwarded_proxy(heap: &mut Heap, object: &Value, trap: &str) -> (Value, Option<usize>) {
     let mut proxy = object.clone();
     while let Value::Object(id) = proxy
         && heap.is_proxy_object(id)

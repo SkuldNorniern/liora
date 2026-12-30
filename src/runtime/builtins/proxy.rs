@@ -32,13 +32,59 @@ fn proxy_parts(target: &Value, heap: &Heap) -> Option<(Value, Value)> {
 }
 
 /// `GetMethod(handler, name)`: no trap for undefined or null, a TypeError for anything else that is not callable.
+/// A handler that is a proxy answers through a builtin that reads the trap with its own `get`.
 pub(crate) fn get_trap(heap: &mut Heap, handler: usize, name: &str) -> Result<Option<Value>, BuiltinError> {
+    if heap.is_proxy_object(handler) {
+        return Ok(Some(through_handler(heap, handler, name)));
+    }
     let trap = heap.get_prop(handler, name);
     match trap {
         Value::Undefined | Value::Null => Ok(None),
         trap if super::is_callable_value(&trap, heap) => Ok(Some(trap)),
-        _ => Err(BuiltinError::Throw(super::error::type_error(&[Value::String(JsStr::from(format!("proxy handler's {name} trap is not a function")))], heap))),
+        _ => Err(BuiltinError::Throw(bad_trap(heap, name))),
     }
+}
+
+fn bad_trap(heap: &mut Heap, name: &str) -> Value {
+    super::error::type_error(&[Value::String(JsStr::from(format!("proxy handler's {name} trap is not a function")))], heap)
+}
+
+/// The callee that stands for a trap of a handler that is a proxy.
+pub(crate) fn through_handler(heap: &mut Heap, handler: usize, name: &str) -> Value {
+    let pair = heap.alloc_array();
+    heap.array_push(pair, Value::Object(handler));
+    heap.array_push(pair, Value::String(JsStr::from(name.to_string())));
+    let through = crate::runtime::builtins::resolve("Proxy", "throughHandler").expect("Proxy.throughHandler builtin");
+    Value::BoundBuiltin(through, false, Box::new(Value::Array(pair)))
+}
+
+/// Reads the trap from the handler proxy, then runs it, or the same operation on the target when there is none.
+pub fn through_handler_call(args: &[Value], ctx: &mut BuiltinContext) -> Result<Value, BuiltinError> {
+    let Some(Value::Array(pair)) = args.first() else {
+        return Ok(Value::Undefined);
+    };
+    let handler = ctx.heap.get_array_prop(*pair, "0");
+    let name = ctx.heap.get_array_prop(*pair, "1");
+    let name_text = match &name {
+        Value::String(text) => text.to_string(),
+        _ => String::new(),
+    };
+    let rest: Vec<Value> = args[1..].to_vec();
+    let read = crate::runtime::builtins::resolve("Reflect", "get").expect("Reflect.get builtin");
+    let step = native_call::NativeStep::Call {
+        callee: Value::Builtin(read),
+        this_arg: Value::Undefined,
+        args: vec![handler.clone(), name],
+        then: Box::new(move |trap, heap| match trap {
+            Value::Undefined | Value::Null => match crate::runtime::builtins::resolve("Reflect", &name_text) {
+                Some(forward) => native_call::NativeStep::Call { callee: Value::Builtin(forward), this_arg: Value::Undefined, args: rest, then: Box::new(|answer, _| native_call::NativeStep::Done(answer)) },
+                None => native_call::NativeStep::Done(Value::Undefined),
+            },
+            trap if super::is_callable_value(&trap, heap) => native_call::NativeStep::Call { callee: trap, this_arg: handler, args: rest, then: Box::new(|answer, _| native_call::NativeStep::Done(answer)) },
+            _ => native_call::NativeStep::Throw(bad_trap(heap, &name_text)),
+        }),
+    };
+    native_call::run(step, ctx.heap)
 }
 
 fn is_object_like(value: &Value) -> bool {
@@ -157,6 +203,7 @@ pub(crate) fn behind_plain_proxies(value: &Value, heap: &Heap) -> Value {
     while let Value::Object(id) = current
         && heap.is_proxy_object(id)
         && let Some(Value::Object(handler)) = heap.proxy_handler_value(id)
+        && !heap.is_proxy_object(handler)
         && matches!(heap.get_prop(handler, "get"), Value::Undefined | Value::Null)
         && let Some(target) = heap.proxy_target_value(id)
     {
@@ -626,6 +673,21 @@ mod tests {
         )
         .expect("run");
         assert_eq!(result, 31);
+    }
+
+    #[test]
+    fn handler_that_is_a_proxy_is_read_with_its_own_get_trap() {
+        let result = crate::driver::Driver::run_to_string(
+            "function main() {
+                const log = [];
+                const handler = new Proxy({ has() { return true; } }, { get(t, k) { log.push(String(k)); return t[k]; } });
+                const p = new Proxy({ a: 1 }, handler);
+                const seen = ['x' in p, p.a, delete p.a, Object.keys(p).length];
+                const f = new Proxy(function () { return 3; }, handler);
+                return seen.join() + '|' + log.join() + '|' + f();
+            }",
+        );
+        assert_eq!(result.unwrap(), "true,1,true,0|has,get,deleteProperty,ownKeys|3");
     }
 
     #[test]
