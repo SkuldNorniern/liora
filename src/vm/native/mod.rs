@@ -25,8 +25,12 @@ use crate::runtime::heap::layout::{CallSite, ElementSite, GlobalSite, NewSite, P
 use crate::runtime::heap::shapes::{Site, WriteSite};
 use crate::runtime::{Heap, Value};
 
-/// Calls and loop turns after which a function is compiled.
+/// Calls and loop turns after which a small function is compiled.
 const HOT: u32 = 400;
+/// A larger one has to be hotter, once more for each of these bytes: it costs more to compile.
+const SMALL: usize = 128;
+/// After a wrong guess code is made again once this many times what it took has gone by.
+const REST: u32 = 8;
 
 /// `HOT`, or what `LIORA_JIT_HOT` says; 1 compiles everything.
 fn hot() -> u32 {
@@ -263,7 +267,11 @@ const MOST_TRIES: usize = 12;
 #[derive(Default)]
 pub struct Native {
     heat: Cell<u32>,
+    /// The heat a large function waits for, 0 when that is not known yet.
+    wanted: Cell<u32>,
     tried: Cell<bool>,
+    /// Until when code with a wrong guess stays.
+    rests: Cell<Option<std::time::Instant>>,
     code: Cell<Option<std::ptr::NonNull<Code>>>,
     /// Older code may still be running.
     kept: RefCell<Vec<Box<Code>>>,
@@ -291,7 +299,7 @@ impl Native {
     /// Hot, and compiling it was not tried yet.
     #[inline(always)]
     pub(super) fn is_due(&self) -> bool {
-        !self.tried.get() && self.heat.get() >= hot()
+        !self.tried.get() && self.heat.get() >= hot().max(self.wanted.get())
     }
 
     #[inline(always)]
@@ -308,11 +316,20 @@ impl Native {
 
     #[inline(always)]
     pub(super) fn is_wrong(&self) -> bool {
-        self.code().is_some_and(|code| code.wrong.any.get())
+        self.code().is_some_and(|code| code.wrong.any.get()) && self.rests.get().is_none_or(|until| std::time::Instant::now() >= until)
     }
 
     #[cold]
     pub(super) fn compile(&self, chunk: &BytecodeChunk, program: &Program, heap: &Heap, values: &[Value]) {
+        // At 1 everything is to be compiled at once.
+        let patient = hot() > 1;
+        if patient && !self.tried.get() && self.wanted.get() == 0 {
+            let times = u32::try_from(chunk.code.len() / SMALL).unwrap_or(u32::MAX);
+            self.wanted.set(hot().saturating_mul(times.max(1)));
+            if !self.is_due() {
+                return;
+            }
+        }
         self.tried.set(true);
         let captured = |constant: &ConstEntry| match constant {
             ConstEntry::Function(index) => program.chunks.captured_names(*index),
@@ -325,6 +342,9 @@ impl Native {
         let wrong = kept.last().map_or_else(|| Wrong::new(chunk), |code| code.wrong.next(kept.len()));
         let code = compile::compile(chunk, &captured, values, heap, Box::new(wrong));
         log(|| format!("{} {} bytes in {:?} -> {}", chunk.declared_name().unwrap_or_default(), chunk.code.len(), began.elapsed(), if code.is_some() { "ok" } else { "no" }));
+        if patient {
+            self.rests.set(Some(std::time::Instant::now() + began.elapsed() * REST));
+        }
         let Some(mut code) = code.map(Box::new) else { return };
         if let Some(older) = kept.last() {
             code.door = Rc::clone(&older.door);
