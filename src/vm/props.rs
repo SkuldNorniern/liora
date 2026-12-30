@@ -271,7 +271,7 @@ pub(crate) fn resolve_get_prop(
         Value::String(s) => {
             if let Ok(idx) = key.parse::<usize>() {
                 // Indices count UTF-16 code units, as in JavaScript.
-                s.char_at(idx).map_or(Value::Undefined, Value::String)
+                s.char_at(idx).map_or_else(|| or_prototype(|| Value::Undefined, "String", key, heap), Value::String)
             } else {
                 if let Some(cache) = cache
                     && let Some(proto) = heap.string_prototype()
@@ -359,8 +359,10 @@ pub(crate) fn resolve_get_prop(
 
 /// What a function inherits from the `Function.prototype` of its realm, else what `builtin` gives.
 fn or_function_prototype(builtin: impl FnOnce() -> Value, function: &Value, key: &str, heap: &Heap) -> Value {
-    let found = heap.prototype_of(heap.function_realm(function), "Function").map_or(Value::Undefined, |proto| heap.get_prop(proto, key));
-    if found == Value::Undefined { builtin() } else { found }
+    match heap.prototype_of(heap.function_realm(function), "Function") {
+        Some(proto) => heap.get_prop(proto, key),
+        None => builtin(),
+    }
 }
 
 /// What a primitive or function inherits: the property on its constructor's
@@ -371,7 +373,7 @@ fn or_prototype(builtin: impl FnOnce() -> Value, constructor: &str, key: &str, h
     if let Some(proto) = heap.prototype_of(realm, constructor)
     {
         let found = heap.get_prop(proto, key);
-        if found != Value::Undefined || matches!(constructor, "Map" | "Set" | "Date" | "Promise" | "Number" | "Boolean") || (constructor == "String" && key == "Symbol.iterator") {
+        if found != Value::Undefined || matches!(constructor, "Map" | "Set" | "Date" | "Promise" | "Number" | "Boolean" | "String") {
             return found;
         }
     }
@@ -632,5 +634,19 @@ mod tests {
             &*result,
             "5|5|got|set 4||5|2|15|2|3|45|ReferenceError: missing is not defined|undefined||5|6|later is not defined"
         );
+    }
+
+    #[test]
+    fn strings_and_functions_lose_deleted_methods() {
+        let (printed, _) = crate::realm::probe::run(
+            "const read = () => [typeof 'x'.trim, typeof read.apply, 'x'[5]].join();
+            for (let i = 0; i < 900; i++) read();
+            const before = read();
+            delete String.prototype.trim;
+            delete Function.prototype.apply;
+            String.prototype[5] = 'p';
+            return before + '|' + read();",
+        );
+        assert_eq!(printed, "function,function,|undefined,undefined,p");
     }
 }
